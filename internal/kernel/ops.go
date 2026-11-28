@@ -793,8 +793,17 @@ func (k *Kernel) TaskRun(taskID, baseRef, actor string) (item.Item, TaskRunRecor
 		return item.Item{}, rec, err
 	}
 	rec.Inputs = inputs
-	kind, title := ExecutionKind, task.Title
-	return k.startRun("", item.Fields{Kind: &kind, Title: &title, Parent: &taskID}, baseRef, rec, actor)
+	return k.startRun("", taskRunFields(task), baseRef, rec, actor)
+}
+
+func taskRunFields(task item.Item) item.Fields {
+	kind, title, parent := ExecutionKind, task.Title, task.ID
+	f := item.Fields{Kind: &kind, Title: &title, Parent: &parent}
+	if task.Repo != "" {
+		repo := task.Repo
+		f.Repo = &repo
+	}
+	return f
 }
 
 func (k *Kernel) selectInputs(sel item.Selection) ([]item.Item, error) {
