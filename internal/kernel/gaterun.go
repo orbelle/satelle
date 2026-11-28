@@ -9,6 +9,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
@@ -65,6 +66,9 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 		Redact:       k.Redact,
 		Guard:        k.Guard,
 		Staged:       k.Staged,
+	}
+	if k.QuotaFile != "" {
+		run.Quota = judgequota.Book{Path: k.QuotaFile, Now: k.Now}
 	}
 	if wt.target != "" && wt.target != reporeg.Self {
 		run.Worktree = wt.dir

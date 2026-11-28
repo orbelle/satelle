@@ -80,10 +80,20 @@ type Result struct {
 }
 
 type FallbackFrom struct {
-	Binding string `json:"binding"`
-	Command string `json:"command,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Error   string `json:"error"`
+	Binding    string    `json:"binding"`
+	Command    string    `json:"command,omitempty"`
+	Model      string    `json:"model,omitempty"`
+	Error      string    `json:"error"`
+	Skipped    bool      `json:"skipped,omitempty"`
+	QuotaUntil time.Time `json:"quota_until,omitzero"`
+}
+
+// QuotaBook remembers judge bindings a harness refused for quota, until the
+// reset time the refusal stated.
+type QuotaBook interface {
+	Until(binding string) (time.Time, bool)
+	Refused(binding, reason string) (time.Time, bool)
+	Answered(binding string)
 }
 
 type Change struct {
@@ -154,6 +164,7 @@ type Run struct {
 	Head         Head
 	HeadErr      error
 	Logs         string
+	Quota        QuotaBook
 	Redact       func(string) string
 	Started      func(seq int, gate string) error
 	Finished     func(seq int, res Result)
@@ -696,26 +707,55 @@ func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, re
 	}
 	b.Name = name
 	prompt := r.judgePrompt(rest, b.Brief)
+	fb, hasFallback := r.Agents[b.Fallback]
+	fb.Name = b.Fallback
+	quota := r.Quota
+	if b.Fallback == "" {
+		quota = nil
+	}
+	if quota != nil && hasFallback {
+		if until, skip := quota.Until(name); skip {
+			at := until.UTC().Format(time.RFC3339)
+			from := &FallbackFrom{Binding: name, Command: b.Command, Model: b.Model, Error: "skipped: out of quota until " + at, Skipped: true, QuotaUntil: until}
+			return r.askFallback(ctx, fb, skill, prompt, Result{}, from, fmt.Sprintf("%s skipped (out of quota until %s)", name, at))
+		}
+	}
 	res := r.ask(ctx, b, skill, prompt)
-	if !res.dispatchFailed || ctx.Err() != nil || b.Fallback == "" {
+	if ctx.Err() != nil || b.Fallback == "" {
 		return res
 	}
-	fb, ok := r.Agents[b.Fallback]
-	if !ok {
+	if !res.dispatchFailed {
+		if quota != nil {
+			quota.Answered(name)
+		}
+		return res
+	}
+	if !hasFallback {
 		res.Notes = joinNotes(res.Notes, fmt.Sprintf("fallback %q is not in the agents catalog", b.Fallback))
 		return res
 	}
-	fb.Name = b.Fallback
+	from := &FallbackFrom{Binding: res.Binding, Command: res.Command, Model: res.Model, Error: res.Notes}
+	if quota != nil {
+		if until, ok := quota.Refused(name, res.Notes); ok {
+			from.QuotaUntil = until
+		}
+	}
+	return r.askFallback(ctx, fb, skill, prompt, res, from, fmt.Sprintf("%s could not be asked (%s)", res.Binding, res.Notes))
+}
+
+// askFallback asks the fallback binding in place of the primary, which was
+// tried and failed (primary holds its usage) or skipped (primary is empty).
+func (r Run) askFallback(ctx context.Context, fb agent.Binding, skill workflow.Skill, prompt string, primary Result, from *FallbackFrom, why string) Result {
 	out := r.ask(ctx, fb, skill, prompt)
-	out.FallbackFrom = &FallbackFrom{Binding: res.Binding, Command: res.Command, Model: res.Model, Error: res.Notes}
-	out.TokensIn += res.TokensIn
-	out.TokensOut += res.TokensOut
-	out.dispatched += res.dispatched
+	out.FallbackFrom = from
+	out.TokensIn += primary.TokensIn
+	out.TokensOut += primary.TokensOut
+	out.dispatched += primary.dispatched
 	how := "judged"
 	if out.dispatchFailed {
 		how = "could not be asked either"
 	}
-	out.Notes = joinNotes(fmt.Sprintf("%s could not be asked (%s); fallback %s %s", res.Binding, res.Notes, fb.Name, how), out.Notes)
+	out.Notes = joinNotes(fmt.Sprintf("%s; fallback %s %s", why, fb.Name, how), out.Notes)
 	return out
 }
 
