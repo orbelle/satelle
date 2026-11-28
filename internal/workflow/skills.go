@@ -1,7 +1,6 @@
 package workflow
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -62,25 +61,19 @@ const afterAlways = "always"
 func ParseSkill(name, text string) (Skill, error) {
 	s := Skill{Name: name, Meta: map[string]string{}, Lines: map[string]int{}, Body: text}
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
-		end := -1
-		for i := 1; i < len(lines); i++ {
-			if strings.TrimSpace(lines[i]) == "---" {
-				end = i
-				break
-			}
-		}
-		if end < 0 {
-			return s, fmt.Errorf("skill %s: unterminated frontmatter", name)
-		}
-		for i, line := range lines[1:end] {
+	start := frontmatterEnd(lines)
+	if start < 0 {
+		return s, fmt.Errorf("skill %s: unterminated frontmatter", name)
+	}
+	if start > 0 {
+		for i, line := range lines[1 : start-1] {
 			k, v, ok := strings.Cut(line, ":")
 			if ok && !strings.HasPrefix(strings.TrimSpace(k), "#") {
 				s.Meta[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"'`)
 				s.Lines[strings.TrimSpace(k)] = i + 2
 			}
 		}
-		s.Body = strings.TrimLeft(strings.Join(lines[end+1:], "\n"), "\n")
+		s.Body = strings.TrimLeft(strings.Join(lines[start:], "\n"), "\n")
 	}
 	s.Script = firstShellBlock(s.Body)
 	if s.IsCheck() && strings.TrimSpace(s.Script) == "" {
@@ -89,25 +82,65 @@ func ParseSkill(name, text string) (Skill, error) {
 	return s, nil
 }
 
-func firstShellBlock(body string) string {
-	sc := bufio.NewScanner(strings.NewReader(body))
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	var lines []string
-	in := false
-	for sc.Scan() {
-		line := sc.Text()
-		trimmed := strings.TrimSpace(line)
-		_, opens := scriptFence(trimmed)
-		switch {
-		case !in && opens:
-			in = true
-		case in && strings.HasPrefix(trimmed, "```"):
-			return strings.Join(lines, "\n") + "\n"
-		case in:
-			lines = append(lines, line)
+func frontmatterEnd(lines []string) int {
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
+		return 0
+	}
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == "---" {
+			return i + 1
 		}
 	}
-	return ""
+	return -1
+}
+
+func scriptBlock(lines []string) (int, []string, bool) {
+	start := -1
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if start < 0 {
+			if _, opens := scriptFence(trimmed); opens {
+				start = i + 1
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "```") {
+			return start, lines[start:i], true
+		}
+	}
+	return 0, nil, false
+}
+
+func firstShellBlock(body string) string {
+	lines := strings.Split(body, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimSuffix(l, "\r")
+	}
+	_, block, ok := scriptBlock(lines)
+	if !ok {
+		return ""
+	}
+	return strings.Join(block, "\n") + "\n"
+}
+
+func CheckScriptLines(text string) []ShellLine {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	off := frontmatterEnd(lines)
+	if off < 0 {
+		return nil
+	}
+	start, block, ok := scriptBlock(lines[off:])
+	if !ok {
+		return nil
+	}
+	var out []ShellLine
+	var sc heredocScanner
+	for i, line := range block {
+		if words, ok := sc.next(line); ok {
+			out = append(out, ShellLine{Line: off + start + i + 1, Words: words})
+		}
+	}
+	return out
 }
 
 func scriptFence(trimmed string) (string, bool) {

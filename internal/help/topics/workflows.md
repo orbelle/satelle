@@ -175,7 +175,8 @@ command run inside the worktree reads the control repository and refuses to
 write it, and git ignores the checkout's own credential helper, ssh command,
 hooks, fsmonitor, attributes file and submodule recursion, and never prompts.
 Read `.satelle` through `$SATELLE_SUBSTRATE_DIR`, which is always the control
-repository's. When the worktree cannot be resolved the move is refused, and a
+repository's. The validate command lists a part check whose check block reads
+`.satelle/` by a relative path. When the worktree cannot be resolved the move is refused, and a
 part check never runs in another tree. For a self item neither variable is set
 (a `SATELLE_WORKTREE` in satelle's own environment is not passed on), and the
 working directory is the item's work tree.

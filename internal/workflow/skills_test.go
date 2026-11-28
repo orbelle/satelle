@@ -265,3 +265,21 @@ func TestShellBlockLinesSkipsAQuotedHeredocBodyInsideAFence(t *testing.T) {
 		t.Fatalf("ShellBlockLines = %+v, want %+v", got, want)
 	}
 }
+
+func TestCheckScriptLinesReadsTheBlockTheCheckRuns(t *testing.T) {
+	text := "---\ntype: check\n---\n\n```check\ncat .satelle/x\n```\n\nProse.\n\n```sh\ncat .satelle/y\n```\n"
+	got := CheckScriptLines(text)
+	want := []ShellLine{{Line: 6, Words: []string{"cat", ".satelle/x"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("CheckScriptLines = %+v, want %+v", got, want)
+	}
+	s, err := ParseSkill("c", text)
+	if err != nil || s.Script != "cat .satelle/x\n" {
+		t.Fatalf("ParseSkill Script = %q, %v", s.Script, err)
+	}
+	got = CheckScriptLines("intro\n```sh\ncat .satelle/x\n```\n")
+	want = []ShellLine{{Line: 3, Words: []string{"cat", ".satelle/x"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("CheckScriptLines without frontmatter = %+v, want %+v", got, want)
+	}
+}
