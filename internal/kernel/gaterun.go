@@ -69,6 +69,9 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 	if wt.target != "" && wt.target != reporeg.Self {
 		run.Worktree = wt.dir
 	}
+	if src := skillSource(k.PartSkills, it.Target()); src != "" {
+		run.PartSkills = k.PartSkills[src]
+	}
 	if sp.git != nil {
 		run.Span = k.runSpan(events, sp)
 	}

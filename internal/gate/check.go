@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/procgroup"
 )
 
@@ -72,13 +73,15 @@ func (e CheckEnv) Vars() []string {
 		v = append(v, config.SubstrateDirEnv+"="+e.Substrate)
 	}
 	if e.Worktree != "" {
-		if e.Control != "" {
+		if e.inTarget() {
 			v = append(v, config.ProjectDirEnv+"="+e.Control)
 		}
 		v = append(v, config.WorktreeEnv+"="+e.Worktree)
 	}
 	return v
 }
+
+func (e CheckEnv) inTarget() bool { return e.Worktree != "" && e.Control != "" }
 
 func RunCheck(ctx context.Context, script, dir string, env CheckEnv, timeout time.Duration) (bool, string, error) {
 	code, out, err := RunCheckCode(ctx, script, dir, env, timeout)
@@ -354,6 +357,9 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 	cmd.Stdin = bytes.NewReader(env.Payload())
 	inherited := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, config.WorktreeEnv+"=") })
 	cmd.Env = append(inherited, env.Vars()...)
+	if env.inTarget() {
+		cmd.Env = append(cmd.Env, gitfacts.UntrustedTreeEnv(inherited)...)
+	}
 	procgroup.Set(cmd)
 	cmd.Cancel = func() error { return procgroup.Kill(cmd) }
 	cmd.WaitDelay = 2 * time.Second

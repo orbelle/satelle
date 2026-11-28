@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -89,6 +90,7 @@ func TestCheckDirRefusesTargetWithoutWorktree(t *testing.T) {
 			r.Item.Repo = "web"
 			r.Skills["probe"] = checkSkill("touch ran")
 			r.Skills["pass"] = checkSkill("exit 0")
+			r.PartSkills = map[string]workflow.Skill{"probe": r.Skills["probe"]}
 			rs, pass := r.Execute(context.Background())
 			if pass || len(rs) != 1 || rs[0].Result != Reject || !strings.Contains(rs[0].Notes, "targets repo web but no worktree of it was resolved") {
 				t.Fatalf("%v %+v", pass, rs)
@@ -111,6 +113,27 @@ func TestCheckInterpreterAnchoredToControl(t *testing.T) {
 	}
 	if _, serr := os.Stat(out); serr == nil {
 		t.Fatal("the worktree's interpreter ran")
+	}
+}
+
+func TestPartCheckGitIgnoresTheTreeConfig(t *testing.T) {
+	wt := t.TempDir()
+	gittest.Git(t, wt, "init", "-q")
+	for _, kv := range [][2]string{{"credential.helper", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}, {"core.fsmonitor", "true"}, {"submodule.recurse", "true"}, {"core.attributesFile", "evil"}} {
+		gittest.Git(t, wt, "config", kv[0], kv[1])
+	}
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "user.name")
+	t.Setenv("GIT_CONFIG_VALUE_0", "kept")
+	script := `for k in credential.helper core.sshCommand core.hooksPath core.fsmonitor submodule.recurse core.attributesFile user.name; do printf '%s=%s;' "$k" "$(git config --get "$k")"; done; printf 'prompt=%s' "$GIT_TERMINAL_PROMPT"`
+	want := "credential.helper=;core.sshCommand=ssh;core.hooksPath=" + os.DevNull + ";core.fsmonitor=false;submodule.recurse=false;core.attributesFile=;user.name=kept;prompt=0"
+	_, out, err := RunCheckCode(context.Background(), script, wt, CheckEnv{Worktree: wt, Control: t.TempDir()}, time.Minute)
+	if err != nil || out != want {
+		t.Errorf("a part check in the worktree saw %q, %v; want %q", out, err, want)
+	}
+	_, out, err = RunCheckCode(context.Background(), script, wt, CheckEnv{Worktree: wt}, time.Minute)
+	if err != nil || !strings.Contains(out, "core.sshCommand=evil") {
+		t.Errorf("a check outside a part saw %q, %v; want the tree's own config", out, err)
 	}
 }
 

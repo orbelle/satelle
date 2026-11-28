@@ -1153,9 +1153,8 @@ func TestTargetGatedTransitionInputs(t *testing.T) {
 			s := f.seat(t, k, it.ID)
 			commitFile(t, g, "feat/x.go", "package feat\n\nvar X = 1\n")
 			commitFile(t, o, "noise/y.go", "package noise\n")
-			wantDir := map[bool]string{true: f.tgt, false: f.ctl}[mode == "target"]
 			dry, err := dryInput(t, k, it.ID, "git-facts")
-			if err != nil || dry.Input.Dir != wantDir {
+			if err != nil || dry.Input.Dir != f.ctl {
 				t.Fatalf("dry %v %+v", err, dry.Input)
 			}
 			hasVar := slices.Contains(dry.Input.Check.Env, "SATELLE_WORKTREE="+f.tgt)
@@ -1175,7 +1174,7 @@ func TestTargetGatedTransitionInputs(t *testing.T) {
 				got[k] = v
 			}
 			wantWT := map[bool]string{true: f.tgt, false: "unset"}[mode == "target"]
-			if got["pwd"] != wantDir || got["base"] != s.Base || got["worktree"] != wantWT || got["head"] != gittest.Git(t, g, "rev-parse", "HEAD") || strings.TrimSpace(got["names"]) != "feat/x.go" {
+			if got["pwd"] != f.ctl || got["base"] != s.Base || got["worktree"] != wantWT || got["head"] != gittest.Git(t, g, "rev-parse", "HEAD") || strings.TrimSpace(got["names"]) != "feat/x.go" {
 				t.Fatalf("check saw %v", got)
 			}
 			var stdin map[string]any
@@ -1189,6 +1188,7 @@ func TestTargetGatedTransitionInputs(t *testing.T) {
 				t.Fatalf("reqs %v", d.calls)
 			}
 			req := d.reqs[0]
+			wantDir := map[bool]string{true: f.tgt, false: f.ctl}[mode == "target"]
 			if req.Dir != wantDir || (req.Target != nil) != (mode == "target") || !slices.Equal(req.Env, []string{"SATELLE_SUBSTRATE_DIR=" + filepath.Join(f.ctl, ".satelle")}) {
 				t.Fatalf("request dir %s target %+v env %v", req.Dir, req.Target, req.Env)
 			}
@@ -1216,12 +1216,22 @@ func TestTargetCheckRunsInWorktree(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := targetFixture(t, true)
 			commitFile(t, f.tgt, "pkg/marker.txt", "from-x")
+			write(t, filepath.Join(f.tgt, "scripts", "x.sh"), "echo x\n")
+			write(t, filepath.Join(f.ctl, "scripts", "x.sh"), "echo control\n")
+			for _, kv := range [][2]string{{"credential.helper", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}, {"core.fsmonitor", "true"}, {"submodule.recurse", "true"}, {"core.attributesFile", "evil"}} {
+				gittest.Git(t, f.tgt, "config", kv[0], kv[1])
+			}
 			log := filepath.Join(t.TempDir(), "facts.log")
-			write(t, filepath.Join(f.ctl, ".satelle", "skills", "facts.md"), "---\ntype: check\n---\n```sh\nprintf '%s|%s|%s|%s|%s\\n' \"$(git rev-parse --show-toplevel)\" \"$PWD\" \"$(cat pkg/marker.txt 2>/dev/null || echo none)\" \"$SATELLE_SUBSTRATE_DIR\" \"${SATELLE_PROJECT_DIR-unset}\" >> '"+log+"'\n```\n")
-			f.extra = "[gates.facts]\nskill = \"facts\"\ntrigger = \"facts\"\nafter = [\"facts\"]\n"
-			f.group = `"facts", "code-ac"`
+			factsSkill := "---\ntype: check\n---\n```sh\nprintf 'facts|%s|%s|%s|%s|%s|%s\\n' \"$(git rev-parse --show-toplevel)\" \"$PWD\" \"$(cat pkg/marker.txt 2>/dev/null || echo none)\" \"$SATELLE_SUBSTRATE_DIR\" \"${SATELLE_PROJECT_DIR-unset}\" \"$(git config --get credential.helper),$(git config --get core.sshCommand),$(git config --get core.hooksPath),$(git config --get core.fsmonitor),$(git config --get submodule.recurse),$(git config --get core.attributesFile),${GIT_TERMINAL_PROMPT-unset}\" >> '" + log + "'\n```\n"
+			write(t, filepath.Join(f.ctl, ".satelle", "skills", "facts.md"), factsSkill)
+			write(t, filepath.Join(f.ctl, ".satelle", PartsDir, "web", SkillsDir, "facts.md"), factsSkill)
+			write(t, filepath.Join(f.ctl, ".satelle", "skills", "shared.md"), "---\ntype: check\n---\n```sh\nprintf 'shared|%s|%s|%s|%s\\n' \"$PWD\" \"$(sh scripts/x.sh)\" \"${SATELLE_WORKTREE-unset}\" \"${SATELLE_PROJECT_DIR-unset}\" >> '"+log+"'\n```\n")
+			f.extra = "[gates.facts]\nskill = \"facts\"\ntrigger = \"facts\"\nafter = [\"facts\"]\n[gates.shared]\nskill = \"shared\"\n"
+			f.group = `"facts", "shared", "code-ac"`
 			t.Setenv("SATELLE_PROJECT_DIR", "")
 			os.Unsetenv("SATELLE_PROJECT_DIR")
+			t.Setenv("GIT_CONFIG_COUNT", "")
+			os.Unsetenv("GIT_CONFIG_COUNT")
 			k, _ := f.open(t)
 			repo, g := "web", f.tgt
 			if mode == "self" {
@@ -1237,18 +1247,35 @@ func TestTargetCheckRunsInWorktree(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := f.tgt + "|" + f.tgt + "|from-x|" + filepath.Join(f.ctl, ".satelle") + "|" + f.ctl
+			sub := filepath.Join(f.ctl, ".satelle")
+			wantFacts := strings.Join([]string{"facts", f.tgt, f.tgt, "from-x", sub, f.ctl, ",ssh," + os.DevNull + ",false,false,,0"}, "|")
+			wantShared := strings.Join([]string{"shared", f.ctl, "control", f.tgt, "unset"}, "|")
 			if mode == "self" {
-				want = f.ctl + "|" + f.ctl + "|none|" + filepath.Join(f.ctl, ".satelle") + "|unset"
+				wantFacts = strings.Join([]string{"facts", f.ctl, f.ctl, "none", sub, "unset"}, "|")
+				wantShared = strings.Join([]string{"shared", f.ctl, "control", "unset", "unset"}, "|")
 			}
-			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-			if len(lines) != 3 {
-				t.Fatalf("check, trigger and after ran %d times:\n%s", len(lines), b)
-			}
-			for _, l := range lines {
-				if l != want {
-					t.Fatalf("check saw %q, want %q", l, want)
+			var facts, shared []string
+			for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+				switch {
+				case strings.HasPrefix(l, "facts|"):
+					if mode == "self" {
+						l = l[:strings.LastIndex(l, "|")]
+					}
+					facts = append(facts, l)
+				case strings.HasPrefix(l, "shared|"):
+					shared = append(shared, l)
 				}
+			}
+			if len(facts) != 3 || len(shared) != 1 {
+				t.Fatalf("facts ran %d times and shared %d:\n%s", len(facts), len(shared), b)
+			}
+			for _, l := range facts {
+				if l != wantFacts {
+					t.Errorf("the part check saw %q, want %q", l, wantFacts)
+				}
+			}
+			if shared[0] != wantShared {
+				t.Errorf("the shared check saw %q, want %q", shared[0], wantShared)
 			}
 		})
 	}
