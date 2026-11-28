@@ -292,7 +292,7 @@ func (r Run) envFor(sk workflow.Skill) CheckEnv {
 func (r Run) envAt(skill string) CheckEnv {
 	env := r.envFor(r.Skills[skill])
 	if r.inTarget(skill) {
-		env.Control = r.Dir
+		env.Control, env.TargetEnv = r.Dir, r.TargetEnv
 	}
 	return env
 }

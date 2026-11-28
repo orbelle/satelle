@@ -16,6 +16,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/gitfacts"
+	"github.com/bobmcallan/satelle/internal/integration/common"
 	"github.com/bobmcallan/satelle/internal/procgroup"
 )
 
@@ -31,6 +32,7 @@ type CheckEnv struct {
 	Substrate            string
 	Worktree             string
 	Control              string
+	TargetEnv            []string
 	Members              []CheckMember
 	Redact               func(string) string
 }
@@ -355,11 +357,14 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 	}
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(env.Payload())
-	inherited := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, config.WorktreeEnv+"=") })
-	cmd.Env = append(inherited, env.Vars()...)
 	if env.inTarget() {
-		cmd.Env = append(cmd.Env, gitfacts.UntrustedTreeEnv(inherited)...)
+		var secrets []string
+		cmd.Env, secrets = targetCheckEnv(os.Environ(), env.TargetEnv)
+		env.Redact = common.Chain(env.Redact, common.ValueRedactor(secrets))
+	} else {
+		cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, config.WorktreeEnv+"=") })
 	}
+	cmd.Env = append(cmd.Env, env.Vars()...)
 	procgroup.Set(cmd)
 	cmd.Cancel = func() error { return procgroup.Kill(cmd) }
 	cmd.WaitDelay = 2 * time.Second
@@ -382,6 +387,22 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 		return -1, notes, err
 	}
 	return 0, notes, nil
+}
+
+func targetCheckEnv(environ, extra []string) ([]string, []string) {
+	out, secrets := config.TargetAgentEnv(environ, nil, extra)
+	for _, kv := range config.TargetGitEnv(environ) {
+		if strings.HasPrefix(kv, "GIT_") {
+			out = append(out, kv)
+		}
+	}
+	out = append(out, gitfacts.UntrustedTreeEnv()...)
+	for _, kv := range environ {
+		if strings.HasPrefix(kv, "SATELLE_HOME=") {
+			out = append(out, kv)
+		}
+	}
+	return out, secrets
 }
 
 type TimeoutError struct{ Bound time.Duration }

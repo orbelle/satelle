@@ -41,20 +41,13 @@ var untrustedConfig = func() []string {
 	return out
 }()
 
-func UntrustedTreeEnv(inherited []string) []string {
+func UntrustedTreeEnv() []string {
 	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull})
-	n := 0
-	for _, kv := range inherited {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == "GIT_CONFIG_COUNT" {
-			n, _ = strconv.Atoi(strings.TrimSpace(v))
-		}
-	}
-	n = max(n, 0)
-	var out []string
+	out := []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(pairs))}
 	for i, kv := range pairs {
-		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n+i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n+i, kv[1]))
+		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
 	}
-	return append(out, fmt.Sprintf("GIT_CONFIG_COUNT=%d", n+len(pairs)), "GIT_TERMINAL_PROMPT=0")
+	return out
 }
 
 func (r Repo) command(args ...string) (*exec.Cmd, error) {

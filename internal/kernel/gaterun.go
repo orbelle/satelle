@@ -72,6 +72,7 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 	}
 	if wt.target != "" && wt.target != reporeg.Self {
 		run.Worktree = wt.dir
+		run.TargetEnv = k.Settings.Dispatch.TargetEnv
 	}
 	if src := skillSource(k.PartSkills, it.Target()); src != "" {
 		run.PartSkills = k.PartSkills[src]
@@ -95,9 +96,6 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 		done = func() { rec.Close() }
 		run.Record = rec.Section
 		run.RecordDir, run.Scratch = rec.Dir, rec.Scratch
-		if run.Worktree != "" {
-			run.TargetEnv = k.Settings.Dispatch.TargetEnv
-		}
 	}
 	return run, sp, done, nil
 }

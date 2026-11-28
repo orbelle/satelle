@@ -1211,7 +1211,7 @@ func TestTargetGatedTransitionInputs(t *testing.T) {
 	}
 }
 
-func TestTargetCheckRunsInWorktree(t *testing.T) {
+func TestTargetPartCheckRunsInWorktree(t *testing.T) {
 	for _, mode := range []string{"target", "self"} {
 		t.Run(mode, func(t *testing.T) {
 			f := targetFixture(t, true)
@@ -1222,16 +1222,15 @@ func TestTargetCheckRunsInWorktree(t *testing.T) {
 				gittest.Git(t, f.tgt, "config", kv[0], kv[1])
 			}
 			log := filepath.Join(t.TempDir(), "facts.log")
-			factsSkill := "---\ntype: check\n---\n```sh\nprintf 'facts|%s|%s|%s|%s|%s|%s\\n' \"$(git rev-parse --show-toplevel)\" \"$PWD\" \"$(cat pkg/marker.txt 2>/dev/null || echo none)\" \"$SATELLE_SUBSTRATE_DIR\" \"${SATELLE_PROJECT_DIR-unset}\" \"$(git config --get credential.helper),$(git config --get core.sshCommand),$(git config --get core.hooksPath),$(git config --get core.fsmonitor),$(git config --get submodule.recurse),$(git config --get core.attributesFile),${GIT_TERMINAL_PROMPT-unset}\" >> '" + log + "'\n```\n"
+			factsSkill := "---\ntype: check\n---\n```sh\nprintf 'facts|%s|%s|%s|%s|%s|%s|%s\\n' \"$(git rev-parse --show-toplevel)\" \"$PWD\" \"$(cat pkg/marker.txt 2>/dev/null || echo none)\" \"$SATELLE_SUBSTRATE_DIR\" \"${SATELLE_PROJECT_DIR-unset}\" \"${PROBE_SENTINEL-unset}\" \"$(git config --get credential.helper),$(git config --get core.sshCommand),$(git config --get core.hooksPath),$(git config --get core.fsmonitor),$(git config --get submodule.recurse),$(git config --get core.attributesFile),${GIT_TERMINAL_PROMPT-unset}\" >> '" + log + "'\n```\n"
 			write(t, filepath.Join(f.ctl, ".satelle", "skills", "facts.md"), factsSkill)
 			write(t, filepath.Join(f.ctl, ".satelle", PartsDir, "web", SkillsDir, "facts.md"), factsSkill)
-			write(t, filepath.Join(f.ctl, ".satelle", "skills", "shared.md"), "---\ntype: check\n---\n```sh\nprintf 'shared|%s|%s|%s|%s\\n' \"$PWD\" \"$(sh scripts/x.sh)\" \"${SATELLE_WORKTREE-unset}\" \"${SATELLE_PROJECT_DIR-unset}\" >> '"+log+"'\n```\n")
+			write(t, filepath.Join(f.ctl, ".satelle", "skills", "shared.md"), "---\ntype: check\n---\n```sh\nprintf 'shared|%s|%s|%s|%s|%s\\n' \"$PWD\" \"$(sh scripts/x.sh)\" \"${SATELLE_WORKTREE-unset}\" \"${SATELLE_PROJECT_DIR-unset}\" \"${PROBE_SENTINEL-unset}\" >> '"+log+"'\n```\n")
 			f.extra = "[gates.facts]\nskill = \"facts\"\ntrigger = \"facts\"\nafter = [\"facts\"]\n[gates.shared]\nskill = \"shared\"\n"
 			f.group = `"facts", "shared", "code-ac"`
 			t.Setenv("SATELLE_PROJECT_DIR", "")
 			os.Unsetenv("SATELLE_PROJECT_DIR")
-			t.Setenv("GIT_CONFIG_COUNT", "")
-			os.Unsetenv("GIT_CONFIG_COUNT")
+			t.Setenv("PROBE_SENTINEL", "sentinel")
 			k, _ := f.open(t)
 			repo, g := "web", f.tgt
 			if mode == "self" {
@@ -1248,11 +1247,11 @@ func TestTargetCheckRunsInWorktree(t *testing.T) {
 				t.Fatal(err)
 			}
 			sub := filepath.Join(f.ctl, ".satelle")
-			wantFacts := strings.Join([]string{"facts", f.tgt, f.tgt, "from-x", sub, f.ctl, ",ssh," + os.DevNull + ",false,false,,0"}, "|")
-			wantShared := strings.Join([]string{"shared", f.ctl, "control", f.tgt, "unset"}, "|")
+			wantFacts := strings.Join([]string{"facts", f.tgt, f.tgt, "from-x", sub, f.ctl, "unset", ",ssh," + os.DevNull + ",false,false,,0"}, "|")
+			wantShared := strings.Join([]string{"shared", f.ctl, "control", f.tgt, "unset", "sentinel"}, "|")
 			if mode == "self" {
-				wantFacts = strings.Join([]string{"facts", f.ctl, f.ctl, "none", sub, "unset"}, "|")
-				wantShared = strings.Join([]string{"shared", f.ctl, "control", "unset", "unset"}, "|")
+				wantFacts = strings.Join([]string{"facts", f.ctl, f.ctl, "none", sub, "unset", "sentinel"}, "|")
+				wantShared = strings.Join([]string{"shared", f.ctl, "control", "unset", "unset", "sentinel"}, "|")
 			}
 			var facts, shared []string
 			for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {

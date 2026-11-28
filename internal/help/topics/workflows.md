@@ -163,8 +163,14 @@ trigger or after skill read from that repository's own part skills
 so git, go, make and `scripts/` work there as written. Every other check, a
 shared one or the control repository's own, runs in the control repository's
 work tree, so its relative programs are the control repository's, and reaches
-the target through `$SATELLE_WORKTREE`. For a part check in the worktree,
-`SATELLE_PROJECT_DIR` names the control repository's work tree, a `satelle`
+the target through `$SATELLE_WORKTREE`. A part check in the worktree gets the
+environment a target dispatch gets, not satelle's own: the base names (`PATH`,
+`HOME`, `LANG`, `LC_*`, `XDG_*` and the like), proxies without credentials,
+`SATELLE_HOME`, its own `SATELLE_*` variables and the names `[dispatch]
+target_env` lists; a token, a secret-shaped name, a withheld name and every
+inherited `GIT_*` or `SATELLE_*` variable are withheld, and a withheld value
+the check prints is redacted from its notes. `SATELLE_PROJECT_DIR` names the
+control repository's work tree, a `satelle`
 command run inside the worktree reads the control repository and refuses to
 write it, and git ignores the checkout's own credential helper, ssh command,
 hooks, fsmonitor, attributes file and submodule recursion, and never prompts.

@@ -116,24 +116,52 @@ func TestCheckInterpreterAnchoredToControl(t *testing.T) {
 	}
 }
 
-func TestPartCheckGitIgnoresTheTreeConfig(t *testing.T) {
+func TestPartCheckGitHardened(t *testing.T) {
 	wt := t.TempDir()
 	gittest.Git(t, wt, "init", "-q")
 	for _, kv := range [][2]string{{"credential.helper", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}, {"core.fsmonitor", "true"}, {"submodule.recurse", "true"}, {"core.attributesFile", "evil"}} {
 		gittest.Git(t, wt, "config", kv[0], kv[1])
 	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "user.name")
-	t.Setenv("GIT_CONFIG_VALUE_0", "kept")
-	script := `for k in credential.helper core.sshCommand core.hooksPath core.fsmonitor submodule.recurse core.attributesFile user.name; do printf '%s=%s;' "$k" "$(git config --get "$k")"; done; printf 'prompt=%s' "$GIT_TERMINAL_PROMPT"`
-	want := "credential.helper=;core.sshCommand=ssh;core.hooksPath=" + os.DevNull + ";core.fsmonitor=false;submodule.recurse=false;core.attributesFile=;user.name=kept;prompt=0"
+	t.Setenv("GIT_CONFIG_KEY_0", "x.y")
+	t.Setenv("GIT_CONFIG_VALUE_0", "inherited")
+	t.Setenv("GIT_AUTHOR_NAME", "inherited")
+	script := `for k in credential.helper core.sshCommand core.hooksPath core.fsmonitor submodule.recurse core.attributesFile x.y; do printf '%s=%s;' "$k" "$(git config --get "$k")"; done; printf 'prompt=%s;lazy=%s;author=%s' "$GIT_TERMINAL_PROMPT" "$GIT_NO_LAZY_FETCH" "${GIT_AUTHOR_NAME-unset}"`
+	want := "credential.helper=;core.sshCommand=ssh;core.hooksPath=" + os.DevNull + ";core.fsmonitor=false;submodule.recurse=false;core.attributesFile=;x.y=;prompt=0;lazy=1;author=unset"
 	_, out, err := RunCheckCode(context.Background(), script, wt, CheckEnv{Worktree: wt, Control: t.TempDir()}, time.Minute)
 	if err != nil || out != want {
 		t.Errorf("a part check in the worktree saw %q, %v; want %q", out, err, want)
 	}
 	_, out, err = RunCheckCode(context.Background(), script, wt, CheckEnv{Worktree: wt}, time.Minute)
-	if err != nil || !strings.Contains(out, "core.sshCommand=evil") {
-		t.Errorf("a check outside a part saw %q, %v; want the tree's own config", out, err)
+	if err != nil || !strings.Contains(out, "core.sshCommand=evil") || !strings.Contains(out, "x.y=inherited") || !strings.Contains(out, "author=inherited") {
+		t.Errorf("a check outside a part saw %q, %v; want the tree's own config and the inherited environment", out, err)
+	}
+}
+
+func TestPartCheckWithholdsCredentials(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("GH_TOKEN", "gh-token-value-123")
+	t.Setenv("MY_SECRET", "secret-value-456")
+	t.Setenv("SATELLE_NODE_WITHHOLD", "PLAIN_CRED")
+	t.Setenv("PLAIN_CRED", "plain-cred-789")
+	t.Setenv("GOCACHE", "/tmp/gc")
+	t.Setenv("SATELLE_SESSION", "s1")
+	t.Setenv("SATELLE_HOME", home)
+	leak := filepath.Join(t.TempDir(), "leak")
+	if err := os.WriteFile(leak, []byte("gh-token-value-123"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `printf '%s %s %s %s %s %s ' "${GH_TOKEN-unset}" "${MY_SECRET-unset}" "${PLAIN_CRED-unset}" "${GOCACHE-unset}" "${SATELLE_SESSION-unset}" "$SATELLE_HOME"; cat '` + leak + `'`
+	wt := t.TempDir()
+	part := CheckEnv{Worktree: wt, Control: t.TempDir(), TargetEnv: []string{"GOCACHE"}}
+	if _, out, err := RunCheckCode(context.Background(), script, wt, part, time.Minute); err != nil || out != "unset unset unset /tmp/gc unset "+home+" [secret]" {
+		t.Errorf("part check saw %q, %v", out, err)
+	}
+	shared := CheckEnv{Worktree: wt, TargetEnv: []string{"GOCACHE"}}
+	if _, out, err := RunCheckCode(context.Background(), script, wt, shared, time.Minute); err != nil || out != "gh-token-value-123 secret-value-456 plain-cred-789 /tmp/gc s1 "+home+" gh-token-value-123" {
+		t.Errorf("shared check saw %q, %v", out, err)
 	}
 }
 
