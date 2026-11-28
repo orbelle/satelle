@@ -622,6 +622,13 @@ func TestRuleFilesIgnoreGitRedirection(t *testing.T) {
 			t.Errorf("replaced read %q", got)
 		}
 	})
+	t.Run("gitfile", func(t *testing.T) {
+		r := ruleRoot(t, map[string]string{ConstitutionFile: "SHARED-C\n"})
+		write(t, filepath.Join(r, ".git"), "gitdir: "+filepath.Join(other, ".git")+"\n")
+		if _, err := LoadConfig(r); err == nil || !strings.Contains(err.Error(), ".satelle/.git is present") {
+			t.Errorf("LoadConfig with a .satelle/.git gitfile: %v", err)
+		}
+	})
 	for _, c := range [][]string{{"checkout", "-q", "--orphan", "o"}, {"symbolic-ref", "HEAD", "refs/heads/none"}} {
 		r := ruleRoot(t, map[string]string{ConstitutionFile: "SHARED-C\n"})
 		gittest.Git(t, filepath.Dir(r), c...)

@@ -65,6 +65,9 @@ func principleName(name string) (string, bool, error) {
 }
 
 func (c *Config) loadRuleFiles() (RuleFiles, []error) {
+	if _, err := os.Lstat(filepath.Join(c.Root, ".git")); !errors.Is(err, fs.ErrNotExist) {
+		return RuleFiles{}, []error{partErr("rule files: .satelle/.git is present; rule files are read only from the repository that holds .satelle/")}
+	}
 	g := gitfacts.Repo{Dir: c.Root, Env: ruleGitEnv(os.Environ())}
 	oid, born, err := g.HeadCommit()
 	if err != nil {
