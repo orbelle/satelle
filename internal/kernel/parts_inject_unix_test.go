@@ -28,6 +28,41 @@ func injectPart(t *testing.T, constitution bool, settings string) string {
 	return root
 }
 
+func injectPaths(fs []InjectFile) []string {
+	var out []string
+	for _, f := range fs {
+		out = append(out, f.Path)
+	}
+	return out
+}
+
+func TestPartInjectCarriesCommittedBytes(t *testing.T) {
+	root := injectPart(t, true, "[hook]\ninject = [\"constitution.md\", \"principles/p.md\"]\n")
+	dir := filepath.Join(root, PartsDir, "x")
+	write(t, filepath.Join(dir, ConstitutionFile), "DIRTY CON\n")
+	write(t, filepath.Join(dir, PrinciplesDir, "p.md"), "DIRTY P\n")
+	k, _ := openSkills(t, root)
+	it := item.Item{ID: "i", Repo: "x"}
+	got, err := k.InjectFor(it)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(k.SubstrateDir(), PartsDir, "x", ConstitutionFile), filepath.Join(k.SubstrateDir(), PartsDir, "x", PrinciplesDir, "p.md")}
+	if !reflect.DeepEqual(injectPaths(got), want) {
+		t.Fatalf("paths %q, want %q", injectPaths(got), want)
+	}
+	if string(got[0].Body) != "X CONSTITUTION\n" || string(got[1].Body) != "X P\n" {
+		t.Errorf("bodies %q %q, want the committed copies", got[0].Body, got[1].Body)
+	}
+	rf, err := k.RuleFilesFor(it)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rf.Constitution == nil || string(got[0].Body) != string(rf.Constitution.Body) || string(got[1].Body) != string(rf.Principles["p"].Body) {
+		t.Errorf("bodies differ from the judges' copy %+v", rf)
+	}
+}
+
 func TestPartInjectEntries(t *testing.T) {
 	root := injectPart(t, true, "[hook]\ninject = [\"constitution.md\", \"principles/p.md\"]\n")
 	cfg, err := LoadConfig(root)
@@ -45,8 +80,8 @@ func TestPartInjectEntries(t *testing.T) {
 	k, _ := openSkills(t, root)
 	got, err := k.InjectFor(item.Item{ID: "i", Repo: "x"})
 	abs := []string{filepath.Join(k.SubstrateDir(), want[0]), filepath.Join(k.SubstrateDir(), want[1])}
-	if err != nil || !reflect.DeepEqual(got, abs) {
-		t.Errorf("InjectFor x: %q %v, want %q", got, err, abs)
+	if err != nil || !reflect.DeepEqual(injectPaths(got), abs) {
+		t.Errorf("InjectFor x: %q %v, want %q", injectPaths(got), err, abs)
 	}
 	for _, repo := range []string{"", reporeg.Self, "y"} {
 		if got, err := k.InjectFor(item.Item{ID: "i", Repo: repo}); err != nil || got != nil {

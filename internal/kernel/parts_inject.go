@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -56,7 +57,26 @@ func (c *Config) PartInject() map[string][]string {
 	return out
 }
 
-func (k *Kernel) InjectFor(it item.Item) ([]string, error) {
+// InjectFile is one of a part's inject files: its path in the worktree and
+// its committed body, the bytes the judges read.
+type InjectFile struct {
+	Path string
+	Body []byte
+}
+
+func (r RuleFiles) file(rel string) (ruleFile, bool) {
+	if r.Constitution != nil && r.Constitution.Path == rel {
+		return *r.Constitution, true
+	}
+	for _, f := range r.Principles {
+		if f.Path == rel {
+			return f, true
+		}
+	}
+	return ruleFile{}, false
+}
+
+func (k *Kernel) InjectFor(it item.Item) ([]InjectFile, error) {
 	if err := k.Resolver().Refusal(it); err != nil {
 		return nil, err
 	}
@@ -65,9 +85,14 @@ func (k *Kernel) InjectFor(it item.Item) ([]string, error) {
 	if t == reporeg.Self || !ok {
 		return nil, nil
 	}
-	out := make([]string, len(rels))
+	rf := k.PartRuleFiles[t]
+	out := make([]InjectFile, len(rels))
 	for i, rel := range rels {
-		out[i] = filepath.Join(k.SubstrateDir(), filepath.FromSlash(rel))
+		f, ok := rf.file(rel)
+		if !ok {
+			return nil, fmt.Errorf("inject file %s has no committed copy", reporeg.Literal(rel))
+		}
+		out[i] = InjectFile{Path: filepath.Join(k.SubstrateDir(), filepath.FromSlash(rel)), Body: f.Body}
 	}
 	return out, nil
 }

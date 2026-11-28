@@ -499,7 +499,7 @@ func sessionContext(in hook.Input, harness string, inject bool) (text, notice st
 			return seats
 		}
 		if inject {
-			src.Inject, src.InjectNote = seatedInject(k, r, src.Session)
+			src.Inject, src.InjectBodies, src.InjectNote = seatedInject(k, r, src.Session)
 		}
 	}
 	text, notice, _ = renderSession(r, src, harness, inject)
@@ -523,7 +523,7 @@ func mappedSessionContext(v targetView, in hook.Input, harness string, inject bo
 		return seats
 	}
 	if inject {
-		src.Inject, src.InjectNote = seatedInject(k, r, src.Session)
+		src.Inject, src.InjectBodies, src.InjectNote = seatedInject(k, r, src.Session)
 	}
 	text, notice, _ = renderSession(r, src, harness, inject)
 	return targetLine(v) + text, notice, true
@@ -550,7 +550,7 @@ func renderSession(r repo, k *sessionSource, harness string, inject bool) (text,
 		return b.String(), notice, nil
 	}
 	if inject {
-		b.WriteString(framingLines(r, k.injectFiles()))
+		b.WriteString(framingLines(r, k))
 	}
 	b.WriteString(sessionLine(session))
 	if session != "" {
@@ -573,7 +573,7 @@ func renderSession(r repo, k *sessionSource, harness string, inject bool) (text,
 		preface := b.String()
 		files := k.injectFiles()
 		for _, f := range files {
-			body, err := contextFile(r, f)
+			body, err := k.injectBody(r, f)
 			if err != nil {
 				fmt.Fprintf(&b, "\nsatelle: [hook] inject file %s: %v\n", f, err)
 				continue
@@ -581,7 +581,7 @@ func renderSession(r repo, k *sessionSource, harness string, inject bool) (text,
 			fmt.Fprintf(&b, "\n%s\n", body)
 		}
 		if overLimit(harness, b.String(), notice, k.Harness[harness].ContextLimitBytes, len(files)) {
-			entries := injectIndex(r, files)
+			entries := injectIndex(r, k, files)
 			return indexForm(preface, entries, r.Tree, harness), notice, &indexedContext{InlineBytes: emittedBytes(harness, b.String(), notice), Limit: k.Harness[harness].ContextLimitBytes, Entries: entries}
 		}
 	}
