@@ -24,6 +24,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/seatlife"
@@ -287,8 +288,22 @@ func checkAgents(ctx context.Context, in *doctorInput) ([]doctorIssue, []string)
 			}
 			notes = append(notes, fmt.Sprintf("agents: %s overridden by .satelle/%s: %s", o.Name, kernel.AgentsLocalFile, strings.Join(parts, ", ")))
 		}
+		notes = append(notes, quotaNotes(in.r.Runtime, in.cfg.Agents, time.Now())...)
 	}
 	return append(out, machineFileIssues(in, "agents", kernel.AgentsLocalFile, "a machine's overrides")...), notes
+}
+
+func quotaNotes(runtime string, cat agent.Catalog, now time.Time) []string {
+	var notes []string
+	for _, e := range judgequota.Load(judgequota.Path(runtime)) {
+		b, ok := cat[e.Binding]
+		if !ok || b.Fallback == "" || !now.Before(e.Until) {
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("agents: %s is skipped for quota until %s (refused %s); its gates go to fallback %s until then, and satelle tries %s again after",
+			e.Binding, e.Until.UTC().Format(time.RFC3339), e.RefusedAt.UTC().Format(time.RFC3339), b.Fallback, e.Binding))
+	}
+	return notes
 }
 
 type usedBinding struct {
