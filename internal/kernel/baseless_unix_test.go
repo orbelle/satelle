@@ -4,6 +4,7 @@ package kernel
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -161,4 +162,85 @@ func TestABaselessTransitionReportsNoGitError(t *testing.T) {
 	d.set("r1", accept)
 	clean(moveTo(t, k, it.ID, "r"))
 	clean(moveTo(t, k, it.ID, "x"))
+}
+
+func releasedSeat(t *testing.T, k *Kernel, id, dir, session, file string) item.Seat {
+	t.Helper()
+	seat, err := k.Seat(id, session, "local:"+dir, "", "ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, dir, file, "package feat\n")
+	if err := k.Release(id, session, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	return seat
+}
+
+func TestAReleasedSeatBaseServesABaselessItem(t *testing.T) {
+	t.Run("the latest released seat's base", func(t *testing.T) {
+		dir, k := coveredKernel(t)
+		it := baseless(t, k)
+		first := releasedSeat(t, k, it.ID, dir, "s1", "feat/a.go")
+		d, _, err := k.ItemChange(it.ID)
+		if err != nil || d.Base != first.Base || !slices.Contains(d.Paths, "feat/a.go") {
+			t.Fatalf("item change = %+v, err %v, want base %s with feat/a.go", d, err, first.Base)
+		}
+		second := releasedSeat(t, k, it.ID, dir, "s2", "feat/b.go")
+		if second.Base == first.Base {
+			t.Fatalf("second seat base %s equals the first", second.Base)
+		}
+		d, _, err = k.ItemChange(it.ID)
+		if err != nil || d.Base != second.Base || !slices.Equal(d.Paths, []string{"feat/b.go"}) {
+			t.Fatalf("item change = %+v, err %v, want base %s with feat/b.go only", d, err, second.Base)
+		}
+	})
+	t.Run("a created base still comes first", func(t *testing.T) {
+		dir, k := coveredKernel(t)
+		it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("t")}, "ada")
+		if err != nil || it.Base == "" {
+			t.Fatalf("created item = %+v, err %v, want a base", it, err)
+		}
+		commitFile(t, dir, "feat/early.go", "package feat\n")
+		seat := releasedSeat(t, k, it.ID, dir, "s1", "feat/a.go")
+		if seat.Base == it.Base {
+			t.Fatalf("seat base %s equals the created base", seat.Base)
+		}
+		d, _, err := k.ItemChange(it.ID)
+		if err != nil || d.Base != it.Base {
+			t.Fatalf("item change = %+v, err %v, want the created base %s", d, err, it.Base)
+		}
+	})
+}
+
+func TestAReleasedSeatBaseCarriesAJudgedBaselessItemToTerminal(t *testing.T) {
+	dir, k := coveredKernel(t)
+	it := baseless(t, k)
+	seat, err := k.Seat(it.ID, "s1", "local:"+dir, "", "ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, dir, "feat/a.go", "package feat\n")
+	res := moveTo(t, k, it.ID, "r")
+	if c := res.Gates[0].Change; c == nil || c.Base != seat.Base {
+		t.Fatalf("code-ac change = %+v, want base %s", c, seat.Base)
+	}
+	if err := k.Release(it.ID, "s1", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	js, err := k.JudgedChanges(it.ID)
+	if err != nil || len(js) != 1 {
+		t.Fatalf("judged = %+v, err %v", js, err)
+	}
+	if j := js[0]; j.Base != seat.Base || j.Now != j.Judged {
+		t.Fatalf("judged = %+v, want base %s and now == judged", j, seat.Base)
+	}
+	moveTo(t, k, it.ID, "x")
+	if fs := frozenOf(t, k, it.ID, "x"); fs == nil || fs.Base != seat.Base {
+		t.Fatalf("frozen change = %+v, want base %s", fs, seat.Base)
+	}
+	d, _, err := k.ItemChange(it.ID)
+	if err != nil || !d.Frozen || d.Base != seat.Base || !slices.Equal(d.Paths, []string{"feat/a.go"}) {
+		t.Fatalf("terminal item change = %+v, err %v, want the frozen base %s", d, err, seat.Base)
+	}
 }
