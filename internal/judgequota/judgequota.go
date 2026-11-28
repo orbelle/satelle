@@ -15,6 +15,12 @@ import (
 
 const FileName = "judge-quota.json"
 
+const DefaultCapacityCooldown = 10 * time.Minute
+
+const CauseCapacity = "capacity"
+
+var noCapacity = regexp.MustCompile(`(?i)no capacity available`)
+
 func Path(runtime string) string { return filepath.Join(runtime, FileName) }
 
 var resets = regexp.MustCompile(`(?i)resets\s+in\s+(?:(\d+)\s*d\s*)?(?:(\d+)\s*h\s*)?(?:(\d+)\s*m\s*)?(?:(\d+)\s*s)?`)
@@ -52,6 +58,7 @@ type Entry struct {
 	Until     time.Time `json:"until"`
 	RefusedAt time.Time `json:"refused_at"`
 	Reason    string    `json:"reason,omitempty"`
+	Cause     string    `json:"cause,omitempty"`
 }
 
 type file struct {
@@ -61,8 +68,16 @@ type file struct {
 var mu sync.Mutex
 
 type Book struct {
-	Path string
-	Now  func() time.Time
+	Path     string
+	Now      func() time.Time
+	Cooldown time.Duration
+}
+
+func (b Book) cooldown() time.Duration {
+	if b.Cooldown <= 0 {
+		return DefaultCapacityCooldown
+	}
+	return b.Cooldown
 }
 
 func (b Book) now() time.Time {
@@ -72,28 +87,33 @@ func (b Book) now() time.Time {
 	return b.Now()
 }
 
-func (b Book) Until(binding string) (time.Time, bool) {
+func (b Book) Until(binding string) (Entry, bool) {
 	mu.Lock()
 	defer mu.Unlock()
 	e, ok := read(b.Path).Bindings[binding]
 	if !ok || !b.now().Before(e.Until) {
-		return time.Time{}, false
+		return Entry{}, false
 	}
-	return e.Until, true
+	e.Binding = binding
+	return e, true
 }
 
-func (b Book) Refused(binding, reason string) (time.Time, bool) {
+func (b Book) Refused(binding, reason string) (Entry, bool) {
 	now := b.now()
-	until, ok := Parse(reason, now)
-	if !ok {
-		return time.Time{}, false
+	e := Entry{Binding: binding, RefusedAt: now, Reason: reason}
+	if until, ok := Parse(reason, now); ok {
+		e.Until = until
+	} else if noCapacity.MatchString(reason) {
+		e.Until, e.Cause = now.Add(b.cooldown()), CauseCapacity
+	} else {
+		return Entry{}, false
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	f := read(b.Path)
-	f.Bindings[binding] = Entry{Until: until, RefusedAt: now, Reason: reason}
+	f.Bindings[binding] = e
 	_ = write(b.Path, f)
-	return until, true
+	return e, true
 }
 
 func (b Book) Answered(binding string) {

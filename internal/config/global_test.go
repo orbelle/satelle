@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWorkspaceTableIsRefused(t *testing.T) {
@@ -226,5 +227,66 @@ func TestSaveGlobalKeepsWake(t *testing.T) {
 	}
 	if len(gc.Wake) != 1 || gc.Wake[0] != want[0] || gc.Herdr.Home != "/h" {
 		t.Fatalf("after load and save, wake %+v herdr %q", gc.Wake, gc.Herdr.Home)
+	}
+}
+
+func TestLoadGlobalJudgeCooldown(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("SATELLE_HOME", home)
+	path := filepath.Join(home, GlobalConfigName)
+
+	gc, err := LoadGlobal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := gc.Judge.Cooldown(); ok {
+		t.Fatalf("no [judge] reads as cooldown %v", d)
+	}
+
+	if err := os.WriteFile(path, []byte("[judge]\ncapacity_cooldown = \"25m\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if gc, err = LoadGlobal(); err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := gc.Judge.Cooldown(); !ok || d != 25*time.Minute {
+		t.Fatalf("cooldown %v %t, want 25m", d, ok)
+	}
+	if err := SaveGlobal(gc); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.Contains(string(b), "[judge]\ncapacity_cooldown = \"25m\"") {
+		t.Fatalf("saved config lacks the cooldown:\n%s", b)
+	}
+	if gc, err = LoadGlobal(); err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := gc.Judge.Cooldown(); !ok || d != 25*time.Minute {
+		t.Fatalf("after save, cooldown %v %t, want 25m", d, ok)
+	}
+
+	gc.Judge.CapacityCooldown = ""
+	if err := SaveGlobal(gc); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(path)
+	if !strings.Contains(string(b), "# capacity_cooldown = \"10m\"") || strings.Contains(string(b), "\ncapacity_cooldown =") {
+		t.Fatalf("an unset cooldown renders more than the commented example:\n%s", b)
+	}
+
+	for _, bad := range []string{"0s", "-1m", "soon"} {
+		if err := os.WriteFile(path, []byte("[judge]\ncapacity_cooldown = \""+bad+"\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadGlobal()
+		if err == nil {
+			t.Fatalf("capacity_cooldown = %s loaded", bad)
+		}
+		for _, want := range []string{path, "[judge] capacity_cooldown", bad} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("capacity_cooldown = %s: error %q does not name %q", bad, err, want)
+			}
+		}
 	}
 }
