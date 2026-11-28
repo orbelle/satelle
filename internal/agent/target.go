@@ -30,17 +30,19 @@ func ConfineTarget(a Adapter, req Request) (Request, error) {
 	if t.Scratch == "" || !filepath.IsAbs(t.Scratch) || filepath.Clean(t.Scratch) == filepath.Clean(t.Worktree) {
 		return req, errors.New("target dispatch has no scratch folder")
 	}
-	for _, p := range integration.ProjectFiles() {
-		path := filepath.Join(t.Worktree, filepath.FromSlash(p))
-		_, err := os.Lstat(path)
-		switch {
-		case err == nil:
-			return req, fmt.Errorf("satelle will not dispatch agent %s for target %s: its checkout %s holds %s, a harness settings, hook or MCP file that would configure the agent; remove it from the checkout or work on the item from an interactive session",
-				b.Name, reporeg.Literal(t.Repo), reporeg.PathLiteral(t.Worktree), p)
-		case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
-		default:
-			return req, fmt.Errorf("satelle will not dispatch agent %s for target %s: it cannot tell whether %s exists (%v)",
-				b.Name, reporeg.Literal(t.Repo), reporeg.PathLiteral(path), err)
+	if !common.IsReadOnly(b.Tools) {
+		for _, p := range integration.ProjectFiles() {
+			path := filepath.Join(t.Worktree, filepath.FromSlash(p))
+			_, err := os.Lstat(path)
+			switch {
+			case err == nil:
+				return req, fmt.Errorf("satelle will not dispatch agent %s with a write grant into target %s: its checkout %s holds %s, a harness settings, hook or MCP file that would configure the agent; remove it from the checkout, dispatch the item with a read-only grant, or work on the item from an interactive session",
+					b.Name, reporeg.Literal(t.Repo), reporeg.PathLiteral(t.Worktree), p)
+			case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+			default:
+				return req, fmt.Errorf("satelle will not dispatch agent %s with a write grant into target %s: it cannot tell whether %s exists (%v)",
+					b.Name, reporeg.Literal(t.Repo), reporeg.PathLiteral(path), err)
+			}
 		}
 	}
 	c := a.Confinement()
