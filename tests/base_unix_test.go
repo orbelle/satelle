@@ -73,6 +73,7 @@ func TestRebaseRefusesUntilSeatedOnTheStackedParent(t *testing.T) {
 	s.git("checkout", "-q", "main")
 	s.git("checkout", "-q", "-b", "feat/story")
 
+	fork := strings.TrimSpace(s.git("rev-parse", "main"))
 	id := s.create("story", "--title", "footer").ID
 	s.must("story", "set", id, "--status", "work")
 	s.must("story", "seat", id, "--session", "s1")
@@ -87,6 +88,19 @@ func TestRebaseRefusesUntilSeatedOnTheStackedParent(t *testing.T) {
 
 	s.must("story", "set", id, "--status", "work")
 	s.must("story", "seat", id, "--session", "s1")
+	var reseated struct {
+		Seats []struct {
+			Base string `json:"base"`
+		} `json:"seats"`
+	}
+	s.mustJSON(&reseated, "story", "get", id)
+	if len(reseated.Seats) != 1 || reseated.Seats[0].Base != fork {
+		t.Fatalf("re-seat with no --base: seats = %+v, want one on the fork %s", reseated.Seats, fork)
+	}
+	if r := s.run("story", "diff", id); r.code != 0 || strings.TrimSpace(r.out) != "web/footer.go\nweb/web_test.go" {
+		t.Fatalf("story diff after a re-seat with no --base: exit %d\n%s%s", r.code, r.out, r.err)
+	}
+	s.must("story", "seat", id, "--session", "s1", "--base", "HEAD")
 	oldBase := strings.TrimSpace(s.git("rev-parse", "HEAD"))
 	s.git("rebase", "-q", "chore/parent")
 	head := strings.TrimSpace(s.git("rev-parse", "HEAD"))
@@ -149,7 +163,7 @@ func TestASkipOnAShrunkDiffIsReported(t *testing.T) {
 	s.must("story", "set", id, "--status", "review")
 
 	s.must("story", "set", id, "--status", "work")
-	s.must("story", "seat", id, "--session", "s1")
+	s.must("story", "seat", id, "--session", "s1", "--base", "HEAD")
 	s.write("docs/b.md", "b\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "b")

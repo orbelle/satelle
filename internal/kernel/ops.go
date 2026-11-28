@@ -92,9 +92,10 @@ func (k *Kernel) WorkflowFor(it item.Item) (workflow, start string, err error) {
 	if err := k.Resolver().Refusal(it); err != nil {
 		return "", "", err
 	}
+	part := k.partName(it)
 	name := it.Workflow
 	if name == "" {
-		name = k.partName(it)
+		name = part
 	}
 	if name == "" {
 		name = k.Rules.Select(it)
@@ -105,6 +106,9 @@ func (k *Kernel) WorkflowFor(it item.Item) (workflow, start string, err error) {
 	}
 	if err := k.Resolver().Serves(w, it); err != nil {
 		return "", "", err
+	}
+	if it.Workflow != "" && part != "" && name != part {
+		return "", "", &PartPlacementOverride{Repo: it.Target(), Workflow: name, PartWorkflow: part}
 	}
 	return name, w.StartState(), nil
 }
@@ -451,7 +455,7 @@ func (k *Kernel) attach(id string, a item.Attachment, data []byte, actor string)
 
 func (k *Kernel) Seat(id, session, location, baseRef, actor string) (item.Seat, error) {
 	s := item.Seat{Session: session, Location: location}
-	it, err := k.Get(id)
+	it, events, err := k.load(id)
 	if err != nil {
 		return item.Seat{}, err
 	}
@@ -477,6 +481,8 @@ func (k *Kernel) Seat(id, session, location, baseRef, actor string) (item.Seat, 
 			return item.Seat{}, err
 		}
 		s.Base, s.BaseRef = base, baseRef
+	} else if prior, priorRef := releasedSeatBase(events); prior != "" {
+		s.Base, s.BaseRef = prior, priorRef
 	} else if wt.git != nil {
 		s.Base, _ = wt.git.Head()
 	}
@@ -798,8 +804,17 @@ func (k *Kernel) TaskRun(taskID, baseRef, actor string) (item.Item, TaskRunRecor
 		return item.Item{}, rec, err
 	}
 	rec.Inputs = inputs
-	kind, title := ExecutionKind, task.Title
-	return k.startRun("", item.Fields{Kind: &kind, Title: &title, Parent: &taskID}, baseRef, rec, actor)
+	return k.startRun("", taskRunFields(task), baseRef, rec, actor)
+}
+
+func taskRunFields(task item.Item) item.Fields {
+	kind, title, parent := ExecutionKind, task.Title, task.ID
+	f := item.Fields{Kind: &kind, Title: &title, Parent: &parent}
+	if task.Repo != "" {
+		repo := task.Repo
+		f.Repo = &repo
+	}
+	return f
 }
 
 func (k *Kernel) selectInputs(sel item.Selection) ([]item.Item, error) {

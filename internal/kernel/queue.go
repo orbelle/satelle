@@ -583,21 +583,20 @@ func (k *Kernel) checkFireTargets(t item.Trigger, members []string) error {
 }
 
 func (k *Kernel) startFireRun(q item.Item, t item.Trigger, runID string, members []string, baseRef, actor string) (item.Item, TaskRunRecord, error) {
-	kind := ExecutionKind
-	f := item.Fields{Kind: &kind}
 	rec := TaskRunRecord{Task: t.Task, Inputs: members, Queue: q.ID}
 	if err := k.checkFireTargets(t, members); err != nil {
 		return item.Item{}, rec, err
 	}
+	var f item.Fields
 	if t.Task != "" {
 		task, err := k.Get(t.Task)
 		if err != nil {
 			return item.Item{}, rec, err
 		}
-		f.Title, f.Parent = &task.Title, &t.Task
+		f = taskRunFields(task)
 	} else {
-		wf := t.Workflow
-		f.Title, f.Parent, f.Workflow = &q.Title, &q.ID, &wf
+		kind, wf := ExecutionKind, t.Workflow
+		f = item.Fields{Kind: &kind, Title: &q.Title, Parent: &q.ID, Workflow: &wf}
 	}
 	return k.startRun(runID, f, baseRef, rec, actor)
 }

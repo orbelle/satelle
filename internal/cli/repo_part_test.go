@@ -188,6 +188,42 @@ func TestRoutePrintsThePartWorkflow(t *testing.T) {
 	}
 }
 
+func TestExplicitWorkflowOverPartPlacementIsRefused(t *testing.T) {
+	dir := partFixture(t)
+	writeFile(t, filepath.Join(dir, ".satelle", "repos", "x", "workflows", "alt.toml"), partInfraWorkflow)
+	count := func() int {
+		var rows []struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(must(t, "story", "list", "--json")), &rows); err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+	for _, wf := range []string{"gated", "x/alt"} {
+		before := count()
+		if out, err := run(t, "", "story", "create", "--title", "b", "--repo", "x", "--category", "c", "--workflow", wf); err == nil || !strings.Contains(out+err.Error(), "x/infra") {
+			t.Errorf("--workflow %s over x's placement: %v\n%s", wf, err, out)
+		}
+		if n := count(); n != before {
+			t.Errorf("a refused create on %s wrote an item: %d items, want %d", wf, n, before)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--repo", "x", "--category", "c", "--workflow", "x/infra"}, "x/infra"},
+		{[]string{"--repo", "x", "--category", "d", "--workflow", "gated"}, "gated"},
+		{[]string{"--category", "c", "--workflow", "gated"}, "gated"},
+	} {
+		id := createID(t, append([]string{"story", "create", "--title", "b"}, c.args...)...)
+		if w := workflowOfItem(t, id); w != c.want {
+			t.Errorf("%v: workflow %q, want %q", c.args, w, c.want)
+		}
+	}
+}
+
 func TestPartWorkflowRepoChangeIsRefused(t *testing.T) {
 	partFixture(t)
 	id := createID(t, "story", "create", "--title", "a", "--repo", "x", "--category", "c")

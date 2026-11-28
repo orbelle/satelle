@@ -33,7 +33,9 @@ placed first by the `[[workflows.rule]]` and `[workflows] default` of
 `.satelle/repos/X/workflows/`; it falls to the shared rules when none of them
 applies. Such a workflow is recorded and shown as `X/<name>` and serves only
 `X`'s items: an item on it that targets another repository gets no gate, edit,
-push or terminal release, and its repo cannot change. A `.satelle/repos/<name>/`
+push or terminal release, and its repo cannot change. When `X`'s part places a
+story, `story create` refuses an explicit `--workflow` other than that one, and
+the refusal names the part's workflow. A `.satelle/repos/<name>/`
 that repos.toml does not register is not loaded, and
 `satelle validate --session <session>` and `satelle doctor --session <session>`
 list it. A registered part whose rules or workflows cannot be
@@ -411,7 +413,8 @@ was held from), which starts the count again.
 ## The base
 
 `SATELLE_BASE` is the item's diff base: the commit its gates judge the change
-from. A seat records it: HEAD when the seat is taken, or the commit
+from. A seat records it: HEAD when the item's first seat is taken (a later
+seat keeps the base an earlier one recorded), or the commit
 `satelle story seat <id> --base <ref> --session <session>` names (a stacked branch is seated on the
 branch it is stacked on). When HEAD's history no longer contains the base (the
 branch was rebased or reset), every transition with gates refuses before any
