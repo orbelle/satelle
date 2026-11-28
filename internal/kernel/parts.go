@@ -89,6 +89,15 @@ func (e *TargetMismatch) Error() string {
 		e.Item, reporeg.Literal(e.Workflow), reporeg.Literal(e.Part), reporeg.Literal(e.Target))
 }
 
+type PartPlacementOverride struct {
+	Repo, Workflow, PartWorkflow string
+}
+
+func (e *PartPlacementOverride) Error() string {
+	return fmt.Sprintf("repository %s places this item on workflow %s; workflow %s overrides that placement, and a repository's story runs on its repository's workflow: omit the workflow or name %s",
+		reporeg.Literal(e.Repo), reporeg.Literal(e.PartWorkflow), reporeg.Literal(e.Workflow), reporeg.Literal(e.PartWorkflow))
+}
+
 func Refused(err error) bool {
 	var u *PartUnresolved
 	var m *TargetMismatch
