@@ -92,15 +92,19 @@ func TestPartInjectEntries(t *testing.T) {
 	for _, c := range []struct {
 		name, settings string
 		constitution   bool
-		want           string
+		want           []string
+		absent         string
 	}{
-		{"parent", `inject = ["../satelle.toml"]`, true, "inject entry '../satelle.toml' is not this part's constitution.md"},
-		{"dot", `inject = ["./constitution.md"]`, true, "inject entry './constitution.md' is not this part's"},
-		{"missing principle", `inject = ["principles/missing.md"]`, true, "inject entry 'principles/missing.md' is not this part's"},
-		{"skill", `inject = ["skills/s.md"]`, true, "inject entry 'skills/s.md' is not this part's"},
-		{"no constitution", `inject = ["constitution.md"]`, false, "inject entry constitution.md is not this part's"},
-		{"repeat", `inject = ["principles/p.md", "principles/p.md"]`, true, "inject entry 'principles/p.md' is listed twice"},
-		{"unknown key", "refresh = true", true, "unknown key hook.refresh"},
+		{"parent", `inject = ["../satelle.toml"]`, true, []string{"inject entry '../satelle.toml' is not this part's constitution.md"}, ""},
+		{"dot", `inject = ["./constitution.md"]`, true, []string{"inject entry './constitution.md' is not this part's", "write it relative to the part, as constitution.md"}, ""},
+		{"missing principle", `inject = ["principles/missing.md"]`, true, []string{"inject entry 'principles/missing.md' is not this part's"}, ""},
+		{"skill", `inject = ["skills/s.md"]`, true, []string{"inject entry 'skills/s.md' is not this part's", "entries are relative to the part, as constitution.md or principles/<name>.md"}, ""},
+		{"no constitution", `inject = ["constitution.md"]`, false, []string{"inject entry constitution.md is not this part's"}, ""},
+		{"satelle prefix", `inject = [".satelle/constitution.md"]`, true, []string{"inject entry '.satelle/constitution.md' is not this part's", "write it relative to the part, as constitution.md"}, ""},
+		{"satelle part prefix", `inject = [".satelle/repos/x/principles/p.md"]`, true, []string{"write it relative to the part, as principles/p.md"}, ""},
+		{"satelle prefix no constitution", `inject = [".satelle/constitution.md"]`, false, []string{"entries are relative to the part, as constitution.md or principles/<name>.md"}, "write it relative to the part"},
+		{"repeat", `inject = ["principles/p.md", "principles/p.md"]`, true, []string{"inject entry 'principles/p.md' is listed twice"}, ""},
+		{"unknown key", "refresh = true", true, []string{"unknown key hook.refresh"}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := injectPart(t, c.constitution, "[hook]\n"+c.settings+"\n")
@@ -113,8 +117,16 @@ func TestPartInjectEntries(t *testing.T) {
 				t.Fatalf("problems %v, want one", probs)
 			}
 			msg := probs[0].Error()
-			if !strings.HasPrefix(msg, PartsDir+"/x/"+SettingsFile+": ") || !strings.Contains(msg, c.want) || reporeg.HasUnsafe(msg) {
-				t.Errorf("problem %q, want %q under %s/x/%s", msg, c.want, PartsDir, SettingsFile)
+			if !strings.HasPrefix(msg, PartsDir+"/x/"+SettingsFile+": ") || reporeg.HasUnsafe(msg) {
+				t.Errorf("problem %q, want it under %s/x/%s", msg, PartsDir, SettingsFile)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(msg, w) {
+					t.Errorf("problem %q, want %q", msg, w)
+				}
+			}
+			if c.absent != "" && strings.Contains(msg, c.absent) {
+				t.Errorf("problem %q, want no %q", msg, c.absent)
 			}
 			if cfg.PartInject()["x"] != nil {
 				t.Errorf("a broken part is in PartInject")

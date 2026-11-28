@@ -25,6 +25,24 @@ func (r RuleFiles) injectable(entry string) (string, bool) {
 	return f.Path, ok
 }
 
+const substratePrefix = ".satelle/"
+
+func partRelative(p *Part, e string) (string, bool) {
+	rest, stripped := e, false
+	for _, pre := range []string{"./", substratePrefix, PartsDir + "/" + p.Name + "/"} {
+		if r, ok := strings.CutPrefix(rest, pre); ok {
+			rest, stripped = r, true
+		}
+	}
+	if !stripped {
+		return "", false
+	}
+	if _, ok := p.RuleFiles.injectable(rest); !ok {
+		return "", false
+	}
+	return rest, true
+}
+
 func (c *Config) checkPartInject(p *Part, raw []string) {
 	file := PartsDir + "/" + p.Name + "/" + SettingsFile
 	seen := map[string]bool{}
@@ -36,7 +54,11 @@ func (c *Config) checkPartInject(p *Part, raw []string) {
 		seen[e] = true
 		rel, ok := p.RuleFiles.injectable(e)
 		if !ok {
-			p.Problems = append(p.Problems, partErr("%s: hook: inject entry %s is not this part's %s or one of its %s/<name>.md", file, reporeg.Literal(e), ConstitutionFile, PrinciplesDir))
+			hint := fmt.Sprintf("entries are relative to the part, as %s or %s/<name>.md", ConstitutionFile, PrinciplesDir)
+			if fix, ok := partRelative(p, e); ok {
+				hint = "write it relative to the part, as " + reporeg.PathLiteral(fix)
+			}
+			p.Problems = append(p.Problems, partErr("%s: hook: inject entry %s is not this part's %s or one of its %s/<name>.md; %s", file, reporeg.Literal(e), ConstitutionFile, PrinciplesDir, hint))
 			continue
 		}
 		p.Inject = append(p.Inject, rel)

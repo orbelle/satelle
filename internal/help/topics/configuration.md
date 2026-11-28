@@ -215,7 +215,9 @@ its `commands` key.
   line.
 - A registered repository's part may set its own `[hook] inject` in
   `.satelle/repos/<repo>/satelle.toml`, naming only its own `constitution.md`
-  and `principles/<name>.md`, relative to the part; any other entry, a
+  and `principles/<name>.md`, relative to the part (a refused entry's
+  message names the part-relative form to write, so a copied `.satelle/`
+  path is fixed from the message); any other entry, a
   repeated entry or another key under `[hook]` is a problem that refuses the
   repository's stories. A session whose seats all target that repository is
   given those files, at session start, in place of the whole shared
