@@ -377,18 +377,34 @@ func checkBindings(ctx context.Context, in *doctorInput) ([]doctorIssue, []strin
 		return out, notes
 	}
 	errs := make([]error, len(resolved))
+	shellOK := make([]bool, len(resolved))
 	took := make([]time.Duration, len(resolved))
 	var wg sync.WaitGroup
 	for i, r := range resolved {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res, err := agent.Probe(ctx, r.b, agentProbeTimeout)
+			res, err := agent.Probe(ctx, r.b, agentProbeTimeout, in.cfg.Settings.Dispatch.TargetEnv)
 			errs[i], took[i] = err, res.Duration
+			if err != nil {
+				_, serr := agent.ProbeShell(ctx, r.b, agentProbeTimeout)
+				shellOK[i] = serr == nil
+			}
 		}()
 	}
 	wg.Wait()
 	for i, r := range resolved {
+		if errs[i] != nil && shellOK[i] {
+			via := ""
+			if a, err := agent.AdapterFor(r.b); err == nil && len(a.Confinement().AuthEnv) > 0 {
+				via = " (" + strings.Join(a.Confinement().AuthEnv, ", ") + ")"
+			}
+			out = append(out, doctorIssue{Check: "agents",
+				Problem: fmt.Sprintf("binding %s (command %q) answers in this shell but cannot sign in when dispatched: with a dispatch's allowlisted environment it fails: %v; used by %s", r.name, r.b.Command, errs[i], r.uses),
+				Fix:     fmt.Sprintf("sign %s in through its harness's own sign-in variable%s, which a dispatch passes, or add a non-credential variable it needs to [dispatch] target_env in satelle.toml; then satelle doctor", r.bin, via),
+				Resolve: resolveAgentSetup})
+			continue
+		}
 		if errs[i] != nil {
 			out = append(out, doctorIssue{Check: "agents",
 				Problem: fmt.Sprintf("binding %s (command %q) does not answer a probe: %v; used by %s", r.name, r.b.Command, errs[i], r.uses),
