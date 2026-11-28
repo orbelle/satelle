@@ -455,7 +455,7 @@ func (k *Kernel) attach(id string, a item.Attachment, data []byte, actor string)
 
 func (k *Kernel) Seat(id, session, location, baseRef, actor string) (item.Seat, error) {
 	s := item.Seat{Session: session, Location: location}
-	it, err := k.Get(id)
+	it, events, err := k.load(id)
 	if err != nil {
 		return item.Seat{}, err
 	}
@@ -472,6 +472,8 @@ func (k *Kernel) Seat(id, session, location, baseRef, actor string) (item.Seat, 
 			return item.Seat{}, err
 		}
 		s.Base, s.BaseRef = base, baseRef
+	} else if prior, priorRef := releasedSeatBase(events); prior != "" {
+		s.Base, s.BaseRef = prior, priorRef
 	} else if wt.git != nil {
 		s.Base, _ = wt.git.Head()
 	}
