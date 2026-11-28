@@ -10,7 +10,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/gitfacts"
+	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 )
@@ -20,8 +22,163 @@ func reposCmd() *cobra.Command {
 		Use:   "repo",
 		Short: "Register onboarded target repositories (.satelle/repos.toml) and map their checkouts on this machine (.satelle/repos.local.toml)",
 	}
-	cmd.AddCommand(repoAddCmd(), repoListCmd())
+	cmd.AddCommand(repoAddCmd(), repoListCmd(), repoProvisionCmd())
 	return cmd
+}
+
+var provisionJudgeHook func(path string)
+
+func repoProvisionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "provision <name>",
+		Short: "Clone a registered repository to its mapped checkout with the [repo] provision_exclude sparse pattern, or fetch and reset an idle checkout to its base",
+		Long: "Provision is satelle's one sanctioned write in a registered target checkout. When the checkout mapped in " +
+			".satelle/repos.local.toml is missing or an empty directory, it clones the registered origin there at the " +
+			"registry's base (main when none), applying a non-cone sparse pattern that excludes each path listed in " +
+			"satelle.toml [repo] provision_exclude (none listed: a full checkout). When the checkout exists and is idle, it " +
+			"fetches the base from the registered origin, checks the base out at the fetched head, resets to it and re-applies " +
+			"the sparse pattern.\n\n" +
+			"It needs a seat at this worktree on an item that targets the repository, in a state whose performer may change " +
+			"the tree, and it is refused while any of the session's seats has a registry problem, as every edit is. The checkout " +
+			"must belong to one registered name and lie outside the control repository and every other work tree. It honours " +
+			"[gate] locked_paths for every file it would write and every file it would remove, before git touches the working " +
+			"tree. It never touches a checkout with uncommitted or unpushed work, and refuses a checkout whose origin remote is " +
+			"not a plain repository URL. It fetches only the registered origin, never the checkout's stored remote. It passes " +
+			"no parent GIT_* variable to git, overrides checkout-local hooks, fsmonitor, ssh command, credential helper and " +
+			"submodule recursion, and authenticates only through the ssh agent. It never runs the registry's fetch command.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return repoProvision(cmd, args[0])
+		},
+	}
+}
+
+func repoProvision(cmd *cobra.Command, name string) error {
+	if name == reporeg.Self {
+		return errors.New("repo provision: self is the control repository; it is never provisioned")
+	}
+	r, k, g, session, closeFn, err := editGate(false)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	if !k.Repos.EntryOK(name) {
+		return errors.New("repo provision: " + reporeg.Literal(name) + " is not a valid entry of .satelle/" + kernel.ReposFile + "; satelle validate lists its problems")
+	}
+	p, err := provisionPlacement(r, k, name)
+	if err != nil {
+		return err
+	}
+	co := k.Repos.CheckoutOf(name, config.TargetGitEnv(os.Environ()))
+	judge, err := targetEditCheck(r, k, g, session, name, p, co)
+	if err != nil {
+		return err
+	}
+	res, err := reporeg.Provision(k.Repos, reporeg.ProvisionRequest{
+		Name: name, Path: p, Remote: "origin", Checkout: co, Exclude: k.Settings.Repo.ProvisionExclude,
+		Env:   config.ProvisionGitEnv(os.Environ()),
+		Open:  func() (gitfacts.Repo, error) { return k.TargetRepo(name) },
+		Judge: judge,
+	})
+	if err != nil {
+		return err
+	}
+	head := res.Head
+	if len(head) > 12 {
+		head = head[:12]
+	}
+	out := cmd.OutOrStdout()
+	if res.Action == reporeg.ActionCloned {
+		fmt.Fprintf(out, "cloned %s to %s at %s (%s)\n", name, show(res.Path), res.Base, head)
+	} else {
+		fmt.Fprintf(out, "refreshed %s at %s to %s (%s)\n", name, show(res.Path), res.Base, head)
+	}
+	fmt.Fprintf(out, "sparse pattern: %s\n", strings.Join(res.Patterns, " "))
+	return nil
+}
+
+func provisionCanonical(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	return hook.CanonicalPath(p)
+}
+
+func provisionPlacement(r repo, k *kernel.Kernel, name string) (string, error) {
+	raw, mapped, ok := k.Repos.LocalPath(name)
+	switch {
+	case !mapped:
+		return "", fmt.Errorf("repo provision: %s has no checkout mapped in .satelle/%s; satelle repo add %s --path <dir>", name, kernel.ReposLocalFile, name)
+	case !ok:
+		return "", fmt.Errorf("repo provision: fix .satelle/%s first; satelle validate lists its problems", kernel.ReposLocalFile)
+	}
+	p := provisionCanonical(raw)
+	if !reporeg.ShellSafePath(p) {
+		return "", fmt.Errorf("repo provision: %s is mapped to %s, which is not a valid checkout path: it may hold only the characters A-Z a-z 0-9 . _ / + @ -", name, reporeg.PathLiteral(p))
+	}
+	if names := k.Repos.NamesAt(p, provisionCanonical); len(names) != 1 || names[0] != name {
+		var others []string
+		for _, n := range names {
+			if n != name {
+				others = append(others, n)
+			}
+		}
+		return "", fmt.Errorf("repo provision: %s and %s are both mapped to %s in .satelle/%s; one checkout belongs to one registered repository, so fix the mapping (satelle repo add %s --path <dir>) and re-run",
+			name, strings.Join(others, ", "), p, kernel.ReposLocalFile, name)
+	}
+	c := hook.CanonicalPath(r.Tree)
+	if hook.Within(c, p) {
+		return "", fmt.Errorf("repo provision: %s is mapped to %s, inside the control repository %s; map it outside every repository", name, p, c)
+	}
+	inside := func(tree string) error {
+		return fmt.Errorf("repo provision: %s is mapped to %s, inside the work tree %s; map it outside every repository", name, p, tree)
+	}
+	if _, err := os.Lstat(p); err != nil {
+		if tree := hook.TreeOf(p); tree != "" {
+			return "", inside(tree)
+		}
+		return p, nil
+	}
+	if tree := hook.TreeOf(filepath.Dir(p)); tree != "" {
+		return "", inside(tree)
+	}
+	if _, err := os.Lstat(filepath.Join(p, ".git")); err != nil {
+		return p, nil
+	}
+	top, err := provisionReader(p).TopLevel()
+	if err != nil || top == "" {
+		return "", fmt.Errorf("repo provision: %s is mapped to %s, whose git work tree satelle cannot read", name, p)
+	}
+	if t := hook.CanonicalPath(top); t != p {
+		return "", inside(t)
+	}
+	same, err := provisionSameRepo(c, p)
+	if err != nil {
+		return "", fmt.Errorf("repo provision: %s is mapped to %s, whose git directory satelle cannot read: %w", name, p, err)
+	}
+	if same {
+		return "", fmt.Errorf("repo provision: %s is mapped to %s, a worktree of the control repository %s; map it outside every repository", name, p, c)
+	}
+	return p, nil
+}
+
+func provisionReader(dir string) gitfacts.Repo {
+	return gitfacts.Repo{Dir: dir, Env: config.TargetGitEnv(os.Environ()), Untrusted: true}
+}
+
+func provisionSameRepo(a, b string) (bool, error) {
+	ca, err := provisionReader(a).CommonDir()
+	if err != nil {
+		return false, err
+	}
+	cb, err := provisionReader(b).CommonDir()
+	if err != nil {
+		return false, err
+	}
+	if ca == "" || cb == "" {
+		return false, errors.New("git rev-parse --git-common-dir: empty output")
+	}
+	return filepath.Clean(ca) == filepath.Clean(cb), nil
 }
 
 const ignoreFile = ".gitignore"

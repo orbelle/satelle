@@ -78,3 +78,18 @@ func TestTargetGitEnv(t *testing.T) {
 		t.Errorf("TargetGitEnv(nil) = %#v", got)
 	}
 }
+
+func TestProvisionGitEnv(t *testing.T) {
+	in := []string{
+		"PATH=/bin", "HOME=/h", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url.x.insteadOf", "GIT_CONFIG_VALUE_0=y",
+		"GIT_SSH_COMMAND=evil", "GIT_DIR=/c/.git", "GH_PASSWORD=p", "SATELLE_TEST_TOKEN=t", "SSH_AUTH_SOCK=/run/agent",
+	}
+	want := []string{"PATH=/bin", "HOME=/h", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "SSH_AUTH_SOCK=/run/agent"}
+	if got := ProvisionGitEnv(in); !slices.Equal(got, want) {
+		t.Errorf("ProvisionGitEnv = %q, want %q", got, want)
+	}
+	withheld := append(slices.Clone(in), NodeWithholdEnv+"=SSH_AUTH_SOCK")
+	if got := ProvisionGitEnv(withheld); slices.Contains(got, "SSH_AUTH_SOCK=/run/agent") {
+		t.Errorf("ProvisionGitEnv kept a withheld SSH_AUTH_SOCK: %q", got)
+	}
+}

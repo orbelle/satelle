@@ -627,3 +627,79 @@ func TestHeadTreeBlob(t *testing.T) {
 		t.Errorf("symbolic-ref to a missing branch: %v %v, want an error", born, err)
 	}
 }
+
+func commitAll(t *testing.T, dir, msg string, files map[string]string) string {
+	t.Helper()
+	for rel, body := range files {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gittest.Git(t, dir, "add", "-A")
+	gittest.Git(t, dir, "commit", "-qm", msg)
+	return strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD"))
+}
+
+func TestTreePathsAndDiffPaths(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	one := commitAll(t, dir, "one", map[string]string{"a.txt": "1\n", "d/b.txt": "b\n", "d/c.txt": "c\n"})
+	two := commitAll(t, dir, "two", map[string]string{"a.txt": "2\n", "e/f.txt": "f\n"})
+	if err := os.Remove(filepath.Join(dir, "d", "c.txt")); err != nil {
+		t.Fatal(err)
+	}
+	three := commitAll(t, dir, "three", nil)
+	r := Repo{Dir: filepath.Join(dir, "d")}
+	got, err := r.TreePaths(three)
+	if err != nil || strings.Join(got, ",") != "a.txt,d/b.txt,e/f.txt" {
+		t.Errorf("TreePaths from a subdirectory = %v, %v; want every root-relative path", got, err)
+	}
+	got, err = r.DiffPaths(one, three)
+	if err != nil || strings.Join(got, ",") != "a.txt,d/c.txt,e/f.txt" {
+		t.Errorf("DiffPaths = %v, %v; want the changed, removed and added paths", got, err)
+	}
+	if got, err := r.DiffPaths(two, two); err != nil || len(got) != 0 {
+		t.Errorf("DiffPaths of one commit = %v, %v", got, err)
+	}
+	if _, err := (Repo{Dir: dir, Untrusted: true}).TreePaths(three); err != ErrNoAttrSource {
+		t.Errorf("untrusted TreePaths without an attribute source: %v, want ErrNoAttrSource", err)
+	}
+	tree, _ := EmptyTree("sha1")
+	if got, err := (Repo{Dir: dir, Untrusted: true, AttrSource: tree}).TreePaths(three); err != nil || len(got) != 3 {
+		t.Errorf("untrusted TreePaths = %v, %v", got, err)
+	}
+}
+
+func TestUnpushed(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	bare := t.TempDir()
+	gittest.Git(t, bare, "init", "-q", "--bare", "-b", "main")
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	gittest.Git(t, dir, "remote", "add", "origin", bare)
+	commitAll(t, dir, "one", map[string]string{"a.txt": "1\n"})
+	gittest.Git(t, dir, "push", "-q", "origin", "main")
+	r := Repo{Dir: dir}
+	if got, err := r.Unpushed(); err != nil || got {
+		t.Errorf("at the origin: Unpushed = %v, %v; want false", got, err)
+	}
+	commitAll(t, dir, "two", map[string]string{"a.txt": "2\n"})
+	if got, err := r.Unpushed(); err != nil || !got {
+		t.Errorf("after a local commit: Unpushed = %v, %v; want true", got, err)
+	}
+	gittest.Git(t, dir, "reset", "-q", "--hard", "origin/main")
+	gittest.Git(t, dir, "checkout", "-q", "--detach")
+	commitAll(t, dir, "detached", map[string]string{"a.txt": "3\n"})
+	if got, err := r.Unpushed(); err != nil || !got {
+		t.Errorf("an unpushed commit on a detached HEAD: Unpushed = %v, %v; want true", got, err)
+	}
+}
