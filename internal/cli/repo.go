@@ -166,6 +166,9 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 	home := config.GlobalDir()
 	k.Machine, _ = config.MachineID(home)
 	k.Host, _ = os.Hostname()
+	if gc, err := config.LoadGlobal(); err == nil {
+		k.CapacityCooldown, _ = gc.Judge.Cooldown()
+	}
 	harness, _ := sessionMeta(home, sessionFromEnv())
 	if err := k.SetOrigin(k.Machine, ledger.EnvRole(config.WorkerFromEnv()), harness); err != nil {
 		k.Close()

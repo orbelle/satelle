@@ -81,12 +81,21 @@ type Result struct {
 }
 
 type FallbackFrom struct {
-	Binding    string    `json:"binding"`
-	Command    string    `json:"command,omitempty"`
-	Model      string    `json:"model,omitempty"`
-	Error      string    `json:"error"`
-	Skipped    bool      `json:"skipped,omitempty"`
-	QuotaUntil time.Time `json:"quota_until,omitzero"`
+	Binding       string    `json:"binding"`
+	Command       string    `json:"command,omitempty"`
+	Model         string    `json:"model,omitempty"`
+	Error         string    `json:"error"`
+	Skipped       bool      `json:"skipped,omitempty"`
+	QuotaUntil    time.Time `json:"quota_until,omitzero"`
+	CapacityUntil time.Time `json:"capacity_until,omitzero"`
+}
+
+func (f *FallbackFrom) remember(e judgequota.Entry) {
+	if e.Cause == judgequota.CauseCapacity {
+		f.CapacityUntil = e.Until
+	} else {
+		f.QuotaUntil = e.Until
+	}
 }
 
 type Change struct {
@@ -708,10 +717,15 @@ func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, re
 		quota = nil
 	}
 	if quota != nil && hasFallback {
-		if until, skip := quota.Until(name); skip {
-			at := until.UTC().Format(time.RFC3339)
-			from := &FallbackFrom{Binding: name, Command: b.Command, Model: b.Model, Error: "skipped: out of quota until " + at, Skipped: true, QuotaUntil: until}
-			return r.askFallback(ctx, fb, skill, prompt, Result{}, from, fmt.Sprintf("%s skipped (out of quota until %s)", name, at))
+		if e, skip := quota.Until(name); skip {
+			why := "out of quota"
+			if e.Cause == judgequota.CauseCapacity {
+				why = "no capacity"
+			}
+			at := e.Until.UTC().Format(time.RFC3339)
+			from := &FallbackFrom{Binding: name, Command: b.Command, Model: b.Model, Error: fmt.Sprintf("skipped: %s until %s", why, at), Skipped: true}
+			from.remember(e)
+			return r.askFallback(ctx, fb, skill, prompt, Result{}, from, fmt.Sprintf("%s skipped (%s until %s)", name, why, at))
 		}
 	}
 	res := r.ask(ctx, b, skill, prompt)
@@ -730,8 +744,8 @@ func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, re
 	}
 	from := &FallbackFrom{Binding: res.Binding, Command: res.Command, Model: res.Model, Error: res.Notes}
 	if quota != nil {
-		if until, ok := quota.Refused(name, res.Notes); ok {
-			from.QuotaUntil = until
+		if e, ok := quota.Refused(name, res.Notes); ok {
+			from.remember(e)
 		}
 	}
 	return r.askFallback(ctx, fb, skill, prompt, res, from, fmt.Sprintf("%s could not be asked (%s)", res.Binding, res.Notes))

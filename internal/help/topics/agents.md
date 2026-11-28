@@ -54,9 +54,22 @@ remembers the refusal in the runtime dir's `judge-quota.json` (one per repo on
 this machine, shared by its worktrees) and sends that judge's gates straight to
 its fallback until the reset time, without asking the judge. After the reset
 time satelle tries the judge again; an answer clears the memory, and another
-quota refusal sets a new reset time. A quota refusal with no reset time, and a
-judge with no fallback, are not remembered. `satelle doctor --session
-<session>` names each judge skipped for quota, its fallback and the reset time.
+quota refusal sets a new reset time. A judge with no fallback is not
+remembered, nor is a refusal that is neither a quota refusal with a reset time
+nor a capacity refusal (below). `satelle doctor --session <session>` names each
+judge skipped for quota, its fallback and the reset time.
+
+When a judge with a fallback is refused for capacity (`No capacity available`,
+as agy reports a 503) and the refusal states no reset time, satelle records it
+in the same `judge-quota.json` and sends that judge's gates to its fallback for
+a cooldown: `[judge] capacity_cooldown` in `~/.satelle/config.toml` (`satelle
+settings set judge.capacity_cooldown 10m --session <session>`), 10 minutes when
+unset. The gate run
+records the skip as `capacity_until` on its `fallback_from`. After the cooldown
+satelle tries the judge again; an answer clears the entry, and another capacity
+refusal starts a new cooldown. A refusal that states a quota reset time follows
+the quota rule instead. `satelle doctor --session <session>` names each judge
+skipped for capacity, its fallback and the time the cooldown ends.
 
 A registered part X may bind its own agents in `.satelle/repos/X/agents.toml`,
 in the same form. X's workflows (those loaded from `repos/X/workflows/`)
