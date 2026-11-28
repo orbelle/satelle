@@ -19,7 +19,9 @@ It refuses when:
   substrate: an edit to `volatile.toml` itself can surface lines in files the
   change did not touch, and this repo keeps that list empty;
 - a line the item adds (in a changed file under `.satelle/` other than
-  `volatile.toml`) carries the `exempt` marker `volatile.toml` names. The
+  `volatile.toml` and a repository part's own
+  `.satelle/repos/<name>/volatile.toml`, each of which defines the marker)
+  carries the `exempt` marker `volatile.toml` names. The
   principle grants no marker exemption, so a new line is never silenced that
   way.
 
@@ -62,6 +64,7 @@ if [ -n "$marker" ]; then
     [ -n "$p" ] || continue
     case "$root/$p" in
       "$root"/.satelle/volatile.toml) continue ;;
+      "$root"/.satelle/repos/*/volatile.toml) continue ;;
       "$root"/.satelle/*) ;;
       *) continue ;;
     esac
