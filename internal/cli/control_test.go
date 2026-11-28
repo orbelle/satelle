@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -181,6 +182,7 @@ func deniedCommands(id string) [][]string {
 		{"story", "create", "--title", "from a target"},
 		{"story", "seat", id, "--session", "s-1"},
 		{"story", "set", id, "--status", "st-plan"},
+		{"story", "attach", id, "--name", "n", "--file", "n.md"},
 		{"task", "run", "tsk_x"},
 		{"queue", "add", "que_release", id},
 		{"queue", "fire", "que_release"},
@@ -207,8 +209,8 @@ func TestMappedTargetDeniedByDefault(t *testing.T) {
 	for _, dir := range []string{f.target, f.wt} {
 		for _, args := range deniedCommands(id) {
 			out, err := run(t, "", append([]string{"-C", dir}, args...)...)
-			if err == nil || !strings.Contains(err.Error(), errNotInitialised.Error()) {
-				t.Errorf("satelle %s at %s: %v, want the not-initialised error\n%s", strings.Join(args, " "), dir, err, out)
+			if err == nil || !strings.Contains(err.Error(), errNotInitialised.Error()) && !strings.Contains(err.Error(), "satelle -C "+show(f.ctl)) {
+				t.Errorf("satelle %s at %s: %v, want the not-initialised error or the refusal naming satelle -C %s\n%s", strings.Join(args, " "), dir, err, f.ctl, out)
 			}
 		}
 		edit := `{"session_id":"s-1","cwd":"` + dir + `","hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"` + filepath.Join(dir, "x.go") + `","content":"x"}}`
@@ -239,6 +241,91 @@ func TestMappedTargetDeniedByDefault(t *testing.T) {
 	}
 }
 
+func TestMappedTargetReadsControlLedger(t *testing.T) {
+	f := mappedTarget(t)
+	id := createID(t, "story", "create", "--title", "from the control", "--workflow", "planned")
+	note := filepath.Join(canonical(t.TempDir()), "note.md")
+	writeFile(t, note, "CONTROL-NOTE\n")
+	must(t, "story", "attach", id, "--name", "note.md", "--file", note)
+	runtime := statusAt(t, f.ctl).Runtime
+	before := map[string]string{f.target: cleanTree(t, f.target), f.wt: cleanTree(t, f.wt)}
+	events := ledgerEvents(t, f.ctl, runtime)
+
+	for _, dir := range []string{f.target, f.wt} {
+		if out := must(t, "-C", dir, "story", "list"); !strings.Contains(out, id) || !strings.Contains(out, "from the control") {
+			t.Errorf("story list at %s does not list the control's story:\n%s", dir, out)
+		}
+		type row struct {
+			ID string `json:"id"`
+		}
+		var rows []row
+		if err := json.Unmarshal([]byte(must(t, "-C", dir, "story", "list", "--json")), &rows); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(rows, row{ID: id}) {
+			t.Errorf("story list --json at %s: %+v, want %s", dir, rows, id)
+		}
+		if out := must(t, "-C", dir, "story", "get", id); !strings.Contains(out, "from the control") || !strings.Contains(out, "attachment note.md") {
+			t.Errorf("story get at %s:\n%s", dir, out)
+		}
+		if out := must(t, "-C", dir, "story", "attachment", id, "note.md"); out != "CONTROL-NOTE\n" {
+			t.Errorf("story attachment at %s: %q", dir, out)
+		}
+		if out := must(t, "-C", dir, "story", "attachments", id); !strings.Contains(out, "note.md") {
+			t.Errorf("story attachments at %s:\n%s", dir, out)
+		}
+		if _, err := os.Stat(filepath.Join(dir, config.DefaultDataDir)); err == nil {
+			t.Errorf("a read at %s made a .satelle there", dir)
+		}
+	}
+	for dir, was := range before {
+		if now := cleanTree(t, dir); now != was {
+			t.Errorf("the checkout %s changed:\nbefore\n%s\nafter\n%s", dir, was, now)
+		}
+	}
+	if n := ledgerEvents(t, f.ctl, runtime); n != events {
+		t.Errorf("reads at a mapped target appended %d event(s)", n-events)
+	}
+}
+
+func TestMappedTargetWritesNameControl(t *testing.T) {
+	f := mappedTarget(t)
+	id := createID(t, "story", "create", "--title", "write target", "--workflow", "planned")
+	note := filepath.Join(canonical(t.TempDir()), "n.md")
+	writeFile(t, note, "x\n")
+	runtime := statusAt(t, f.ctl).Runtime
+	before := map[string]string{f.target: cleanTree(t, f.target), f.wt: cleanTree(t, f.wt)}
+	events := ledgerEvents(t, f.ctl, runtime)
+
+	writes := [][]string{
+		{"story", "create", "--title", "x"},
+		{"story", "set", id, "--status", "st-plan"},
+		{"story", "attach", id, "--name", "n", "--file", note},
+		{"story", "seat", id, "--session", "s-1"},
+	}
+	for _, dir := range []string{f.target, f.wt} {
+		for _, args := range writes {
+			out, err := run(t, "", append([]string{"-C", dir}, args...)...)
+			if err == nil {
+				t.Errorf("satelle %s at %s succeeded:\n%s", strings.Join(args, " "), dir, out)
+				continue
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "satelle -C "+show(f.ctl)) || !strings.Contains(msg, "is target app of the control repository") || strings.Contains(msg, errNotInitialised.Error()) {
+				t.Errorf("satelle %s at %s: %v, want the refusal naming satelle -C %s", strings.Join(args, " "), dir, err, f.ctl)
+			}
+		}
+	}
+	for dir, was := range before {
+		if now := cleanTree(t, dir); now != was {
+			t.Errorf("the checkout %s changed:\nbefore\n%s\nafter\n%s", dir, was, now)
+		}
+	}
+	if n := ledgerEvents(t, f.ctl, runtime); n != events {
+		t.Errorf("writes at a mapped target appended %d event(s)", n-events)
+	}
+}
+
 func TestQueueChainUnchangedAtMappedTarget(t *testing.T) {
 	f := mappedTarget(t)
 	queue := filepath.Join(f.ctl, config.DefaultDataDir, kernel.QueuesDir, "release.toml")
@@ -254,7 +341,7 @@ func TestQueueChainUnchangedAtMappedTarget(t *testing.T) {
 		must(t, "-C", dir, "status")
 		sessionContextAt(t, dir)
 		_, _ = run(t, "", "-C", dir, "doctor")
-		for _, args := range deniedCommands("sto_x") {
+		for _, args := range append(deniedCommands("sto_x"), []string{"story", "list"}, []string{"story", "get", "sto_x"}, []string{"story", "attachments", "sto_x"}) {
 			_, _ = run(t, "", append([]string{"-C", dir}, args...)...)
 		}
 		if n := chain(); n != before {

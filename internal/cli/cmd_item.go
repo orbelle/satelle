@@ -339,7 +339,7 @@ func itemGetCmd(kind string) *cobra.Command {
 		Short: fmt.Sprintf("Show a %s", kind),
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			k, _, err := openKernel()
+			k, err := openReadKernel()
 			if err != nil {
 				return err
 			}
@@ -482,7 +482,7 @@ func itemListCmd(kind string) *cobra.Command {
 		Short: fmt.Sprintf("List %s items", kind),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			k, _, err := openKernel()
+			k, err := openReadKernel()
 			if err != nil {
 				return err
 			}
@@ -824,7 +824,7 @@ func attachmentsCmd(kind string) *cobra.Command {
 		Short: "List an item's attachments",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			k, _, err := openKernel()
+			k, err := openReadKernel()
 			if err != nil {
 				return err
 			}
@@ -862,7 +862,7 @@ newest version of the name, or the version whose sha256 is --sha (the full
 sha256 or a unique hex prefix of at least 7 characters).`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			k, _, err := openKernel()
+			k, err := openReadKernel()
 			if err != nil {
 				return err
 			}
