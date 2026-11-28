@@ -27,10 +27,10 @@ func gateUsageCmd() *cobra.Command {
 	var asJSON *bool
 	cmd := &cobra.Command{
 		Use:   "usage",
-		Short: "Count judge runs per harness, model and gate over a window, with fall-backs",
+		Short: "Count judge runs per harness, model and gate over a window, with fall-backs and skips",
 		Long: `Fold the judged gate.run events of a window into one row per harness, model
 and gate: runs, accepts, rejects, errors, how many of those runs were a
-fall-back, and the total duration.
+fall-back, how many times the binding was skipped, and the total duration.
 
 A run is one judge's verdict: a single-judge gate.run counts once, and each
 panel member counts once under its own harness and model. Check gates and
@@ -42,6 +42,12 @@ A run that fell back counts under the harness and model that judged it, and
 FALLBACK counts how many of the row's runs fell back to it from another
 binding. The duration is the sum of the recorded duration_ms: the whole gate
 for a single judge, the member's own dispatch for a panel member.
+
+SKIPPED counts the runs where a binding was not asked because the gate.run
+records it as skipped (out of quota) in its fallback_from. The skip counts on
+the skipped binding's own harness and model row, so a binding that was only
+skipped in the window shows RUNS 0; the run itself counts under the fallback
+that judged it, in that row's RUNS and FALLBACK.
 
 --since defaults to 24h, the last 24 hours. --since and --until bound the
 window by the gate.run's time (since inclusive, until exclusive); each takes an
@@ -87,10 +93,10 @@ now. The command only reads the ledger.`,
 func printUsageRows(w io.Writer, since, until time.Time, rows []kernel.UsageRow) {
 	printWindow(w, since, until)
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "HARNESS\tMODEL\tGATE\tRUNS\tACCEPT\tREJECT\tERROR\tFALLBACK\tDURATION")
+	fmt.Fprintln(tw, "HARNESS\tMODEL\tGATE\tRUNS\tACCEPT\tREJECT\tERROR\tFALLBACK\tSKIPPED\tDURATION")
 	for _, r := range rows {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\n", r.Harness, r.Model, r.Gate, r.Runs, r.Accepts, r.Rejects, r.Errors,
-			r.Fallbacks, time.Duration(r.DurationMS)*time.Millisecond)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", r.Harness, r.Model, r.Gate, r.Runs, r.Accepts, r.Rejects, r.Errors,
+			r.Fallbacks, r.Skipped, time.Duration(r.DurationMS)*time.Millisecond)
 	}
 	tw.Flush()
 }

@@ -38,6 +38,7 @@ type UsageRow struct {
 	Rejects    int    `json:"rejects"`
 	Errors     int    `json:"errors"`
 	Fallbacks  int    `json:"fallbacks"`
+	Skipped    int    `json:"skipped"`
 	DurationMS int64  `json:"duration_ms"`
 }
 
@@ -54,7 +55,7 @@ func (k *Kernel) UsageReport(since, until time.Time) ([]UsageRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return usageRows(byItem, since, until), nil
+	return usageRows(byItem, since, until, k.Settings.Models.Aliases), nil
 }
 
 func (k *Kernel) gateRunEvents() ([][]ledger.Event, error) {
@@ -83,20 +84,23 @@ func inWindow(at, since, until time.Time) bool {
 	return (since.IsZero() || !at.Before(since)) && (until.IsZero() || at.Before(until))
 }
 
-func usageRows(byItem [][]ledger.Event, since, until time.Time) []UsageRow {
+func usageRows(byItem [][]ledger.Event, since, until time.Time, aliases map[string]string) []UsageRow {
 	byKey := map[[3]string]*UsageRow{}
+	rowOf := func(key [3]string) *UsageRow {
+		row, ok := byKey[key]
+		if !ok {
+			row = &UsageRow{Harness: key[0], Model: key[1], Gate: key[2]}
+			byKey[key] = row
+		}
+		return row
+	}
 	for _, events := range byItem {
 		for _, r := range GateRuns(events) {
 			if !isJudgedGateRun(r) || !inWindow(r.At, since, until) {
 				continue
 			}
 			for _, v := range verdictsOfResult(r) {
-				key := [3]string{harnessOf(v.command), modelKey(v.modelID, v.model), r.Gate}
-				row, ok := byKey[key]
-				if !ok {
-					row = &UsageRow{Harness: key[0], Model: key[1], Gate: key[2]}
-					byKey[key] = row
-				}
+				row := rowOf([3]string{harnessOf(v.command), modelKey(v.modelID, v.model), r.Gate})
 				row.Runs++
 				switch v.result {
 				case gate.Accept:
@@ -106,10 +110,13 @@ func usageRows(byItem [][]ledger.Event, since, until time.Time) []UsageRow {
 				default:
 					row.Errors++
 				}
-				if v.fallback {
+				if v.fallbackFrom != nil {
 					row.Fallbacks++
 				}
 				row.DurationMS += v.durationMS
+				if from := v.fallbackFrom; from != nil && from.Skipped {
+					rowOf([3]string{harnessOf(from.Command), modelKey(ModelID(from.Model, aliases), from.Model), r.Gate}).Skipped++
+				}
 			}
 		}
 	}

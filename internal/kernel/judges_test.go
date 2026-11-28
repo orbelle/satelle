@@ -203,14 +203,19 @@ func TestUsageRowsCountPerHarnessModelAndGate(t *testing.T) {
 			judgeEvent(t, "i2", 1, gate.Result{Gate: "fmt", Result: gate.Accept, DurationMS: 10}),
 			judgeEvent(t, "i2", 2, gate.Result{Gate: "code", Result: gate.Carried}),
 		},
-	}, time.Time{}, time.Time{})
+	}, time.Time{}, time.Time{}, nil)
 	want := []UsageRow{
-		{Harness: "agy", Model: "gemini-x", Gate: "code", Runs: 2, Accepts: 1, Rejects: 1, DurationMS: 8000},
-		{Harness: "agy", Model: "gemini-x", Gate: "sec", Runs: 1, Rejects: 1, DurationMS: 3000},
-		{Harness: "cursor-agent", Model: "gemini-x", Gate: "code", Runs: 1, Accepts: 1, Fallbacks: 1, DurationMS: 4000},
-		{Harness: "cursor-agent", Model: "gemini-x", Gate: "sec", Runs: 1, Accepts: 1, Fallbacks: 1, DurationMS: 5000},
-		{Harness: UnknownModel, Model: UnknownModel, Gate: "code", Runs: 1, Errors: 1, DurationMS: 700},
+		{Harness: "agy", Model: "gemini-x", Gate: "code", Runs: 2, Accepts: 1, Rejects: 1, Skipped: 0, DurationMS: 8000},
+		{Harness: "agy", Model: "gemini-x", Gate: "sec", Runs: 1, Rejects: 1, Skipped: 0, DurationMS: 3000},
+		{Harness: "cursor-agent", Model: "gemini-x", Gate: "code", Runs: 1, Accepts: 1, Fallbacks: 1, Skipped: 0, DurationMS: 4000},
+		{Harness: "cursor-agent", Model: "gemini-x", Gate: "sec", Runs: 1, Accepts: 1, Fallbacks: 1, Skipped: 0, DurationMS: 5000},
+		{Harness: UnknownModel, Model: UnknownModel, Gate: "code", Runs: 1, Errors: 1, Skipped: 0, DurationMS: 700},
 	}
+	assertUsageRows(t, rows, want)
+}
+
+func assertUsageRows(t *testing.T, rows, want []UsageRow) {
+	t.Helper()
 	if len(rows) != len(want) {
 		t.Fatalf("rows %+v, want %+v", rows, want)
 	}
@@ -219,6 +224,28 @@ func TestUsageRowsCountPerHarnessModelAndGate(t *testing.T) {
 			t.Errorf("row %d = %+v, want %+v", i, rows[i], want[i])
 		}
 	}
+}
+
+func TestUsageRowsCountSkippedOnTheSkippedBinding(t *testing.T) {
+	skipped := func(model string) *gate.FallbackFrom {
+		return &gate.FallbackFrom{Binding: "agy-rev", Command: "agy", Model: model, Error: "skipped: out of quota", Skipped: true}
+	}
+	events := func(model string) [][]ledger.Event {
+		return [][]ledger.Event{{
+			judgeEvent(t, "i1", 0, gate.Result{Gate: "code", Binding: "cur-rev", Command: "cursor-agent", Model: "gemini-x", Result: gate.Accept, DurationMS: 4000, FallbackFrom: skipped(model)}),
+			judgeEvent(t, "i1", 1, gate.Result{Gate: "sec", Binding: "p1", Result: gate.Reject, Members: []gate.Member{
+				{Binding: "p1", Command: "cursor-agent", Model: "gemini-x", Result: gate.Reject, DurationMS: 3000, FallbackFrom: skipped(model)},
+			}}),
+		}}
+	}
+	want := []UsageRow{
+		{Harness: "agy", Model: "gemini-x", Gate: "code", Skipped: 1},
+		{Harness: "agy", Model: "gemini-x", Gate: "sec", Skipped: 1},
+		{Harness: "cursor-agent", Model: "gemini-x", Gate: "code", Runs: 1, Accepts: 1, Fallbacks: 1, DurationMS: 4000},
+		{Harness: "cursor-agent", Model: "gemini-x", Gate: "sec", Runs: 1, Rejects: 1, Fallbacks: 1, DurationMS: 3000},
+	}
+	assertUsageRows(t, usageRows(events("gemini-x"), time.Time{}, time.Time{}, nil), want)
+	assertUsageRows(t, usageRows(events("Gemini Experimental"), time.Time{}, time.Time{}, map[string]string{"Gemini Experimental": "gemini-x"}), want)
 }
 
 func TestUsageRowsCountOnlyTheWindow(t *testing.T) {
@@ -240,7 +267,7 @@ func TestUsageRowsCountOnlyTheWindow(t *testing.T) {
 		{"since is inclusive", judgeT0.Add(-2 * time.Hour), time.Time{}, 3},
 	} {
 		runs := 0
-		for _, r := range usageRows(events, c.since, c.until) {
+		for _, r := range usageRows(events, c.since, c.until, nil) {
 			runs += r.Runs
 		}
 		if runs != c.runs {
