@@ -57,8 +57,6 @@ func (c *Config) PartInject() map[string][]string {
 	return out
 }
 
-// InjectFile is one of a part's inject files: its path in the worktree and
-// its committed body, the bytes the judges read.
 type InjectFile struct {
 	Path string
 	Body []byte
