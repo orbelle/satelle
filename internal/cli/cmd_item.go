@@ -98,7 +98,7 @@ func (f *fieldFlags) register(cmd *cobra.Command, kind string, create bool) {
 	fl.StringVar(&f.inTag, "input-tag", "", "input selection (a task's inputs, a queue's filter): tag")
 	fl.StringVar(&f.inCategory, "input-category", "", "input selection (a task's inputs, a queue's filter): category")
 	if create {
-		fl.StringVar(&f.workflow, "workflow", "", "workflow (default: the first matching rule, else the default)")
+		fl.StringVar(&f.workflow, "workflow", "", "workflow (default: the repository part's rule, else the first matching rule, else the default)")
 	} else {
 		fl.StringArrayVar(&f.addTags, "add-tag", nil, "add a tag (repeatable)")
 		fl.StringArrayVar(&f.removeTags, "remove-tag", nil, "remove a tag (repeatable)")
