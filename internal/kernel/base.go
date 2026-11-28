@@ -71,9 +71,6 @@ func (k *Kernel) judgedBase(git Git, it item.Item, events []ledger.Event) string
 	return mb
 }
 
-// beforeCode reports whether the item has not passed its plan: the latest
-// state it entered that has an agent performer edits attachments only. An
-// item that never entered an agent state is not before code.
 func beforeCode(w *workflow.Workflow, it item.Item, events []ledger.Event) bool {
 	if scope := w.States[it.Status].EditScope(); scope != "" {
 		return scope == workflow.EditsAttachments
