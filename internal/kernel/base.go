@@ -24,9 +24,6 @@ func (k *Kernel) base(it item.Item, events []ledger.Event) (commit, ref string) 
 	return releasedSeatBase(events)
 }
 
-// releasedSeatBase is the base the latest seat.bound recorded, released or not,
-// for an item whose creation recorded none (a target story created in its
-// control repository).
 func releasedSeatBase(events []ledger.Event) (commit, ref string) {
 	for i := len(events) - 1; i >= 0; i-- {
 		if events[i].Kind != item.KindSeatBound {
