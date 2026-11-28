@@ -61,7 +61,15 @@ func commandPath(a, dir string) (string, bool) {
 	return "", false
 }
 
-func Probe(ctx context.Context, b Binding, timeout time.Duration) (Result, error) {
+func Probe(ctx context.Context, b Binding, timeout time.Duration, envNames []string) (Result, error) {
+	return probe(ctx, b, timeout, envNames, true)
+}
+
+func ProbeShell(ctx context.Context, b Binding, timeout time.Duration) (Result, error) {
+	return probe(ctx, b, timeout, nil, false)
+}
+
+func probe(ctx context.Context, b Binding, timeout time.Duration, envNames []string, dispatched bool) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	tmp, err := os.MkdirTemp("", "satelle-probe-")
@@ -72,7 +80,16 @@ func Probe(ctx context.Context, b Binding, timeout time.Duration) (Result, error
 	pb := b
 	pb.Tools = append([]string{}, common.ReadTools...)
 	pb.Deny = nil
-	res, err := Runner{}.Dispatch(ctx, Perform, Request{Binding: pb, System: ProbeSystem, Prompt: ProbePrompt, Dir: tmp})
+	req := Request{Binding: pb, System: ProbeSystem, Prompt: ProbePrompt, Dir: tmp}
+	if dispatched {
+		scratch, err := os.MkdirTemp("", "satelle-probe-scratch-")
+		if err != nil {
+			return Result{}, err
+		}
+		defer os.RemoveAll(scratch)
+		req.Target = &Target{Repo: "satelle-probe", Worktree: tmp, Scratch: scratch, EnvNames: envNames}
+	}
+	res, err := Runner{}.Dispatch(ctx, Perform, req)
 	if err != nil {
 		return res, err
 	}
