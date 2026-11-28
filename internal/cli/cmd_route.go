@@ -208,7 +208,9 @@ func diffCmd(kind string) *cobra.Command {
 latest seat's base commit, else the commit the item was created at, else the
 base its latest released seat recorded, moved to the merge base of HEAD and
 the item's base branch (the seat's --base ref, else origin/main) when the
-seat's base is behind it.
+seat's base is behind it, and also when HEAD is wholly inside that branch if
+the item has not passed its plan (its latest agent state edits attachments
+only), so a code-free branch whose base moved on lists none of its new paths.
 
 Untracked files that git does not ignore are listed after the changed paths,
 each marked "untracked:". In --json they are under "untracked", not in "paths".

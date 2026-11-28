@@ -7,6 +7,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 const DefaultBaseBranch = "origin/main"
@@ -55,13 +56,38 @@ func (k *Kernel) judgedBase(git Git, it item.Item, events []ledger.Event) string
 		return recorded
 	}
 	mb, err := g.MergeBase(head, tip)
-	if err != nil || mb == recorded || mb == head {
+	if err != nil || mb == recorded {
 		return recorded
+	}
+	if mb == head {
+		w, err := k.workflowOf(it)
+		if err != nil || !beforeCode(w, it, events) {
+			return recorded
+		}
 	}
 	if in, err := g.IsAncestor(recorded, mb); err != nil || !in {
 		return recorded
 	}
 	return mb
+}
+
+// beforeCode reports whether the item has not passed its plan: the latest
+// state it entered that has an agent performer edits attachments only. An
+// item that never entered an agent state is not before code.
+func beforeCode(w *workflow.Workflow, it item.Item, events []ledger.Event) bool {
+	if scope := w.States[it.Status].EditScope(); scope != "" {
+		return scope == workflow.EditsAttachments
+	}
+	for i := len(events) - 1; i >= 0; i-- {
+		var m item.Move
+		if events[i].Kind != item.KindTransitioned || events[i].Decode(&m) != nil {
+			continue
+		}
+		if scope := w.States[m.To].EditScope(); scope != "" {
+			return scope == workflow.EditsAttachments
+		}
+	}
+	return false
 }
 
 type StaleBaseError struct {
