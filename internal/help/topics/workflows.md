@@ -193,6 +193,9 @@ checks catch honest mistakes; they are not a defence against someone who
 deliberately rewrites the repository's git state. Changing a story's repo,
 committing a change to its part's rule files, or changing its part's skills
 ends any carried accept.
+A part may also name its own constitution and principles for session-start
+injection, in `[hook] inject` of `.satelle/repos/X/satelle.toml`; see
+`satelle help configuration --session <session>`.
 
 Every check (a gate's check, its trigger, an after skill, a doctor check),
 every dispatched performer and every judge also gets `SATELLE_SUBSTRATE_DIR`:
