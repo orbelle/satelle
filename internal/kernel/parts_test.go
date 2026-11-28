@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/cache"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 )
@@ -80,6 +81,62 @@ func TestPartWorkflowPlacesItsRepository(t *testing.T) {
 	}
 	if errs := k.Validate(); len(errs) > 0 {
 		t.Errorf("validate: %v", errors.Join(errs...))
+	}
+}
+
+func TestExplicitWorkflowOverPartPlacementIsRefused(t *testing.T) {
+	root := partRoot(t, true)
+	writePart(t, root)
+	write(t, filepath.Join(root, PartsDir, "x", WorkflowsDir, "alt.toml"), partInfra)
+	k, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { k.Close() })
+	story := func(category, repo, wf string) item.Fields {
+		f := item.Fields{Kind: ptr("story"), Title: ptr("a"), Category: ptr(category), Workflow: ptr(wf)}
+		if repo != "" {
+			f.Repo = ptr(repo)
+		}
+		return f
+	}
+	count := func() int {
+		items, err := k.List(cache.Query{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(items)
+	}
+	for _, wf := range []string{"default", "x/alt"} {
+		before := count()
+		_, err := k.Create(story("c", "x", wf), "me")
+		var override *PartPlacementOverride
+		if !errors.As(err, &override) || override.PartWorkflow != "x/infra" || !strings.Contains(err.Error(), "x/infra") || !strings.Contains(err.Error(), wf) {
+			t.Errorf("create repo x category c on %s: %v", wf, err)
+		}
+		if n := count(); n != before {
+			t.Errorf("a refused create on %s wrote an item: %d items, want %d", wf, n, before)
+		}
+	}
+	for _, c := range []struct {
+		f    item.Fields
+		want string
+	}{
+		{story("c", "x", "x/infra"), "x/infra"},
+		{story("d", "x", "default"), "default"},
+		{story("c", "y", "default"), "default"},
+		{story("c", "", "default"), "default"},
+	} {
+		it, err := k.Create(c.f, "me")
+		if err != nil || it.Workflow != c.want {
+			t.Errorf("create repo %v category %v workflow %v = %s %v, want %s", deref(c.f.Repo), deref(c.f.Category), deref(c.f.Workflow), it.Workflow, err, c.want)
+		}
+	}
+	var refused item.Item
+	story("c", "x", "default").Apply(&refused)
+	refused.Workflow = ""
+	if name, _, err := k.WorkflowFor(refused); err != nil || name != "x/infra" {
+		t.Errorf("placement with the workflow cleared = %s %v, want x/infra", name, err)
 	}
 }
 
