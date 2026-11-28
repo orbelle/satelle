@@ -233,6 +233,72 @@ func TestAMergeOfMainKeepsTheJudgedDiffToTheItemsOwnChange(t *testing.T) {
 	}
 }
 
+func TestAReSeatKeepsTheItemsBase(t *testing.T) {
+	cases := []struct {
+		name    string
+		baseRef string
+		reseat  string
+		release bool
+		merge   bool
+		want    func(dir, m0, story string) (seat, judged, ref string)
+	}{
+		{"parked and re-seated", "", "", true, false, func(dir, m0, story string) (string, string, string) { return m0, m0, "" }},
+		{"re-seated in the same session", "", "", false, false, func(dir, m0, story string) (string, string, string) { return m0, m0, "" }},
+		{"stacked on a parent", "chore/parent", "", false, false, func(dir, m0, story string) (string, string, string) {
+			p := gittest.Git(t, dir, "rev-parse", "chore/parent")
+			return p, p, "chore/parent"
+		}},
+		{"re-seated after a merge of main", "", "", false, true, func(dir, m0, story string) (string, string, string) {
+			return m0, gittest.Git(t, dir, "rev-parse", "origin/main"), ""
+		}},
+		{"an explicit --base is taken as given", "", "HEAD", false, false, func(dir, m0, story string) (string, string, string) { return story, story, "HEAD" }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir, k, _, m0 := mainRepo(t)
+			if c.baseRef != "" {
+				gittest.Git(t, dir, "checkout", "-q", "-b", c.baseRef)
+				commitFile(t, dir, "parent.go", "package parent\n")
+			}
+			gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
+			it, _ := seatedItem(t, k, dir, c.baseRef)
+			story := commitFile(t, dir, "story.go", "package story\n")
+			if c.merge {
+				advanceMain(t, dir, "feat/story")
+			}
+			session := "s1"
+			if c.release {
+				if err := k.Release(it.ID, "s1", "ada"); err != nil {
+					t.Fatal(err)
+				}
+				session = "s2"
+			}
+			seat, err := k.Seat(it.ID, session, "local:"+dir, c.reseat, "ada")
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantSeat, wantJudged, wantRef := c.want(dir, m0, story)
+			if seat.Base != wantSeat || seat.BaseRef != wantRef {
+				t.Fatalf("re-seat base = %s %q, want %s %q (story commit %s)", seat.Base, seat.BaseRef, wantSeat, wantRef, story)
+			}
+			d, stale, err := k.ItemChange(it.ID)
+			if err != nil || stale != nil {
+				t.Fatalf("item change: %v, stale %v", err, stale)
+			}
+			if d.Base != wantJudged {
+				t.Fatalf("judged base = %s, want %s", d.Base, wantJudged)
+			}
+			wantPaths := "story.go"
+			if c.reseat != "" {
+				wantPaths = ""
+			}
+			if got := strings.Join(d.Paths, ","); got != wantPaths {
+				t.Fatalf("paths = %q, want %q", got, wantPaths)
+			}
+		})
+	}
+}
+
 func TestItemChangeListsUntrackedApart(t *testing.T) {
 	dir, k, _, _ := mainRepo(t)
 	gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
