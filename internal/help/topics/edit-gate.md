@@ -85,16 +85,6 @@ Always and never:
   `satelle doctor --session <session>` is clear. With no seat on such an item
   the fence is as before. Shell writes (redirects, cp, mv, `git -C`) follow the
   same rule.
-- `satelle repo provision <name> --session <session>` is satelle's one write in a registered
-  checkout: it clones a missing checkout, or fetches and resets an idle one,
-  with the `[repo] provision_exclude` sparse pattern. It is judged by the same
-  gate in-process: it needs a tree-edit seat at this worktree on an item that
-  targets that repository, it is refused while any of the session's seats has
-  a registry problem (the one exception is that repository's own missing
-  checkout, the one being created), and every file it would write or remove is
-  asked of `[gate] locked_paths` before git touches the working tree. It
-  refuses a checkout shared by two registered names or inside another work
-  tree, and never touches a checkout with uncommitted or unpushed work.
 - While the configuration is invalid, only `.satelle/` itself may be edited.
 - Pushes. A `git push` whose destination is an item's branch (its id, bare or
   under `refs/heads/`) is refused unless the session holds a seat on that item

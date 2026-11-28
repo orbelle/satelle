@@ -144,23 +144,6 @@ func (k *Kernel) worktreeNamed(name string) (worktree, error) {
 	return worktree{git: at, dir: top, target: name}, nil
 }
 
-var errTargetIsSelf = errors.New("self is the control repository, not a registered target checkout")
-
-func (k *Kernel) TargetRepo(name string) (gitfacts.Repo, error) {
-	if name == "" || name == reporeg.Self {
-		return gitfacts.Repo{}, errTargetIsSelf
-	}
-	wt, err := k.worktreeNamed(name)
-	if err != nil {
-		return gitfacts.Repo{}, err
-	}
-	r, ok := wt.git.(gitfacts.Repo)
-	if !ok || !r.Untrusted || r.AttrSource == "" {
-		return gitfacts.Repo{}, errors.New("target " + reporeg.Literal(name) + " has no untrusted git reader")
-	}
-	return r, nil
-}
-
 func (k *Kernel) worktreeFor(it item.Item) (worktree, error) {
 	wt, err := k.worktreeNamed(it.Target())
 	var tce *TargetCheckoutError

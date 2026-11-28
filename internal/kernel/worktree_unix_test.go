@@ -1343,25 +1343,3 @@ func TestTargetRemoteGateRefusedFailClosed(t *testing.T) {
 		})
 	}
 }
-
-func TestTargetRepoIsUntrustedReader(t *testing.T) {
-	f := targetFixture(t, true)
-	k, _ := f.open(t)
-	r, err := k.TargetRepo("web")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !r.Untrusted || r.AttrSource != sha1Tree || r.Dir != f.tgt {
-		t.Errorf("TargetRepo = %+v, want an untrusted reader of %s with the empty tree as attribute source", r, f.tgt)
-	}
-	for _, name := range []string{"", reporeg.Self} {
-		if _, err := k.TargetRepo(name); err == nil {
-			t.Errorf("TargetRepo(%q) returned a reader of the control repository", name)
-		}
-	}
-	k.Close()
-	f.mapTo(t, filepath.Join(t.TempDir(), "absent"))
-	k, _ = f.open(t)
-	_, err = k.TargetRepo("web")
-	checkoutState(t, err, reporeg.CheckoutMissing)
-}

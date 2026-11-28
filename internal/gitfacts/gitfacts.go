@@ -145,38 +145,6 @@ func (r Repo) Dirty() (bool, error) {
 	return strings.TrimSpace(out) != "", err
 }
 
-func (r Repo) Unpushed() (bool, error) {
-	out, err := r.git("rev-list", "--max-count=1", "HEAD", "--branches", "--not", "--remotes")
-	return strings.TrimSpace(out) != "", err
-}
-
-func nulPaths(out string) []string {
-	var paths []string
-	for _, p := range strings.Split(out, "\x00") {
-		if p != "" {
-			paths = append(paths, p)
-		}
-	}
-	sort.Strings(paths)
-	return paths
-}
-
-func (r Repo) TreePaths(rev string) ([]string, error) {
-	out, err := r.git("ls-tree", "-r", "--full-tree", "--name-only", "-z", "--end-of-options", rev)
-	if err != nil {
-		return nil, err
-	}
-	return nulPaths(out), nil
-}
-
-func (r Repo) DiffPaths(a, b string) ([]string, error) {
-	out, err := r.git("diff", "--name-only", "--no-renames", "-z", "--end-of-options", a, b, "--")
-	if err != nil {
-		return nil, err
-	}
-	return nulPaths(out), nil
-}
-
 func (r Repo) CommonDir() (string, error) {
 	out, err := r.git("rev-parse", "--path-format=absolute", "--git-common-dir")
 	return strings.TrimSpace(out), err

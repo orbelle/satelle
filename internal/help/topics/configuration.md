@@ -71,9 +71,6 @@ its `commands` key.
       [dispatch]
       target_env = []             # further variable names a target item's dispatched agent keeps; no credential, GIT_* or SATELLE_* name
 
-      [repo]
-      provision_exclude = []      # literal paths `satelle repo provision` leaves out of a target checkout (".satelle/", ".claude/"); none: a full checkout
-
       [items]
       prefix = { story = "sty" }  # id prefix per kind (default: its first three letters)
 
@@ -90,14 +87,6 @@ its `commands` key.
   `satelle update --session <session>` and the sync pass run (see `satelle help agents --session <session>`).
   `[hook]` is a lenient advisory table, so unknown keys inside it are ignored
   and reported by `satelle validate --session <session>` and `satelle doctor --session <session>`.
-
-  `[repo] provision_exclude` lists the paths `satelle repo provision <name> --session <session>`
-  leaves out of a registered target's checkout, through a non-cone sparse
-  pattern (`/*`, then `!/<entry>` for each). Each entry is a literal relative
-  path of letters, digits and `. _ / + @ -`, with no glob and no `.` or `..`
-  segment; one ending in `/` is a directory. No list is compiled in: an absent
-  or empty list gives a full checkout. `[repo]` is decoded strictly, and a bad
-  entry is refused by its index.
 
   `[review]` picks a gate's reviewers from the item's tier. The tier is the
   value of the item's tag whose key is `tier_tag`, set by whatever the repo
