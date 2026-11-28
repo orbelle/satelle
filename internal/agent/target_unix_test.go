@@ -96,9 +96,11 @@ func TestConfineTargetMode(t *testing.T) {
 	}
 }
 
-func TestConfineTargetRefusesProjectFiles(t *testing.T) {
-	for _, p := range integration.ProjectFiles() {
-		wt, scratch := targetDirs(t)
+const pwdShim = "printf '%s' \"$PWD\" > \"${0%/*}/pwd\"\ncat >/dev/null\necho '{\"result\":\"done\"}'\n"
+
+func plantProjectFiles(t *testing.T, wt string, files ...string) {
+	t.Helper()
+	for _, p := range files {
 		path := filepath.Join(wt, filepath.FromSlash(p))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -106,28 +108,79 @@ func TestConfineTargetRefusesProjectFiles(t *testing.T) {
 		if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		cbin, cargv, _ := fake(t, "claude", "cat >/dev/null\necho '{\"result\":\"done\"}'\n")
-		ubin, uargv, _ := fake(t, "cursor-agent", "cat >/dev/null\n")
-		runs := []struct {
-			role Role
-			b    Binding
-			argv string
-		}{
-			{Perform, Binding{Name: "c", Command: cbin, Tools: bashGrant}, cargv},
-			{Perform, Binding{Name: "p", Command: cbin, Tools: readGrant}, cargv},
-			{Judge, Binding{Name: "j", Command: cbin, Tools: readGrant}, cargv},
-			{Judge, Binding{Name: "u", Command: ubin, Tools: readGrant}, uargv},
-		}
-		for _, r := range runs {
-			_, err := Runner{}.Dispatch(context.Background(), r.role, targetReq(r.b, wt, scratch, false))
-			if err == nil || !strings.Contains(err.Error(), "holds "+p+",") || !strings.Contains(err.Error(), wt) {
-				t.Errorf("%s %s with %s: err %v", r.role, r.b.Name, p, err)
-			}
-			if shimRan(t, r.argv) {
-				t.Errorf("%s %s with %s: the shim ran", r.role, r.b.Name, p)
-			}
+	}
+}
+
+func ranInScratch(t *testing.T, role Role, b Binding, wt, scratch, label string) (string, bool) {
+	t.Helper()
+	argvFile := filepath.Join(filepath.Dir(b.Command), "argv")
+	_, _ = Runner{}.Dispatch(context.Background(), role, targetReq(b, wt, scratch, false))
+	if !shimRan(t, argvFile) {
+		t.Errorf("%s: %s %s did not run", label, role, b.Name)
+		return "", false
+	}
+	if got := read(t, filepath.Join(filepath.Dir(b.Command), "pwd")); got != scratch {
+		t.Errorf("%s: %s %s ran in %s, want %s", label, role, b.Name, got, scratch)
+	}
+	return read(t, argvFile), true
+}
+
+func refusedWriter(t *testing.T, wt, scratch string, protected bool, want ...string) {
+	t.Helper()
+	bin, argv, _ := fake(t, "claude", pwdShim)
+	_, err := Runner{}.Dispatch(context.Background(), Perform, targetReq(Binding{Name: "c", Command: bin, Tools: bashGrant}, wt, scratch, protected))
+	if err == nil || !strings.Contains(err.Error(), "with a write grant into target") {
+		t.Errorf("writer (protected %v): err %v", protected, err)
+	}
+	for _, w := range want {
+		if err != nil && !strings.Contains(err.Error(), w) {
+			t.Errorf("writer (protected %v): err %v lacks %q", protected, err, w)
 		}
 	}
+	if shimRan(t, argv) {
+		t.Errorf("writer (protected %v): the shim ran", protected)
+	}
+}
+
+func TestConfineTargetProjectFilesRefuseWriters(t *testing.T) {
+	for _, p := range integration.ProjectFiles() {
+		wt, scratch := targetDirs(t)
+		plantProjectFiles(t, wt, p)
+		for _, protected := range []bool{false, true} {
+			refusedWriter(t, wt, scratch, protected, "holds "+p+",", wt)
+		}
+		cbin, _, _ := fake(t, "claude", pwdShim)
+		jbin, _, _ := fake(t, "claude", pwdShim)
+		ubin, _, _ := fake(t, "cursor-agent", pwdShim)
+		ranInScratch(t, Perform, Binding{Name: "p", Command: cbin, Tools: readGrant}, wt, scratch, p)
+		ranInScratch(t, Judge, Binding{Name: "j", Command: jbin, Tools: readGrant}, wt, scratch, p)
+		ranInScratch(t, Judge, Binding{Name: "u", Command: ubin, Tools: readGrant}, wt, scratch, p)
+	}
+}
+
+func TestConfineTargetJudgeIgnoresHarnessFilesOnEveryHarness(t *testing.T) {
+	wt, scratch := targetDirs(t)
+	plantProjectFiles(t, wt, integration.ProjectFiles()...)
+	for _, name := range []string{"claude", "agy", "cursor-agent", "grok", "pi"} {
+		bin, _, _ := fake(t, name, "printf '%s' \"$PWD\" > \"${0%/*}/pwd\"\n")
+		argv, ok := ranInScratch(t, Judge, Binding{Name: "j", Command: bin, Tools: readGrant}, wt, scratch, name)
+		if !ok {
+			continue
+		}
+		args := strings.Split(strings.TrimSuffix(argv, "\n"), "\n")
+		for i, a := range args {
+			if !strings.Contains(a, wt) {
+				continue
+			}
+			if name != "claude" || a != wt || i == 0 || args[i-1] != "--add-dir" {
+				t.Errorf("%s: argv names the target work tree outside --add-dir: %q", name, a)
+			}
+		}
+		if name == "claude" && (!strings.Contains(argv, "--setting-sources\nuser\n") || !strings.Contains(argv, "--add-dir\n"+wt+"\n")) {
+			t.Errorf("claude: argv lacks --setting-sources user or --add-dir %s:\n%s", wt, argv)
+		}
+	}
+	refusedWriter(t, wt, scratch, false)
 }
 
 func TestConfineTargetFailsClosedOnLstat(t *testing.T) {
@@ -140,14 +193,9 @@ func TestConfineTargetFailsClosedOnLstat(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
-	bin, argv, _ := fake(t, "claude", "cat >/dev/null\necho '{\"result\":\"done\"}'\n")
-	_, err := Runner{}.Dispatch(context.Background(), Judge, targetReq(Binding{Name: "j", Command: bin, Tools: readGrant}, wt, scratch, false))
-	if err == nil || !strings.Contains(err.Error(), locked) || !strings.Contains(err.Error(), "permission denied") {
-		t.Fatalf("err %v", err)
-	}
-	if shimRan(t, argv) {
-		t.Fatal("the shim ran")
-	}
+	refusedWriter(t, wt, scratch, false, locked, "permission denied")
+	bin, _, _ := fake(t, "claude", pwdShim)
+	ranInScratch(t, Judge, Binding{Name: "j", Command: bin, Tools: readGrant}, wt, scratch, "locked")
 }
 
 func TestConfineTargetRefusesHarness(t *testing.T) {
@@ -209,7 +257,6 @@ func writeTree(t *testing.T, root string, files ...string) {
 }
 
 func TestConfineTargetRefusesNestedContext(t *testing.T) {
-	const pwdShim = "printf '%s' \"$PWD\" > \"${0%/*}/pwd\"\ncat >/dev/null\necho '{\"result\":\"done\"}'\n"
 	cases := []struct {
 		rel   string
 		setup func(t *testing.T, wt string)
