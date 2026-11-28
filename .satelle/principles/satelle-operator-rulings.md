@@ -311,7 +311,8 @@ are reviewed*).
   releases is defined in many areas, and the operator or the agent makes the
   call. That is the only point to ensure is in the agent context. e.g an epic
   may have 1 or 3 releases depending on the no. of stories or impact of
-  releases." (operator, 2026-11-22; [[satelle-agent-goals]]).
+  releases." (operator, 2026-11-22; [[satelle-agent-goals]]). Read against
+  *Releases need no human in the loop* under 2026-11-29.
 
 ## 2026-11-24
 
@@ -440,3 +441,16 @@ are reviewed*).
   2026-11-24 (operator, 2026-11-29; sto_ccc2538e, for sto_eb8c9f0a,
   [[satelle-control-plane-architecture]] §2,
   [[satelle-mechanism-vs-substrate]]).
+
+## 2026-11-29
+
+- **Releases need no human in the loop.** "Yes, absolutly. The supporting
+  workflows, level 0 protections (github/PR), etc are designed around release
+  when required. NO human in the loop is required." (operator, 2026-11-29;
+  sto_23cb895e). Orchestrators, agents and the operator release at any time
+  without asking first, a satelle-server release that deploys satelle.dev
+  included. The guard is the workflows' gates and the GitHub and pull-request
+  protections at level 0 ([[satelle-control-plane-architecture]]), not a
+  person's go. It replaces the practice that a satelle-server release needs
+  the operator's go; who fires a release in a fleet stays as
+  [[satelle-fleet-roles]] says.
