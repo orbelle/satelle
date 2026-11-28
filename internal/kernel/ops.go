@@ -92,9 +92,10 @@ func (k *Kernel) WorkflowFor(it item.Item) (workflow, start string, err error) {
 	if err := k.Resolver().Refusal(it); err != nil {
 		return "", "", err
 	}
+	part := k.partName(it)
 	name := it.Workflow
 	if name == "" {
-		name = k.partName(it)
+		name = part
 	}
 	if name == "" {
 		name = k.Rules.Select(it)
@@ -105,6 +106,9 @@ func (k *Kernel) WorkflowFor(it item.Item) (workflow, start string, err error) {
 	}
 	if err := k.Resolver().Serves(w, it); err != nil {
 		return "", "", err
+	}
+	if it.Workflow != "" && part != "" && name != part {
+		return "", "", &PartPlacementOverride{Repo: it.Target(), Workflow: name, PartWorkflow: part}
 	}
 	return name, w.StartState(), nil
 }
