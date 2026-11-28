@@ -495,14 +495,13 @@ func commitTarget(t *testing.T, f *targetFix, name, body string) {
 	gittest.Git(t, f.tgt, "update-ref", "refs/remotes/origin/main", gittest.Git(t, f.tgt, "rev-parse", "HEAD"))
 }
 
-func TestTargetProjectFileRefusesOnlyWriters(t *testing.T) {
+func TestTargetProjectFileRefusesDispatch(t *testing.T) {
 	f := targetFixture(t, true)
-	commitTarget(t, f, ".claude/settings.json", "{}\n")
 	commitTarget(t, f, ".mcp.json", "{}\n")
 	coder, rev := newShim(t, "claude", "done", ""), newShim(t, "claude", accept, "")
 	k := f.openWith(t, agentDef{"coder", coder, coderTools}, agentDef{"rev", rev, readTools})
 	it := targetItem(t, k, "web")
-	if _, err := k.Perform(context.Background(), it.ID, "ada"); err == nil || !strings.Contains(err.Error(), "with a write grant") || !strings.Contains(err.Error(), "holds .claude/settings.json,") {
+	if _, err := k.Perform(context.Background(), it.ID, "ada"); err == nil || !strings.Contains(err.Error(), "holds .mcp.json") {
 		t.Fatalf("perform err %v", err)
 	}
 	if len(seatsOf(t, k, it.ID)) != 0 || coder.ran() {
@@ -510,11 +509,8 @@ func TestTargetProjectFileRefusesOnlyWriters(t *testing.T) {
 	}
 	toB(t, k, it.ID)
 	f.seat(t, k, it.ID)
-	if r := codeAC(t, k, it.ID); r.Result != gate.Accept || r.FallbackFrom != nil || !rev.ran() {
+	if r := codeAC(t, k, it.ID); r.Result != gate.Error || !strings.Contains(r.Notes, ".mcp.json") || rev.ran() {
 		t.Fatalf("code-ac %+v ran %v", r, rev.ran())
-	}
-	if pwd := rev.file(t, "pwd"); !under(t, pwd, os.TempDir()) || under(t, pwd, f.tgt) || under(t, pwd, f.ctl) {
-		t.Fatalf("judge pwd %s", pwd)
 	}
 }
 
