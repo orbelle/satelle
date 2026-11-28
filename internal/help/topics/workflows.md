@@ -177,7 +177,8 @@ command run inside the worktree reads the control repository and refuses to
 write it, and git ignores the checkout's own credential helper, ssh command,
 hooks, fsmonitor, attributes file and submodule recursion, and never prompts.
 Read `.satelle` through `$SATELLE_SUBSTRATE_DIR`, which is always the control
-repository's. When the worktree cannot be resolved the move is refused, and a
+repository's. The validate command lists a part check whose check block reads
+`.satelle/` by a relative path. When the worktree cannot be resolved the move is refused, and a
 part check never runs in another tree. For a self item neither variable is set
 (a `SATELLE_WORKTREE` in satelle's own environment is not passed on), and the
 working directory is the item's work tree.
@@ -549,7 +550,8 @@ To see a gate's input and verdict before presenting, dry-run it:
 one gate against the item as its transition would. A check gets the same env,
 stdin and directory, and a judge gets the same prompt (naming the record files,
 not their bodies) and the same record folder,
-including a draft plan already attached. The command prints the result, each
+including a draft plan already attached. A part workflow is named
+`<part>/<workflow>`, so its gate is `<part>/<workflow>/<gate>`. The command prints the result, each
 panel member's verdict and the full notes. It writes nothing to the ledger, so
 it adds no gate.run and no hold round. Every script the gate starts gets exactly
 the env a transition gives it. While the gate runs, the dry run leaves a marker

@@ -247,10 +247,10 @@ func unknownKeyFindings(dataDir string) []workflow.UnknownKey {
 	return cfg.UnknownKeys
 }
 
-func partFindings(dataDir string) ([]kernel.PartWarning, map[string][]string) {
+func partFindings(dataDir string) ([]kernel.PartWarning, map[string][]string, []kernel.PartCheckRead) {
 	cfg, _ := kernel.LoadConfig(dataDir)
 	if cfg == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var problems map[string][]string
 	for x, ps := range cfg.Unresolved() {
@@ -261,7 +261,7 @@ func partFindings(dataDir string) ([]kernel.PartWarning, map[string][]string) {
 			problems[x] = append(problems[x], e.Error())
 		}
 	}
-	return cfg.PartWarnings, problems
+	return cfg.PartWarnings, problems, cfg.PartCheckReads()
 }
 
 func skillWarnings(dataDir string, configValid bool) []kernel.SkillWarning {
@@ -338,7 +338,17 @@ satelle.toml [workflows] rules or workflows/*.toml cannot be read, or name a
 skill, agent, queue or workflow it cannot resolve, is listed under that part
 (under the part_problems key with --json), and that repository's stories are
 refused until it resolves. Neither fails the check; satelle doctor reports
-each as a repos issue.`,
+each as a repos issue.
+
+It also lists each line of a part check skill's check block (the first fenced sh
+or check block of a type: check skill under repos/<name>/skills/) that
+reads .satelle/ by a relative path, naming SATELLE_SUBSTRATE_DIR as the way to
+read the control substrate (under the part_check_reads key with --json). A
+part check runs in the target repository's worktree, so such a path reads that
+tree. Only the literal text of the check block is read: a path built at run
+time, a word that does not start with .satelle/ or ./.satelle/, and the
+scripts the block calls are not. These are listed without failing the check,
+and the repository's stories are not refused.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r, err := findRepo("")
@@ -363,7 +373,7 @@ each as a repos issue.`,
 			}
 			unnamed := skillWarnings(r.DataDir, len(problems) == 0)
 			unknown := unknownKeyFindings(r.DataDir)
-			partWarns, partProblems := partFindings(r.DataDir)
+			partWarns, partProblems, checkReads := partFindings(r.DataDir)
 			problems = append(problems, kernel.RemoteDefinitionProblems(r.DataDir)...)
 			valid := len(problems) == 0 && len(drift) == 0
 			if *asJSON {
@@ -383,6 +393,9 @@ each as a repos issue.`,
 				if len(partProblems) > 0 {
 					doc["part_problems"] = partProblems
 				}
+				if len(checkReads) > 0 {
+					doc["part_check_reads"] = checkReads
+				}
 				if err := writeJSON(cmd.OutOrStdout(), doc); err != nil {
 					return err
 				}
@@ -396,7 +409,7 @@ each as a repos issue.`,
 						fmt.Fprintln(cmd.OutOrStdout(), u.String())
 					}
 				}
-				printPartFindings(cmd.OutOrStdout(), r.DataDir, partWarns, partProblems)
+				printPartFindings(cmd.OutOrStdout(), r.DataDir, partWarns, partProblems, checkReads)
 				if len(volatile) > 0 {
 					fmt.Fprintf(cmd.OutOrStdout(), "volatile literals in %s (%d):\n", r.DataDir, len(volatile))
 					for _, f := range volatile {
@@ -573,7 +586,7 @@ func statusCmd() *cobra.Command {
 	return cmd
 }
 
-func printPartFindings(w io.Writer, dataDir string, warns []kernel.PartWarning, problems map[string][]string) {
+func printPartFindings(w io.Writer, dataDir string, warns []kernel.PartWarning, problems map[string][]string, reads []kernel.PartCheckRead) {
 	if len(warns) > 0 {
 		fmt.Fprintf(w, "repository parts not loaded in %s (%d):\n", dataDir, len(warns))
 		for _, pw := range warns {
@@ -587,6 +600,12 @@ func printPartFindings(w io.Writer, dataDir string, warns []kernel.PartWarning, 
 			for _, e := range problems[x] {
 				fmt.Fprintln(w, "  "+e)
 			}
+		}
+	}
+	if len(reads) > 0 {
+		fmt.Fprintf(w, "part checks that read .satelle/ by a relative path in %s (%d):\n", dataDir, len(reads))
+		for _, r := range reads {
+			fmt.Fprintln(w, r.String())
 		}
 	}
 }

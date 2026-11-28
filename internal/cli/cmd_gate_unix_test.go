@@ -173,6 +173,38 @@ func TestGateRunRefusesAMalformedCall(t *testing.T) {
 	if _, err := run(t, "", "gate", "run", "dry/ok"); err == nil || !strings.Contains(err.Error(), "--item") {
 		t.Fatalf("no item: %v", err)
 	}
+	if _, err := run(t, "", "gate", "run", "ghost/ok", "--item", id); err == nil || !strings.Contains(err.Error(), `no workflow "ghost"`) {
+		t.Fatalf("unknown workflow: %v", err)
+	}
+}
+
+func TestGateRunPartWorkflowGate(t *testing.T) {
+	dir := partFixture(t)
+	part := filepath.Join(dir, ".satelle", "repos", "x")
+	writeFile(t, filepath.Join(part, "workflows", "infra.toml"), partInfraWorkflow+`[gates.format-vet]
+skill = "part-ok"
+[[transition]]
+from = ["intake"]
+to = "shipped"
+groups = [{ mode = "sequential", gates = ["format-vet"] }]
+`)
+	writeFile(t, filepath.Join(part, "skills", "part-ok.md"), "---\ntype: check\n---\n```sh\necho part-gate-ran\n```\n")
+	mapRepos(t, dir, "x")
+	must(t, "validate")
+	id := createID(t, "story", "create", "--title", "a", "--repo", "x", "--category", "c")
+	if w := workflowOfItem(t, id); w != "x/infra" {
+		t.Fatalf("workflow %q, want x/infra", w)
+	}
+
+	out := must(t, "gate", "run", "x/infra/format-vet", "--item", id)
+	if !strings.Contains(out, "gate format-vet  accept") || !strings.Contains(out, "part-gate-ran") {
+		t.Fatalf("part gate:\n%s", out)
+	}
+	out = must(t, "gate", "run", "x/infra/format-vet", "--item", id, "--show-input")
+	if !strings.Contains(out, "gate format-vet  check") {
+		t.Fatalf("part gate input:\n%s", out)
+	}
+	noGateRun(t, id)
 }
 
 func TestGateRunLedgerRecordsEffortAndPromptBytes(t *testing.T) {

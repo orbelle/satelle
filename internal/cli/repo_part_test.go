@@ -395,6 +395,42 @@ func TestPartRefusalLinkedWorktree(t *testing.T) {
 	}
 }
 
+func TestPartCheckReadValidates(t *testing.T) {
+	dir := partFixture(t)
+	skill := filepath.Join(dir, ".satelle", "repos", "x", "skills", "rd.md")
+	writeFile(t, skill, "---\ntype: check\n---\n```sh\ncat .satelle/doctor.toml\n```\n")
+	out := must(t, "validate")
+	for _, want := range []string{"configuration valid", "part checks that read .satelle/ by a relative path in", "repos/x/skills/rd.md:5:", "check skill rd", `"$SATELLE_SUBSTRATE_DIR"/'doctor.toml'`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("validate lacks %q:\n%s", want, out)
+		}
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	reads, _ := doc["part_check_reads"].([]any)
+	if doc["valid"] != true || doc["part_problems"] != nil || len(reads) != 1 {
+		t.Fatalf("validate --json: %v", doc)
+	}
+	r, _ := reads[0].(map[string]any)
+	if r["repo"] != "x" || r["skill"] != "rd" || r["line"] != float64(5) || r["path"] != ".satelle/doctor.toml" || r["use"] != `"$SATELLE_SUBSTRATE_DIR"/'doctor.toml'` {
+		t.Errorf("part_check_reads entry %v", r)
+	}
+	createID(t, "story", "create", "--title", "a", "--repo", "x", "--category", "c")
+	writeFile(t, skill, "---\ntype: check\n---\n```sh\ncat \"$SATELLE_SUBSTRATE_DIR/doctor.toml\"\n```\n")
+	if out := must(t, "validate"); strings.Contains(out, "part checks that read") {
+		t.Errorf("validate still lists the rewritten check:\n%s", out)
+	}
+	doc = nil
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc["part_check_reads"]; ok {
+		t.Errorf("validate --json still lists part_check_reads: %v", doc["part_check_reads"])
+	}
+}
+
 func TestPartUnregisteredValidates(t *testing.T) {
 	dir := gatedFixture(t)
 	writeForeignPart(t, dir)

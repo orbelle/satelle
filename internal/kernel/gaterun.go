@@ -225,6 +225,22 @@ type GateDryRequest struct {
 	ShowInput            bool
 }
 
+func (k *Kernel) GateRef(ref string) (wf, name string, ok bool) {
+	wf, name, ok = strings.Cut(ref, "/")
+	if !ok || wf == "" || name == "" {
+		return "", "", false
+	}
+	for i := len(ref) - 1; i > 0; i-- {
+		if ref[i] != '/' || i == len(ref)-1 {
+			continue
+		}
+		if _, found := k.Workflows[ref[:i]]; found {
+			return ref[:i], ref[i+1:], true
+		}
+	}
+	return wf, name, true
+}
+
 type GateDryResult struct {
 	Item, Workflow, Gate, From, To string
 	Result                         *gate.Result

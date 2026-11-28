@@ -26,15 +26,16 @@ func (w PartWarning) String() string {
 }
 
 type Part struct {
-	Name      string
-	Rules     workflow.Rules
-	Review    workflow.Review
-	Workflows map[string]*workflow.Workflow
-	Skills    map[string]workflow.Skill
-	RuleFiles RuleFiles
-	Digest    string
-	Inject    []string
-	Problems  []error
+	Name       string
+	Rules      workflow.Rules
+	Review     workflow.Review
+	Workflows  map[string]*workflow.Workflow
+	Skills     map[string]workflow.Skill
+	RuleFiles  RuleFiles
+	Digest     string
+	Inject     []string
+	Problems   []error
+	CheckReads []PartCheckRead
 }
 
 func agentsFor(shared agent.Catalog, parts map[string]agent.Catalog, w *workflow.Workflow) agent.Catalog {
@@ -297,6 +298,7 @@ func (c *Config) loadPart(dir, x string) {
 	files := map[string][]byte{}
 	read := partReader(partDir, files)
 	c.loadPartSkills(p, partDir, read)
+	p.CheckReads = partCheckReads(x, p.Skills, partDir, files)
 	c.loadPartRuleFiles(p, partDir, files)
 	p.Digest = filesDigest(files)
 	rules, review, inject, err := loadPartSettings(partDir, rel)

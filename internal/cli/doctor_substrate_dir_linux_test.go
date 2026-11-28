@@ -72,9 +72,9 @@ func TestDoctorNotesEachRelativeSubstrateReadAndChangesNoFile(t *testing.T) {
 	before := treeHashes(t, dir)
 	issues, notes := substrateDirReport(t)
 	want := []string{
-		`substrate-dir: .satelle/remotes/r/remote.toml:4: reads .satelle/satelle.toml relative to the working directory; use "$SATELLE_SUBSTRATE_DIR/satelle.toml"`,
-		`substrate-dir: .satelle/skills/rel-check.md:6: reads .satelle/doctor.toml relative to the working directory; use "$SATELLE_SUBSTRATE_DIR/doctor.toml"`,
-		`substrate-dir: .satelle/tasks/t.md:4: reads .satelle/doctor.toml relative to the working directory; use "$SATELLE_SUBSTRATE_DIR/doctor.toml"`,
+		`substrate-dir: .satelle/remotes/r/remote.toml:4: reads .satelle/satelle.toml relative to the working directory; use "$SATELLE_SUBSTRATE_DIR"/'satelle.toml'`,
+		`substrate-dir: .satelle/skills/rel-check.md:6: reads .satelle/doctor.toml relative to the working directory; use "$SATELLE_SUBSTRATE_DIR"/'doctor.toml'`,
+		`substrate-dir: .satelle/tasks/t.md:4: reads .satelle/doctor.toml relative to the working directory; use "$SATELLE_SUBSTRATE_DIR"/'doctor.toml'`,
 	}
 	if len(issues) != 0 {
 		t.Errorf("want no %s issue, got %+v", substrate.RelativeField, issues)

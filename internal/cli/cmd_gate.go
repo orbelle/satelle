@@ -140,6 +140,7 @@ transition would: the same check env and stdin, or the same judge prompt and
 record folder. It prints the gate's result, the judge's binding and model,
 each panel member's binding, model and verdict and the full notes, and writes nothing to the ledger: no gate.run, no hold round.
 A judged gate really dispatches its judges.
+A part workflow is named <part>/<workflow>, so its gate is <part>/<workflow>/<gate>.
 
 --from defaults to the item's state and --to to the one transition from it
 that runs the gate. --show-input prints what the gate would receive and starts
@@ -149,8 +150,7 @@ Exit codes: 0 the gate accepted, skipped or carried; 2 it rejected or could
 not judge; 1 the command failed.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			wf, name, ok := strings.Cut(args[0], "/")
-			if !ok || wf == "" || name == "" {
+			if wf, name, ok := strings.Cut(args[0], "/"); !ok || wf == "" || name == "" {
 				return fmt.Errorf("name the gate as <workflow>/<gate>, not %q", args[0])
 			}
 			if itemID == "" {
@@ -165,6 +165,7 @@ not judge; 1 the command failed.`,
 				return err
 			}
 			defer k.Close()
+			wf, name, _ := k.GateRef(args[0])
 			res, err := k.GateDry(cmd.Context(), kernel.GateDryRequest{
 				Workflow: wf, Gate: name, Item: itemID, From: from, To: to, ShowInput: showInput,
 			})
