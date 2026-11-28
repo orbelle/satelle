@@ -13,6 +13,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/gitfacts"
+	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
@@ -57,6 +58,7 @@ type Kernel struct {
 	Now           func() time.Time
 	CheckTimeout  time.Duration
 	Logs          string
+	QuotaFile     string
 	Redact        func(string) string
 	Machine, Host string
 	User          func() string
@@ -128,6 +130,7 @@ func Open(o Options) (*Kernel, error) {
 		Workflows: cfg.Workflows, Rules: cfg.Settings.Workflows, Skills: cfg.Skills, Packs: cfg.Packs, Agents: cfg.Agents, PartAgents: cfg.PartAgents, Overrides: cfg.Overrides,
 		Queues: cfg.Queues, queueFiles: QueueIndex(cfg.Settings, cfg.Queues), Harness: cfg.Harness, Repos: cfg.Repos,
 		PartRules: cfg.PartRules(), Unresolved: cfg.Unresolved(), Parts: cfg.Parts, PartSkills: cfg.PartSkills(), Dispatcher: agent.Runner{}, Now: time.Now, Logs: config.LogsDir(o.Runtime),
+		QuotaFile: judgequota.Path(o.Runtime),
 	}
 	k.targetEnv = config.TargetGitEnv(os.Environ())
 	repo := gitfacts.Repo{Dir: o.Dir}

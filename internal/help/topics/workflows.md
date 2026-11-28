@@ -279,6 +279,11 @@ attempts' tokens and duration, starts its `notes` with `<first> could not be
 asked (...); fallback <fallback> judged`, and carries `fallback_from`: the
 first judge's `binding`, `command`, `model` and `error` (its `dispatch
 failed: ...` text, which passes through the same redaction as `notes`).
+When that error was a quota refusal stating a reset time, `fallback_from` also
+carries `quota_until`, the reset time. Until then the judge is skipped: its
+gates' records carry `fallback_from` with `skipped: true`, `quota_until`, and
+the `error` `skipped: out of quota until <time>`, and their `notes` start
+`<first> skipped (out of quota until <time>); fallback <fallback> judged`.
 
 Use `after` to hold a verdict to a rule the gate declares, or to publish it.
 This repo's judged gates list `satelle-verdict-notes-check` (each judge's notes
