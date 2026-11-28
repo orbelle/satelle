@@ -14,6 +14,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/logsread"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -143,6 +144,7 @@ type Run struct {
 	Transition *workflow.Transition
 	Workflow   *workflow.Workflow
 	Skills     map[string]workflow.Skill
+	PartSkills map[string]workflow.Skill
 	Agents     agent.Catalog
 	Dispatcher agent.Dispatcher
 
@@ -269,6 +271,21 @@ func (r Run) env() CheckEnv {
 	return CheckEnv{Item: r.Item.ID, From: r.From, To: r.To, Base: r.Base, Substrate: r.Substrate, Worktree: r.Worktree, Redact: r.Redact}
 }
 
+func (r Run) inTarget(skill string) bool {
+	_, own := r.PartSkills[skill]
+	return own && r.Item.Target() != reporeg.Self
+}
+
+func (r Run) checkDir(skill string) (string, error) {
+	if !r.inTarget(skill) {
+		return r.Dir, nil
+	}
+	if r.Worktree == "" {
+		return "", fmt.Errorf("item %s targets repo %s but no worktree of it was resolved; its part check %s is not run in another tree", r.Item.ID, r.Item.Target(), skill)
+	}
+	return r.Worktree, nil
+}
+
 func (r Run) clean(s string) string {
 	if r.Redact == nil {
 		return s
@@ -279,6 +296,14 @@ func (r Run) clean(s string) string {
 func (r Run) envFor(sk workflow.Skill) CheckEnv {
 	env := r.env()
 	env.SkillDir = sk.Dir
+	return env
+}
+
+func (r Run) envAt(skill string) CheckEnv {
+	env := r.envFor(r.Skills[skill])
+	if r.inTarget(skill) {
+		env.Control, env.TargetEnv = r.Dir, r.TargetEnv
+	}
 	return env
 }
 
@@ -370,13 +395,18 @@ func (r Run) afterOne(ctx context.Context, name string, g workflow.Gate, skillNa
 		res.Notes = joinNotes(res.Notes, fmt.Sprintf("after skill %q is missing", skillName))
 		return false
 	}
-	env := r.afterEnv(name, *res, skill)
+	env := r.afterEnv(name, skillName, *res)
 	limit, source, berr := r.bound(name, g)
 	if berr != nil {
 		res.Notes = joinNotes(res.Notes, fmt.Sprintf("after %s: %v", skillName, berr))
 		return false
 	}
-	passed, out, err := RunCheck(ctx, skill.Script, r.Dir, env, limit)
+	dir, derr := r.checkDir(skillName)
+	if derr != nil {
+		res.Notes = joinNotes(res.Notes, fmt.Sprintf("after %s: %v", skillName, derr))
+		return false
+	}
+	passed, out, err := RunCheck(ctx, skill.Script, dir, env, limit)
 	switch {
 	case err != nil:
 		res.Notes = joinNotes(res.Notes, fmt.Sprintf("after %s: %s", skillName, checkFailure(err, source, out)))
@@ -396,7 +426,12 @@ func (r Run) afterAlways(ctx context.Context, name string, g workflow.Gate, skil
 		failed(berr.Error())
 		return
 	}
-	passed, out, err := RunCheck(ctx, skill.Script, r.Dir, r.afterEnv(name, *res, skill), limit)
+	dir, derr := r.checkDir(skillName)
+	if derr != nil {
+		failed(derr.Error())
+		return
+	}
+	passed, out, err := RunCheck(ctx, skill.Script, dir, r.afterEnv(name, skillName, *res), limit)
 	switch {
 	case err != nil:
 		failed(checkFailure(err, source, out))
@@ -407,8 +442,8 @@ func (r Run) afterAlways(ctx context.Context, name string, g workflow.Gate, skil
 	}
 }
 
-func (r Run) afterEnv(name string, res Result, sk workflow.Skill) CheckEnv {
-	env := r.envFor(sk)
+func (r Run) afterEnv(name, skill string, res Result) CheckEnv {
+	env := r.envAt(skill)
 	env.Gate, env.Result, env.Binding, env.Notes = name, res.Result, res.Binding, res.Notes
 	for _, j := range res.judges {
 		env.Members = append(env.Members, CheckMember{Binding: j.binding, Result: j.result, Notes: j.notes})
@@ -499,7 +534,11 @@ func (r Run) decide(ctx context.Context, name string) Result {
 		if err := r.guard(); err != nil {
 			return Result{Result: Error, Notes: fmt.Sprintf("trigger %s: not run: %v", g.Trigger, err)}
 		}
-		code, out, err := RunCheckCode(ctx, trig.Script, r.Dir, r.envFor(trig), limit)
+		dir, derr := r.checkDir(g.Trigger)
+		if derr != nil {
+			return Result{Result: Reject, Notes: fmt.Sprintf("trigger %s: %v", g.Trigger, derr)}
+		}
+		code, out, err := RunCheckCode(ctx, trig.Script, dir, r.envAt(g.Trigger), limit)
 		switch {
 		case err != nil:
 			return Result{Result: Reject, Notes: fmt.Sprintf("trigger %s: %s", g.Trigger, checkFailure(err, source, out))}
@@ -555,7 +594,12 @@ func (r Run) judged(ctx context.Context, name string, g workflow.Gate, limit tim
 	case skill.IsCheck() && strings.HasPrefix(g.Placement, agent.PlaceRemote):
 		res = r.remote(ctx, name, g, skill, limit, source)
 	case skill.IsCheck():
-		passed, out, err := RunCheck(ctx, skill.Script, r.Dir, r.envFor(skill), limit)
+		dir, derr := r.checkDir(g.Skill)
+		if derr != nil {
+			res = Result{Result: Reject, Notes: derr.Error()}
+			break
+		}
+		passed, out, err := RunCheck(ctx, skill.Script, dir, r.envAt(g.Skill), limit)
 		res = Result{Result: Reject, Notes: out}
 		if err != nil {
 			res.Notes = checkFailure(err, source, out)

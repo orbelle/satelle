@@ -24,6 +24,7 @@ type repo struct {
 	Runtime string
 	Node    string
 	gitEnv  []string
+	view    string
 }
 
 var errNotInitialised = errors.New("no .satelle directory here or above; run `satelle init`")
@@ -50,11 +51,22 @@ func substrateFor(start string, environ []string, nodeAware bool) (string, *node
 			return stamp.Substrate, &nodeRun{stamp: stamp, runtime: runtime}, nil
 		}
 	}
+	if project := checkRunProject(start, environ); project != "" {
+		start = project
+	}
 	dataDir, ok := config.FindDataDir(start)
 	if !ok {
 		return "", nil, errNotInitialised
 	}
 	return dataDir, nil, nil
+}
+
+func checkRunProject(start string, environ []string) string {
+	wt, project := envValue(environ, config.WorktreeEnv), envValue(environ, config.ProjectDirEnv)
+	if wt == "" || project == "" || !under(canonical(startDir(start)), canonical(wt)) {
+		return ""
+	}
+	return project
 }
 
 func checkNodeSubstrate(stamp config.RuntimeStamp) error {
@@ -84,7 +96,11 @@ func resolveRepo(start string, environ []string, nodeAware bool) (repo, error) {
 	if top, err := (gitfacts.Repo{Dir: canonical(tree), Env: gitEnv}).TopLevel(); err == nil && top != "" {
 		tree = top
 	}
-	return governRepo(substrate, tree, nil, gitEnv)
+	r, err := governRepo(substrate, tree, nil, gitEnv)
+	if err == nil && checkRunProject(start, environ) != "" {
+		r.view = readOnlyAtTarget
+	}
+	return r, err
 }
 
 func governRepo(substrate, tree string, node *nodeRun, gitEnv []string) (repo, error) {
@@ -142,6 +158,9 @@ func (r repo) open() (*kernel.Kernel, error) {
 }
 
 func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
+	if readOnly == "" {
+		readOnly = r.view
+	}
 	if err := os.MkdirAll(r.Runtime, 0o755); err != nil {
 		return nil, err
 	}

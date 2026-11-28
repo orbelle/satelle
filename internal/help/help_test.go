@@ -320,7 +320,8 @@ func TestWorktreeCharsetDocumented(t *testing.T) {
 	if end := strings.Index(p, "\n\n"); end >= 0 {
 		p = p[:end]
 	}
-	for _, want := range []string{"[A-Za-z0-9._/+@-]", "2.44", "partial", "`worktree`", "is not passed on"} {
+	p = strings.Join(strings.Fields(p), " ")
+	for _, want := range []string{"[A-Za-z0-9._/+@-]", "2.44", "partial", "`worktree`", "is not passed on", "working directory", "SATELLE_PROJECT_DIR", "repos/X/skills", "target_env"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the SATELLE_WORKTREE paragraph does not say %q:\n%s", want, p)
 		}
