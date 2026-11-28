@@ -98,6 +98,38 @@ func TestSessionContextCarriesThePartsInject(t *testing.T) {
 	}
 }
 
+func TestSessionContextInjectsTheCommittedPartFiles(t *testing.T) {
+	dir := injectFix(t, true)
+	seatRepo(t, "x", "s-x")
+	part := filepath.Join(dir, ".satelle", "repos", "x")
+	writeFile(t, filepath.Join(part, "constitution.md"), "nonce-x-dirty\n")
+	writeFile(t, filepath.Join(part, "principles", "p.md"), "---\nname: p\nframing: true\ndescription: frame-dirty\n---\nnonce-p-dirty\n")
+	dirty := []string{"nonce-x-dirty", "nonce-p-dirty", "frame-dirty"}
+
+	text := hookContext(t, "s-x")
+	for _, want := range []string{"nonce-x-con", "nonce-x-p", "frame-x\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("context lacks the committed %q:\n%s", want, text)
+		}
+	}
+	for _, bad := range dirty {
+		if strings.Contains(text, bad) {
+			t.Errorf("context carries the uncommitted %q:\n%s", bad, text)
+		}
+	}
+
+	writeFile(t, filepath.Join(dir, ".satelle", "harness.toml"), "[claude]\ncontext_limit_bytes = 64\n")
+	index := hookContext(t, "s-x")
+	if !strings.Contains(index, "\n  .satelle/repos/x/principles/p.md — frame-x\n") {
+		t.Errorf("index form lacks the committed description:\n%s", index)
+	}
+	for _, bad := range dirty {
+		if strings.Contains(index, bad) {
+			t.Errorf("index form carries the uncommitted %q:\n%s", bad, index)
+		}
+	}
+}
+
 func TestSessionContextForABrokenPartInjectsNothing(t *testing.T) {
 	dir := injectFix(t, true)
 	seatRepo(t, "x", "s-x")
@@ -125,11 +157,14 @@ func TestSeatedInjectFailsClosedOnSeatReadError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer k.Close()
-	if files, _ := seatedInject(k, r, "s-x"); len(files) != 2 {
+	if files, _, _ := seatedInject(k, r, "s-x"); len(files) != 2 {
 		t.Fatalf("an open cache gives %q, want the part's two files", files)
 	}
 	k.Cache.Close()
-	files, note := seatedInject(k, r, "s-x")
+	files, bodies, note := seatedInject(k, r, "s-x")
+	if bodies != nil {
+		t.Errorf("bodies %q, want nil", bodies)
+	}
 	if files == nil || len(files) != 0 {
 		t.Errorf("files %#v, want an empty non-nil list", files)
 	}
@@ -187,8 +222,8 @@ func TestSessionContextWithNoSessionKeepsShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer k.Close()
-	if files, note := seatedInject(k, r, ""); files != nil || note != "" {
-		t.Errorf("seatedInject with no session: %q %q", files, note)
+	if files, bodies, note := seatedInject(k, r, ""); files != nil || bodies != nil || note != "" {
+		t.Errorf("seatedInject with no session: %q %q %q", files, bodies, note)
 	}
 }
 

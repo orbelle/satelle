@@ -14,15 +14,16 @@ import (
 )
 
 type sessionSource struct {
-	Session    string
-	Dir        string
-	Settings   kernel.Settings
-	Harness    map[string]kernel.HarnessSettings
-	Seats      func(session string) []seatView
-	Inject     []string
-	InjectNote string
-	Invalid    error
-	NoDoctor   bool
+	Session      string
+	Dir          string
+	Settings     kernel.Settings
+	Harness      map[string]kernel.HarnessSettings
+	Seats        func(session string) []seatView
+	Inject       []string
+	InjectBodies map[string]string
+	InjectNote   string
+	Invalid      error
+	NoDoctor     bool
 }
 
 func (k *sessionSource) injectFiles() []string {
@@ -30,6 +31,13 @@ func (k *sessionSource) injectFiles() []string {
 		return k.Inject
 	}
 	return k.Settings.Hook.Inject
+}
+
+func (k *sessionSource) injectBody(r repo, f string) (string, error) {
+	if body, ok := k.InjectBodies[f]; ok {
+		return strings.TrimRight(body, "\n"), nil
+	}
+	return contextFile(r, f)
 }
 
 const injectNotePrefix = "satelle: [hook] inject: "
@@ -50,19 +58,19 @@ func partInjectNote(dataDir, x string) string {
 		injectNotePrefix, reporeg.Literal(x), filepath.Base(dataDir), kernel.PartsDir, reporeg.Literal(x), kernel.SettingsFile)
 }
 
-func seatedInject(k *kernel.Kernel, r repo, session string) (files []string, note string) {
+func seatedInject(k *kernel.Kernel, r repo, session string) (files []string, bodies map[string]string, note string) {
 	if session == "" {
-		return nil, ""
+		return nil, nil, ""
 	}
 	seats, err := k.Cache.Seats(session, "")
 	if err != nil {
-		return []string{}, noInjectNote("this session's seats cannot be read: " + reporeg.Literal(err.Error()))
+		return []string{}, nil, noInjectNote("this session's seats cannot be read: " + reporeg.Literal(err.Error()))
 	}
 	var items []item.Item
 	for _, s := range seats {
 		it, ok, err := k.Cache.Item(s.Item)
 		if err != nil {
-			return []string{}, noInjectNote("this session's seats cannot be read: " + reporeg.Literal(err.Error()))
+			return []string{}, nil, noInjectNote("this session's seats cannot be read: " + reporeg.Literal(err.Error()))
 		}
 		if ok {
 			items = append(items, it)
@@ -70,30 +78,33 @@ func seatedInject(k *kernel.Kernel, r repo, session string) (files []string, not
 	}
 	var targets []string
 	var owner string
+	var part []kernel.InjectFile
 	for _, it := range items {
 		f, err := k.InjectFor(it)
 		if err != nil {
-			return []string{}, noInjectNote(reporeg.Literal(err.Error()))
+			return []string{}, nil, noInjectNote(reporeg.Literal(err.Error()))
 		}
 		if f != nil {
-			files, owner = f, it.Target()
+			part, owner = f, it.Target()
 		}
 		targets = append(targets, it.Target())
 	}
-	if files == nil {
-		return nil, ""
+	if part == nil {
+		return nil, nil, ""
 	}
 	if slices.ContainsFunc(targets, func(t string) bool { return t != owner }) {
-		return nil, mixedSeatsNote(targets)
+		return nil, nil, mixedSeatsNote(targets)
 	}
-	out := make([]string, len(files))
-	for i, f := range files {
-		out[i] = f
-		if rel, err := filepath.Rel(r.Tree, f); err == nil && filepath.IsLocal(rel) {
-			out[i] = rel
+	files = make([]string, len(part))
+	bodies = make(map[string]string, len(part))
+	for i, f := range part {
+		files[i] = f.Path
+		if rel, err := filepath.Rel(r.Tree, f.Path); err == nil && filepath.IsLocal(rel) {
+			files[i] = rel
 		}
+		bodies[files[i]] = string(f.Body)
 	}
-	return out, partInjectNote(r.DataDir, owner)
+	return files, bodies, partInjectNote(r.DataDir, owner)
 }
 
 type indexedContext struct {
@@ -107,11 +118,11 @@ type indexEntry struct {
 	Description string
 }
 
-func injectIndex(r repo, inject []string) []indexEntry {
-	entries := make([]indexEntry, 0, len(inject))
-	for _, f := range inject {
+func injectIndex(r repo, k *sessionSource, files []string) []indexEntry {
+	entries := make([]indexEntry, 0, len(files))
+	for _, f := range files {
 		e := indexEntry{Path: f}
-		if body, err := contextFile(r, f); err != nil {
+		if body, err := k.injectBody(r, f); err != nil {
 			e.Description = fmt.Sprintf("unreadable: %v", err)
 		} else {
 			e.Description = docDescription(f, body)
@@ -121,10 +132,10 @@ func injectIndex(r repo, inject []string) []indexEntry {
 	return entries
 }
 
-func framingLines(r repo, inject []string) string {
+func framingLines(r repo, k *sessionSource) string {
 	var b strings.Builder
-	for _, f := range inject {
-		body, err := contextFile(r, f)
+	for _, f := range k.injectFiles() {
+		body, err := k.injectBody(r, f)
 		if err != nil {
 			continue
 		}
