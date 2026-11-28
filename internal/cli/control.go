@@ -127,6 +127,42 @@ func (v targetView) open() (*kernel.Kernel, error) {
 	return k, nil
 }
 
+func openReadKernel() (*kernel.Kernel, error) {
+	v, err := resolveTarget("", true)
+	if err != nil {
+		return nil, err
+	}
+	if v.mapped() {
+		return v.open()
+	}
+	return v.control.open()
+}
+
+const targetReads = "items (list, get, attachments, attachment)"
+
+type targetWriteError struct{ View targetView }
+
+func (e *targetWriteError) Error() string {
+	v := e.View
+	ctl := show(v.control.Tree)
+	return fmt.Sprintf("this work tree (%s) is target %s of the control repository %s; this command runs only from the control repository %s: here satelle reads %s; run satelle -C %s <command>",
+		show(v.Tree), show(v.Target), ctl, ctl, targetReads, ctl)
+}
+
+func refuseAtTarget(err error) error {
+	if !errors.Is(err, errNotInitialised) {
+		return err
+	}
+	v, terr := resolveTarget("", true)
+	if terr != nil {
+		return terr
+	}
+	if v.mapped() {
+		return &targetWriteError{View: v}
+	}
+	return err
+}
+
 func (r repo) control() string {
 	return filepath.Join(canonical(config.CanonicalRepoRootEnv(filepath.Dir(r.DataDir), r.gitEnv)), config.DefaultDataDir)
 }
@@ -134,6 +170,6 @@ func (r repo) control() string {
 func targetLine(v targetView) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "satelle: this work tree (%s) is target %s of the control repository %s; ", show(v.Tree), show(v.Target), show(v.control.Tree))
-	fmt.Fprintf(&b, "here satelle reads status, session context and doctor only, and gates no edit: run every other satelle command from the control repository (satelle -C %s <command>).\n", show(v.control.Tree))
+	fmt.Fprintf(&b, "here satelle reads status, session context, doctor and %s only, and gates no edit: run every other satelle command from the control repository (satelle -C %s <command>).\n", targetReads, show(v.control.Tree))
 	return b.String()
 }
