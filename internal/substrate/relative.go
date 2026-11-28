@@ -9,6 +9,8 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/remotedef"
+	"github.com/bobmcallan/satelle/internal/reporeg"
+	"github.com/bobmcallan/satelle/internal/shq"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -87,31 +89,58 @@ func RelativeReads(dataDir string, remotes []string) ([]Finding, error) {
 	return out, nil
 }
 
+func RelativePath(word string) (string, string, bool) {
+	w := strings.TrimLeft(word, "<>")
+	if f := strings.Fields(w); len(f) > 0 {
+		w = f[0]
+	}
+	rest, ok := strings.CutPrefix(w, "./"+config.DefaultDataDir+"/")
+	if !ok {
+		rest, ok = strings.CutPrefix(w, config.DefaultDataDir+"/")
+	}
+	if !ok {
+		return "", "", false
+	}
+	return w, rest, true
+}
+
+func SubstrateUse(rest string) (string, bool) {
+	if !reporeg.ShellSafePath(rest) {
+		return "", false
+	}
+	return `"$` + config.SubstrateDirEnv + `"/` + shq.Quote(rest), true
+}
+
+var substrateRead = `read it through "$` + config.SubstrateDirEnv + `"`
+
 func relativeFinding(file string, line int, words []string) (Finding, bool) {
 	var paths, uses []string
+	usable := false
 	for _, w := range words {
-		w = strings.TrimLeft(w, "<>")
-		if f := strings.Fields(w); len(f) > 0 {
-			w = f[0]
-		}
-		rest, ok := strings.CutPrefix(w, "./"+config.DefaultDataDir+"/")
-		if !ok {
-			rest, ok = strings.CutPrefix(w, config.DefaultDataDir+"/")
-		}
+		p, rest, ok := RelativePath(w)
 		if !ok {
 			continue
 		}
-		paths = append(paths, w)
-		uses = append(uses, `"$`+config.SubstrateDirEnv+"/"+rest+`"`)
+		paths = append(paths, reporeg.PathLiteral(p))
+		u, ok := SubstrateUse(rest)
+		if !ok {
+			u = substrateRead
+		}
+		usable = usable || ok
+		uses = append(uses, u)
 	}
 	if len(paths) == 0 {
 		return Finding{}, false
+	}
+	why := "reads " + strings.Join(paths, ", ") + " relative to the working directory; " + substrateRead
+	if usable {
+		why = "reads " + strings.Join(paths, ", ") + " relative to the working directory; use " + strings.Join(uses, ", ")
 	}
 	return Finding{
 		File:    file,
 		Line:    line,
 		Kind:    RelativeField,
 		Subject: strings.Join(paths, ", "),
-		Why:     "reads " + strings.Join(paths, ", ") + " relative to the working directory; use " + strings.Join(uses, ", "),
+		Why:     why,
 	}, true
 }
