@@ -46,7 +46,6 @@ type JudgeConfig struct {
 	CapacityCooldown string `toml:"capacity_cooldown"`
 }
 
-// Cooldown is how long a judge refused for capacity is skipped, when set.
 func (j JudgeConfig) Cooldown() (time.Duration, bool) {
 	v := strings.TrimSpace(j.CapacityCooldown)
 	if v == "" {

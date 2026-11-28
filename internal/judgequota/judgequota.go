@@ -15,12 +15,8 @@ import (
 
 const FileName = "judge-quota.json"
 
-// DefaultCapacityCooldown is how long a binding refused for capacity is
-// skipped when no cooldown is configured.
 const DefaultCapacityCooldown = 10 * time.Minute
 
-// CauseCapacity marks an entry remembered for a capacity refusal; an empty
-// cause is a quota refusal with a stated reset time.
 const CauseCapacity = "capacity"
 
 var noCapacity = regexp.MustCompile(`(?i)no capacity available`)
@@ -102,8 +98,6 @@ func (b Book) Until(binding string) (Entry, bool) {
 	return e, true
 }
 
-// Refused remembers a refusal that skips the binding until a time: a quota
-// refusal stating its reset time, else a capacity refusal for the cooldown.
 func (b Book) Refused(binding, reason string) (Entry, bool) {
 	now := b.now()
 	e := Entry{Binding: binding, RefusedAt: now, Reason: reason}
