@@ -1291,7 +1291,7 @@ func quotaRun(t *testing.T, gate workflow.Gate, fallbacks map[string]string, boo
 	t.Helper()
 	r, d := fallbackRun(gate, fallbacks)
 	d.errs = map[string]error{"dead": errors.New(quotaRefusal)}
-	r.Quota = book
+	r.Quota = &book
 	return r, d
 }
 

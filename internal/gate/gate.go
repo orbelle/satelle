@@ -12,6 +12,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/logsread"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
@@ -88,12 +89,6 @@ type FallbackFrom struct {
 	QuotaUntil time.Time `json:"quota_until,omitzero"`
 }
 
-type QuotaBook interface {
-	Until(binding string) (time.Time, bool)
-	Refused(binding, reason string) (time.Time, bool)
-	Answered(binding string)
-}
-
 type Change struct {
 	Base   string `json:"base"`
 	Head   string `json:"head,omitempty"`
@@ -162,7 +157,7 @@ type Run struct {
 	Head         Head
 	HeadErr      error
 	Logs         string
-	Quota        QuotaBook
+	Quota        *judgequota.Book
 	Redact       func(string) string
 	Started      func(seq int, gate string) error
 	Finished     func(seq int, res Result)
