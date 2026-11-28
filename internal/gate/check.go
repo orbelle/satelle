@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/gitfacts"
+	"github.com/bobmcallan/satelle/internal/integration/common"
 	"github.com/bobmcallan/satelle/internal/procgroup"
 )
 
@@ -29,6 +31,8 @@ type CheckEnv struct {
 	SkillDir             string
 	Substrate            string
 	Worktree             string
+	Control              string
+	TargetEnv            []string
 	Members              []CheckMember
 	Redact               func(string) string
 }
@@ -71,10 +75,15 @@ func (e CheckEnv) Vars() []string {
 		v = append(v, config.SubstrateDirEnv+"="+e.Substrate)
 	}
 	if e.Worktree != "" {
+		if e.inTarget() {
+			v = append(v, config.ProjectDirEnv+"="+e.Control)
+		}
 		v = append(v, config.WorktreeEnv+"="+e.Worktree)
 	}
 	return v
 }
+
+func (e CheckEnv) inTarget() bool { return e.Worktree != "" && e.Control != "" }
 
 func RunCheck(ctx context.Context, script, dir string, env CheckEnv, timeout time.Duration) (bool, string, error) {
 	code, out, err := RunCheckCode(ctx, script, dir, env, timeout)
@@ -314,9 +323,17 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 			env.Substrate = abs
 		}
 	}
+	if env.Control != "" && !filepath.IsAbs(env.Control) {
+		if abs, err := filepath.Abs(env.Control); err == nil {
+			env.Control = abs
+		}
+	}
 	argv, shebang, err := ScriptInterpreter(script)
 	if err != nil {
 		return -1, "", err
+	}
+	if shebang && env.Control != "" && strings.HasPrefix(argv[0], "./") {
+		argv[0] = filepath.Join(env.Control, argv[0])
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -340,8 +357,14 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 	}
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(env.Payload())
-	inherited := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, config.WorktreeEnv+"=") })
-	cmd.Env = append(inherited, env.Vars()...)
+	if env.inTarget() {
+		var secrets []string
+		cmd.Env, secrets = targetCheckEnv(os.Environ(), env.TargetEnv)
+		env.Redact = common.Chain(env.Redact, common.ValueRedactor(secrets))
+	} else {
+		cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, config.WorktreeEnv+"=") })
+	}
+	cmd.Env = append(cmd.Env, env.Vars()...)
 	procgroup.Set(cmd)
 	cmd.Cancel = func() error { return procgroup.Kill(cmd) }
 	cmd.WaitDelay = 2 * time.Second
@@ -364,6 +387,22 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 		return -1, notes, err
 	}
 	return 0, notes, nil
+}
+
+func targetCheckEnv(environ, extra []string) ([]string, []string) {
+	out, secrets := config.TargetAgentEnv(environ, nil, extra)
+	for _, kv := range config.TargetGitEnv(environ) {
+		if strings.HasPrefix(kv, "GIT_") {
+			out = append(out, kv)
+		}
+	}
+	out = append(out, gitfacts.UntrustedTreeEnv()...)
+	for _, kv := range environ {
+		if strings.HasPrefix(kv, "SATELLE_HOME=") {
+			out = append(out, kv)
+		}
+	}
+	return out, secrets
 }
 
 type TimeoutError struct{ Bound time.Duration }
