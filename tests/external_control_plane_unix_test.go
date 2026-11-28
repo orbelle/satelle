@@ -139,17 +139,6 @@ func TestExternalControlPlaneDrivesATargetStory(t *testing.T) {
 	s.write(".satelle/skills/code.md", "---\nname: code\n---\nCode it.\n")
 	s.write(".satelle/skills/judge.md", "---\nname: judge\n---\nJudge it.\n")
 	s.write(".satelle/skills/built.md", "---\ntype: check\n---\n```sh\ncd \"$SATELLE_WORKTREE\" || { echo no target worktree; exit 1; }\ntest ! -e .satelle || { echo the worktree is the control repository; exit 1; }\ntest -f web/greet.go || { echo web/greet.go is missing; exit 1; }\n```\n")
-	s.write(".satelle/repos/a/skills/built.md", "---\ntype: check\n---\n```sh\n"+
-		"test \"$(git rev-parse --show-toplevel)\" = \"$SATELLE_WORKTREE\" || { echo the part check does not run in the target worktree; exit 1; }\n"+
-		"test ! -e .satelle || { echo the worktree is the control repository; exit 1; }\n"+
-		"test -f web/greet.go || { echo web/greet.go is missing; exit 1; }\n"+
-		"satelle story get \"$SATELLE_ITEM\" >/dev/null || { echo satelle does not read the control ledger; exit 1; }\n"+
-		"out=$(satelle story set \"$SATELLE_ITEM\" --title changed 2>&1) && { echo satelle story set wrote the control ledger; exit 1; }\n"+
-		"case $out in *'does not write'*) ;; *) echo \"story set: $out\"; exit 1 ;; esac\n"+
-		"out=$(printf x | satelle story attach \"$SATELLE_ITEM\" --name probe --file - 2>&1) && { echo satelle story attach wrote the control ledger; exit 1; }\n"+
-		"case $out in *'does not write'*) ;; *) echo \"story attach: $out\"; exit 1 ;; esac\n"+
-		"echo part check of a\n"+
-		"```\n")
 	settings, err := os.ReadFile(filepath.Join(s.dir, ".satelle", "satelle.toml"))
 	if err != nil {
 		t.Fatal(err)
@@ -197,11 +186,8 @@ func TestExternalControlPlaneDrivesATargetStory(t *testing.T) {
 	gittest.Git(t, a, "commit", "-q", "-m", "greet")
 	head := gittest.Git(t, a, "rev-parse", "HEAD")
 	s.must("story", "set", id, "--status", "done")
-	if got := s.get(id); got.Status != "done" || got.Title != "greet" {
-		t.Fatalf("story is %q titled %q, want done titled greet", got.Status, got.Title)
-	}
-	if r := s.run("story", "attachment", id, "probe"); r.code == 0 {
-		t.Fatalf("the part check attached probe: %s", r.out)
+	if got := s.get(id); got.Status != "done" {
+		t.Fatalf("story is %q, want done", got.Status)
 	}
 
 	want := []string{"web/greet.go"}
@@ -212,9 +198,6 @@ func TestExternalControlPlaneDrivesATargetStory(t *testing.T) {
 	for _, g := range runs {
 		if g.Result != "accept" || !slices.Equal(g.Changed, want) {
 			t.Errorf("gate %s: %s, changed %v, want accept over %v (%s)", g.Gate, g.Result, g.Changed, want, g.Notes)
-		}
-		if g.Gate == "built" && !strings.Contains(g.Notes, "part check of a") {
-			t.Errorf("gate built ran the shared check, not repo a's part check: %q", g.Notes)
 		}
 	}
 	judged := false

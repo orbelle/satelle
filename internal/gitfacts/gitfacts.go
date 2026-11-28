@@ -24,37 +24,13 @@ type Repo struct {
 
 var ErrNoAttrSource = errors.New("untrusted git read has no attribute source")
 
-var untrustedPairs = [][2]string{
-	{"core.fsmonitor", "false"},
-	{"credential.helper", ""},
-	{"core.attributesFile", ""},
-	{"diff.submodule", "short"},
-	{"submodule.recurse", "false"},
-	{"status.submoduleSummary", "false"},
-}
-
-var untrustedConfig = func() []string {
-	var out []string
-	for _, kv := range untrustedPairs {
-		out = append(out, "-c", kv[0]+"="+kv[1])
-	}
-	return out
-}()
-
-func UntrustedTreeEnv(inherited []string) []string {
-	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull})
-	n := 0
-	for _, kv := range inherited {
-		if k, v, ok := strings.Cut(kv, "="); ok && k == "GIT_CONFIG_COUNT" {
-			n, _ = strconv.Atoi(strings.TrimSpace(v))
-		}
-	}
-	n = max(n, 0)
-	var out []string
-	for i, kv := range pairs {
-		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n+i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n+i, kv[1]))
-	}
-	return append(out, fmt.Sprintf("GIT_CONFIG_COUNT=%d", n+len(pairs)), "GIT_TERMINAL_PROMPT=0")
+var untrustedConfig = []string{
+	"-c", "core.fsmonitor=false",
+	"-c", "credential.helper=",
+	"-c", "core.attributesFile=",
+	"-c", "diff.submodule=short",
+	"-c", "submodule.recurse=false",
+	"-c", "status.submoduleSummary=false",
 }
 
 func (r Repo) command(args ...string) (*exec.Cmd, error) {

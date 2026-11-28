@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/bobmcallan/satelle/internal/config"
-	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/procgroup"
 )
 
@@ -30,7 +29,6 @@ type CheckEnv struct {
 	SkillDir             string
 	Substrate            string
 	Worktree             string
-	Control              string
 	Members              []CheckMember
 	Redact               func(string) string
 }
@@ -73,15 +71,10 @@ func (e CheckEnv) Vars() []string {
 		v = append(v, config.SubstrateDirEnv+"="+e.Substrate)
 	}
 	if e.Worktree != "" {
-		if e.inTarget() {
-			v = append(v, config.ProjectDirEnv+"="+e.Control)
-		}
 		v = append(v, config.WorktreeEnv+"="+e.Worktree)
 	}
 	return v
 }
-
-func (e CheckEnv) inTarget() bool { return e.Worktree != "" && e.Control != "" }
 
 func RunCheck(ctx context.Context, script, dir string, env CheckEnv, timeout time.Duration) (bool, string, error) {
 	code, out, err := RunCheckCode(ctx, script, dir, env, timeout)
@@ -321,17 +314,9 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 			env.Substrate = abs
 		}
 	}
-	if env.Control != "" && !filepath.IsAbs(env.Control) {
-		if abs, err := filepath.Abs(env.Control); err == nil {
-			env.Control = abs
-		}
-	}
 	argv, shebang, err := ScriptInterpreter(script)
 	if err != nil {
 		return -1, "", err
-	}
-	if shebang && env.Control != "" && strings.HasPrefix(argv[0], "./") {
-		argv[0] = filepath.Join(env.Control, argv[0])
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -357,9 +342,6 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 	cmd.Stdin = bytes.NewReader(env.Payload())
 	inherited := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, config.WorktreeEnv+"=") })
 	cmd.Env = append(inherited, env.Vars()...)
-	if env.inTarget() {
-		cmd.Env = append(cmd.Env, gitfacts.UntrustedTreeEnv(inherited)...)
-	}
 	procgroup.Set(cmd)
 	cmd.Cancel = func() error { return procgroup.Kill(cmd) }
 	cmd.WaitDelay = 2 * time.Second
