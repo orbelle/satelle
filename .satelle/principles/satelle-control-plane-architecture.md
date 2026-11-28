@@ -35,6 +35,17 @@ is rejected, or this page is amended first, as [[satelle-sync-architecture]]
   2026-11-27. Its visibility is `gh repo view orbelle/satelle-factory --json
   visibility`. Where each seeded file came from is
   `satelle story attachment sto_8e8b56f7 seed-report --session <session>`.
+- On 2026-11-29 the pilot over one external target, sto_200d1f02, was
+  complete. satelle-factory, started on a clean ledger, drove a real
+  satelle-server story through plan, code, gates, pull-request approval and
+  release to done. satelle-server's own `.satelle/` and harness files were
+  retired after an audit of every reference to them. Its GitHub binding moved
+  to the factory's project, and the old project was left readable. The
+  evidence for each criterion is on that story
+  (`satelle story attachments sto_200d1f02 --session <session>`: ac1-audit,
+  ac2-done, ac3-infra, ac1-ac4-cleanup, ac5-cutover-final). Which project a
+  repository is bound to is `satelle project show --session <session>` in
+  the control repository.
 - A substrate is process scope, never a security boundary. Choosing a
   repository's constitution or skills for a run is for relevance, not
   isolation.
