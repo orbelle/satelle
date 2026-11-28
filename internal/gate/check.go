@@ -29,6 +29,7 @@ type CheckEnv struct {
 	SkillDir             string
 	Substrate            string
 	Worktree             string
+	Control              string
 	Members              []CheckMember
 	Redact               func(string) string
 }
@@ -71,6 +72,9 @@ func (e CheckEnv) Vars() []string {
 		v = append(v, config.SubstrateDirEnv+"="+e.Substrate)
 	}
 	if e.Worktree != "" {
+		if e.Control != "" {
+			v = append(v, config.ProjectDirEnv+"="+e.Control)
+		}
 		v = append(v, config.WorktreeEnv+"="+e.Worktree)
 	}
 	return v
@@ -314,9 +318,17 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 			env.Substrate = abs
 		}
 	}
+	if env.Control != "" && !filepath.IsAbs(env.Control) {
+		if abs, err := filepath.Abs(env.Control); err == nil {
+			env.Control = abs
+		}
+	}
 	argv, shebang, err := ScriptInterpreter(script)
 	if err != nil {
 		return -1, "", err
+	}
+	if shebang && env.Control != "" && strings.HasPrefix(argv[0], "./") {
+		argv[0] = filepath.Join(env.Control, argv[0])
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

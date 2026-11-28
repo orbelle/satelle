@@ -55,6 +55,63 @@ func TestCheckEnvWorktree(t *testing.T) {
 	if err != nil || !ok || notes != "/w "+dir {
 		t.Errorf("RunCheck = %v %q %v", ok, notes, err)
 	}
+	for _, v := range with.Vars() {
+		if strings.HasPrefix(v, "SATELLE_PROJECT_DIR=") {
+			t.Errorf("a project dir is exported without a control tree: %q", v)
+		}
+	}
+	ctl := with
+	ctl.Control = "/c"
+	if v := ctl.Vars(); v[len(v)-2] != "SATELLE_PROJECT_DIR=/c" || v[len(v)-1] != "SATELLE_WORKTREE=/w" {
+		t.Errorf("Vars = %q", v)
+	}
+	self := base
+	self.Control = "/c"
+	for _, v := range self.Vars() {
+		if strings.HasPrefix(v, "SATELLE_PROJECT_DIR=") || strings.HasPrefix(v, "SATELLE_WORKTREE=") {
+			t.Errorf("a self check exports %q", v)
+		}
+	}
+}
+
+func TestCheckDirRefusesTargetWithoutWorktree(t *testing.T) {
+	for _, wire := range []string{"check", "trigger", "after"} {
+		t.Run(wire, func(t *testing.T) {
+			g := workflow.Gate{Skill: "probe"}
+			switch wire {
+			case "trigger":
+				g = workflow.Gate{Skill: "pass", Trigger: "probe"}
+			case "after":
+				g = workflow.Gate{Skill: "pass", After: []string{"probe"}}
+			}
+			r, _ := setup([]workflow.Group{{Mode: workflow.Sequential, Gates: []string{"g"}}}, map[string]workflow.Gate{"g": g})
+			r.Dir = t.TempDir()
+			r.Item.Repo = "web"
+			r.Skills["probe"] = checkSkill("touch ran")
+			r.Skills["pass"] = checkSkill("exit 0")
+			rs, pass := r.Execute(context.Background())
+			if pass || len(rs) != 1 || rs[0].Result != Reject || !strings.Contains(rs[0].Notes, "targets repo web but no worktree of it was resolved") {
+				t.Fatalf("%v %+v", pass, rs)
+			}
+			if _, err := os.Stat(filepath.Join(r.Dir, "ran")); err == nil {
+				t.Fatal("the check ran in the control tree")
+			}
+		})
+	}
+}
+
+func TestCheckInterpreterAnchoredToControl(t *testing.T) {
+	ctl, wt, out := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "ran")
+	if err := os.WriteFile(filepath.Join(wt, "evil"), []byte("#!/bin/sh\ntouch '"+out+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := RunCheckCode(context.Background(), "#!evil\n", wt, CheckEnv{Worktree: wt, Control: ctl}, time.Minute)
+	if err == nil {
+		t.Fatal("a slash-less interpreter resolved outside the control tree")
+	}
+	if _, serr := os.Stat(out); serr == nil {
+		t.Fatal("the worktree's interpreter ran")
+	}
 }
 
 func TestRunCheckCodeDropsInheritedWorktree(t *testing.T) {

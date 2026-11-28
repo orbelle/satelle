@@ -1153,8 +1153,9 @@ func TestTargetGatedTransitionInputs(t *testing.T) {
 			s := f.seat(t, k, it.ID)
 			commitFile(t, g, "feat/x.go", "package feat\n\nvar X = 1\n")
 			commitFile(t, o, "noise/y.go", "package noise\n")
+			wantDir := map[bool]string{true: f.tgt, false: f.ctl}[mode == "target"]
 			dry, err := dryInput(t, k, it.ID, "git-facts")
-			if err != nil || dry.Input.Dir != f.ctl {
+			if err != nil || dry.Input.Dir != wantDir {
 				t.Fatalf("dry %v %+v", err, dry.Input)
 			}
 			hasVar := slices.Contains(dry.Input.Check.Env, "SATELLE_WORKTREE="+f.tgt)
@@ -1174,7 +1175,7 @@ func TestTargetGatedTransitionInputs(t *testing.T) {
 				got[k] = v
 			}
 			wantWT := map[bool]string{true: f.tgt, false: "unset"}[mode == "target"]
-			if got["pwd"] != f.ctl || got["base"] != s.Base || got["worktree"] != wantWT || got["head"] != gittest.Git(t, g, "rev-parse", "HEAD") || strings.TrimSpace(got["names"]) != "feat/x.go" {
+			if got["pwd"] != wantDir || got["base"] != s.Base || got["worktree"] != wantWT || got["head"] != gittest.Git(t, g, "rev-parse", "HEAD") || strings.TrimSpace(got["names"]) != "feat/x.go" {
 				t.Fatalf("check saw %v", got)
 			}
 			var stdin map[string]any
@@ -1188,7 +1189,6 @@ func TestTargetGatedTransitionInputs(t *testing.T) {
 				t.Fatalf("reqs %v", d.calls)
 			}
 			req := d.reqs[0]
-			wantDir := map[bool]string{true: f.tgt, false: f.ctl}[mode == "target"]
 			if req.Dir != wantDir || (req.Target != nil) != (mode == "target") || !slices.Equal(req.Env, []string{"SATELLE_SUBSTRATE_DIR=" + filepath.Join(f.ctl, ".satelle")}) {
 				t.Fatalf("request dir %s target %+v env %v", req.Dir, req.Target, req.Env)
 			}
@@ -1208,6 +1208,68 @@ func TestTargetGatedTransitionInputs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTargetCheckRunsInWorktree(t *testing.T) {
+	for _, mode := range []string{"target", "self"} {
+		t.Run(mode, func(t *testing.T) {
+			f := targetFixture(t, true)
+			commitFile(t, f.tgt, "pkg/marker.txt", "from-x")
+			log := filepath.Join(t.TempDir(), "facts.log")
+			write(t, filepath.Join(f.ctl, ".satelle", "skills", "facts.md"), "---\ntype: check\n---\n```sh\nprintf '%s|%s|%s|%s|%s\\n' \"$(git rev-parse --show-toplevel)\" \"$PWD\" \"$(cat pkg/marker.txt 2>/dev/null || echo none)\" \"$SATELLE_SUBSTRATE_DIR\" \"${SATELLE_PROJECT_DIR-unset}\" >> '"+log+"'\n```\n")
+			f.extra = "[gates.facts]\nskill = \"facts\"\ntrigger = \"facts\"\nafter = [\"facts\"]\n"
+			f.group = `"facts", "code-ac"`
+			t.Setenv("SATELLE_PROJECT_DIR", "")
+			os.Unsetenv("SATELLE_PROJECT_DIR")
+			k, _ := f.open(t)
+			repo, g := "web", f.tgt
+			if mode == "self" {
+				repo, g = "", f.ctl
+			}
+			it := atB(t, k, repo)
+			f.seat(t, k, it.ID)
+			commitFile(t, g, "feat/x.go", "package feat\n")
+			if _, err := k.Transition(context.Background(), it.ID, "c", "ada"); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := f.tgt + "|" + f.tgt + "|from-x|" + filepath.Join(f.ctl, ".satelle") + "|" + f.ctl
+			if mode == "self" {
+				want = f.ctl + "|" + f.ctl + "|none|" + filepath.Join(f.ctl, ".satelle") + "|unset"
+			}
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			if len(lines) != 3 {
+				t.Fatalf("check, trigger and after ran %d times:\n%s", len(lines), b)
+			}
+			for _, l := range lines {
+				if l != want {
+					t.Fatalf("check saw %q, want %q", l, want)
+				}
+			}
+		})
+	}
+}
+
+func TestTargetCheckRefusedWithoutWorktree(t *testing.T) {
+	f := targetFixture(t, true)
+	log := filepath.Join(t.TempDir(), "ran")
+	write(t, filepath.Join(f.ctl, ".satelle", "skills", "facts.md"), "---\ntype: check\n---\n```sh\ntouch '"+log+"'\n```\n")
+	f.extra = "[gates.facts]\nskill = \"facts\"\n"
+	f.group = `"facts", "code-ac"`
+	k, d := f.open(t)
+	it := atB(t, k, "web")
+	f.seat(t, k, it.ID)
+	k.Close()
+	f.mapTo(t, filepath.Join(t.TempDir(), "gone"))
+	k, d = f.open(t)
+	_, err := k.Transition(context.Background(), it.ID, "c", "ada")
+	checkoutState(t, err, reporeg.CheckoutMissing)
+	if _, err := os.Stat(log); err == nil || len(d.calls) != 0 || lastMove(t, k, it.ID).To != "b" {
+		t.Fatalf("a refused move ran its check: %v", d.calls)
 	}
 }
 

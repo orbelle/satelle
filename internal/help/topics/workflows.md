@@ -157,11 +157,17 @@ guarantees the value holds only the characters `A-Z a-z 0-9 . _ / + @ -`
 runs. satelle reads a target checkout only with git 2.44 or later and only when
 it is a complete clone, not a partial one (`git clone --filter=…`); otherwise
 the item is refused a seat and a gated move, naming the git version or the
-partial clone. `SATELLE_BASE` is then a commit of that repository. The script
-still runs in the control repository's work tree, so a check that reads the
-item's change runs `git -C "$SATELLE_WORKTREE" …`. For a self item neither is
-set (a `SATELLE_WORKTREE` in satelle's own environment is not passed on), and
-the working directory is the item's work tree.
+partial clone. `SATELLE_BASE` is then a commit of that repository. The check,
+its trigger and its after skills run with that worktree as their working
+directory, so git, go, make and `scripts/` work there as written.
+`SATELLE_PROJECT_DIR` names the control repository's work tree, and a `satelle`
+command run inside the worktree acts on the control repository, not on any
+`.satelle` of the target. Read `.satelle` through `$SATELLE_SUBSTRATE_DIR`,
+which is always the control repository's. When the worktree cannot be
+resolved the move is refused, and the check never runs in another tree. For a
+self item neither variable is set (a `SATELLE_WORKTREE` in satelle's own
+environment is not passed on), and the working directory is the item's work
+tree.
 
 A gate or performer of a story whose repo is a registered repository X reads a
 skill from `.satelle/repos/X/skills/` when it is there, and from the shared

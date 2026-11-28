@@ -138,7 +138,7 @@ func TestExternalControlPlaneDrivesATargetStory(t *testing.T) {
 	s.write(".satelle/skills/plan.md", "---\nname: plan\n---\nPlan it.\n")
 	s.write(".satelle/skills/code.md", "---\nname: code\n---\nCode it.\n")
 	s.write(".satelle/skills/judge.md", "---\nname: judge\n---\nJudge it.\n")
-	s.write(".satelle/skills/built.md", "---\ntype: check\n---\n```sh\ncd \"$SATELLE_WORKTREE\" || { echo no target worktree; exit 1; }\ntest ! -e .satelle || { echo the worktree is the control repository; exit 1; }\ntest -f web/greet.go || { echo web/greet.go is missing; exit 1; }\n```\n")
+	s.write(".satelle/skills/built.md", "---\ntype: check\n---\n```sh\ntest \"$(git rev-parse --show-toplevel)\" = \"$SATELLE_WORKTREE\" || { echo the check does not run in the target worktree; exit 1; }\ntest ! -e .satelle || { echo the worktree is the control repository; exit 1; }\ntest -f web/greet.go || { echo web/greet.go is missing; exit 1; }\nsatelle story get \"$SATELLE_ITEM\" >/dev/null || { echo satelle does not reach the control ledger; exit 1; }\n```\n")
 	settings, err := os.ReadFile(filepath.Join(s.dir, ".satelle", "satelle.toml"))
 	if err != nil {
 		t.Fatal(err)

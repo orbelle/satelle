@@ -50,6 +50,9 @@ func substrateFor(start string, environ []string, nodeAware bool) (string, *node
 			return stamp.Substrate, &nodeRun{stamp: stamp, runtime: runtime}, nil
 		}
 	}
+	if wt, project := envValue(environ, config.WorktreeEnv), envValue(environ, config.ProjectDirEnv); wt != "" && project != "" && under(canonical(startDir(start)), canonical(wt)) {
+		start = project
+	}
 	dataDir, ok := config.FindDataDir(start)
 	if !ok {
 		return "", nil, errNotInitialised
