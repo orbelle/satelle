@@ -16,6 +16,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -1281,6 +1282,119 @@ func TestFallbackRecordedOnGateRun(t *testing.T) {
 		default:
 			t.Fatalf("member %+v", m)
 		}
+	}
+}
+
+const quotaRefusal = "agy: run ended with ERROR: Individual quota reached for model x. Resets in 41m25s"
+
+func quotaRun(t *testing.T, gate workflow.Gate, fallbacks map[string]string, book judgequota.Book) (Run, *fakeDispatcher) {
+	t.Helper()
+	r, d := fallbackRun(gate, fallbacks)
+	d.errs = map[string]error{"dead": errors.New(quotaRefusal)}
+	r.Quota = &book
+	return r, d
+}
+
+func TestQuotaRefusalSkipsPrimaryUntilReset(t *testing.T) {
+	now := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	book := judgequota.Book{Path: judgequota.Path(t.TempDir()), Now: func() time.Time { return now }}
+	until := now.Add(41*time.Minute + 25*time.Second)
+	single := workflow.Gate{Skill: "judge", Agent: "dead"}
+
+	r, d := quotaRun(t, single, map[string]string{"dead": "y1"}, book)
+	rs, _ := r.Execute(context.Background())
+	if !slices.Equal(d.calls, []string{"dead", "y1"}) || rs[0].FallbackFrom == nil || !rs[0].FallbackFrom.QuotaUntil.Equal(until) || rs[0].FallbackFrom.Skipped {
+		t.Fatalf("refused run: calls %v %+v", d.calls, rs[0].FallbackFrom)
+	}
+	if got, ok := book.Until("dead"); !ok || !got.Equal(until) {
+		t.Fatalf("book %v %v", got, ok)
+	}
+
+	now = now.Add(10 * time.Minute)
+	r, d = quotaRun(t, single, map[string]string{"dead": "y1"}, book)
+	rs, pass := r.Execute(context.Background())
+	if !pass || rs[0].Result != Accept || !slices.Equal(d.calls, []string{"y1"}) {
+		t.Fatalf("skipped run: %v %+v calls %v", pass, rs[0], d.calls)
+	}
+	raw, err := json.Marshal(rs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Binding      string `json:"binding"`
+		Notes        string `json:"notes"`
+		FallbackFrom struct {
+			Binding    string    `json:"binding"`
+			Error      string    `json:"error"`
+			Skipped    bool      `json:"skipped"`
+			QuotaUntil time.Time `json:"quota_until"`
+		} `json:"fallback_from"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	at := until.Format(time.RFC3339)
+	if got.Binding != "y1" || got.FallbackFrom.Binding != "dead" || !got.FallbackFrom.Skipped || !got.FallbackFrom.QuotaUntil.Equal(until) ||
+		got.FallbackFrom.Error != "skipped: out of quota until "+at {
+		t.Fatalf("gate.run %s", raw)
+	}
+	if !strings.HasPrefix(got.Notes, "dead skipped (out of quota until "+at+"); fallback y1 judged") {
+		t.Fatalf("notes %q", got.Notes)
+	}
+
+	r, d = quotaRun(t, workflow.Gate{Skill: "judge", Panel: []string{"dead", "n1"}, Combine: workflow.CombineAll}, map[string]string{"dead": "y2"}, book)
+	rs, _ = r.Execute(context.Background())
+	if slices.Contains(d.calls, "dead") || len(rs[0].Members) != 2 {
+		t.Fatalf("panel: calls %v %+v", d.calls, rs[0])
+	}
+	for _, m := range rs[0].Members {
+		if m.Binding == "y2" && (m.FallbackFrom == nil || !m.FallbackFrom.Skipped || !m.FallbackFrom.QuotaUntil.Equal(until)) {
+			t.Fatalf("panel member %+v", m)
+		}
+	}
+}
+
+func TestQuotaSkipEndsAtReset(t *testing.T) {
+	for _, stillOut := range []bool{false, true} {
+		now := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+		book := judgequota.Book{Path: judgequota.Path(t.TempDir()), Now: func() time.Time { return now }}
+		single := workflow.Gate{Skill: "judge", Agent: "dead"}
+		r, _ := quotaRun(t, single, map[string]string{"dead": "y1"}, book)
+		r.Execute(context.Background())
+		until, _ := book.Until("dead")
+
+		now = until
+		r, d := quotaRun(t, single, map[string]string{"dead": "y1"}, book)
+		if !stillOut {
+			delete(d.errs, "dead")
+			d.answers["dead"] = no
+		}
+		rs, _ := r.Execute(context.Background())
+		switch {
+		case !stillOut:
+			if !slices.Equal(d.calls, []string{"dead"}) || rs[0].Binding != "dead" || rs[0].Result != Reject || rs[0].FallbackFrom != nil {
+				t.Fatalf("retry answered: calls %v %+v", d.calls, rs[0])
+			}
+			if es := judgequota.Load(book.Path); len(es) != 0 {
+				t.Fatalf("answered binding still remembered %+v", es)
+			}
+		default:
+			if !slices.Equal(d.calls, []string{"dead", "y1"}) {
+				t.Fatalf("retry refused: calls %v", d.calls)
+			}
+			if got, ok := book.Until("dead"); !ok || !got.Equal(now.Add(41*time.Minute+25*time.Second)) {
+				t.Fatalf("refreshed until %v %v", got, ok)
+			}
+		}
+	}
+}
+
+func TestQuotaNotRememberedWithoutFallback(t *testing.T) {
+	book := judgequota.Book{Path: judgequota.Path(t.TempDir())}
+	r, d := quotaRun(t, workflow.Gate{Skill: "judge", Agent: "dead"}, nil, book)
+	rs, _ := r.Execute(context.Background())
+	if rs[0].Result != Error || !slices.Equal(d.calls, []string{"dead"}) || len(judgequota.Load(book.Path)) != 0 {
+		t.Fatalf("%+v calls %v", rs[0], d.calls)
 	}
 }
 
