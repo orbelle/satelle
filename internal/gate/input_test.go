@@ -2,12 +2,16 @@ package gate
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
+
+func TestMain(m *testing.M) { os.Exit(gittest.Main(m)) }
 
 func TestInputIsWhatTheGateReceives(t *testing.T) {
 	bound := 500
