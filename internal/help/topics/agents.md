@@ -285,18 +285,27 @@ per run:
 - The grant is narrowed to its read tools, and the performer runs outside, in
   a protected-tier repository or on a harness with no recorded write
   confinement (pi).
-- The dispatch is refused, naming the file, when the checkout holds a harness
-  settings, hook or MCP file (`.claude/settings.json`,
+- A performer with a write grant is refused, naming the file, when the
+  checkout holds a harness settings, hook or MCP file (`.claude/settings.json`,
   `.claude/settings.local.json`, `.mcp.json`, `.agents/hooks.json`,
   `.antigravity/settings.json`, `.cursor/hooks.json`, `.cursor/cli.json`,
-  `.cursor/mcp.json`, `.grok`, `.pi`).
+  `.cursor/mcp.json`, `.grok`, `.pi`), even when its grant would be narrowed.
+  A read-only claude planner or gate reviewer is refused for the same files:
+  claude is handed the checkout as an `--add-dir` directory, and Claude Code
+  loads skills, commands, agents, MCP servers and plugins from such a
+  directory, so the checkout's files could configure it. A read-only planner
+  or gate reviewer on agy, cursor-agent, grok or pi is not refused for them:
+  it runs from the scratch folder and is not handed the checkout as a
+  directory it loads (agy's `--add-dir` names only the scratch and guard
+  folders). To judge such a target before its cleanup, bind the judge on one
+  of those harnesses.
 - A performer with a write grant is refused, naming the file, when the
   checkout holds an instruction file claude loads when a file under it is read
   or edited: any entry at `.claude/rules`, a `CLAUDE.local.md` at any depth,
   or a `CLAUDE.md` or `AGENTS.md` below the top level (`.git` is skipped;
   vendored trees are not). Remove the file or dispatch the item read-only. A
-  read-only planner or reviewer is not refused for them: a target file it
-  reads, at any depth, is content under review.
+  read-only planner or gate reviewer is not refused for them either: a target
+  file it reads, at any depth, is content under review.
 - The agent gets an allowlisted environment: OS runtime and locale variables
   (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TZ`, `TMPDIR`, `LANG`,
   `LC_*`, `XDG_*`), proxy variables, the names `[dispatch] target_env` in
