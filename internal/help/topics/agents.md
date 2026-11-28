@@ -48,6 +48,16 @@ gate's judge set (its default judges, or one `[review.panels.<gate>]` tier's
 panel, each apart, since a tier's panel replaces the default), or that another
 judge of that set also names, so one binding never answers for two judges.
 
+When a judge with a fallback is refused for quota and the refusal states a
+reset time (`... quota ... Resets in 41m25s`, as agy reports it), satelle
+remembers the refusal in the runtime dir's `judge-quota.json` (one per repo on
+this machine, shared by its worktrees) and sends that judge's gates straight to
+its fallback until the reset time, without asking the judge. After the reset
+time satelle tries the judge again; an answer clears the memory, and another
+quota refusal sets a new reset time. A quota refusal with no reset time, and a
+judge with no fallback, are not remembered. `satelle doctor --session
+<session>` names each judge skipped for quota, its fallback and the reset time.
+
 A registered part X may bind its own agents in `.satelle/repos/X/agents.toml`,
 in the same form. X's workflows (those loaded from `repos/X/workflows/`)
 resolve a performer, judge or fallback name there first and in the shared
