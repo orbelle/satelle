@@ -159,10 +159,12 @@ its `commands` key.
   checkout's `origin` matches its registration, `satelle status --session <session>` shows the
   control directory, the work tree and the target's name (`self` in the
   control repository itself), session context comes from the control
-  repository, read-only, and `satelle doctor --session <session>` notes the mapping. Every
-  other command there still finds no `.satelle`: run it from the control
-  repository (`satelle -C <control checkout> <command>`) until an item can name
-  its target repository.
+  repository, read-only, and `satelle doctor --session <session>` notes the mapping.
+  `satelle <kind> list --session <session>`, `get`, `attachments` and `attachment` there read the
+  control repository's ledger, read-only. Every other command that opens the
+  ledger is refused there, naming `satelle -C <control checkout> <command>`,
+  and any other command still finds no `.satelle`: run it from the control
+  repository (`satelle -C <control checkout> <command>`).
 - `workflows/<name>.toml` — one workflow per file.
 - `skills/<name>.md` or `skills/<name>/SKILL.md` — the skills performers, gates
   and checks follow. A skill may be a single file (`skills/<name>.md`) or a
@@ -215,7 +217,9 @@ its `commands` key.
   line.
 - A registered repository's part may set its own `[hook] inject` in
   `.satelle/repos/<repo>/satelle.toml`, naming only its own `constitution.md`
-  and `principles/<name>.md`, relative to the part; any other entry, a
+  and `principles/<name>.md`, relative to the part (a refused entry's
+  message names the part-relative form to write, so a copied `.satelle/`
+  path is fixed from the message); any other entry, a
   repeated entry or another key under `[hook]` is a problem that refuses the
   repository's stories. A session whose seats all target that repository is
   given those files, at session start, in place of the whole shared

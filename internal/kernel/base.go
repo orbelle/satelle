@@ -18,7 +18,23 @@ func (k *Kernel) base(it item.Item, events []ledger.Event) (commit, ref string) 
 			return seats[i].Base, seats[i].BaseRef
 		}
 	}
-	return it.Base, ""
+	if it.Base != "" {
+		return it.Base, ""
+	}
+	return releasedSeatBase(events)
+}
+
+func releasedSeatBase(events []ledger.Event) (commit, ref string) {
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind != item.KindSeatBound {
+			continue
+		}
+		var s item.Seat
+		if events[i].Decode(&s) == nil && s.Base != "" {
+			return s.Base, s.BaseRef
+		}
+	}
+	return "", ""
 }
 
 func (k *Kernel) judgedBase(git Git, it item.Item, events []ledger.Event) string {

@@ -141,7 +141,7 @@ func envValue(environ []string, name string) string {
 func openKernel() (*kernel.Kernel, repo, error) {
 	r, err := findRepo("")
 	if err != nil {
-		return nil, r, err
+		return nil, r, refuseAtTarget(err)
 	}
 	k, err := r.open()
 	return k, r, err
