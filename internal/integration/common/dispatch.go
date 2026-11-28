@@ -54,13 +54,14 @@ type Target struct {
 }
 
 type Confinement struct {
-	ProjectFiles []string
-	AuthEnv      []string
-	Context      bool
-	OnRead       OnRead
-	FileTools    bool
-	Shell        bool
-	Refuse       string
+	ProjectFiles  []string
+	AuthEnv       []string
+	Context       bool
+	OnRead        OnRead
+	FileTools     bool
+	Shell         bool
+	LoadsReadDirs bool
+	Refuse        string
 }
 
 type OnRead struct {
