@@ -42,6 +42,16 @@ under that part, and that repository's stories are refused until it resolves;
 the shared configuration stays valid. Without `.satelle/repos/` every story is
 placed by the shared rules.
 
+`.satelle/repos/X/satelle.toml` may also carry `[review]`. Its panels judge
+only the stories whose repo is `X`, on `X`'s own workflows and on shared ones
+alike; self and every other repository keep the shared panels. A gate it names
+replaces the shared panel of that gate with all its tiers, and the gates it
+does not name keep the shared panels. It may not set a `tier_tag` other than
+the shared one. Its panel agents must be ones the part resolves, and on a gate
+a shared workflow also has, ones the shared `agents.toml` binds, as a shared
+workflow dispatches from it. A part `[review]` that cannot be read or does not
+validate refuses `X`'s stories; the shared panels are never used in its place.
+
 A workflow may name a panel, `panel = "<name>"` at the top of its file: satelled
 lists its stories on a tab of that name instead of Stories (they leave the
 Stories count, its backlog badge and the projects list's count), and the tab
@@ -164,18 +174,25 @@ refused until it resolves. Changing a story's repo to or from one with skills
 of its own ends any accept a gate would carry. A control repository with no
 `.satelle/repos/` reads skills as before.
 
-A judge of a story whose repo is X is pointed, in the prompt's last block
-("Rule files for this judgement", directly before the answer line), at
-`.satelle/repos/X/constitution.md` and at the principles under
-`.satelle/repos/X/principles/`, each in place of the shared one of the same
-name, and at the shared `.satelle/constitution.md` and `.satelle/principles/`
-otherwise. A principle's name is its file stem and must be a valid
-repository-style name. A `principles/` directory holds only regular principle
-files, `README.md` and `.gitkeep`; any other entry (another extension, a
-subdirectory, a symlink) fails loudly: as a config load error in the shared
-`.satelle/`, and as a problem listed under the part that refuses X's stories.
-Changing a story's repo to or from one with rule files of its own ends any
-accept a gate would carry.
+A judge of a story whose repo is X gets, in the prompt's last block ("Rule
+files for this judgement", directly before the answer line), copies in the
+run's read-only record folder of `.satelle/repos/X/constitution.md` and
+`.satelle/repos/X/principles/*.md` as committed at HEAD, each in place of the
+shared file of the same name, and of the shared `.satelle/constitution.md`
+and `.satelle/principles/` otherwise. Only committed files count: a tracked
+file's uncommitted edit or delete does not change the rules, while a new
+uncommitted part rule file, or a committed part removed from the worktree,
+refuses X's stories until it is committed, restored or removed. A
+principle's name is its file stem and must be a valid repository-style name.
+A `principles/` directory holds only regular principle files, `README.md`
+and `.gitkeep`; anything else is a config load error in the shared
+`.satelle/` and a part problem that refuses X's stories. Before the first
+commit the shared files are read from disk and a part with rule files is
+refused; an unborn HEAD beside existing refs is a config load error. These
+checks catch honest mistakes; they are not a defence against someone who
+deliberately rewrites the repository's git state. Changing a story's repo,
+committing a change to its part's rule files, or changing its part's skills
+ends any carried accept.
 A part may also name its own constitution and principles for session-start
 injection, in `[hook] inject` of `.satelle/repos/X/satelle.toml`; see
 `satelle help configuration --session <session>`.
@@ -199,7 +216,9 @@ where no judge is of another model family (claude, gpt, gemini, grok, its
 judge must differ, and a panel passes when one member differs. A judge whose
 binding names a `fallback` counts as differing only when its fallback is of
 another family than the performer too. A session performer has no model in
-config and is not compared.
+config and is not compared. It also judges each part's `[review]` panels: on
+shared workflows against the shared bindings, and on the part's workflows
+against the part's.
 
 A gate's `trigger` is a check skill whose exit decides relevance: exit 0 means
 relevant and the gate runs; exit 1 means not relevant, and the gate is recorded
@@ -272,6 +291,11 @@ attempts' tokens and duration, starts its `notes` with `<first> could not be
 asked (...); fallback <fallback> judged`, and carries `fallback_from`: the
 first judge's `binding`, `command`, `model` and `error` (its `dispatch
 failed: ...` text, which passes through the same redaction as `notes`).
+When that error was a quota refusal stating a reset time, `fallback_from` also
+carries `quota_until`, the reset time. Until then the judge is skipped: its
+gates' records carry `fallback_from` with `skipped: true`, `quota_until`, and
+the `error` `skipped: out of quota until <time>`, and their `notes` start
+`<first> skipped (out of quota until <time>); fallback <fallback> judged`.
 
 Use `after` to hold a verdict to a rule the gate declares, or to publish it.
 This repo's judged gates list `satelle-verdict-notes-check` (each judge's notes
@@ -540,6 +564,23 @@ older panel run without them counts in runs and verdicts only. `--since` and
 `--until` bound the window by the gate.run's time, each an RFC 3339 time, a
 `YYYY-MM-DD` date or a duration back from now; `--json` prints the same rows
 as one document. The command only reads the ledger.
+
+To watch judge usage, `satelle gate usage --session <session>` folds the judged
+gate.run events of a window into one row per harness, model and gate: runs,
+accepts, rejects, errors, fall-backs and the total duration (`HARNESS MODEL
+GATE RUNS ACCEPT REJECT ERROR FALLBACK DURATION`). A run is one judge's
+verdict, as in `gate report`: a single-judge gate.run counts once and each
+panel member once under its own harness and model; check gates, skipped and
+carried runs are not counted. The harness is the base name of the recorded
+`command` (`agy`, `cursor-agent`), and a run recorded without a command or a
+model counts under `unknown`. A run that fell back counts under the harness and
+model that judged it, and `FALLBACK` counts the row's runs that carry
+`fallback_from`, so the cursor-agent row shows how many of its runs stood in
+for agy. The duration sums the recorded `duration_ms`: the whole gate for a
+single judge, the member's own dispatch for a panel member. `--since` defaults
+to `24h`, the last 24 hours; `--since` and `--until` take the same values as
+for `gate report` (since inclusive, until exclusive), and `--json` prints the
+same rows as one document. The command only reads the ledger.
 
 To inspect one item's outcome, `satelle gate report --item <id> --session <session>`
 lists its workflow, current status (marked `terminal` when its workflow

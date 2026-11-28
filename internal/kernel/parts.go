@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
@@ -26,11 +28,40 @@ func (w PartWarning) String() string {
 type Part struct {
 	Name      string
 	Rules     workflow.Rules
+	Review    workflow.Review
 	Workflows map[string]*workflow.Workflow
 	Skills    map[string]workflow.Skill
 	RuleFiles RuleFiles
+	Digest    string
 	Inject    []string
 	Problems  []error
+}
+
+func agentsFor(shared agent.Catalog, parts map[string]agent.Catalog, w *workflow.Workflow) agent.Catalog {
+	if w == nil || w.Part == "" || len(parts[w.Part]) == 0 {
+		return shared
+	}
+	return shared.Overlay(parts[w.Part])
+}
+
+func (c *Config) AgentsFor(w *workflow.Workflow) agent.Catalog {
+	return agentsFor(c.Agents, c.PartAgents, w)
+}
+
+func (k *Kernel) AgentsFor(w *workflow.Workflow) agent.Catalog {
+	return agentsFor(k.Agents, k.PartAgents, w)
+}
+
+func (k *Kernel) ItemAgents(id string) (agent.Catalog, error) {
+	it, err := k.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	w, err := k.ItemWorkflow(it)
+	if err != nil {
+		return nil, err
+	}
+	return k.AgentsFor(w), nil
 }
 
 type PartUnresolved struct {
@@ -193,22 +224,31 @@ func partSkip(reg reporeg.Registry, x string) string {
 
 func (c *Config) loadParts() error {
 	dir := filepath.Join(c.Root, PartsDir)
+	names := map[string]bool{}
+	if c.head != nil {
+		for _, x := range c.head.children(PartsDir) {
+			if c.head.entries[PartsDir+"/"+x].Type == "tree" {
+				names[x] = true
+			}
+		}
+	}
 	info, err := os.Lstat(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
 		return partErr("%s: cannot be read", PartsDir)
-	}
-	if !info.IsDir() {
+	case !info.IsDir():
 		return partErr("%s: not a directory", PartsDir)
+	default:
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return partErr("%s: cannot be read", PartsDir)
+		}
+		for _, e := range entries {
+			names[e.Name()] = true
+		}
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return partErr("%s: cannot be read", PartsDir)
-	}
-	for _, e := range entries {
-		x := e.Name()
+	for _, x := range sortedKeys(names) {
 		if reason := partSkip(c.Repos, x); reason != "" {
 			c.PartWarnings = append(c.PartWarnings, PartWarning{Dir: x, Reason: reason})
 			continue
@@ -218,6 +258,7 @@ func (c *Config) loadParts() error {
 	for _, x := range sortedKeys(c.Parts) {
 		p := c.Parts[x]
 		if len(p.Problems) > 0 {
+			delete(c.PartAgents, x)
 			continue
 		}
 		for _, n := range sortedKeys(p.Workflows) {
@@ -244,14 +285,26 @@ func (c *Config) loadPart(dir, x string) {
 		p.Problems = append(p.Problems, partErr("%s: not a directory", rel))
 		return
 	}
-	c.loadPartSkills(p, partDir)
-	c.loadPartRuleFiles(p, partDir)
-	st, err := loadPartRules(partDir, rel)
+	files := map[string][]byte{}
+	read := partReader(partDir, files)
+	c.loadPartSkills(p, partDir, read)
+	c.loadPartRuleFiles(p, partDir, files)
+	p.Digest = filesDigest(files)
+	rules, review, inject, err := loadPartSettings(partDir, rel)
 	if err != nil {
 		p.Problems = append(p.Problems, err)
-	} else if st != nil {
-		p.Rules = st.Rules
-		c.checkPartInject(p, st.Inject)
+	} else if rules != nil {
+		p.Rules = *rules
+		p.Review = review
+		c.checkPartInject(p, inject)
+	}
+	if cat, errs := c.loadPartAgents(partDir, rel); len(errs) > 0 {
+		p.Problems = append(p.Problems, errs...)
+	} else if cat != nil {
+		if c.PartAgents == nil {
+			c.PartAgents = map[string]agent.Catalog{}
+		}
+		c.PartAgents[x] = cat
 	}
 	wfs, errs := loadPartWorkflows(partDir, rel, x)
 	p.Problems = append(p.Problems, errs...)
@@ -282,45 +335,99 @@ func (c *Config) resolvePart(p *Part) []error {
 			errs = append(errs, partErr("%s/%s: %v", PartsDir, x, e))
 		}
 	}
-	return errs
+	return append(errs, c.partReviewProblems(p)...)
 }
 
-type partSettings struct {
-	Rules  workflow.Rules
-	Inject []string
-}
-
-func loadPartRules(partDir, rel string) (*partSettings, error) {
+func loadPartSettings(partDir, rel string) (*workflow.Rules, workflow.Review, []string, error) {
 	file := rel + "/" + SettingsFile
 	data, err := reporeg.ReadRegular(filepath.Join(partDir, SettingsFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, workflow.Review{}, nil, nil
 	}
 	if err != nil {
-		return nil, partErr("%s: %v", file, err)
+		return nil, workflow.Review{}, nil, partErr("%s: %v", file, err)
 	}
 	var st struct {
-		Workflows workflow.Rules `toml:"workflows"`
+		Workflows workflow.Rules  `toml:"workflows"`
+		Review    workflow.Review `toml:"review"`
 		Hook      struct {
 			Inject []string `toml:"inject"`
 		} `toml:"hook"`
 	}
 	unknown, err := workflow.DecodeData(file, data, &st)
 	if err != nil {
-		return nil, partSafe(err)
+		return nil, workflow.Review{}, nil, partSafe(err)
 	}
 	var keys []string
 	for _, u := range unknown {
-		for _, table := range []string{"workflows", "hook"} {
+		for _, table := range []string{"workflows", "review", "hook"} {
 			if u.Table == table || strings.HasPrefix(u.Table, table+".") {
 				keys = append(keys, strictKeyName(u))
 			}
 		}
 	}
 	if len(keys) > 0 {
-		return nil, partErr("%s: unknown key %s", file, strings.Join(keys, ", "))
+		return nil, workflow.Review{}, nil, partErr("%s: unknown key %s", file, strings.Join(keys, ", "))
 	}
-	return &partSettings{Rules: st.Workflows, Inject: st.Hook.Inject}, nil
+	return &st.Workflows, st.Review, st.Hook.Inject, nil
+}
+
+func (c *Config) loadPartAgents(partDir, rel string) (agent.Catalog, []error) {
+	file := rel + "/" + AgentsFile
+	data, err := reporeg.ReadRegular(filepath.Join(partDir, AgentsFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, []error{partErr("%s: %v", file, err)}
+	}
+	cat, err := agent.ParseCatalog(file, data)
+	if err != nil {
+		return nil, []error{partSafe(err)}
+	}
+	var errs []error
+	for _, name := range cat.Names() {
+		if !reporeg.ValidName(name) {
+			errs = append(errs, partErr("%s: agents.%s: an agent name is lower-case letters, digits, '.', '_' or '-', starting with a letter or digit", file, strconv.Quote(name)))
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	for _, name := range cat.Names() {
+		if o, ok := c.override(name); ok {
+			b := cat[name]
+			agent.ApplyFields(&b, c.Agents[name], o.Fields)
+			cat[name] = b
+		}
+	}
+	wired := map[string]bool{}
+	for _, b := range c.Agents {
+		if !agent.IsSession(b) {
+			wired[agent.Executable(b)] = true
+		}
+	}
+	all := c.Agents.Overlay(cat)
+	checked := map[string]bool{}
+	for _, name := range cat.Names() {
+		for _, e := range append(agent.Problems(cat[name]), all.FallbackProblems(name)...) {
+			errs = append(errs, partErr("%s: agents.%s: %v", file, name, e))
+		}
+		for _, n := range []string{name, cat[name].Fallback} {
+			b, ok := all[n]
+			if !ok || checked[n] {
+				continue
+			}
+			checked[n] = true
+			if exe := agent.Executable(b); !agent.IsSession(b) && (exe == "" || !wired[exe]) {
+				errs = append(errs, partErr("%s: agents.%s: runs %s, a command no binding in the shared %s runs; the shared %s must already run that exact command so its hooks are wired", file, strconv.Quote(n), strconv.Quote(exe), AgentsFile, AgentsFile))
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	return cat, nil
 }
 
 func loadPartWorkflows(partDir, rel, x string) (map[string]*workflow.Workflow, []error) {

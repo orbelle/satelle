@@ -41,13 +41,21 @@ const (
 type Record struct {
 	Dir     string
 	Section string
+	Scratch string
+	tmp     string
 }
 
 func (r Record) Close() error {
-	if r.Dir == "" {
-		return nil
+	var err error
+	if r.Dir != "" {
+		err = removeRun(r.Dir)
 	}
-	return removeRun(r.Dir)
+	if r.tmp != "" {
+		if terr := removeRun(r.tmp); err == nil {
+			err = terr
+		}
+	}
+	return err
 }
 
 func removeRun(dir string) error {
@@ -221,13 +229,61 @@ func fileName(name string) string {
 	return f
 }
 
-func (k *Kernel) record(it item.Item, events []ledger.Event, view recordView) (Record, error) {
+func (k *Kernel) record(it item.Item, events []ledger.Event, view recordView, rules ...ruleCopy) (Record, error) {
+	parent := func() (string, error) {
+		p, err := k.recordsParent()
+		if err == nil {
+			sweepRuns(p)
+		}
+		return p, err
+	}
+	return k.recordUnder(it, events, view, parent, rules)
+}
+
+func (k *Kernel) targetRecord(it item.Item, events []ledger.Event, view recordView, wt worktree, rules ...ruleCopy) (Record, error) {
+	tmp, err := os.MkdirTemp("", "satelle-target-")
+	if err != nil {
+		return Record{}, err
+	}
+	fail := func(err error) (Record, error) {
+		_ = removeRun(tmp)
+		return Record{}, err
+	}
+	real, err := filepath.EvalSymlinks(tmp)
+	if err != nil {
+		return fail(err)
+	}
+	for _, tree := range []string{k.Dir, wt.dir} {
+		if tree == "" {
+			continue
+		}
+		rt, err := filepath.EvalSymlinks(tree)
+		if err != nil {
+			return fail(err)
+		}
+		if rel, err := filepath.Rel(rt, real); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fail(fmt.Errorf("target record folder %s lies inside %s; set TMPDIR outside the control and target checkouts", real, rt))
+		}
+	}
+	scratch := filepath.Join(real, "cwd")
+	if err := os.Mkdir(scratch, 0o700); err != nil {
+		return fail(err)
+	}
+	rec, err := k.recordUnder(it, events, view, func() (string, error) { return real, nil }, rules)
+	if err != nil {
+		return fail(err)
+	}
+	rec.Scratch, rec.tmp = scratch, real
+	return rec, nil
+}
+
+func (k *Kernel) recordUnder(it item.Item, events []ledger.Event, view recordView, parent func() (string, error), rules []ruleCopy) (Record, error) {
 	atts, _ := item.LatestAttachments(item.FoldAttachments(events))
 	children, err := k.List(cache.Query{Parent: it.ID})
 	if err != nil {
 		return Record{}, err
 	}
-	if len(atts) == 0 && len(children) == 0 {
+	if len(atts) == 0 && len(children) == 0 && len(rules) == 0 {
 		return Record{}, nil
 	}
 	bodies := make([][]byte, len(atts))
@@ -240,21 +296,22 @@ func (k *Kernel) record(it item.Item, events []ledger.Event, view recordView) (R
 	paths := make([]string, len(atts))
 	childrenPath := ""
 	if view != recordInline {
-		if rec.Dir, err = k.writeRecord(it, atts, bodies, children, paths); err != nil {
+		p, err := parent()
+		if err != nil {
+			return Record{}, err
+		}
+		if rec.Dir, err = writeRecord(p, it, atts, bodies, children, paths, rules); err != nil {
 			return Record{}, err
 		}
 		childrenPath = filepath.Join(rec.Dir, "children.md")
 	}
-	rec.Section = renderRecord(atts, bodies, paths, children, rec.Dir, childrenPath, view == recordPointers)
+	if len(atts) > 0 || len(children) > 0 {
+		rec.Section = renderRecord(atts, bodies, paths, children, rec.Dir, childrenPath, view == recordPointers)
+	}
 	return rec, nil
 }
 
-func (k *Kernel) writeRecord(it item.Item, atts []item.Attachment, bodies [][]byte, children []item.Item, paths []string) (string, error) {
-	parent, err := k.recordsParent()
-	if err != nil {
-		return "", err
-	}
-	sweepRuns(parent)
+func writeRecord(parent string, it item.Item, atts []item.Attachment, bodies [][]byte, children []item.Item, paths []string, rules []ruleCopy) (string, error) {
 	dir, err := claimRun(parent, it.ID)
 	if err != nil {
 		return "", err
@@ -289,7 +346,11 @@ func (k *Kernel) writeRecord(it item.Item, atts []item.Attachment, bodies [][]by
 	if err := os.WriteFile(filepath.Join(dir, "children.md"), []byte(cb.String()), 0o444); err != nil {
 		return fail(err)
 	}
-	for _, d := range []string{adir, dir} {
+	locked, err := writeRuleCopies(filepath.Join(dir, rulesDir), rules)
+	if err != nil {
+		return fail(err)
+	}
+	for _, d := range append(locked, adir, dir) {
 		if _, err := os.Stat(d); err == nil {
 			if err := os.Chmod(d, 0o555); err != nil {
 				return fail(err)
@@ -297,6 +358,29 @@ func (k *Kernel) writeRecord(it item.Item, atts []item.Attachment, bodies [][]by
 		}
 	}
 	return dir, nil
+}
+
+func writeRuleCopies(root string, rules []ruleCopy) ([]string, error) {
+	if len(rules) == 0 {
+		return nil, nil
+	}
+	for _, r := range rules {
+		path := filepath.Join(root, filepath.FromSlash(r.Rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(path, r.Body, 0o444); err != nil {
+			return nil, err
+		}
+	}
+	var dirs []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			dirs = append(dirs, p)
+		}
+		return err
+	})
+	return dirs, err
 }
 
 func (k *Kernel) recordsParent() (string, error) {

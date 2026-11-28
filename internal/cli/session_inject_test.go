@@ -29,6 +29,7 @@ func injectFix(t *testing.T, parts bool) string {
 		writeFile(t, filepath.Join(sat, "repos", "y", "constitution.md"), "nonce-y-con\n")
 		writeFile(t, filepath.Join(sat, "repos", "z", "constitution.md"), "nonce-z-con\n")
 		writeFile(t, filepath.Join(sat, "repos", "z", "satelle.toml"), "[hook]\ninject = []\n")
+		commitSatelle(t, dir)
 	}
 	must(t, "validate")
 	return dir

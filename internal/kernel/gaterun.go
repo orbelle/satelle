@@ -9,6 +9,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
@@ -54,9 +55,9 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 	prior := GateRuns(events)
 	run := gate.Run{
 		Item: it, From: from, To: to, Transition: tr, Workflow: w,
-		Skills: skills, Agents: k.Agents, Dispatcher: k.Dispatcher,
+		Skills: skills, Agents: k.AgentsFor(w), Dispatcher: k.Dispatcher,
 		Dir: k.Dir, Substrate: k.SubstrateDir(), Base: base, Changed: changed, Untracked: untracked, Prior: prior,
-		Review:       k.Settings.Review,
+		Review:       k.ReviewFor(it),
 		CheckTimeout: k.CheckTimeout,
 		Coverage:     func(paths []string) (string, string, error) { return k.coverage(it, events, sp, paths) },
 		Diff:         func(paths []string) (string, error) { return k.diffSpan(sp, paths) },
@@ -65,6 +66,9 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 		Redact:       k.Redact,
 		Guard:        k.Guard,
 		Staged:       k.Staged,
+	}
+	if k.QuotaFile != "" {
+		run.Quota = &judgequota.Book{Path: k.QuotaFile, Now: k.Now}
 	}
 	if wt.target != "" && wt.target != reporeg.Self {
 		run.Worktree = wt.dir
@@ -76,18 +80,27 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 		run.Head, run.HeadErr = k.pushedHead(wt, it, events, sp)
 	}
 	if judged(skills, w, tr) {
-		rec, err := k.record(it, events, recordPointers)
+		rf, err := k.RuleFilesFor(it)
 		if err != nil {
 			return gate.Run{}, sp, done, err
 		}
-		sec, err := k.ruleSection(it)
+		copies := ruleCopies(rf)
+		var rec Record
+		if run.Worktree != "" {
+			rec, err = k.targetRecord(it, events, recordPointers, wt, copies...)
+		} else {
+			rec, err = k.record(it, events, recordPointers, copies...)
+		}
 		if err != nil {
-			rec.Close()
 			return gate.Run{}, sp, done, err
 		}
 		done = func() { rec.Close() }
 		run.Record = rec.Section
-		run.RuleFiles = sec
+		run.RuleFiles = ruleSection(it.Target(), rf, rec.Dir)
+		run.RecordDir, run.Scratch = rec.Dir, rec.Scratch
+		if run.Worktree != "" {
+			run.TargetEnv = k.Settings.Dispatch.TargetEnv
+		}
 	}
 	return run, sp, done, nil
 }

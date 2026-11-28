@@ -219,6 +219,53 @@ func TestDoctorReportsABindingThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
+func TestDoctorReportsABindingThatCannotSignInWhenDispatched(t *testing.T) {
+	t.Setenv("PROBE_SIGNIN", "signed-in-value")
+	f := newDoctorFixture(t)
+	writeProbeWorkflow(t, f.dir, answeringAgent(t), fakeAgent(t, "[ -n \"$PROBE_SIGNIN\" ] || { echo 'Authentication required' >&2; exit 1; }\ncat >/dev/null\necho '{\"result\":\"ok\"}'\n"))
+	before := digest(t, f.dir)
+	rep, text, err := doctorJSON(t)
+	if ExitCodeOf(err) != 1 {
+		t.Fatalf("exit %d, want 1 (%v)\n%s", ExitCodeOf(err), err, text)
+	}
+	assertUnchanged(t, f.dir, before)
+	issues := agentIssues(rep)
+	if len(issues) != 1 {
+		t.Fatalf("agents issues %+v, want one for probe-judge", issues)
+	}
+	is := issues[0]
+	for _, w := range []string{"binding probe-judge ", "cannot sign in when dispatched", "Authentication required", "workflow probe gate review (judge)"} {
+		if !strings.Contains(is.Problem, w) {
+			t.Errorf("problem %q lacks %q", is.Problem, w)
+		}
+	}
+	if strings.Contains(is.Problem, "does not answer a probe") {
+		t.Errorf("problem %q reports a binding that answers in the shell as not answering", is.Problem)
+	}
+	if !strings.Contains(is.Fix, "ANTHROPIC_API_KEY") {
+		t.Errorf("fix %q does not name the harness's sign-in variable", is.Fix)
+	}
+	if is.Resolve != resolveAgentSetup {
+		t.Errorf("resolve %q, want %q", is.Resolve, resolveAgentSetup)
+	}
+}
+
+func TestDoctorReportsABindingSignedInThroughItsSignInVariableOk(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "anthropic-key-value")
+	f := newDoctorFixture(t)
+	writeProbeWorkflow(t, f.dir, answeringAgent(t), fakeAgent(t, "[ -n \"$ANTHROPIC_API_KEY\" ] || { echo 'Authentication required' >&2; exit 1; }\ncat >/dev/null\necho '{\"result\":\"ok\"}'\n"))
+	rep, text, err := doctorJSON(t)
+	if err != nil {
+		t.Fatalf("doctor: %v\n%s", err, text)
+	}
+	if is := agentIssues(rep); len(is) > 0 {
+		t.Fatalf("agents issues %+v", is)
+	}
+	if !slices.ContainsFunc(rep.Notes, func(s string) bool { return strings.HasPrefix(s, "agents: probe-judge ok (") }) {
+		t.Errorf("no ok note for probe-judge in %v", rep.Notes)
+	}
+}
+
 func TestDoctorReportsEveryAnsweringBindingOk(t *testing.T) {
 	f := newDoctorFixture(t)
 	coder, judge := answeringAgent(t), answeringAgent(t)

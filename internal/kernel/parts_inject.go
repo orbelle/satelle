@@ -9,8 +9,8 @@ import (
 )
 
 func (r RuleFiles) injectable(entry string) (string, bool) {
-	if entry == ConstitutionFile && r.Constitution != "" {
-		return r.Constitution, true
+	if entry == ConstitutionFile && r.Constitution != nil {
+		return r.Constitution.Path, true
 	}
 	rest, ok := strings.CutPrefix(entry, PrinciplesDir+"/")
 	if !ok {
@@ -20,8 +20,8 @@ func (r RuleFiles) injectable(entry string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	rel, ok := r.Principles[stem]
-	return rel, ok
+	f, ok := r.Principles[stem]
+	return f.Path, ok
 }
 
 func (c *Config) checkPartInject(p *Part, raw []string) {

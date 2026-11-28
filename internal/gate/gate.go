@@ -12,8 +12,8 @@ import (
 	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/logsread"
-	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -81,10 +81,12 @@ type Result struct {
 }
 
 type FallbackFrom struct {
-	Binding string `json:"binding"`
-	Command string `json:"command,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Error   string `json:"error"`
+	Binding    string    `json:"binding"`
+	Command    string    `json:"command,omitempty"`
+	Model      string    `json:"model,omitempty"`
+	Error      string    `json:"error"`
+	Skipped    bool      `json:"skipped,omitempty"`
+	QuotaUntil time.Time `json:"quota_until,omitzero"`
 }
 
 type Change struct {
@@ -138,6 +140,9 @@ type Run struct {
 	Dir          string
 	Substrate    string
 	Worktree     string
+	RecordDir    string
+	Scratch      string
+	TargetEnv    []string
 	Base         string
 	Changed      []string
 	Untracked    []string
@@ -153,6 +158,7 @@ type Run struct {
 	Head         Head
 	HeadErr      error
 	Logs         string
+	Quota        *judgequota.Book
 	Redact       func(string) string
 	Started      func(seq int, gate string) error
 	Finished     func(seq int, res Result)
@@ -695,26 +701,53 @@ func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, re
 	}
 	b.Name = name
 	prompt := r.judgePrompt(rest, b.Brief)
+	fb, hasFallback := r.Agents[b.Fallback]
+	fb.Name = b.Fallback
+	quota := r.Quota
+	if b.Fallback == "" {
+		quota = nil
+	}
+	if quota != nil && hasFallback {
+		if until, skip := quota.Until(name); skip {
+			at := until.UTC().Format(time.RFC3339)
+			from := &FallbackFrom{Binding: name, Command: b.Command, Model: b.Model, Error: "skipped: out of quota until " + at, Skipped: true, QuotaUntil: until}
+			return r.askFallback(ctx, fb, skill, prompt, Result{}, from, fmt.Sprintf("%s skipped (out of quota until %s)", name, at))
+		}
+	}
 	res := r.ask(ctx, b, skill, prompt)
-	if !res.dispatchFailed || ctx.Err() != nil || b.Fallback == "" {
+	if ctx.Err() != nil || b.Fallback == "" {
 		return res
 	}
-	fb, ok := r.Agents[b.Fallback]
-	if !ok {
+	if !res.dispatchFailed {
+		if quota != nil {
+			quota.Answered(name)
+		}
+		return res
+	}
+	if !hasFallback {
 		res.Notes = joinNotes(res.Notes, fmt.Sprintf("fallback %q is not in the agents catalog", b.Fallback))
 		return res
 	}
-	fb.Name = b.Fallback
+	from := &FallbackFrom{Binding: res.Binding, Command: res.Command, Model: res.Model, Error: res.Notes}
+	if quota != nil {
+		if until, ok := quota.Refused(name, res.Notes); ok {
+			from.QuotaUntil = until
+		}
+	}
+	return r.askFallback(ctx, fb, skill, prompt, res, from, fmt.Sprintf("%s could not be asked (%s)", res.Binding, res.Notes))
+}
+
+func (r Run) askFallback(ctx context.Context, fb agent.Binding, skill workflow.Skill, prompt string, primary Result, from *FallbackFrom, why string) Result {
 	out := r.ask(ctx, fb, skill, prompt)
-	out.FallbackFrom = &FallbackFrom{Binding: res.Binding, Command: res.Command, Model: res.Model, Error: res.Notes}
-	out.TokensIn += res.TokensIn
-	out.TokensOut += res.TokensOut
-	out.dispatched += res.dispatched
+	out.FallbackFrom = from
+	out.TokensIn += primary.TokensIn
+	out.TokensOut += primary.TokensOut
+	out.dispatched += primary.dispatched
 	how := "judged"
 	if out.dispatchFailed {
 		how = "could not be asked either"
 	}
-	out.Notes = joinNotes(fmt.Sprintf("%s could not be asked (%s); fallback %s %s", res.Binding, res.Notes, fb.Name, how), out.Notes)
+	out.Notes = joinNotes(fmt.Sprintf("%s; fallback %s %s", why, fb.Name, how), out.Notes)
 	return out
 }
 
@@ -724,6 +757,15 @@ func (r Run) ask(ctx context.Context, b agent.Binding, skill workflow.Skill, pro
 	req := agent.Request{Binding: b, System: skill.Body, Prompt: prompt, Dir: r.Dir, Redact: r.Redact}
 	if r.Substrate != "" {
 		req.Env = []string{config.SubstrateDirEnv + "=" + r.Substrate}
+	}
+	if r.Worktree != "" {
+		req.Dir = r.Worktree
+		req.Target = &agent.Target{Repo: r.Item.Target(), Worktree: r.Worktree, Scratch: r.Scratch, EnvNames: r.TargetEnv}
+		for _, d := range []string{r.RecordDir, r.Substrate} {
+			if d != "" {
+				req.Target.ReadDirs = append(req.Target.ReadDirs, d)
+			}
+		}
 	}
 	if r.Logs != "" {
 		req.Log = logsread.DispatchPath(r.Logs, b.Name, r.Item.ID, time.Now().UnixNano())
@@ -779,8 +821,8 @@ func (r Run) promptRest(name string, g workflow.Gate) (string, error) {
 		fmt.Fprintf(&b, "\nBase commit: %s\n", r.Base)
 	}
 	if r.Worktree != "" {
-		fmt.Fprintf(&b, "Target repository: %s\nTarget work tree: %s\nThe base commit, changed paths and diff above are read from that repository, not from your working directory; read its files there.\n",
-			reporeg.Literal(r.Item.Target()), reporeg.PathLiteral(r.Worktree))
+		b.WriteString(TargetNotice(r.Item.Target(), r.Worktree))
+		b.WriteString("The base commit, changed paths and diff above are read from that repository.\n")
 	}
 	if len(r.Changed) > 0 {
 		fmt.Fprintf(&b, "Changed paths:\n%s\n", strings.Join(r.Changed, "\n"))

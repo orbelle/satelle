@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/bobmcallan/satelle/internal/agent"
+	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledgerstore"
@@ -23,15 +24,30 @@ import (
 )
 
 type Settings struct {
-	Workflows workflow.Rules  `toml:"workflows"`
-	Gate      GateSettings    `toml:"gate"`
-	Hook      HookSettings    `toml:"hook"`
-	Items     ItemSettings    `toml:"items"`
-	Service   ServiceSettings `toml:"service"`
-	Sync      SyncSettings    `toml:"sync"`
-	Ledger    LedgerSettings  `toml:"ledger"`
-	Review    workflow.Review `toml:"review"`
-	Models    ModelSettings   `toml:"models"`
+	Workflows workflow.Rules   `toml:"workflows"`
+	Gate      GateSettings     `toml:"gate"`
+	Hook      HookSettings     `toml:"hook"`
+	Items     ItemSettings     `toml:"items"`
+	Service   ServiceSettings  `toml:"service"`
+	Sync      SyncSettings     `toml:"sync"`
+	Ledger    LedgerSettings   `toml:"ledger"`
+	Review    workflow.Review  `toml:"review"`
+	Models    ModelSettings    `toml:"models"`
+	Dispatch  DispatchSettings `toml:"dispatch"`
+}
+
+type DispatchSettings struct {
+	TargetEnv []string `toml:"target_env"`
+}
+
+func (d DispatchSettings) problems() []error {
+	var errs []error
+	for _, n := range d.TargetEnv {
+		if err := config.TargetEnvProblem(n); err != nil {
+			errs = append(errs, fmt.Errorf("%s [dispatch] target_env: %w", config.ConfigName, err))
+		}
+	}
+	return errs
 }
 
 type ModelSettings struct {
@@ -84,8 +100,11 @@ type Config struct {
 	Harness      map[string]HarnessSettings
 	Repos        reporeg.Registry
 	Parts        map[string]*Part
+	PartAgents   map[string]agent.Catalog
 	PartWarnings []PartWarning
 	UnknownKeys  []workflow.UnknownKey
+
+	head *headTree
 }
 
 type HarnessSettings struct {
@@ -281,6 +300,7 @@ func loadSettings(root string) (Settings, []workflow.UnknownKey, error) {
 			}
 		}
 	}
+	errs = append(errs, st.Dispatch.problems()...)
 	if len(errs) > 0 {
 		return st, nil, errors.Join(errs...)
 	}
@@ -415,7 +435,7 @@ func loadConfig(root, skillsDir string) (*Config, error) {
 	} else {
 		c.Queues = qs
 	}
-	rf, rerrs := listRuleFiles(root, "")
+	rf, rerrs := c.loadRuleFiles()
 	c.RuleFiles = rf
 	errs = append(errs, rerrs...)
 	if err := c.loadParts(); err != nil {
@@ -452,7 +472,7 @@ func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 func (c *Config) Problems() []error {
 	var errs []error
 	errs = append(errs, c.Settings.Workflows.Validate(func(n string) bool { w, ok := c.Workflows[n]; return ok && w.Part == "" })...)
-	errs = append(errs, c.Settings.Review.Validate(c.reviewGate, c.Agents.Has)...)
+	errs = append(errs, c.Settings.Review.Validate(SettingsFile, c.reviewGate, c.Agents.Has)...)
 	errs = append(errs, c.agentProblems()...)
 	for _, name := range sortedKeys(c.Workflows) {
 		errs = append(errs, c.workflowProblems(c.Workflows[name])...)
@@ -476,8 +496,9 @@ func (c *Config) Problems() []error {
 func (c *Config) workflowProblems(w *workflow.Workflow) []error {
 	var errs []error
 	skill := func(n string) (workflow.Skill, bool) { return c.skillOf(w.Part, n) }
-	errs = append(errs, w.Validate(skill, c.Agents.Has)...)
-	errs = append(errs, c.bindingProblems(w)...)
+	cat := c.AgentsFor(w)
+	errs = append(errs, w.Validate(skill, cat.Has)...)
+	errs = append(errs, c.bindingProblems(c.reviewOf(w.Part), w, cat)...)
 	errs = append(errs, c.gatePlacementProblems(w)...)
 	for _, sname := range sortedKeys(w.States) {
 		if typ, ok := w.States[sname].Operated(); ok && !agent.ValidType(typ) {
@@ -607,9 +628,9 @@ func (c *Config) queueProblems() []error {
 	return errs
 }
 
-func (c *Config) judges(gname string, g workflow.Gate) []string {
+func judges(rev workflow.Review, gname string, g workflow.Gate) []string {
 	out := slices.Clone(g.Judges())
-	for _, a := range c.Settings.Review.Agents(gname) {
+	for _, a := range rev.Agents(gname) {
 		if !slices.Contains(out, a) {
 			out = append(out, a)
 		}
@@ -639,16 +660,17 @@ func (c *Config) AgentUses() map[string][]AgentUse {
 	out := map[string][]AgentUse{}
 	for _, wname := range sortedKeys(c.Workflows) {
 		w := c.Workflows[wname]
+		cat := c.AgentsFor(w)
 		for _, sname := range sortedKeys(w.States) {
 			if p := w.States[sname].Agent(); p != nil && p.Agent != "" {
 				out[p.Agent] = append(out[p.Agent], AgentUse{Workflow: wname, State: sname, Role: "performer"})
 			}
 		}
 		for _, gname := range sortedKeys(w.Gates) {
-			for _, j := range c.judges(gname, w.Gates[gname]) {
+			for _, j := range c.usedJudges(w, gname) {
 				out[j] = append(out[j], AgentUse{Workflow: wname, Gate: gname, Role: "judge"})
-				if f := c.Agents[j].Fallback; f != "" {
-					if _, ok := c.Agents[f]; ok {
+				if f := cat[j].Fallback; f != "" {
+					if _, ok := cat[f]; ok {
 						out[f] = append(out[f], AgentUse{Workflow: wname, Gate: gname, Role: "fallback", Of: j})
 					}
 				}
@@ -658,21 +680,21 @@ func (c *Config) AgentUses() map[string][]AgentUse {
 	return out
 }
 
-func (c *Config) judgeSets(gname string, g workflow.Gate) [][]string {
+func judgeSets(rev workflow.Review, gname string, g workflow.Gate) [][]string {
 	sets := [][]string{g.Judges()}
-	panels := c.Settings.Review.Panels[gname]
+	panels := rev.Panels[gname]
 	for _, tier := range sortedKeys(panels) {
 		sets = append(sets, panels[tier])
 	}
 	return sets
 }
 
-func (c *Config) fallbackProblems(w *workflow.Workflow, gname string) []error {
+func fallbackProblems(rev workflow.Review, w *workflow.Workflow, gname string, cat agent.Catalog) []error {
 	var errs []error
 	g := w.Gates[gname]
-	for _, j := range c.judges(gname, g) {
-		f := c.Agents[j].Fallback
-		fb, ok := c.Agents[f]
+	for _, j := range judges(rev, gname, g) {
+		f := cat[j].Fallback
+		fb, ok := cat[f]
 		if f == "" || !ok {
 			continue
 		}
@@ -680,10 +702,10 @@ func (c *Config) fallbackProblems(w *workflow.Workflow, gname string) []error {
 			errs = append(errs, fmt.Errorf("workflow %s: gate %q: judge %q fallback: %w", w.Name, gname, j, err))
 		}
 	}
-	for _, set := range c.judgeSets(gname, g) {
+	for _, set := range judgeSets(rev, gname, g) {
 		named := map[string]string{}
 		for _, j := range set {
-			f := c.Agents[j].Fallback
+			f := cat[j].Fallback
 			if f == "" {
 				continue
 			}
@@ -701,34 +723,20 @@ func (c *Config) fallbackProblems(w *workflow.Workflow, gname string) []error {
 }
 
 func (c *Config) reviewGate(name string) (found, check bool) {
-	check = true
-	for _, wname := range sortedKeys(c.Workflows) {
-		if c.Workflows[wname].Part != "" {
-			continue
-		}
-		g, ok := c.Workflows[wname].Gates[name]
-		if !ok {
-			continue
-		}
-		found = true
-		if sk, ok := c.skillOf(c.Workflows[wname].Part, g.Skill); !ok || !sk.IsCheck() {
-			check = false
-		}
-	}
-	return found, found && check
+	return c.reviewGateIn("")(name)
 }
 
-func (c *Config) bindingProblems(w *workflow.Workflow) []error {
+func (c *Config) bindingProblems(rev workflow.Review, w *workflow.Workflow, cat agent.Catalog) []error {
 	var errs []error
 	for _, gname := range sortedKeys(w.Gates) {
-		for _, j := range c.judges(gname, w.Gates[gname]) {
-			if b, ok := c.Agents[j]; ok {
+		for _, j := range judges(rev, gname, w.Gates[gname]) {
+			if b, ok := cat[j]; ok {
 				if err := agent.CheckJudge(b); err != nil {
 					errs = append(errs, fmt.Errorf("workflow %s: gate %q: %w", w.Name, gname, err))
 				}
 			}
 		}
-		errs = append(errs, c.fallbackProblems(w, gname)...)
+		errs = append(errs, fallbackProblems(rev, w, gname, cat)...)
 		g := w.Gates[gname]
 		if sk, ok := c.skillOf(w.Part, g.Skill); ok {
 			if err := legacyAnswerProblem(w.Name, gname, g, sk); err != nil {
@@ -741,7 +749,7 @@ func (c *Config) bindingProblems(w *workflow.Workflow) []error {
 		if p == nil {
 			continue
 		}
-		b, ok := c.Agents[p.Agent]
+		b, ok := cat[p.Agent]
 		if !ok || agent.IsSession(b) {
 			continue
 		}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 )
@@ -22,6 +23,8 @@ func injectPart(t *testing.T, constitution bool, settings string) string {
 	write(t, filepath.Join(dir, PrinciplesDir, "p.md"), "X P\n")
 	write(t, filepath.Join(dir, SkillsDir, "s.md"), "X S\n")
 	write(t, filepath.Join(dir, SettingsFile), settings)
+	gittest.Git(t, filepath.Dir(root), "init", "-q", "-b", "main")
+	commitAll(t, root)
 	return root
 }
 

@@ -68,6 +68,9 @@ its `commands` key.
       low = ["reviewer-a"]
       high = ["reviewer-a", "reviewer-b"]
 
+      [dispatch]
+      target_env = []             # further variable names a target item's dispatched agent keeps; no credential, GIT_* or SATELLE_* name
+
       [items]
       prefix = { story = "sty" }  # id prefix per kind (default: its first three letters)
 
@@ -96,7 +99,9 @@ its `commands` key.
   named gate. A carried accept is carried only for the same tier. `satelle
   validate --session <session>` refuses a panel agent missing from `agents.toml`, a gate no
   workflow has, a check gate, and a blank or `:`-holding `tier_tag`; panel
-  agents get the same judge checks as a gate's own. `[review]`, `[models]`,
+  agents get the same judge checks as a gate's own. A part's
+  `.satelle/repos/X/satelle.toml` may set its own `[review]` panels for
+  repository `X`'s stories (see `satelle help workflows --session <session>`). `[review]`, `[models]`,
   `[workflows]`, `[gate]` and unknown top-level keys or tables of
   `satelle.toml` are decoded strictly, so a misspelt key or table there fails
   configuration loading.
@@ -140,7 +145,11 @@ its `commands` key.
   repository itself, is always a target and is never declared; with no
   `repos.toml` it is the only one. A name is lower-case letters, digits, `.`,
   `_` and `-`. Written by `satelle repo add --session <session>`, listed by
-  `satelle repo list --session <session>`.
+  `satelle repo list --session <session>`. In a repo bound to a satelle.dev
+  project, `satelle doctor --session <session>` reports each registered
+  repository the project is not bound to; with `--no-probe`, at session start,
+  or when satelle.dev cannot be read, it notes that the check was not run
+  instead.
 - `repos.local.toml` — this machine's checkout of each registered repository,
   `[repos.<name>] path = "<absolute path>"`; ignored by git. Both files are
   read as regular files only (a symlink is refused), and no problem satelle

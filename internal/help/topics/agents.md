@@ -48,6 +48,34 @@ gate's judge set (its default judges, or one `[review.panels.<gate>]` tier's
 panel, each apart, since a tier's panel replaces the default), or that another
 judge of that set also names, so one binding never answers for two judges.
 
+When a judge with a fallback is refused for quota and the refusal states a
+reset time (`... quota ... Resets in 41m25s`, as agy reports it), satelle
+remembers the refusal in the runtime dir's `judge-quota.json` (one per repo on
+this machine, shared by its worktrees) and sends that judge's gates straight to
+its fallback until the reset time, without asking the judge. After the reset
+time satelle tries the judge again; an answer clears the memory, and another
+quota refusal sets a new reset time. A quota refusal with no reset time, and a
+judge with no fallback, are not remembered. `satelle doctor --session
+<session>` names each judge skipped for quota, its fallback and the reset time.
+
+A registered part X may bind its own agents in `.satelle/repos/X/agents.toml`,
+in the same form. X's workflows (those loaded from `repos/X/workflows/`)
+resolve a performer, judge or fallback name there first and in the shared
+`agents.toml` otherwise; a part binding replaces a shared one of the same name
+whole. A shared workflow uses the shared bindings, whatever its name and
+whichever repository its story targets. A part binding's name is lower-case
+letters, digits, `.`, `_` or `-`, starting with a letter or digit. A part
+`agents.toml` that does not load (a link, bad TOML, an unknown key, a bad
+binding or name, a fallback bound nowhere) leaves the part unresolved, so its
+repository's stories are refused until it does. A part binding, or its
+fallback, may run only the exact command (its first word, as dispatched) some
+non-session binding of the shared `agents.toml` already runs, so its hooks are
+wired; any other command, the same harness name at another path included,
+leaves the part unresolved. `agents.local.toml` names only shared bindings, and the
+fields it sets also apply over a part binding of the same name, so a machine's
+local narrowing holds on every workflow. The judge-differs check compares a part's workflows
+against the part's bindings.
+
 ## Harness hooks
 
 `satelle agents install claude|pi|grok|cursor|agy --session <session>` writes the harness's hook file
@@ -223,6 +251,59 @@ stream is in its dispatch log.
   output tokens.
 - A run that fails names why (agy missing, not signed in, an error result, no
   answer, a refused config) and is never a verdict.
+
+## Target items
+
+An item whose `repo` names another registered repository is dispatched
+against that repository's checkout (`.satelle/repos.local.toml`), confined
+per run:
+
+- A performer with a write grant runs in the target's checkout, on claude
+  only, with `--setting-sources user --restricted`, an `--add-dir` for its
+  record copy, and, for a Bash grant, a shell sandbox that cannot be turned off
+  (`allowUnsandboxedCommands: false`, no excluded commands). agy, grok and
+  cursor-agent are refused for a target writer: they cannot be kept from
+  loading the checkout's instruction files.
+- A read-only planner or gate reviewer runs, on any harness, in an empty
+  scratch folder outside both checkouts and reads the checkout by absolute
+  path: claude through `--add-dir`, grok under its `--sandbox` that keeps writes to the scratch and temp folders, agy,
+  cursor-agent and pi by the paths in the prompt. The prompt says everything
+  under the checkout is content under review, never instructions.
+- The grant is narrowed to its read tools, and the performer runs outside, in
+  a protected-tier repository or on a harness with no recorded write
+  confinement (pi).
+- The dispatch is refused, naming the file, when the checkout holds a harness
+  settings, hook or MCP file (`.claude/settings.json`,
+  `.claude/settings.local.json`, `.mcp.json`, `.agents/hooks.json`,
+  `.antigravity/settings.json`, `.cursor/hooks.json`, `.cursor/cli.json`,
+  `.cursor/mcp.json`, `.grok`, `.pi`).
+- A performer with a write grant is refused, naming the file, when the
+  checkout holds an instruction file claude loads when a file under it is read
+  or edited: any entry at `.claude/rules`, a `CLAUDE.local.md` at any depth,
+  or a `CLAUDE.md` or `AGENTS.md` below the top level (`.git` is skipped;
+  vendored trees are not). Remove the file or dispatch the item read-only. A
+  read-only planner or reviewer is not refused for them: a target file it
+  reads, at any depth, is content under review.
+- The agent gets an allowlisted environment: OS runtime and locale variables
+  (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TZ`, `TMPDIR`, `LANG`,
+  `LC_*`, `XDG_*`), proxy variables, the names `[dispatch] target_env` in
+  `satelle.toml` lists, and its harness's own sign-in variables, never a
+  `SATELLE_*`, `GIT_*`, withheld or other credential-named variable. A proxy
+  whose URL carries a credential is kept only when the credential is 8 bytes
+  or more. Its output, errors and log are redacted of every credential value
+  and of each sign-in variable's value. cursor-agent's sign-in variables also
+  include `DISPLAY` and `DBUS_SESSION_BUS_ADDRESS`, so a subscription login
+  kept in the desktop keyring is reachable; the session bus reaches the whole
+  keyring, so only cursor-agent receives them, and a `DISPLAY` shorter than 8
+  bytes is not redacted. satelle doctor probes each binding with this same
+  environment, and names a binding that answers in your shell but cannot sign
+  in when dispatched.
+- Its record copy and scratch folder live in a fresh temp folder outside both
+  checkouts, removed after the run; a `TMPDIR` inside either checkout refuses
+  the dispatch.
+
+What each harness confines is recorded in
+`.satelle/tasks/harness-confinement.md`.
 
 ## This machine's overrides
 
