@@ -226,6 +226,25 @@ func TargetGitEnv(environ []string) []string {
 	return append(out, "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
 }
 
+const sshAuthSock = "SSH_AUTH_SOCK"
+
+func ProvisionGitEnv(environ []string) []string {
+	out := TargetGitEnv(environ)
+	if slices.Contains(WithheldNames(environ), sshAuthSock) {
+		return out
+	}
+	sock := ""
+	for _, kv := range environ {
+		if name, _, ok := strings.Cut(kv, "="); ok && name == sshAuthSock {
+			sock = kv
+		}
+	}
+	if sock != "" {
+		out = append(out, sock)
+	}
+	return out
+}
+
 func credentialName(name string) bool {
 	u := strings.ToUpper(name)
 	return strings.Contains(u, "TOKEN") || strings.Contains(u, "SECRET") || strings.Contains(u, "PASSWORD")
