@@ -68,7 +68,7 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 		Staged:       k.Staged,
 	}
 	if k.QuotaFile != "" {
-		run.Quota = &judgequota.Book{Path: k.QuotaFile, Now: k.Now}
+		run.Quota = &judgequota.Book{Path: k.QuotaFile, Now: k.Now, Cooldown: k.CapacityCooldown}
 	}
 	if wt.target != "" && wt.target != reporeg.Self {
 		run.Worktree = wt.dir

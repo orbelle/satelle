@@ -28,49 +28,50 @@ type Git interface {
 }
 
 type Kernel struct {
-	Root          string
-	Dir           string
-	Settings      Settings
-	Ledger        *ledger.Store
-	Cache         *cache.Cache
-	Workflows     map[string]*workflow.Workflow
-	Rules         workflow.Rules
-	PartRules     map[string]workflow.Rules
-	Unresolved    map[string][]error
-	Skills        map[string]workflow.Skill
-	Parts         map[string]*Part
-	PartSkills    map[string]map[string]workflow.Skill
-	RuleFiles     RuleFiles
-	PartRuleFiles map[string]RuleFiles
-	PartSources   map[string]string
-	Packs         map[string]workflow.Pack
-	Agents        agent.Catalog
-	PartAgents    map[string]agent.Catalog
-	Overrides     []agent.Override
-	Queues        map[string]*workflow.Queue
-	Repos         reporeg.Registry
-	queueFiles    map[string]*workflow.Queue
-	targetEnv     []string
-	linkedTree    bool
-	Harness       map[string]HarnessSettings
-	Git           Git
-	Dispatcher    agent.Dispatcher
-	Remote        RemotePerformer
-	RemoteChecks  gate.RemoteChecker
-	Cloud         CloudLauncher
-	Now           func() time.Time
-	CheckTimeout  time.Duration
-	Logs          string
-	QuotaFile     string
-	Redact        func(string) string
-	Machine, Host string
-	User          func() string
-	Sessions      SessionOwner
-	SessionMeta   func(session string) (harness, model string)
-	Progress      func(item string)
-	RecordsDir    string
-	Guard         func() error
-	Staged        *gate.Staged
+	Root             string
+	Dir              string
+	Settings         Settings
+	Ledger           *ledger.Store
+	Cache            *cache.Cache
+	Workflows        map[string]*workflow.Workflow
+	Rules            workflow.Rules
+	PartRules        map[string]workflow.Rules
+	Unresolved       map[string][]error
+	Skills           map[string]workflow.Skill
+	Parts            map[string]*Part
+	PartSkills       map[string]map[string]workflow.Skill
+	RuleFiles        RuleFiles
+	PartRuleFiles    map[string]RuleFiles
+	PartSources      map[string]string
+	Packs            map[string]workflow.Pack
+	Agents           agent.Catalog
+	PartAgents       map[string]agent.Catalog
+	Overrides        []agent.Override
+	Queues           map[string]*workflow.Queue
+	Repos            reporeg.Registry
+	queueFiles       map[string]*workflow.Queue
+	targetEnv        []string
+	linkedTree       bool
+	Harness          map[string]HarnessSettings
+	Git              Git
+	Dispatcher       agent.Dispatcher
+	Remote           RemotePerformer
+	RemoteChecks     gate.RemoteChecker
+	Cloud            CloudLauncher
+	Now              func() time.Time
+	CheckTimeout     time.Duration
+	Logs             string
+	QuotaFile        string
+	CapacityCooldown time.Duration
+	Redact           func(string) string
+	Machine, Host    string
+	User             func() string
+	Sessions         SessionOwner
+	SessionMeta      func(session string) (harness, model string)
+	Progress         func(item string)
+	RecordsDir       string
+	Guard            func() error
+	Staged           *gate.Staged
 }
 
 func (k *Kernel) SubstrateDir() string { return substrateDir(k.Root) }
