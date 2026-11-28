@@ -894,8 +894,9 @@ session's edits at that location; a state that allows attachments only
 defaults to $SATELLE_SESSION); the location defaults to local:<this worktree>.
 
 The seat records the item's diff base: the commit its gates judge the change
-from. It is HEAD unless --base names a branch, tag or commit (resolved now, and
-it must be in HEAD's history). Seat a stacked branch with --base <the branch it
+from. It is HEAD on the item's first seat; a later seat keeps the base an
+earlier seat recorded, unless --base names a branch, tag or commit (resolved
+now, and it must be in HEAD's history). Seat a stacked branch with --base <the branch it
 is stacked on> so its gates judge only its own change.
 
 A base behind the item's base branch (the --base ref, else origin/main) is
@@ -932,7 +933,7 @@ item's branch does not widen the diff.`,
 		},
 	}
 	cmd.Flags().StringVar(&location, "location", "", "local:<path>, remote:<node> or cloud:<url> (default: this worktree)")
-	cmd.Flags().StringVar(&base, "base", "", "the commit the item's diff is judged from: a branch, tag or SHA, resolved now (default HEAD)")
+	cmd.Flags().StringVar(&base, "base", "", "the commit the item's diff is judged from: a branch, tag or SHA, resolved now (default: the base an earlier seat recorded, else HEAD)")
 	return cmd
 }
 
