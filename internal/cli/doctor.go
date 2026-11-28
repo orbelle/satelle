@@ -293,8 +293,6 @@ func checkAgents(ctx context.Context, in *doctorInput) ([]doctorIssue, []string)
 	return append(out, machineFileIssues(in, "agents", kernel.AgentsLocalFile, "a machine's overrides")...), notes
 }
 
-// quotaNotes names each judge binding skipped for quota on this machine: its
-// fallback and the reset time after which satelle tries it again.
 func quotaNotes(runtime string, cat agent.Catalog, now time.Time) []string {
 	var notes []string
 	for _, e := range judgequota.Load(judgequota.Path(runtime)) {

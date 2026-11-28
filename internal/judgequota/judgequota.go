@@ -1,6 +1,3 @@
-// Package judgequota remembers, per machine and repo, which judge bindings a
-// harness refused for quota and until when, so their gates go straight to the
-// binding's fallback until the reported reset time.
 package judgequota
 
 import (
@@ -16,19 +13,14 @@ import (
 	"time"
 )
 
-// FileName is the memory's file in the per-repo runtime dir.
 const FileName = "judge-quota.json"
 
-// Path is the memory's file under the runtime dir.
 func Path(runtime string) string { return filepath.Join(runtime, FileName) }
 
 var resets = regexp.MustCompile(`(?i)resets\s+in\s+(?:(\d+)\s*d\s*)?(?:(\d+)\s*h\s*)?(?:(\d+)\s*m\s*)?(?:(\d+)\s*s)?`)
 
 var units = []time.Duration{24 * time.Hour, time.Hour, time.Minute, time.Second}
 
-// Parse reports whether text is a quota refusal that states a reset time
-// ("... quota ... Resets in 41m25s"), and that time counted from at. A quota
-// refusal with no reset time is not recognised.
 func Parse(text string, at time.Time) (time.Time, bool) {
 	q := strings.Index(strings.ToLower(text), "quota")
 	if q < 0 {
@@ -55,7 +47,6 @@ func Parse(text string, at time.Time) (time.Time, bool) {
 	return at.Add(d), true
 }
 
-// Entry is one binding's remembered quota refusal.
 type Entry struct {
 	Binding   string    `json:"-"`
 	Until     time.Time `json:"until"`
@@ -67,12 +58,8 @@ type file struct {
 	Bindings map[string]Entry `json:"bindings"`
 }
 
-// mu serialises the read-modify-write of the file within a process (panel
-// members judge in parallel). A lost update across processes can only drop an
-// entry, which costs one extra try of the primary.
 var mu sync.Mutex
 
-// Book is the memory kept in the file at Path.
 type Book struct {
 	Path string
 	Now  func() time.Time
@@ -85,7 +72,6 @@ func (b Book) now() time.Time {
 	return b.Now()
 }
 
-// Until reports the binding's reset time while it is still ahead.
 func (b Book) Until(binding string) (time.Time, bool) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -96,8 +82,6 @@ func (b Book) Until(binding string) (time.Time, bool) {
 	return e.Until, true
 }
 
-// Refused records the binding's refusal when reason is a quota refusal that
-// states a reset time, and returns that time.
 func (b Book) Refused(binding, reason string) (time.Time, bool) {
 	now := b.now()
 	until, ok := Parse(reason, now)
@@ -112,7 +96,6 @@ func (b Book) Refused(binding, reason string) (time.Time, bool) {
 	return until, true
 }
 
-// Answered forgets the binding: it was asked and answered.
 func (b Book) Answered(binding string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -124,8 +107,6 @@ func (b Book) Answered(binding string) {
 	_ = write(b.Path, f)
 }
 
-// Load lists the entries in the file at path, by binding name. A missing or
-// unreadable file holds none.
 func Load(path string) []Entry {
 	mu.Lock()
 	defer mu.Unlock()

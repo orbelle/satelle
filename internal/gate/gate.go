@@ -88,8 +88,6 @@ type FallbackFrom struct {
 	QuotaUntil time.Time `json:"quota_until,omitzero"`
 }
 
-// QuotaBook remembers judge bindings a harness refused for quota, until the
-// reset time the refusal stated.
 type QuotaBook interface {
 	Until(binding string) (time.Time, bool)
 	Refused(binding, reason string) (time.Time, bool)
@@ -743,8 +741,6 @@ func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, re
 	return r.askFallback(ctx, fb, skill, prompt, res, from, fmt.Sprintf("%s could not be asked (%s)", res.Binding, res.Notes))
 }
 
-// askFallback asks the fallback binding in place of the primary, which was
-// tried and failed (primary holds its usage) or skipped (primary is empty).
 func (r Run) askFallback(ctx context.Context, fb agent.Binding, skill workflow.Skill, prompt string, primary Result, from *FallbackFrom, why string) Result {
 	out := r.ask(ctx, fb, skill, prompt)
 	out.FallbackFrom = from
