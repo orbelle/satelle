@@ -411,8 +411,7 @@ was held from), which starts the count again.
 ## The base
 
 `SATELLE_BASE` is the item's diff base: the commit its gates judge the change
-from. A seat records it: HEAD when the item's first seat is taken (a later
-seat keeps the base an earlier one recorded), or the commit
+from. A seat records it: HEAD when the seat is taken, or the commit
 `satelle story seat <id> --base <ref> --session <session>` names (a stacked branch is seated on the
 branch it is stacked on). When HEAD's history no longer contains the base (the
 branch was rebased or reset), every transition with gates refuses before any

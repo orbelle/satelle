@@ -187,12 +187,12 @@ func TestAReleasedSeatBaseServesABaselessItem(t *testing.T) {
 			t.Fatalf("item change = %+v, err %v, want base %s with feat/a.go", d, err, first.Base)
 		}
 		second := releasedSeat(t, k, it.ID, dir, "s2", "feat/b.go")
-		if second.Base != first.Base {
-			t.Fatalf("second seat base %s, want the first seat's %s", second.Base, first.Base)
+		if second.Base == first.Base {
+			t.Fatalf("second seat base %s equals the first", second.Base)
 		}
 		d, _, err = k.ItemChange(it.ID)
-		if err != nil || d.Base != first.Base || !slices.Equal(d.Paths, []string{"feat/a.go", "feat/b.go"}) {
-			t.Fatalf("item change = %+v, err %v, want base %s with feat/a.go and feat/b.go", d, err, first.Base)
+		if err != nil || d.Base != second.Base || !slices.Equal(d.Paths, []string{"feat/b.go"}) {
+			t.Fatalf("item change = %+v, err %v, want base %s with feat/b.go only", d, err, second.Base)
 		}
 	})
 	t.Run("a created base still comes first", func(t *testing.T) {
