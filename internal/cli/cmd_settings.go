@@ -5,11 +5,13 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hostapp/herdr"
+	"github.com/bobmcallan/satelle/internal/judgequota"
 )
 
 type machineSetting struct {
@@ -87,6 +89,19 @@ var machineSettings = []machineSetting{
 				return fmt.Errorf("workers %q is not a whole number of 1 or more", v)
 			}
 			g.Capacity.Workers = n
+			return nil
+		}},
+	{"judge.capacity_cooldown", "how long a judge refused for capacity is skipped for its fallback; empty is " + judgequota.DefaultCapacityCooldown.String(),
+		func(g config.GlobalConfig) (string, string) {
+			return g.Judge.CapacityCooldown, judgequota.DefaultCapacityCooldown.String()
+		},
+		func(g *config.GlobalConfig, v string) error {
+			if v != "" {
+				if d, err := time.ParseDuration(v); err != nil || d <= 0 {
+					return fmt.Errorf("capacity_cooldown %q is not a duration above zero, such as 10m", v)
+				}
+			}
+			g.Judge.CapacityCooldown = v
 			return nil
 		}},
 }

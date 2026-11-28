@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -38,6 +39,24 @@ type GlobalConfig struct {
 	Herdr    HerdrConfig        `toml:"herdr"`
 	Wake     []WakeConfig       `toml:"wake"`
 	Capacity CapacityConfig     `toml:"capacity"`
+	Judge    JudgeConfig        `toml:"judge"`
+}
+
+type JudgeConfig struct {
+	CapacityCooldown string `toml:"capacity_cooldown"`
+}
+
+// Cooldown is how long a judge refused for capacity is skipped, when set.
+func (j JudgeConfig) Cooldown() (time.Duration, bool) {
+	v := strings.TrimSpace(j.CapacityCooldown)
+	if v == "" {
+		return 0, false
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, false
+	}
+	return d, true
 }
 
 type CapacityConfig struct {
@@ -267,6 +286,9 @@ func loadGlobalAt(path string) (GlobalConfig, error) {
 	if md.IsDefined("capacity", "workers") && gc.Capacity.Workers < 1 {
 		return GlobalConfig{}, fmt.Errorf("config: %s has [capacity] workers = %d, which is not a whole number of 1 or more: set it with satelle settings set capacity.workers N, or remove it for no ceiling", path, gc.Capacity.Workers)
 	}
+	if _, ok := gc.Judge.Cooldown(); md.IsDefined("judge", "capacity_cooldown") && !ok {
+		return GlobalConfig{}, fmt.Errorf("config: %s has [judge] capacity_cooldown = %q, which is not a duration above zero: set it with satelle settings set judge.capacity_cooldown 10m, or remove it for the 10-minute default", path, gc.Judge.CapacityCooldown)
+	}
 	return gc, nil
 }
 
@@ -281,6 +303,7 @@ func SaveGlobal(gc GlobalConfig) error {
 	body += renderHerdr(gc.Herdr)
 	body += renderWake(gc.Wake)
 	body += renderCapacity(gc.Capacity)
+	body += renderJudge(gc.Judge)
 	path := GlobalConfigPath()
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		return fmt.Errorf("config: write %s: %w", path, err)
@@ -346,6 +369,15 @@ func renderCapacity(c CapacityConfig) string {
 		return body + fmt.Sprintf("[capacity]\nworkers = %d\n", n)
 	}
 	return body + "# [capacity]\n# workers = 4\n"
+}
+
+func renderJudge(j JudgeConfig) string {
+	body := "\n# [judge] capacity_cooldown is how long a judge refused for capacity (no reset\n" +
+		"# time stated) is skipped for its fallback. Unset: 10m.\n"
+	if _, ok := j.Cooldown(); ok {
+		return body + fmt.Sprintf("[judge]\ncapacity_cooldown = %q\n", strings.TrimSpace(j.CapacityCooldown))
+	}
+	return body + "# [judge]\n# capacity_cooldown = \"10m\"\n"
 }
 
 const globalTemplate = `# satelle global config (machine-wide, ~/.satelle/config.toml).

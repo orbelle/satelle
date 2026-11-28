@@ -300,8 +300,12 @@ func quotaNotes(runtime string, cat agent.Catalog, now time.Time) []string {
 		if !ok || b.Fallback == "" || !now.Before(e.Until) {
 			continue
 		}
-		notes = append(notes, fmt.Sprintf("agents: %s is skipped for quota until %s (refused %s); its gates go to fallback %s until then, and satelle tries %s again after",
-			e.Binding, e.Until.UTC().Format(time.RFC3339), e.RefusedAt.UTC().Format(time.RFC3339), b.Fallback, e.Binding))
+		why := "quota"
+		if e.Cause == judgequota.CauseCapacity {
+			why = "capacity"
+		}
+		notes = append(notes, fmt.Sprintf("agents: %s is skipped for %s until %s (refused %s); its gates go to fallback %s until then, and satelle tries %s again after",
+			e.Binding, why, e.Until.UTC().Format(time.RFC3339), e.RefusedAt.UTC().Format(time.RFC3339), b.Fallback, e.Binding))
 	}
 	return notes
 }

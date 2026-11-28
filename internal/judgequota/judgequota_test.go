@@ -42,12 +42,13 @@ func TestBook(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("file written for a non-quota refusal: %v", err)
 	}
-	until, ok := b.Refused("agy", "Individual quota reached. Resets in 1h")
-	if !ok || !until.Equal(now.Add(time.Hour)) {
-		t.Fatalf("refused %v %v", until, ok)
+	refused, ok := b.Refused("agy", "Individual quota reached. Resets in 1h")
+	until := refused.Until
+	if !ok || !until.Equal(now.Add(time.Hour)) || refused.Cause != "" {
+		t.Fatalf("refused %+v %v", refused, ok)
 	}
 	now = now.Add(59 * time.Minute)
-	if got, ok := b.Until("agy"); !ok || !got.Equal(until) {
+	if got, ok := b.Until("agy"); !ok || !got.Until.Equal(until) || got.Binding != "agy" {
 		t.Fatalf("before reset %v %v", got, ok)
 	}
 	if es := Load(path); len(es) != 1 || es[0].Binding != "agy" || !es[0].Until.Equal(until) || es[0].Reason == "" {
@@ -69,5 +70,45 @@ func TestBook(t *testing.T) {
 	}
 	if len(Load(filepath.Join(t.TempDir(), "none.json"))) != 0 {
 		t.Fatal("missing file has entries")
+	}
+}
+
+func TestRefusedCapacity(t *testing.T) {
+	const capacity = "agy: run ended with ERROR: 503 Service Unavailable: No capacity available for model x"
+	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	path := Path(t.TempDir())
+	b := Book{Path: path, Now: clock}
+	e, ok := b.Refused("agy", capacity)
+	if !ok || e.Cause != CauseCapacity || !e.Until.Equal(now.Add(DefaultCapacityCooldown)) || !e.RefusedAt.Equal(now) {
+		t.Fatalf("capacity refusal %+v %v", e, ok)
+	}
+	if DefaultCapacityCooldown != 10*time.Minute {
+		t.Fatalf("default cooldown %v", DefaultCapacityCooldown)
+	}
+	if got, ok := b.Until("agy"); !ok || got.Cause != CauseCapacity || !got.Until.Equal(e.Until) {
+		t.Fatalf("until %+v %v", got, ok)
+	}
+	if es := Load(path); len(es) != 1 || es[0].Cause != CauseCapacity || es[0].Reason != capacity {
+		t.Fatalf("load %+v", es)
+	}
+
+	set := Book{Path: Path(t.TempDir()), Now: clock, Cooldown: 25 * time.Minute}
+	if e, ok := set.Refused("agy", "NO CAPACITY AVAILABLE"); !ok || !e.Until.Equal(now.Add(25*time.Minute)) {
+		t.Fatalf("configured cooldown %+v %v", e, ok)
+	}
+
+	both := Book{Path: Path(t.TempDir()), Now: clock}
+	if e, ok := both.Refused("agy", "No capacity available; quota reached. Resets in 5m"); !ok || e.Cause != "" || !e.Until.Equal(now.Add(5*time.Minute)) {
+		t.Fatalf("quota with a reset time did not win: %+v %v", e, ok)
+	}
+
+	neither := Book{Path: Path(t.TempDir()), Now: clock}
+	if _, ok := neither.Refused("agy", "agy: run ended with ERROR: 500 internal"); ok {
+		t.Fatal("a refusal neither for quota nor capacity was remembered")
+	}
+	if len(Load(neither.Path)) != 0 {
+		t.Fatal("neither refusal wrote an entry")
 	}
 }

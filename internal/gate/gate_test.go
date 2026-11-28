@@ -1287,10 +1287,22 @@ func TestFallbackRecordedOnGateRun(t *testing.T) {
 
 const quotaRefusal = "agy: run ended with ERROR: Individual quota reached for model x. Resets in 41m25s"
 
+const capacityRefusal = "agy: run ended with ERROR: 503 Service Unavailable: No capacity available for model x"
+
 func quotaRun(t *testing.T, gate workflow.Gate, fallbacks map[string]string, book judgequota.Book) (Run, *fakeDispatcher) {
 	t.Helper()
+	return refusalRun(t, gate, fallbacks, book, quotaRefusal)
+}
+
+func capacityRun(t *testing.T, gate workflow.Gate, fallbacks map[string]string, book judgequota.Book) (Run, *fakeDispatcher) {
+	t.Helper()
+	return refusalRun(t, gate, fallbacks, book, capacityRefusal)
+}
+
+func refusalRun(t *testing.T, gate workflow.Gate, fallbacks map[string]string, book judgequota.Book, refusal string) (Run, *fakeDispatcher) {
+	t.Helper()
 	r, d := fallbackRun(gate, fallbacks)
-	d.errs = map[string]error{"dead": errors.New(quotaRefusal)}
+	d.errs = map[string]error{"dead": errors.New(refusal)}
 	r.Quota = &book
 	return r, d
 }
@@ -1306,8 +1318,8 @@ func TestQuotaRefusalSkipsPrimaryUntilReset(t *testing.T) {
 	if !slices.Equal(d.calls, []string{"dead", "y1"}) || rs[0].FallbackFrom == nil || !rs[0].FallbackFrom.QuotaUntil.Equal(until) || rs[0].FallbackFrom.Skipped {
 		t.Fatalf("refused run: calls %v %+v", d.calls, rs[0].FallbackFrom)
 	}
-	if got, ok := book.Until("dead"); !ok || !got.Equal(until) {
-		t.Fatalf("book %v %v", got, ok)
+	if got, ok := book.Until("dead"); !ok || !got.Until.Equal(until) || got.Cause != "" {
+		t.Fatalf("book %+v %v", got, ok)
 	}
 
 	now = now.Add(10 * time.Minute)
@@ -1361,9 +1373,9 @@ func TestQuotaSkipEndsAtReset(t *testing.T) {
 		single := workflow.Gate{Skill: "judge", Agent: "dead"}
 		r, _ := quotaRun(t, single, map[string]string{"dead": "y1"}, book)
 		r.Execute(context.Background())
-		until, _ := book.Until("dead")
+		e, _ := book.Until("dead")
 
-		now = until
+		now = e.Until
 		r, d := quotaRun(t, single, map[string]string{"dead": "y1"}, book)
 		if !stillOut {
 			delete(d.errs, "dead")
@@ -1382,18 +1394,149 @@ func TestQuotaSkipEndsAtReset(t *testing.T) {
 			if !slices.Equal(d.calls, []string{"dead", "y1"}) {
 				t.Fatalf("retry refused: calls %v", d.calls)
 			}
-			if got, ok := book.Until("dead"); !ok || !got.Equal(now.Add(41*time.Minute+25*time.Second)) {
-				t.Fatalf("refreshed until %v %v", got, ok)
+			if got, ok := book.Until("dead"); !ok || !got.Until.Equal(now.Add(41*time.Minute+25*time.Second)) {
+				t.Fatalf("refreshed until %+v %v", got, ok)
 			}
 		}
 	}
 }
 
 func TestQuotaNotRememberedWithoutFallback(t *testing.T) {
-	book := judgequota.Book{Path: judgequota.Path(t.TempDir())}
-	r, d := quotaRun(t, workflow.Gate{Skill: "judge", Agent: "dead"}, nil, book)
+	for _, refusal := range []string{quotaRefusal, capacityRefusal} {
+		book := judgequota.Book{Path: judgequota.Path(t.TempDir())}
+		r, d := refusalRun(t, workflow.Gate{Skill: "judge", Agent: "dead"}, nil, book, refusal)
+		rs, _ := r.Execute(context.Background())
+		if rs[0].Result != Error || !slices.Equal(d.calls, []string{"dead"}) || len(judgequota.Load(book.Path)) != 0 {
+			t.Fatalf("%q: %+v calls %v", refusal, rs[0], d.calls)
+		}
+	}
+}
+
+func TestCapacityRefusalSkipsPrimaryForCooldown(t *testing.T) {
+	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	book := judgequota.Book{Path: judgequota.Path(t.TempDir()), Now: func() time.Time { return now }}
+	until := now.Add(10 * time.Minute)
+	single := workflow.Gate{Skill: "judge", Agent: "dead"}
+
+	r, d := capacityRun(t, single, map[string]string{"dead": "y1"}, book)
 	rs, _ := r.Execute(context.Background())
-	if rs[0].Result != Error || !slices.Equal(d.calls, []string{"dead"}) || len(judgequota.Load(book.Path)) != 0 {
-		t.Fatalf("%+v calls %v", rs[0], d.calls)
+	from := rs[0].FallbackFrom
+	if !slices.Equal(d.calls, []string{"dead", "y1"}) || from == nil || !from.CapacityUntil.Equal(until) || !from.QuotaUntil.IsZero() || from.Skipped {
+		t.Fatalf("refused run: calls %v %+v", d.calls, from)
+	}
+	if got, ok := book.Until("dead"); !ok || got.Cause != judgequota.CauseCapacity || !got.Until.Equal(until) {
+		t.Fatalf("book %+v %v", got, ok)
+	}
+
+	now = now.Add(5 * time.Minute)
+	r, d = capacityRun(t, single, map[string]string{"dead": "y1"}, book)
+	rs, pass := r.Execute(context.Background())
+	if !pass || rs[0].Result != Accept || !slices.Equal(d.calls, []string{"y1"}) {
+		t.Fatalf("skipped run: %v %+v calls %v", pass, rs[0], d.calls)
+	}
+	raw, err := json.Marshal(rs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Binding      string `json:"binding"`
+		Notes        string `json:"notes"`
+		FallbackFrom struct {
+			Binding       string    `json:"binding"`
+			Error         string    `json:"error"`
+			Skipped       bool      `json:"skipped"`
+			CapacityUntil time.Time `json:"capacity_until"`
+			QuotaUntil    time.Time `json:"quota_until"`
+		} `json:"fallback_from"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	at := until.Format(time.RFC3339)
+	if got.Binding != "y1" || got.FallbackFrom.Binding != "dead" || !got.FallbackFrom.Skipped || !got.FallbackFrom.CapacityUntil.Equal(until) ||
+		!got.FallbackFrom.QuotaUntil.IsZero() || got.FallbackFrom.Error != "skipped: no capacity until "+at {
+		t.Fatalf("gate.run %s", raw)
+	}
+	if !strings.HasPrefix(got.Notes, "dead skipped (no capacity until "+at+"); fallback y1 judged") {
+		t.Fatalf("notes %q", got.Notes)
+	}
+
+	r, d = capacityRun(t, workflow.Gate{Skill: "judge", Panel: []string{"dead", "n1"}, Combine: workflow.CombineAll}, map[string]string{"dead": "y2"}, book)
+	rs, _ = r.Execute(context.Background())
+	if slices.Contains(d.calls, "dead") || len(rs[0].Members) != 2 {
+		t.Fatalf("panel: calls %v %+v", d.calls, rs[0])
+	}
+	var sawFallback bool
+	for _, m := range rs[0].Members {
+		if m.Binding == "y2" {
+			sawFallback = true
+			if m.FallbackFrom == nil || !m.FallbackFrom.Skipped || !m.FallbackFrom.CapacityUntil.Equal(until) {
+				t.Fatalf("panel member %+v", m)
+			}
+		}
+	}
+	if !sawFallback {
+		t.Fatalf("panel has no fallback member %+v", rs[0].Members)
+	}
+}
+
+func TestCapacitySkipEndsAfterCooldown(t *testing.T) {
+	for _, stillOut := range []bool{false, true} {
+		now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+		book := judgequota.Book{Path: judgequota.Path(t.TempDir()), Now: func() time.Time { return now }}
+		single := workflow.Gate{Skill: "judge", Agent: "dead"}
+		r, _ := capacityRun(t, single, map[string]string{"dead": "y1"}, book)
+		r.Execute(context.Background())
+		e, _ := book.Until("dead")
+
+		now = e.Until
+		r, d := capacityRun(t, single, map[string]string{"dead": "y1"}, book)
+		if !stillOut {
+			delete(d.errs, "dead")
+			d.answers["dead"] = no
+		}
+		rs, _ := r.Execute(context.Background())
+		if !stillOut {
+			if !slices.Equal(d.calls, []string{"dead"}) || rs[0].Binding != "dead" || rs[0].FallbackFrom != nil {
+				t.Fatalf("retry answered: calls %v %+v", d.calls, rs[0])
+			}
+			if es := judgequota.Load(book.Path); len(es) != 0 {
+				t.Fatalf("answered binding still remembered %+v", es)
+			}
+			continue
+		}
+		if !slices.Equal(d.calls, []string{"dead", "y1"}) {
+			t.Fatalf("retry refused: calls %v", d.calls)
+		}
+		if got, ok := book.Until("dead"); !ok || got.Cause != judgequota.CauseCapacity || !got.Until.Equal(now.Add(10*time.Minute)) {
+			t.Fatalf("refreshed cooldown %+v %v", got, ok)
+		}
+	}
+}
+
+func TestCapacityCooldownFromBook(t *testing.T) {
+	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	book := judgequota.Book{Path: judgequota.Path(t.TempDir()), Now: func() time.Time { return now }, Cooldown: 25 * time.Minute}
+	single := workflow.Gate{Skill: "judge", Agent: "dead"}
+
+	r, _ := capacityRun(t, single, map[string]string{"dead": "y1"}, book)
+	rs, _ := r.Execute(context.Background())
+	if rs[0].FallbackFrom == nil || !rs[0].FallbackFrom.CapacityUntil.Equal(now.Add(25*time.Minute)) {
+		t.Fatalf("refused run %+v", rs[0].FallbackFrom)
+	}
+	start := now
+
+	now = start.Add(20 * time.Minute)
+	r, d := capacityRun(t, single, map[string]string{"dead": "y1"}, book)
+	r.Execute(context.Background())
+	if !slices.Equal(d.calls, []string{"y1"}) {
+		t.Fatalf("within cooldown: calls %v", d.calls)
+	}
+
+	now = start.Add(25 * time.Minute)
+	r, d = capacityRun(t, single, map[string]string{"dead": "y1"}, book)
+	r.Execute(context.Background())
+	if len(d.calls) == 0 || d.calls[0] != "dead" {
+		t.Fatalf("after cooldown: calls %v", d.calls)
 	}
 }
