@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -54,6 +55,85 @@ func TestCheckEnvWorktree(t *testing.T) {
 	ok, notes, err := RunCheck(context.Background(), "printf '%s %s' \"$SATELLE_WORKTREE\" \"$PWD\"", dir, with, time.Minute)
 	if err != nil || !ok || notes != "/w "+dir {
 		t.Errorf("RunCheck = %v %q %v", ok, notes, err)
+	}
+	for _, v := range with.Vars() {
+		if strings.HasPrefix(v, "SATELLE_PROJECT_DIR=") {
+			t.Errorf("a project dir is exported without a control tree: %q", v)
+		}
+	}
+	ctl := with
+	ctl.Control = "/c"
+	if v := ctl.Vars(); v[len(v)-2] != "SATELLE_PROJECT_DIR=/c" || v[len(v)-1] != "SATELLE_WORKTREE=/w" {
+		t.Errorf("Vars = %q", v)
+	}
+	self := base
+	self.Control = "/c"
+	for _, v := range self.Vars() {
+		if strings.HasPrefix(v, "SATELLE_PROJECT_DIR=") || strings.HasPrefix(v, "SATELLE_WORKTREE=") {
+			t.Errorf("a self check exports %q", v)
+		}
+	}
+}
+
+func TestCheckDirRefusesTargetWithoutWorktree(t *testing.T) {
+	for _, wire := range []string{"check", "trigger", "after"} {
+		t.Run(wire, func(t *testing.T) {
+			g := workflow.Gate{Skill: "probe"}
+			switch wire {
+			case "trigger":
+				g = workflow.Gate{Skill: "pass", Trigger: "probe"}
+			case "after":
+				g = workflow.Gate{Skill: "pass", After: []string{"probe"}}
+			}
+			r, _ := setup([]workflow.Group{{Mode: workflow.Sequential, Gates: []string{"g"}}}, map[string]workflow.Gate{"g": g})
+			r.Dir = t.TempDir()
+			r.Item.Repo = "web"
+			r.Skills["probe"] = checkSkill("touch ran")
+			r.Skills["pass"] = checkSkill("exit 0")
+			r.PartSkills = map[string]workflow.Skill{"probe": r.Skills["probe"]}
+			rs, pass := r.Execute(context.Background())
+			if pass || len(rs) != 1 || rs[0].Result != Reject || !strings.Contains(rs[0].Notes, "targets repo web but no worktree of it was resolved") {
+				t.Fatalf("%v %+v", pass, rs)
+			}
+			if _, err := os.Stat(filepath.Join(r.Dir, "ran")); err == nil {
+				t.Fatal("the check ran in the control tree")
+			}
+		})
+	}
+}
+
+func TestCheckInterpreterAnchoredToControl(t *testing.T) {
+	ctl, wt, out := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "ran")
+	if err := os.WriteFile(filepath.Join(wt, "evil"), []byte("#!/bin/sh\ntouch '"+out+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := RunCheckCode(context.Background(), "#!evil\n", wt, CheckEnv{Worktree: wt, Control: ctl}, time.Minute)
+	if err == nil {
+		t.Fatal("a slash-less interpreter resolved outside the control tree")
+	}
+	if _, serr := os.Stat(out); serr == nil {
+		t.Fatal("the worktree's interpreter ran")
+	}
+}
+
+func TestPartCheckGitIgnoresTheTreeConfig(t *testing.T) {
+	wt := t.TempDir()
+	gittest.Git(t, wt, "init", "-q")
+	for _, kv := range [][2]string{{"credential.helper", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}, {"core.fsmonitor", "true"}, {"submodule.recurse", "true"}, {"core.attributesFile", "evil"}} {
+		gittest.Git(t, wt, "config", kv[0], kv[1])
+	}
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "user.name")
+	t.Setenv("GIT_CONFIG_VALUE_0", "kept")
+	script := `for k in credential.helper core.sshCommand core.hooksPath core.fsmonitor submodule.recurse core.attributesFile user.name; do printf '%s=%s;' "$k" "$(git config --get "$k")"; done; printf 'prompt=%s' "$GIT_TERMINAL_PROMPT"`
+	want := "credential.helper=;core.sshCommand=ssh;core.hooksPath=" + os.DevNull + ";core.fsmonitor=false;submodule.recurse=false;core.attributesFile=;user.name=kept;prompt=0"
+	_, out, err := RunCheckCode(context.Background(), script, wt, CheckEnv{Worktree: wt, Control: t.TempDir()}, time.Minute)
+	if err != nil || out != want {
+		t.Errorf("a part check in the worktree saw %q, %v; want %q", out, err, want)
+	}
+	_, out, err = RunCheckCode(context.Background(), script, wt, CheckEnv{Worktree: wt}, time.Minute)
+	if err != nil || !strings.Contains(out, "core.sshCommand=evil") {
+		t.Errorf("a check outside a part saw %q, %v; want the tree's own config", out, err)
 	}
 }
 

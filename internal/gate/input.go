@@ -66,6 +66,11 @@ func (r Run) Input(name string) (Input, error) {
 		in.Trigger = r.checkInput(g.Trigger)
 	}
 	if skill.IsCheck() {
+		dir, err := r.checkDir(g.Skill)
+		if err != nil {
+			return in, err
+		}
+		in.Dir = dir
 		in.Kind = InputCheck
 		in.Check = r.checkInput(g.Skill)
 		if strings.HasPrefix(g.Placement, agent.PlaceRemote) {
@@ -75,6 +80,9 @@ func (r Run) Input(name string) (Input, error) {
 			}
 		}
 		return in, nil
+	}
+	if r.Worktree != "" {
+		in.Dir = r.Worktree
 	}
 	in.Kind = InputJudge
 	in.Judges = g.Judges()
@@ -106,6 +114,6 @@ func (r Run) Input(name string) (Input, error) {
 }
 
 func (r Run) checkInput(skill string) *CheckInput {
-	env := r.envFor(r.Skills[skill])
+	env := r.envAt(skill)
 	return &CheckInput{Skill: skill, Env: env.Vars(), Stdin: string(env.Payload())}
 }
