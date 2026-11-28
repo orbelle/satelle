@@ -295,7 +295,9 @@ per run:
   include `DISPLAY` and `DBUS_SESSION_BUS_ADDRESS`, so a subscription login
   kept in the desktop keyring is reachable; the session bus reaches the whole
   keyring, so only cursor-agent receives them, and a `DISPLAY` shorter than 8
-  bytes is not redacted.
+  bytes is not redacted. satelle doctor probes each binding with this same
+  environment, and names a binding that answers in your shell but cannot sign
+  in when dispatched.
 - Its record copy and scratch folder live in a fresh temp folder outside both
   checkouts, removed after the run; a `TMPDIR` inside either checkout refuses
   the dispatch.
