@@ -225,14 +225,6 @@ type GateDryRequest struct {
 	ShowInput            bool
 }
 
-// GateRef splits a <workflow>/<gate> reference. A part workflow is named
-// <part>/<workflow>, so the reference may hold more than one slash: the split
-// whose left side is the longest configured workflow name wins, so
-// x/delivery/format-vet names gate format-vet of part workflow x/delivery (and
-// beats a shared workflow x with a gate named delivery/format-vet). When no
-// prefix names a configured workflow it splits at the first slash, so GateDry
-// reports the unknown workflow as it always has. ok is false when the
-// reference has no slash or its first-slash split leaves an empty side.
 func (k *Kernel) GateRef(ref string) (wf, name string, ok bool) {
 	wf, name, ok = strings.Cut(ref, "/")
 	if !ok || wf == "" || name == "" {
