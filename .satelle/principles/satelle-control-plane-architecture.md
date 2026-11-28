@@ -101,6 +101,12 @@ tier.
   registry entry configures, run as that configuration under the user's own
   git credentials; satelle holds none ([[satelle-mechanism-vs-substrate]],
   [[satelle-operator-rulings]]).
+- The one exception is provisioning a registered target checkout: satelle
+  may clone it, apply the sparse pattern the control repository's
+  configuration names, check out the base, and fetch and reset an idle
+  checkout. It never touches a checkout with uncommitted or unpushed work and
+  is never destructive; every other git write in a registered repository
+  stays a step's ([[satelle-operator-rulings]], 2026-11-29).
 
 ## 3. N=1 is self, on the same path
 

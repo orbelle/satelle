@@ -335,7 +335,10 @@ are reviewed*).
   their refs or their remotes, and "satelle stays read-only on git and holds
   no credentials"; a fetch is a step's action or a registry entry's configured
   fetch command (operator, 2026-11-24; sto_24387c93,
-  [[satelle-control-plane-architecture]] §2).
+  [[satelle-control-plane-architecture]] §2). Amended 2026-11-29: provisioning
+  a registered target checkout is the one sanctioned satelle write there (see
+  *Provisioning a registered target checkout is standard work* under
+  2026-11-29).
 
 ## 2026-11-25
 
@@ -422,3 +425,18 @@ are reviewed*).
   `.satelle/workflows/` (operator, 2026-11-28, sto_ab59bb21; it reverses
   sto_0b547f5f's move of risk-assess, binary-scope and validate-after to a
   GPT model).
+
+## 2026-11-29
+
+- **Provisioning a registered target checkout is standard work.** "the
+  provisioning looks like standard work for the agent, in moving to a factory
+  repo." satelle may provision the checkout of a repository the control
+  repository registers: clone it, apply the sparse pattern the control
+  repository's configuration names, check out the base, and fetch and reset an
+  idle checkout. It never touches a checkout with uncommitted or unpushed work,
+  and it is never destructive. This is the one sanctioned satelle write in a
+  registered repository; every other git write there stays the work of a step.
+  It amends *Git stays read-only in every registered repository* under
+  2026-11-24 (operator, 2026-11-29; sto_ccc2538e, for sto_eb8c9f0a,
+  [[satelle-control-plane-architecture]] §2,
+  [[satelle-mechanism-vs-substrate]]).

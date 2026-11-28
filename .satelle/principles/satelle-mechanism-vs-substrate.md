@@ -79,6 +79,14 @@ a plan that moves process into it is refused at plan review
 (satelle-binary-scope-review). The binary's existing git use is debt,
 inventoried with a decision per call in sty_042c7fa3.
 
+One write is sanctioned: provisioning the checkout of a repository a control
+repository registers. The binary may clone it, apply the sparse pattern the
+control repository's configuration names, check out the base, and fetch and
+reset an idle checkout, never on a checkout with uncommitted or unpushed work
+and never destructively. Every other git write in a registered repository
+stays a step's ([[satelle-operator-rulings]], 2026-11-29;
+[[satelle-control-plane-architecture]] §2).
+
 The binary also changes no git-tracked content of the user's repo. The repo is
 protected by the user's own method, so an issue there is resolved through the
 repo's workflow: satelle advises with a warning that names the fix and asks how
