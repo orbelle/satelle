@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -428,6 +429,63 @@ func TestPartCheckReadValidates(t *testing.T) {
 	}
 	if _, ok := doc["part_check_reads"]; ok {
 		t.Errorf("validate --json still lists part_check_reads: %v", doc["part_check_reads"])
+	}
+}
+
+const casePatternCheck = "---\ntype: check\n---\n```sh\n" +
+	"satelle \"$kind\" diff \"$item\" --json | jq -r '.paths[]' | while IFS= read -r p; do\n" +
+	"  case \"$p\" in\n" +
+	"    .satelle/volatile.toml) continue ;;\n" +
+	"    .satelle/repos/*/volatile.toml|.satelle/x) continue ;;\n" +
+	"%s" +
+	"    .satelle/*) ;;\n" +
+	"    *) continue ;;\n" +
+	"  esac\n" +
+	"done\n" +
+	"%s```\n"
+
+func TestPartCheckCasePatternValidates(t *testing.T) {
+	dir := partFixture(t)
+	writeFile(t, filepath.Join(dir, ".satelle", "repos", "x", "skills", "cp.md"), fmt.Sprintf(casePatternCheck, "", ""))
+	out := must(t, "validate")
+	if !strings.Contains(out, "configuration valid") || strings.Contains(out, "part checks that read") {
+		t.Errorf("validate lists the case patterns as reads:\n%s", out)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc["part_check_reads"]; ok {
+		t.Errorf("validate --json lists part_check_reads: %v", doc["part_check_reads"])
+	}
+}
+
+func TestPartCheckReadBesideCasePatternsValidates(t *testing.T) {
+	dir := partFixture(t)
+	writeFile(t, filepath.Join(dir, ".satelle", "repos", "x", "skills", "cp.md"),
+		fmt.Sprintf(casePatternCheck, "    .satelle/y/*) cat .satelle/satelle.toml ;;\n", "cat .satelle/satelle.toml\n"))
+	out := must(t, "validate")
+	for _, want := range []string{"part checks that read .satelle/ by a relative path in", "repos/x/skills/cp.md:9:", "repos/x/skills/cp.md:14:", `"$SATELLE_SUBSTRATE_DIR"/'satelle.toml'`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("validate lacks %q:\n%s", want, out)
+		}
+	}
+	if n := strings.Count(out, "repos/x/skills/cp.md:"); n != 2 {
+		t.Errorf("validate lists %d lines of cp.md, want 2:\n%s", n, out)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	reads, _ := doc["part_check_reads"].([]any)
+	if len(reads) != 2 {
+		t.Fatalf("part_check_reads = %v, want two entries", doc["part_check_reads"])
+	}
+	for i, line := range []float64{9, 14} {
+		r, _ := reads[i].(map[string]any)
+		if r["path"] != ".satelle/satelle.toml" || r["line"] != line {
+			t.Errorf("part_check_reads[%d] = %v, want .satelle/satelle.toml at line %v", i, r, line)
+		}
 	}
 }
 
