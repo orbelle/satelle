@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestInitShipsAutoModeGuidance(t *testing.T) {
@@ -73,7 +75,7 @@ func TestInitAutoModeNamesNoStepAbsentFromTemplateWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repoRoot := filepath.Join("..", "..", ".satelle")
+	repoRoot := substratetest.Root(t)
 	repoCfg, err := LoadConfig(repoRoot)
 	if err != nil {
 		t.Fatal(err)

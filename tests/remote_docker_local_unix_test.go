@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 const fakeDocker = `#!/bin/sh
@@ -104,7 +106,7 @@ func dockerLocalSandbox(t *testing.T, withFake bool) (s *sandbox, id, fake strin
 	t.Helper()
 	s = newSandbox(t)
 	s.must("init")
-	probe, err := os.ReadFile(filepath.Join("..", ".satelle", "remotes", "docker-probe", "remote.toml"))
+	probe, err := os.ReadFile(filepath.Join(substratetest.Root(t), "remotes", "docker-probe", "remote.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,13 +532,13 @@ func taskSandbox(t *testing.T, withFake bool) (s *sandbox, task, input, fake str
 		"remotes/docker-task-probe/remote.toml",
 		"remotes/docker-task-probe/satelle.toml",
 	} {
-		b, err := os.ReadFile(filepath.Join("..", ".satelle", filepath.FromSlash(rel)))
+		b, err := os.ReadFile(filepath.Join(substratetest.Root(t), filepath.FromSlash(rel)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		s.write(".satelle/"+rel, string(b))
 	}
-	probe, err := os.ReadFile(filepath.Join("..", ".satelle", "workflows", "probe.toml"))
+	probe, err := os.ReadFile(filepath.Join(substratetest.Root(t), "workflows", "probe.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/gittest"
 	sub "github.com/bobmcallan/satelle/internal/substrate"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 const repoFindingsGolden = "testdata/repo_findings.golden"
@@ -118,12 +120,12 @@ func TestRepoHasNoUnreferencedSkill(t *testing.T) {
 	}
 
 	for _, name := range []string{"land", "satelle-lessons", "satelle-design-review", "satelle-integration-review", "satelle-story-release-review"} {
-		p := filepath.Join("..", ".satelle", "skills", name+".md")
+		p := filepath.Join(substratetest.Root(t), "skills", name+".md")
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Errorf("%s exists (%v), want it deleted", p, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join("..", ".satelle", "skills", "README.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(substratetest.Root(t), "skills", "README.md")); err != nil {
 		t.Errorf("the skills README: %v", err)
 	}
 }
@@ -134,11 +136,21 @@ func copyCheckout(t *testing.T, tree, dst string) {
 	if err != nil {
 		t.Fatalf("git ls-files in %s: %v", tree, err)
 	}
+	own := filepath.Clean(tree) == ".."
+	srcs := map[string]string{}
 	for _, rel := range strings.Split(string(out), "\x00") {
-		if rel == "" {
+		if rel == "" || own && (rel == ".satelle" || strings.HasPrefix(rel, ".satelle/")) {
 			continue
 		}
-		src := filepath.Join(tree, filepath.FromSlash(rel))
+		srcs[rel] = filepath.Join(tree, filepath.FromSlash(rel))
+	}
+	if own {
+		for _, rel := range substratetest.Files(t) {
+			srcs[rel] = substratetest.Path(t, rel)
+		}
+	}
+	for _, rel := range slices.Sorted(maps.Keys(srcs)) {
+		src := srcs[rel]
 		fi, err := os.Lstat(src)
 		if os.IsNotExist(err) {
 			continue

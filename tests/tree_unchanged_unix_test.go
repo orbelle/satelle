@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/cli"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -552,7 +553,7 @@ func TestTreeUnchangedCheckShipsWithInit(t *testing.T) {
 
 func TestDeliveryPlanAllowsAttachmentsOnly(t *testing.T) {
 	t.Parallel()
-	routes, err := workflow.Load("../.satelle/workflows")
+	routes, err := workflow.Load(substratetest.Path(t, ".satelle/workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}

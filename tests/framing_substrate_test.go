@@ -9,14 +9,17 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/kernel"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 const framingPrinciple = "principles/satelle-reference-not-restate.md"
 
-var framingRoots = map[string]string{
-	"the template": filepath.Join("..", "internal", "kernel", "template"),
-	"this repo":    filepath.Join("..", ".satelle"),
+func framingRoots(t *testing.T) map[string]string {
+	return map[string]string{
+		"the template": filepath.Join("..", "internal", "kernel", "template"),
+		"this repo":    substratetest.Root(t),
+	}
 }
 
 func framingClaims(description string) (asOfWritten, byCommand bool) {
@@ -46,7 +49,7 @@ func readFraming(t *testing.T, root string) workflow.Skill {
 }
 
 func TestReferencePrincipleIsFramingAndStatesBothClaims(t *testing.T) {
-	for name, root := range framingRoots {
+	for name, root := range framingRoots(t) {
 		sk := readFraming(t, root)
 		d := sk.Meta["description"]
 		if !sk.IsFraming() {
@@ -76,7 +79,7 @@ func TestReferencePrincipleIsFramingAndStatesBothClaims(t *testing.T) {
 }
 
 func TestReferencePrincipleIsTheFirstFramingEntry(t *testing.T) {
-	for name, root := range framingRoots {
+	for name, root := range framingRoots(t) {
 		st, err := kernel.LoadSettings(root)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

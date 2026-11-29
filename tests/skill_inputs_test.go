@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/agent"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -22,7 +23,7 @@ type wiredSkill struct {
 
 func judgeAndPerformerSkills(t *testing.T) []wiredSkill {
 	t.Helper()
-	root := filepath.Join("..", ".satelle")
+	root := substratetest.Root(t)
 	flows, err := workflow.Load(filepath.Join(root, "workflows"))
 	if err != nil {
 		t.Fatalf("load workflows: %v", err)

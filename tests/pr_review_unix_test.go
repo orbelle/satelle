@@ -20,6 +20,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
@@ -46,7 +47,7 @@ var prGateNames = []string{"pr-pending", "pr-ready", "pr-review", "pr-approval"}
 
 func repoWorkflow(t *testing.T, name string) *workflow.Workflow {
 	t.Helper()
-	w, err := workflow.Parse("../.satelle/workflows/" + name + ".toml")
+	w, err := workflow.Parse(substratetest.Path(t, ".satelle/workflows/"+name+".toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ type prNames struct {
 
 func repoQueueBase(t *testing.T) string {
 	t.Helper()
-	q, err := workflow.ParseQueue("../.satelle/queues/release.toml")
+	q, err := workflow.ParseQueue(substratetest.Path(t, ".satelle/queues/release.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +220,7 @@ func newPRSandboxNamed(t *testing.T, n prNames) *prSandbox {
 	if ready.Skill != "satelle-pr-ready-check" || ready.Agent != "" || !slices.Equal(ready.After, []string{statusSkill}) {
 		t.Fatalf("pr-ready is %+v", ready)
 	}
-	skills, err := workflow.LoadSkills("../.satelle/skills")
+	skills, err := workflow.LoadSkills(substratetest.Path(t, ".satelle/skills"))
 	if err != nil || len(skills) == 0 {
 		t.Fatalf("no repo skills: %v", err)
 	}
@@ -314,7 +315,7 @@ func prSandboxConfig(t *testing.T) string {
 			} `toml:"rule"`
 		} `toml:"workflows"`
 	}
-	if _, err := toml.DecodeFile("../.satelle/satelle.toml", &def); err != nil {
+	if _, err := toml.DecodeFile(substratetest.Path(t, ".satelle/satelle.toml"), &def); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range def.Workflows.Rule {
@@ -1005,7 +1006,7 @@ func TestPRApproveFromReviewPublishesOnTheStory(t *testing.T) {
 const defaultVerdictLines = "verdict_gate=code-ac\nverdict_from=in_progress\nverdict_to=integration\n"
 
 func TestPRApproveFromReviewVerdictLines(t *testing.T) {
-	skills, err := workflow.LoadSkills("../.satelle/skills")
+	skills, err := workflow.LoadSkills(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1323,7 +1324,7 @@ func TestPRReviewWaitsAtReviewWithoutAReview(t *testing.T) {
 }
 
 func TestPRReviewGatesAreOnTheRoutes(t *testing.T) {
-	files, err := filepath.Glob("../.satelle/workflows/*.toml")
+	files, err := filepath.Glob(substratetest.Path(t, ".satelle/workflows/*.toml"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no workflows: %v", err)
 	}
@@ -1395,17 +1396,17 @@ func TestPRReviewGatesAreOnTheRoutes(t *testing.T) {
 		t.Error("pr-ready still approves")
 	}
 	for _, retired := range []string{
-		"../.satelle/workflows/pr-review.toml",
-		"../.satelle/tasks/pr-review.md",
-		"../.satelle/skills/satelle-pr-review-publish.md",
-		"../.satelle/skills/satelle-pr-review-run-publish.md",
+		substratetest.Path(t, ".satelle/workflows/pr-review.toml"),
+		substratetest.Path(t, ".satelle/tasks/pr-review.md"),
+		substratetest.Path(t, ".satelle/skills/satelle-pr-review-publish.md"),
+		substratetest.Path(t, ".satelle/skills/satelle-pr-review-run-publish.md"),
 	} {
 		if _, err := os.Stat(retired); !os.IsNotExist(err) {
 			t.Errorf("%s is still present: %v", retired, err)
 		}
 	}
 	retiredTerms := regexp.MustCompile(`(?i)pr-review\.toml|tasks/pr-review\.md|satelle-pr-review-run-publish|pull-request review (workflow|run|task)|cold review(er)?`)
-	for _, dir := range []string{"../.satelle/workflows", "../.satelle/tasks", "../.satelle/skills"} {
+	for _, dir := range []string{substratetest.Path(t, ".satelle/workflows"), substratetest.Path(t, ".satelle/tasks"), substratetest.Path(t, ".satelle/skills")} {
 		err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -1429,7 +1430,7 @@ func TestPRReviewGatesAreOnTheRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	skills, err := workflow.LoadSkills("../.satelle/skills")
+	skills, err := workflow.LoadSkills(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1518,7 +1519,7 @@ func TestPRReviewGatesAreOnTheRoutes(t *testing.T) {
 
 func shBlock0(t *testing.T, rel string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", rel))
+	b, err := os.ReadFile(substratetest.Path(t, rel))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1536,7 +1537,7 @@ func shBlock0(t *testing.T, rel string) string {
 func repoSkillRel(t *testing.T, name string) string {
 	t.Helper()
 	dirRel := ".satelle/skills/" + name + "/" + workflow.SkillFile
-	if _, err := os.Stat(filepath.Join("..", dirRel)); err == nil {
+	if _, err := os.Stat(substratetest.Path(t, dirRel)); err == nil {
 		return dirRel
 	}
 	return ".satelle/skills/" + name + ".md"
@@ -1547,7 +1548,7 @@ func runSkillCheck(t *testing.T, s *sandbox, skill string) result {
 	rel := repoSkillRel(t, skill)
 	block := shBlock0(t, rel)
 	if strings.HasSuffix(rel, "/"+workflow.SkillFile) {
-		dir, err := filepath.Abs(filepath.Dir(filepath.Join("..", rel)))
+		dir, err := filepath.Abs(filepath.Dir(substratetest.Path(t, rel)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1827,7 +1828,7 @@ func TestPRGateSkillsHoldNoRepoValue(t *testing.T) {
 	rels = append(rels, entryFiles...)
 	var blocks []string
 	for _, rel := range rels {
-		b, err := os.ReadFile(filepath.Join("..", rel))
+		b, err := os.ReadFile(substratetest.Path(t, rel))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1866,7 +1867,7 @@ const prGateEntry = "satelle-pr-gates"
 
 func checkPackScriptNeeds(t *testing.T, pk workflow.Pack, skills map[string]workflow.Skill) {
 	t.Helper()
-	skillsDir := filepath.Join("..", ".satelle", "skills")
+	skillsDir := filepath.Join(substratetest.Root(t), "skills")
 	declared := map[string]bool{}
 	for _, s := range pk.Needs.Scripts {
 		declared[s] = true
@@ -1900,7 +1901,7 @@ func checkPackScriptNeeds(t *testing.T, pk workflow.Pack, skills map[string]work
 const prGateEntryDir = ".satelle/skills/" + prGateEntry
 
 func TestPRGatePack(t *testing.T) {
-	packs, _, err := workflow.LoadPacks("../.satelle/skills")
+	packs, _, err := workflow.LoadPacks(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1913,13 +1914,12 @@ func TestPRGatePack(t *testing.T) {
 	}
 	var packFiles []string
 	for _, name := range append([]string{prGateEntry}, prGateSkills...) {
-		err := filepath.WalkDir(filepath.Join("..", ".satelle", "skills", name), func(path string, d os.DirEntry, err error) error {
+		err := filepath.WalkDir(filepath.Join(substratetest.Root(t), "skills", name), func(path string, d os.DirEntry, err error) error {
 			if err != nil || !d.Type().IsRegular() {
 				return err
 			}
-			rel, err := filepath.Rel("..", path)
-			packFiles = append(packFiles, rel)
-			return err
+			packFiles = append(packFiles, path)
+			return nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1934,7 +1934,7 @@ func TestPRGatePack(t *testing.T) {
 	if want := slices.Sorted(slices.Values(prGateSkills)); !slices.Equal(members, want) {
 		t.Errorf("pack %s members %v, want %v", prGateEntry, members, want)
 	}
-	skills, err := workflow.LoadSkills("../.satelle/skills")
+	skills, err := workflow.LoadSkills(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1944,7 +1944,7 @@ func TestPRGatePack(t *testing.T) {
 
 	otherSkill := regexp.MustCompile(`\.satelle/skills/|skills/[A-Za-z0-9_-]+/`)
 	for _, name := range prGateSkills {
-		if _, err := os.Stat(filepath.Join("..", ".satelle", "skills", name+".md")); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(substratetest.Root(t), "skills", name+".md")); !os.IsNotExist(err) {
 			t.Errorf("the single-file skill %s.md is still present: %v", name, err)
 		}
 		sk, ok := skills[name]
@@ -1960,8 +1960,8 @@ func TestPRGatePack(t *testing.T) {
 		}
 	}
 	for _, rel := range []string{
-		"../.satelle/skills/satelle-pr-ready-check/SKILL.md",
-		"../.satelle/skills/satelle-pr-ready-check/scripts/changelog-lines.sh",
+		substratetest.Path(t, ".satelle/skills/satelle-pr-ready-check/SKILL.md"),
+		substratetest.Path(t, ".satelle/skills/satelle-pr-ready-check/scripts/changelog-lines.sh"),
 	} {
 		if _, err := os.Stat(rel); err != nil {
 			t.Errorf("%s: %v", rel, err)
@@ -1975,15 +1975,15 @@ func TestPRGatePack(t *testing.T) {
 		t.Errorf("pack %s [needs] network %v, want [api.github.com]", prGateEntry, pk.Needs.Network)
 	}
 
-	out, err := gittest.Command(t, "..", "ls-files", "-z").Output()
+	out, err := gittest.Command(t, "..", "ls-files", "-z", "--", ".", ":(exclude).satelle").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range strings.Split(string(out), "\x00") {
+	for _, rel := range append(strings.Split(string(out), "\x00"), substratetest.Files(t)...) {
 		if rel == "" || strings.HasPrefix(rel, "docs/releases/") {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join("..", rel))
+		b, err := os.ReadFile(substratetest.Path(t, rel))
 		if err != nil {
 			continue
 		}

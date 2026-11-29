@@ -2,17 +2,18 @@ package buildinfo_test
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func readRepoFile(t *testing.T, rel string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", rel))
+	b, err := os.ReadFile(substratetest.Path(t, rel))
 	if err != nil {
 		t.Fatal(err)
 	}

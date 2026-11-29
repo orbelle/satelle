@@ -17,6 +17,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/reporeg"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 const ruleAnswer = "\nAnswer with your judgement"
@@ -564,7 +565,7 @@ func TestRuleFilesNoHead(t *testing.T) {
 }
 
 func TestSharedPrinciplesTreeLoads(t *testing.T) {
-	rf, errs := listDiskRuleFiles(filepath.Join("..", "..", ".satelle"))
+	rf, errs := listDiskRuleFiles(substratetest.Root(t))
 	if len(errs) > 0 || rf.Constitution == nil || rf.Constitution.Path != ConstitutionFile || len(rf.Principles) == 0 {
 		t.Fatalf("this repository's rule files: %+v %v", rf, errs)
 	}

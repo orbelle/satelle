@@ -4,16 +4,17 @@ package tests
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestBinaryScopeReviewFollowsTheGitRuling(t *testing.T) {
 	read := func(rel string) string {
 		t.Helper()
-		b, err := os.ReadFile(filepath.Join("..", rel))
+		b, err := os.ReadFile(substratetest.Path(t, rel))
 		if err != nil {
 			t.Fatal(err)
 		}

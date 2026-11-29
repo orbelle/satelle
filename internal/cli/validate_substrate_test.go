@@ -13,6 +13,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/help"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/substrate"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestValidateReportsSubstrateDrift(t *testing.T) {
@@ -74,7 +75,7 @@ func repoLinks(t *testing.T) map[string]bool {
 	t.Helper()
 	links := map[string]bool{}
 	for _, d := range []string{"principles", "skills"} {
-		ents, err := os.ReadDir(filepath.Join("..", "..", ".satelle", d))
+		ents, err := os.ReadDir(filepath.Join(substratetest.Root(t), d))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +109,7 @@ func readmePath(span string) bool {
 	return strings.Contains(span, "/") || reReadmeFile.MatchString(span)
 }
 
-func readmePathMisses(root, text string) []string {
+func readmePathMisses(root, data, text string) []string {
 	written := map[string]bool{}
 	for _, h := range hook.Harnesses {
 		if f, err := hook.File(h); err == nil {
@@ -116,8 +117,14 @@ func readmePathMisses(root, text string) []string {
 		}
 	}
 	exists := func(p string) bool {
-		p = filepath.FromSlash(strings.TrimSuffix(p, "/"))
-		for _, base := range []string{root, filepath.Join(root, config.DefaultDataDir)} {
+		p = strings.TrimSuffix(p, "/")
+		if rest, ok := strings.CutPrefix(p, config.DefaultDataDir+"/"); ok {
+			if _, err := os.Stat(filepath.Join(data, filepath.FromSlash(rest))); err == nil {
+				return true
+			}
+		}
+		p = filepath.FromSlash(p)
+		for _, base := range []string{root, data} {
 			if _, err := os.Stat(filepath.Join(base, p)); err == nil {
 				return true
 			}
@@ -168,14 +175,14 @@ func TestReadmeNamesTheBinaryAndRepo(t *testing.T) {
 	for _, f := range substrate.CheckText("README.md", "md", string(b), substrateTree(NewRootCmd()), repoLinks(t)) {
 		t.Error(f.String())
 	}
-	for _, miss := range readmePathMisses(root, string(b)) {
+	for _, miss := range readmePathMisses(root, substratetest.Root(t), string(b)) {
 		t.Error(miss)
 	}
 
 	stale := "See [the spec](./docs/spec.md) and `docs/agent-model.md`.\n" +
 		"Kept: `skills/<name>.md`, `~/.satelle/config.toml`, `.cursor/hooks.json`, `satelle.toml`, [LICENSE](./LICENSE).\n" +
 		"```sh\ncat docs/gone.md   # and go test ./... with scripts/install.sh\n```\n"
-	got := readmePathMisses(root, stale)
+	got := readmePathMisses(root, substratetest.Root(t), stale)
 	if len(got) != 3 || !strings.Contains(got[0], "./docs/spec.md") || !strings.Contains(got[1], "docs/agent-model.md") || !strings.Contains(got[2], "docs/gone.md") {
 		t.Errorf("stale text: want the three absent docs paths reported, got %q", got)
 	}

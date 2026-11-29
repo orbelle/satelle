@@ -19,6 +19,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 const fakeSprite = `#!/bin/sh
@@ -97,7 +98,7 @@ func newSpriteBox(t *testing.T) *spriteBox {
 		copyRepoFile(t, b.sandbox, rel)
 	}
 	for _, dir := range []string{".satelle/skills/satelle-node-sprite/scripts", ".satelle/skills/satelle-release-node/scripts"} {
-		ents, err := os.ReadDir(filepath.Join("..", dir))
+		ents, err := os.ReadDir(substratetest.Path(t, dir))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -421,7 +422,7 @@ func TestReleaseSpriteDefinition(t *testing.T) {
 		t.Errorf("release-sprite's start and stop are not the release wrappers: %v %v", def.Connect.Start, def.Connect.Stop)
 	}
 	shaped := regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}`)
-	for _, dir := range []string{"../.satelle/remotes/release-sprite", "../.satelle/skills/satelle-release-node"} {
+	for _, dir := range []string{substratetest.Path(t, ".satelle/remotes/release-sprite"), substratetest.Path(t, ".satelle/skills/satelle-release-node")} {
 		filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 			if err == nil && !d.IsDir() {
 				if b, _ := os.ReadFile(p); shaped.Match(b) {
@@ -476,7 +477,7 @@ func spriteArchive(t *testing.T, hdrs ...tar.Header) []byte {
 }
 
 func TestReleaseSpriteStopBringsBackOnlyASafeBack(t *testing.T) {
-	stop, err := filepath.Abs("../.satelle/skills/satelle-release-node/scripts/stop.sh")
+	stop, err := filepath.Abs(substratetest.Path(t, ".satelle/skills/satelle-release-node/scripts/stop.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}

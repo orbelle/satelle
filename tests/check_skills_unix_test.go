@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bobmcallan/satelle/internal/cli"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -141,7 +142,7 @@ func copyRepoSkill(t *testing.T, s *sandbox, sk workflow.Skill) {
 
 func repoCheckSkills(t *testing.T) []workflow.Skill {
 	t.Helper()
-	skills, err := workflow.LoadSkills("../.satelle/skills")
+	skills, err := workflow.LoadSkills(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +161,7 @@ func repoCheckSkills(t *testing.T) []workflow.Skill {
 
 func checksRoute(t *testing.T, checks []string) string {
 	t.Helper()
-	routes, err := workflow.Load("../.satelle/workflows")
+	routes, err := workflow.Load(substratetest.Path(t, ".satelle/workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +277,7 @@ func resolveCall(args []string) error {
 func TestEveryCheckSkillRunsOnTheKernel(t *testing.T) {
 	t.Parallel()
 	c := newCheckSandbox(t, nil)
-	skills, err := workflow.LoadSkills("../.satelle/skills")
+	skills, err := workflow.LoadSkills(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}

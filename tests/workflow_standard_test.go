@@ -12,13 +12,15 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 const workflowStandardSkill = ".satelle/skills/satelle-workflow-standard.md"
 
 func readRepo(t *testing.T, rel string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", rel))
+	b, err := os.ReadFile(substratetest.Path(t, rel))
 	if err != nil {
 		t.Fatal(err)
 	}

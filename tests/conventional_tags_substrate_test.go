@@ -8,13 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func TestConventionalTagsPrinciple(t *testing.T) {
 	read := func(rel string) string {
 		t.Helper()
-		b, err := os.ReadFile(filepath.Join("..", rel))
+		b, err := os.ReadFile(substratetest.Path(t, rel))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -22,7 +23,7 @@ func TestConventionalTagsPrinciple(t *testing.T) {
 	}
 	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-	principles, err := workflow.LoadSkills(filepath.Join("..", ".satelle", "principles"))
+	principles, err := workflow.LoadSkills(filepath.Join(substratetest.Root(t), "principles"))
 	if err != nil {
 		t.Fatal(err)
 	}

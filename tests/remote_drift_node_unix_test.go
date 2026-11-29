@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func driftNodeSandbox(t *testing.T, withFake bool) (s *sandbox, task, fake string) {
@@ -23,7 +25,7 @@ func driftNodeSandbox(t *testing.T, withFake bool) (s *sandbox, task, fake strin
 		".satelle/remotes/docker-drift-check/remote.toml",
 		".satelle/remotes/docker-drift-check/satelle.toml",
 	} {
-		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(rel)))
+		b, err := os.ReadFile(substratetest.Path(t, rel))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +111,7 @@ func TestDockerLocalFireDriftCheck(t *testing.T) {
 	if co < 0 || rl < 0 || co > rl {
 		t.Fatalf("docker log: checkout at %d, run-local at %d\n%s", co, rl, log)
 	}
-	def, err := os.ReadFile(filepath.Join("..", ".satelle", "remotes", "docker-drift-check", "remote.toml"))
+	def, err := os.ReadFile(filepath.Join(substratetest.Root(t), "remotes", "docker-drift-check", "remote.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,6 +24,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/remote/provider"
 	"github.com/bobmcallan/satelle/internal/remotedef"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
 )
 
@@ -608,7 +609,7 @@ func secretPayload(t *testing.T, values map[string]string) *strings.Reader {
 
 func probeCheckScript(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", ".satelle", "skills", "satelle-probe-secret-check.md"))
+	b, err := os.ReadFile(filepath.Join(substratetest.Root(t), "skills", "satelle-probe-secret-check.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -622,7 +623,7 @@ func probeCheckScript(t *testing.T) string {
 
 func probeSetup(t *testing.T) []string {
 	t.Helper()
-	def, _, err := LoadLocal(filepath.Join("..", "..", ".satelle"), "docker-secret-probe")
+	def, _, err := LoadLocal(substratetest.Root(t), "docker-secret-probe")
 	if err != nil {
 		t.Fatal(err)
 	}

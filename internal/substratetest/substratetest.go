@@ -1,0 +1,179 @@
+package substratetest
+
+import (
+	"bytes"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/bobmcallan/satelle/internal/gittest"
+)
+
+const Env = "SATELLE_SUBSTRATE"
+
+const dirName = ".satelle"
+
+func ModuleRoot(t testing.TB) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+		return ""
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("go.mod not found above the test's working directory")
+			return ""
+		}
+		dir = parent
+	}
+}
+
+func resolve(env, module string) (dir, skip string, err error) {
+	if env != "" {
+		if !filepath.IsAbs(env) {
+			return "", "", fmt.Errorf("%s must be an absolute path, got %s", Env, env)
+		}
+		if fi, serr := os.Stat(env); serr != nil || !fi.IsDir() {
+			return "", "", fmt.Errorf("%s=%s is not a directory", Env, env)
+		}
+		dir, err = filepath.EvalSymlinks(env)
+		return dir, "", err
+	}
+	def := filepath.Join(module, dirName)
+	if fi, serr := os.Stat(def); serr == nil && fi.IsDir() {
+		dir, err = filepath.EvalSymlinks(def)
+		return dir, "", err
+	}
+	return "", fmt.Sprintf("satelle's substrate is not at %s and %s is unset: set %s to the directory holding it", def, Env, Env), nil
+}
+
+func Root(t testing.TB) string {
+	t.Helper()
+	module := ModuleRoot(t)
+	if module == "" {
+		return ""
+	}
+	dir, skip, err := resolve(os.Getenv(Env), module)
+	if err != nil {
+		t.Fatal(err)
+		return ""
+	}
+	if skip != "" {
+		t.Skip(skip)
+		return ""
+	}
+	return dir
+}
+
+func Path(t testing.TB, rel string) string {
+	t.Helper()
+	clean := path.Clean(filepath.ToSlash(rel))
+	if clean == dirName {
+		return Root(t)
+	}
+	if rest, ok := strings.CutPrefix(clean, dirName+"/"); ok {
+		root := Root(t)
+		if root == "" {
+			return ""
+		}
+		return filepath.Join(root, filepath.FromSlash(rest))
+	}
+	return filepath.Join(ModuleRoot(t), filepath.FromSlash(clean))
+}
+
+func Rel(t testing.TB, p string) string {
+	t.Helper()
+	root := Root(t)
+	if root == "" {
+		return ""
+	}
+	if r, ok := under(root, p); ok {
+		return r
+	}
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		if r, ok := under(root, real); ok {
+			return r
+		}
+	}
+	t.Fatalf("%s is not under the substrate root %s", p, root)
+	return ""
+}
+
+func under(root, p string) (string, bool) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", false
+	}
+	r, err := filepath.Rel(root, abs)
+	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	if r == "." {
+		return dirName, true
+	}
+	return dirName + "/" + filepath.ToSlash(r), true
+}
+
+func Files(t testing.TB) []string {
+	t.Helper()
+	root := Root(t)
+	if root == "" {
+		return nil
+	}
+	var rels []string
+	if out, err := gittest.Command(t, root, "rev-parse", "--is-inside-work-tree").Output(); err == nil && strings.TrimSpace(string(out)) == "true" {
+		out, err := gittest.Command(t, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
+		if err != nil {
+			t.Fatalf("git ls-files in %s: %v", root, err)
+			return nil
+		}
+		for _, name := range bytes.Split(out, []byte{0}) {
+			if len(name) == 0 {
+				continue
+			}
+			rel := string(name)
+			if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+				continue
+			}
+			rels = append(rels, rel)
+		}
+	} else {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if !d.Type().IsRegular() && d.Type()&fs.ModeSymlink == 0 {
+				return nil
+			}
+			r, err := filepath.Rel(root, p)
+			if err != nil {
+				return err
+			}
+			rels = append(rels, filepath.ToSlash(r))
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", root, err)
+			return nil
+		}
+	}
+	names := make([]string, 0, len(rels))
+	for _, r := range rels {
+		names = append(names, dirName+"/"+r)
+	}
+	sort.Strings(names)
+	return names
+}

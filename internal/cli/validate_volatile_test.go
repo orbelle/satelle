@@ -12,6 +12,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/substrate"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 type validateVolatile struct {
@@ -122,8 +123,7 @@ func TestValidateReportsVolatileLiterals(t *testing.T) {
 }
 
 func TestRepoVolatileBaselineRuns(t *testing.T) {
-	root := filepath.Join("..", "..")
-	cfg, err := kernel.LoadConfig(filepath.Join(root, ".satelle"))
+	cfg, err := kernel.LoadConfig(substratetest.Root(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestRepoVolatileBaselineRuns(t *testing.T) {
 		if strings.HasPrefix(f.File, ".satelle/runs/") || strings.Contains("/"+f.File, "/testdata/") {
 			t.Errorf("excluded file scanned: %s", f)
 		}
-		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.File)))
+		b, err := os.ReadFile(filepath.Join(filepath.Dir(cfg.Root), filepath.FromSlash(f.File)))
 		if err != nil {
 			t.Errorf("%s: %v", f, err)
 			continue
@@ -267,7 +267,7 @@ func TestInitSaysItEnabledTheVolatileCheck(t *testing.T) {
 }
 
 func TestRepoHasNoVolatileLine(t *testing.T) {
-	cfg, err := kernel.LoadConfig(filepath.Join("..", "..", ".satelle"))
+	cfg, err := kernel.LoadConfig(substratetest.Root(t))
 	if err != nil {
 		t.Fatal(err)
 	}

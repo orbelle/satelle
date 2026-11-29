@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -17,8 +18,8 @@ var principleLink = regexp.MustCompile(`\[\[([^\]]+)\]\]`)
 var codeSpan = regexp.MustCompile("`[^`]*`")
 
 func TestPrincipleLinksResolve(t *testing.T) {
-	root := ".."
-	dir := filepath.Join(root, ".satelle", "principles")
+	root := substratetest.Root(t)
+	dir := filepath.Join(root, "principles")
 	principles, err := workflow.LoadSkills(dir)
 	if err != nil {
 		t.Fatalf("load principles: %v", err)
@@ -27,11 +28,11 @@ func TestPrincipleLinksResolve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files = append([]string{filepath.Join(root, ".satelle", "constitution.md")}, files...)
+	files = append([]string{filepath.Join(root, "constitution.md")}, files...)
 
 	seen := map[string]bool{}
 	for _, path := range files {
-		rel, _ := filepath.Rel(root, path)
+		rel := substratetest.Rel(t, path)
 		f, err := os.Open(path)
 		if err != nil {
 			t.Fatalf("open %s: %v", rel, err)

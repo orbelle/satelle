@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestConstitutionSkillReadsThePromptSection(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", ".satelle", "skills", "satelle-constitution-review.md"))
+	data, err := os.ReadFile(filepath.Join(substratetest.Root(t), "skills", "satelle-constitution-review.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
