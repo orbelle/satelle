@@ -850,7 +850,7 @@ func TestPartCheckWithholdsUserHelperWhenCheckoutSteersTransport(t *testing.T) {
 			if code == 0 || exists(f.userMarker) || f.authorised.Load() {
 				t.Fatalf("fetch exit %d, user helper ran %v, authorised %v; notes:\n%s", code, exists(f.userMarker), f.authorised.Load(), notes)
 			}
-			if !strings.Contains(note, "move those settings to your global git config") || !strings.Contains(note, c.want) {
+			if !strings.Contains(note, "remove them from the checkout's config") || !strings.Contains(note, c.want) {
 				t.Errorf("note %q does not name %q", note, c.want)
 			}
 			for _, leak := range []string{c.leak, "u:"} {
