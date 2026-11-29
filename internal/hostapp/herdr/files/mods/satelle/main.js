@@ -92,7 +92,7 @@ export default class Satelle extends View {
       return;
     }
     this.open = []; this.rest = null; this.openIds = new Set();
-    this.expanded = {}; this.sections = {}; this.routes = {}; this.ledgers = {}; this.step = {}; this.gateOpen = {};
+    this.expanded = {}; this.sections = {}; this.routes = {}; this.ledgers = {}; this.children = {}; this.step = {}; this.gateOpen = {};
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Filter: id, title, status, tag" });
     this.input.on("change", (_e, cx) => this.setFilter(this.input.value(), cx));
@@ -193,6 +193,8 @@ export default class Satelle extends View {
         if (r.code === 0) { this.routes[id] = JSON.parse(r.stdout); cx.notify(); }
         const l = await exec("satelle", ["ledger", "list", id, "--json"], { cwd, on });
         if (l.code === 0) { this.ledgers[id] = readLedger(JSON.parse(l.stdout || "[]") ?? []); cx.notify(); }
+        const c = await exec("satelle", ["story", "list", "--json", "--parent", id], { cwd, on });
+        if (c.code === 0) { this.children[id] = JSON.parse(c.stdout || "[]") ?? []; cx.notify(); }
       } catch {}
     });
   }
@@ -323,8 +325,17 @@ export default class Satelle extends View {
   }
 
   detail(s, t) {
-    const criteria = s.criteria ?? [];
+    const criteria = s.criteria ?? [], kids = [...(this.children[s.id] ?? [])].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
     return v_flex().pl(26).pr(10).pb(10).pt(2).gap(10)
+      .when(kids.length > 0, (e) => e.child(this.section(s, "children", "Children (" + kids.length + ")", true, t, () =>
+        v_flex().id("kids-" + s.id).gap(4).children(kids.map((c) => {
+          const color = this.statusColor(c, t);
+          return h_flex().id("kid-" + s.id + "-" + c.id).items_center().gap(6)
+            .child(div().flex_1().min_w(0).truncate().child(c.title))
+            .child(div().px(5).flex_none().rounded(3).text_size(10).bg(t.ansi2 + "22").text_color(t.ansi2).child("repo:" + repoOf(c)))
+            .child(div().px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(c.status))
+            .child(div().flex_none().text_size(10).text_color(t.dim).child(c.id));
+        })))))
       .child(this.section(s, "progress", "Progress", true, t, () => this.progress(s, t)))
       .child(this.section(s, "criteria", "Criteria (" + criteria.length + ")", true, t, () =>
         v_flex().gap(4).children(criteria.length ? criteria.map((c, i) =>
