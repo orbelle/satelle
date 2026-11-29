@@ -1215,6 +1215,8 @@ func TestTargetGatedTransitionInputs(t *testing.T) {
 func TestTargetPartCheckRunsInWorktree(t *testing.T) {
 	for _, mode := range []string{"target", "self"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			f := targetFixture(t, true)
 			commitFile(t, f.tgt, "pkg/marker.txt", "from-x")
 			write(t, filepath.Join(f.tgt, "scripts", "x.sh"), "echo x\n")

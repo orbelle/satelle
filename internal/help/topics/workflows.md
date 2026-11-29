@@ -183,8 +183,20 @@ inherited `GIT_*` or `SATELLE_*` variable are withheld, and a withheld value
 the check prints is redacted from its notes. `SATELLE_PROJECT_DIR` names the
 control repository's work tree, a `satelle`
 command run inside the worktree reads the control repository and refuses to
-write it, and git ignores the checkout's own credential helper, ssh command,
-hooks, fsmonitor, attributes file and submodule recursion, and never prompts.
+write it, and git ignores the checkout's own credential helper and askpass
+program, ssh command, hooks, fsmonitor, attributes file and submodule
+recursion, and never prompts. It keeps the credential helpers your system and
+global git config set, and while it keeps them git allows only the https,
+ssh and file transports (so never clear-text `http://`, `ftp://`, `git://` or
+a `<transport>::` remote helper) and refuses submodule recursion. When the
+checkout's own config
+has any `http.*`, `url.*`, `include.*`, `includeIf.*` or `protocol.*` key, a
+remote proxy or `vcs` key, `core.gitProxy`, a `credential.*` key other than a
+helper, a `submodule.*` key, or an `http://` or `::` URL, or the checkout has
+a `.gitmodules` file (in the index, at its top or committed on `HEAD`), a
+submodule entry committed on `HEAD`, or submodule git dirs, the
+check runs with no helper, and its notes name those keys with any URL part
+shown as `*`, and name `submodules` for a checkout with submodules.
 Read `.satelle` through `$SATELLE_SUBSTRATE_DIR`, which is always the control
 repository's. The validate command lists a part check whose check block reads
 `.satelle/` by a relative path. When the worktree cannot be resolved the move is refused, and a
