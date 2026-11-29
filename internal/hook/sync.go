@@ -1,0 +1,124 @@
+package hook
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/bobmcallan/satelle/internal/gitfacts"
+)
+
+type SyncDest struct {
+	Dir string
+	Sub string
+}
+
+const (
+	syncRemote      = "origin"
+	syncBranch      = "main"
+	syncMergeRef    = "refs/heads/main"
+	syncTrackingRef = "refs/remotes/origin/main"
+	syncMergeName   = "origin/main"
+	syncRemoteWait  = 15 * time.Second
+)
+
+func gitSyncForm(values []string) (string, bool) {
+	sub, _, args, ok := gitInvocationArgs(values)
+	if !ok || values[len(values)-len(args)-1] != sub {
+		return "", false
+	}
+	globals := values[1 : len(values)-len(args)-1]
+	if len(globals) == 0 {
+		return "", false
+	}
+	for i := 0; i < len(globals); i++ {
+		switch w := globals[i]; {
+		case w == "-C" && i+1 < len(globals) && globals[i+1] != "":
+			i++
+		case strings.HasPrefix(w, "-C") && len(w) > 2:
+		default:
+			return "", false
+		}
+	}
+	var pos []string
+	ffOnly := 0
+	for _, a := range args {
+		switch {
+		case a == "--ff-only":
+			ffOnly++
+		case strings.HasPrefix(a, "-"):
+			return "", false
+		default:
+			pos = append(pos, a)
+		}
+	}
+	remoteMain := []string{syncRemote, syncBranch}
+	switch {
+	case sub == "fetch" && ffOnly == 0 && slices.Equal(pos, remoteMain):
+	case sub == "pull" && ffOnly == 1 && (len(pos) == 0 || slices.Equal(pos, remoteMain)):
+	case sub == "merge" && ffOnly == 1 && slices.Equal(pos, []string{syncMergeName}):
+	default:
+		return "", false
+	}
+	return sub, true
+}
+
+func (g Gate) syncVerdict(s SyncDest) Verdict {
+	dir := native(s.Dir)
+	v := g.judgePath(dir, false)
+	if v.Allow {
+		return v
+	}
+	failed := g.syncFailure(dir, s.Sub)
+	if failed == "" {
+		return allow
+	}
+	v.Reason += fmt.Sprintf(" satelle: git %s at %s is allowed without a seat only for a session holding no seat, in this repository's main checkout, "+
+		"on main tracking origin/main, with a clean tree, and for merge only when origin/main is the commit origin's main holds; here %s.", s.Sub, s.Dir, failed)
+	return v
+}
+
+func (g Gate) syncFailure(dir, sub string) string {
+	if g.NoSeats == nil || !g.NoSeats() {
+		return "this session holds a seat, or its seats cannot be read"
+	}
+	tree := gitRootOf(CanonicalPath(dir))
+	root := filepath.Clean(g.Root)
+	if tree == "" || (tree != CanonicalPath(root) && !g.sameRepo(root, tree)) {
+		return "the directory is not in this repository"
+	}
+	r := gitfacts.Repo{Dir: tree}
+	if linked, err := r.IsLinked(); err != nil || linked {
+		return "the directory is not this repository's main checkout"
+	}
+	if b, err := r.Branch(); err != nil || b != syncBranch {
+		return "the checkout is not on main"
+	}
+	if remote, merge, err := r.Tracking(syncBranch); err != nil || remote != syncRemote || merge != syncMergeRef {
+		return "main does not track origin/main"
+	}
+	if dirty, err := r.Dirty(); err != nil || dirty {
+		return "the tree is not clean (untracked files count)"
+	}
+	if sub != "merge" {
+		return ""
+	}
+	c, err := r.Resolve(syncMergeName)
+	if err != nil {
+		return "origin/main does not name " + syncTrackingRef
+	}
+	if tracked, ok, err := r.RefCommit(syncTrackingRef); err != nil || !ok || tracked != c {
+		return "origin/main does not name " + syncTrackingRef
+	}
+	if head, err := r.RemoteHead(syncRemote, syncMergeRef, syncRemoteWait); err != nil || head != c {
+		return "origin/main is not the commit origin's main holds (or origin could not be read); run git -C " + dir + " fetch origin main first"
+	}
+	return ""
+}
+
+func isGitSyncForm(values []string) bool {
+	_, ok := gitSyncForm(values)
+	return ok
+}

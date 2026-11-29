@@ -2,6 +2,7 @@ package gitfacts
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Repo struct {
@@ -406,6 +408,49 @@ func (r Repo) RemoteURL(name string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
+}
+
+func (r Repo) Tracking(branch string) (remote, merge string, err error) {
+	read := func(key string) (string, error) {
+		out, err := r.git("config", "--get", "branch."+branch+"."+key)
+		if err != nil {
+			var ee *exec.ExitError
+			if errors.As(err, &ee) && ee.ExitCode() == 1 {
+				return "", nil
+			}
+			return "", err
+		}
+		return strings.TrimSpace(out), nil
+	}
+	if remote, err = read("remote"); err != nil {
+		return "", "", err
+	}
+	if merge, err = read("merge"); err != nil {
+		return "", "", err
+	}
+	return remote, merge, nil
+}
+
+func (r Repo) RemoteHead(remote, ref string, timeout time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", r.Dir, "ls-remote", "--exit-code", remote, ref)
+	cmd.Env = append(r.environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("git ls-remote %s %s: timed out after %s", remote, ref, timeout)
+		}
+		return "", fmt.Errorf("git ls-remote %s %s: %w: %s", remote, ref, err, strings.TrimSpace(errb.String()))
+	}
+	for _, line := range strings.Split(out.String(), "\n") {
+		oid, name, ok := strings.Cut(strings.TrimSuffix(line, "\r"), "\t")
+		if ok && name == ref && objectID.MatchString(oid) {
+			return oid, nil
+		}
+	}
+	return "", fmt.Errorf("git ls-remote %s %s: no such ref on the remote", remote, ref)
 }
 
 func (r Repo) Branch() (string, error) {

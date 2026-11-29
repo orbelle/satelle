@@ -130,6 +130,19 @@ Always and never:
   it. It does not judge git run by a program or script, git configuration
   (aliases, `remote.*.push`), files written and run later, or other indirect
   execution. Those are bounded at level 0: identity, credentials and sandbox.
+- Syncing main without a seat. A session that holds no seat at all may run
+  `git -C <dir> fetch origin main`, `git -C <dir> pull --ff-only`,
+  `git -C <dir> pull --ff-only origin main` and
+  `git -C <dir> merge --ff-only origin/main` when `<dir>` is in this
+  repository's main checkout (not a linked worktree), on `main`, with `main`
+  tracking `origin/main` and a clean tree (untracked files count). The merge is
+  allowed only when `origin/main` names `refs/remotes/origin/main` at the commit
+  origin's `main` holds now; the gate reads that with `git ls-remote`, so fetch
+  first, and an unreachable origin refuses the merge. Any seat the session
+  holds, in any state and an operator state included, turns this off, and so
+  do an invalid configuration, a missing session id and unreadable seats. The
+  form is read only on a plain line with `-C` as its only git global, and the
+  cd rule still applies. Any other form or state is judged as before.
 - A seat on an item in an operator state (`performer = { operator = "<type>" }`)
   allows no edits, and the operator's record verb (`satelle <kind> record`) is
   refused for every session. The verb is refused as a command word behind any

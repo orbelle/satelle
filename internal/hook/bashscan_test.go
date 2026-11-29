@@ -654,3 +654,35 @@ func TestBashBuiltinWordsCoverBash(t *testing.T) {
 		}
 	}
 }
+
+func TestScanBashSyncForms(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, c := range []struct {
+		cmd   string
+		paths []string
+		syncs []SyncDest
+	}{
+		{"git -C /m pull --ff-only", nil, []SyncDest{{"/m", "pull"}}},
+		{"git -C /m pull --ff-only origin main", nil, []SyncDest{{"/m", "pull"}}},
+		{"git -C/m fetch origin main", nil, []SyncDest{{"/m", "fetch"}}},
+		{"git -C /m -C sub merge --ff-only origin/main", nil, []SyncDest{{"/m/sub", "merge"}}},
+		{"git -C /m merge origin/main --ff-only", nil, []SyncDest{{"/m", "merge"}}},
+		{"bash -c 'git -C /m pull --ff-only'", []string{"/m"}, nil},
+		{"git -C /m merge --ff-only FETCH_HEAD", []string{"/m"}, nil},
+		{"git -C /m --git-dir=/x pull --ff-only", []string{"/m"}, nil},
+		{"git -c core.sshCommand=x -C /m pull --ff-only", []string{"/m"}, nil},
+		{"git -C /m pull", []string{"/m"}, nil},
+		{"git -C /m pull --ff-only origin feature", []string{"/m"}, nil},
+		{"git -C /m fetch --all", []string{"/m"}, nil},
+		{"git -C /m PULL --ff-only", []string{"/m"}, nil},
+		{"git pull --ff-only", nil, nil},
+	} {
+		got := ScanBash(c.cmd, "/w", "", noFile)
+		if !slices.Equal(got.Paths, c.paths) || !slices.Equal(got.Syncs, c.syncs) || got.Unreadable != "" {
+			t.Errorf("%q: paths %v syncs %v unreadable %q, want %v %v and a plain line", c.cmd, got.Paths, got.Syncs, got.Unreadable, c.paths, c.syncs)
+		}
+	}
+	if got := ScanBash("cd /m && git -C /m pull --ff-only", "/w", "", noFile); !got.CdWrite {
+		t.Errorf("cd line with a sync form: CdWrite false, want the cd rule to hold")
+	}
+}

@@ -153,6 +153,13 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 	g.Locked = k.Settings.Gate.LockedPaths
 	g.Grant = func(tree string) hook.Grant { return grantAt(k, session, tree) }
 	g.Targets = sync.OnceValue(func() []hook.Target { return seatedTargets(k, r, session) })
+	g.NoSeats = func() bool {
+		if session == "" {
+			return false
+		}
+		seats, err := k.Cache.Seats(session, "")
+		return err == nil && len(seats) == 0
+	}
 	g.Push = func(branch string) hook.Verdict {
 		return pushVerdict(session, branch, k.Cache.Item,
 			func() ([]item.Seat, error) { return k.Cache.Seats(session, "") },

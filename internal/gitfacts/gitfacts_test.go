@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bobmcallan/satelle/internal/gittest"
 )
@@ -832,5 +833,53 @@ func TestRefCommitExact(t *testing.T) {
 	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	if oid, found, err := r.RefCommit("refs/remotes/origin/main"); err != nil || !found || oid != head {
 		t.Errorf("exact ref = %q, %v, %v; want %s", oid, found, err, head)
+	}
+}
+
+func trackingClone(t *testing.T) (bare, clone string) {
+	t.Helper()
+	base := t.TempDir()
+	seed := filepath.Join(base, "seed")
+	bare, clone = filepath.Join(base, "o.git"), filepath.Join(base, "c")
+	gittest.Git(t, base, "init", "-q", "--bare", "-b", "main", bare)
+	gittest.Git(t, base, "init", "-q", "-b", "main", seed)
+	gittest.Git(t, seed, "commit", "-q", "--allow-empty", "-m", "init")
+	gittest.Git(t, seed, "push", "-q", bare, "main")
+	gittest.Git(t, seed, "commit", "-q", "--allow-empty", "-m", "other")
+	gittest.Git(t, seed, "push", "-q", bare, "HEAD:refs/heads/x/refs/heads/main")
+	gittest.Git(t, base, "clone", "-q", bare, clone)
+	return bare, clone
+}
+
+func TestTracking(t *testing.T) {
+	_, clone := trackingClone(t)
+	remote, merge, err := Repo{Dir: clone}.Tracking("main")
+	if err != nil || remote != "origin" || merge != "refs/heads/main" {
+		t.Fatalf("Tracking(main) = %q, %q, %v; want origin, refs/heads/main", remote, merge, err)
+	}
+	fresh := t.TempDir()
+	gittest.Git(t, fresh, "init", "-q")
+	remote, merge, err = Repo{Dir: fresh}.Tracking("main")
+	if err != nil || remote != "" || merge != "" {
+		t.Fatalf("Tracking(main) in a fresh repo = %q, %q, %v; want empty and no error", remote, merge, err)
+	}
+}
+
+func TestRemoteHead(t *testing.T) {
+	bare, clone := trackingClone(t)
+	want := gittest.Git(t, bare, "rev-parse", "refs/heads/main")
+	if other := gittest.Git(t, bare, "rev-parse", "refs/heads/x/refs/heads/main"); other == want {
+		t.Fatalf("fixture: x/refs/heads/main must point elsewhere")
+	}
+	got, err := Repo{Dir: clone}.RemoteHead("origin", "refs/heads/main", 10*time.Second)
+	if err != nil || got != want {
+		t.Fatalf("RemoteHead(origin, refs/heads/main) = %q, %v; want %s", got, err, want)
+	}
+	if got, err := (Repo{Dir: clone}).RemoteHead("origin", "refs/heads/absent", 10*time.Second); err == nil {
+		t.Fatalf("RemoteHead of an absent ref = %q, want an error", got)
+	}
+	gittest.Git(t, clone, "config", "remote.origin.url", filepath.Join(t.TempDir(), "missing.git"))
+	if got, err := (Repo{Dir: clone}).RemoteHead("origin", "refs/heads/main", 10*time.Second); err == nil {
+		t.Fatalf("RemoteHead of an unreachable remote = %q, want an error", got)
 	}
 }

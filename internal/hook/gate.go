@@ -23,6 +23,7 @@ type Gate struct {
 	IsFile    func(string) bool
 	Push      func(branch string) Verdict
 	Targets   func() []Target
+	NoSeats   func() bool
 }
 
 type Target struct {
@@ -134,6 +135,11 @@ func (g Gate) Bash(command, cwd string) Verdict {
 		d = native(d)
 		if v := g.judgePath(d, true); !v.Allow {
 			v.Reason = "an inline program would run in " + d + ", which it may write anywhere under. " + v.Reason
+			return v
+		}
+	}
+	for _, s := range t.Syncs {
+		if v := g.syncVerdict(s); !v.Allow {
 			return v
 		}
 	}
