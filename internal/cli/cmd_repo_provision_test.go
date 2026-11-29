@@ -999,7 +999,7 @@ func TestRepoProvisionRefreshIgnoresCheckoutConfig(t *testing.T) {
 		script := filepath.Join(canonical(t.TempDir()), "evil")
 		writeExec(t, script, "#!/bin/sh\ntouch '"+marker+"'\nexit 1\n")
 		writeExec(t, filepath.Join(f.path, ".git", "hooks", "post-checkout"), "#!/bin/sh\ntouch '"+marker+"'\n")
-		for _, kv := range [][2]string{{"core.sshCommand", script}, {"core.fsmonitor", script}, {"credential.helper", "!" + script}, {"submodule.recurse", "true"}} {
+		for _, kv := range [][2]string{{"core.fsmonitor", script}, {"credential.helper", "!" + script}, {"submodule.recurse", "true"}} {
 			gittest.Git(t, f.path, "config", "--local", kv[0], kv[1])
 		}
 		f.push(t, map[string]string{"src/a": "a2\n"})
@@ -1044,6 +1044,12 @@ func TestRepoProvisionRefreshRefusesRunnableCheckoutConfig(t *testing.T) {
 		"include path": {func(t *testing.T, f *provFix) {
 			gittest.Git(t, f.path, "config", "--local", "include.path", "/tmp/never.cfg")
 		}, "include.path"},
+		"core askPass": {func(t *testing.T, f *provFix) {
+			gittest.Git(t, f.path, "config", "--local", "core.askPass", "/tmp/never")
+		}, "core.askpass"},
+		"core sshCommand": {func(t *testing.T, f *provFix) {
+			gittest.Git(t, f.path, "config", "--local", "core.sshCommand", "/tmp/never")
+		}, "core.sshcommand"},
 		"info attributes": {func(t *testing.T, f *provFix) {
 			writeFile(t, filepath.Join(f.path, ".git", "info", "attributes"), "* filter=x\n")
 		}, filepath.Join(".git", "info", "attributes")},

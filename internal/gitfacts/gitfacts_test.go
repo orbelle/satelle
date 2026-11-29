@@ -447,6 +447,23 @@ func TestRemoteURLReadsLocalConfigOnly(t *testing.T) {
 	}
 }
 
+func TestUntrustedTreeEnvOverridesCheckoutConfig(t *testing.T) {
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q")
+	for _, kv := range [][2]string{{"core.askPass", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}} {
+		gittest.Git(t, dir, "config", "--local", kv[0], kv[1])
+	}
+	want := map[string]string{"core.askPass": "", "core.sshCommand": "ssh", "core.hooksPath": os.DevNull}
+	for key, v := range want {
+		cmd := exec.Command("git", "-C", dir, "config", "--get", key)
+		cmd.Env = append(os.Environ(), UntrustedTreeEnv()...)
+		out, err := cmd.Output()
+		if err != nil || strings.TrimSuffix(string(out), "\n") != v {
+			t.Errorf("%s under UntrustedTreeEnv = %q, %v; want %q", key, out, err, v)
+		}
+	}
+}
+
 func TestParseVersion(t *testing.T) {
 	cases := []struct {
 		in                  string

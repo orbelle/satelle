@@ -43,7 +43,7 @@ var untrustedConfig = func() []string {
 }()
 
 func UntrustedTreeEnv() []string {
-	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull})
+	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.askPass", ""}, [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull})
 	out := []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(pairs))}
 	for i, kv := range pairs {
 		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
