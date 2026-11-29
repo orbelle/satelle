@@ -64,3 +64,23 @@ func TestPartCheckReadsSuggestNoCommandForAnUnsafePath(t *testing.T) {
 		t.Errorf("String() = %q, want the ESC escaped inside quotes", s)
 	}
 }
+
+func TestPartCheckReadsIgnoresCasePatterns(t *testing.T) {
+	root := skillRoot(t, skillRepos)
+	write(t, filepath.Join(root, PartsDir, "x", SkillsDir, "cp.md"), "---\ntype: check\n---\n```sh\n"+
+		"satelle \"$kind\" diff \"$item\" --json | jq -r '.paths[]' | while IFS= read -r p; do\n"+
+		"  case \"$p\" in\n"+
+		"    .satelle/volatile.toml) continue ;;\n"+
+		"    .satelle/repos/*/volatile.toml|.satelle/x) continue ;;\n"+
+		"    .satelle/*) ;;\n"+
+		"    *) continue ;;\n"+
+		"  esac\n"+
+		"done\n```\n")
+	cfg, err := LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.PartCheckReads(); len(got) != 0 {
+		t.Fatalf("case patterns reported as reads: %+v", got)
+	}
+}
