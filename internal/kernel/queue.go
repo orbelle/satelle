@@ -517,7 +517,15 @@ func (k *Kernel) fireReady(queueID, baseRef string) (fireReadiness, error) {
 	}
 	r.baseRef = baseRef
 	if baseRef != "" {
-		if _, err := k.resolveBase(k.self(), baseRef); err != nil {
+		target := reporeg.Self
+		if t.Task != "" {
+			task, err := k.Get(t.Task)
+			if err != nil {
+				return r, err
+			}
+			target = fieldsTarget(taskRunFields(task))
+		}
+		if _, err := k.runBase(target, baseRef); err != nil {
 			return r, err
 		}
 	}

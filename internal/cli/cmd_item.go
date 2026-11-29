@@ -1004,9 +1004,11 @@ func taskRunCmd() *cobra.Command {
 		Short: "Run a task once: create an execution over its input selection",
 		Long: `run creates an execution over the task's input selection and records its
 base: the commit the execution's diff is judged from, printed with the branch it
-came from. It is HEAD unless --base names a branch, tag or SHA (resolved now). A
-run worked on another branch than the one it is cut on, such as a release worked
-on main, passes --base <that branch>.`,
+came from. Both come from the task's target checkout: the repo the task names,
+else this repository. The base is that checkout's HEAD unless --base names a
+branch, tag or SHA, resolved now in that checkout. A run worked on another branch
+than the one it is cut on, such as a release worked on main, passes
+--base <that branch>.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, _, err := openKernel()
@@ -1042,7 +1044,7 @@ on main, passes --base <that branch>.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&base, "base", "", "the commit the execution's diff is judged from: a branch, tag or SHA, resolved now (default HEAD)")
+	cmd.Flags().StringVar(&base, "base", "", "the commit the execution's diff is judged from: a branch, tag or SHA, resolved now in the task's target checkout (default that checkout's HEAD)")
 	asJSON = jsonFlag(cmd)
 	return cmd
 }

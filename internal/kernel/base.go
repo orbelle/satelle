@@ -189,6 +189,14 @@ func (k *Kernel) resolveBase(wt worktree, ref string) (string, error) {
 	return commit, nil
 }
 
+func (k *Kernel) runBase(repo, ref string) (string, error) {
+	wt, err := k.worktreeNamed(repo)
+	if err != nil {
+		return "", err
+	}
+	return k.resolveBase(wt, ref)
+}
+
 func (k *Kernel) seatBase(wt worktree, ref string) (string, error) {
 	commit, err := k.resolveBase(wt, ref)
 	if err != nil {
