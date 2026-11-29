@@ -16,7 +16,6 @@ const framingPrinciple = "principles/satelle-reference-not-restate.md"
 
 var framingRoots = map[string]string{
 	"the template": filepath.Join("..", "internal", "kernel", "template"),
-	"this repo":    filepath.Join("..", ".satelle"),
 }
 
 func framingClaims(description string) (asOfWritten, byCommand bool) {

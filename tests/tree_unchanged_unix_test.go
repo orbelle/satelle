@@ -61,7 +61,7 @@ func newTreeSandbox(t *testing.T, withOrigin bool) *treeSandbox {
 	s.write(".satelle/agents.toml", "[agents.worker]\ncommand = \"session\"\n")
 	s.write(".satelle/workflows/route.toml", treeRoute)
 	s.write(".satelle/skills/work.md", "---\nname: work\n---\nDo it.\n")
-	s.write(".satelle/skills/"+treeCheck+".md", repoText(t, ".satelle/skills/"+treeCheck+".md"))
+	s.write(".satelle/skills/"+treeCheck+".md", repoText(t, "internal/kernel/template/skills/"+treeCheck+".md"))
 	gi, err := os.ReadFile(filepath.Join(s.dir, ".satelle", ".gitignore"))
 	if err != nil {
 		t.Fatal(err)
@@ -541,9 +541,6 @@ func TestTreeUnchangedCheckShipsWithInit(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(s.dir, ".satelle", "skills", treeCheck+".md"))
 	if err != nil {
 		t.Fatal(err)
-	}
-	if string(got) != repoText(t, ".satelle/skills/"+treeCheck+".md") {
-		t.Error("init's satelle-tree-unchanged-check differs from this repo's copy")
 	}
 	if string(got) != repoText(t, "internal/kernel/template/skills/"+treeCheck+".md") {
 		t.Error("init's satelle-tree-unchanged-check differs from the template")
