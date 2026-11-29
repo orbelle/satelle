@@ -151,6 +151,14 @@ func (r Repo) CommonDir() (string, error) {
 	return strings.TrimSpace(out), err
 }
 
+func (r Repo) GitDirs() (gitDir, commonDir string, err error) {
+	out, err := r.git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+	if err != nil {
+		return "", "", err
+	}
+	return gitDirsFrom(out)
+}
+
 func (r Repo) IsLinked() (bool, error) {
 	out, err := r.git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
 	if err != nil {
@@ -159,15 +167,23 @@ func (r Repo) IsLinked() (bool, error) {
 	return linkedFrom(out)
 }
 
-func linkedFrom(out string) (bool, error) {
+func gitDirsFrom(out string) (gitDir, commonDir string, err error) {
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	for i := range lines {
 		lines[i] = strings.TrimSuffix(lines[i], "\r")
 	}
 	if len(lines) != 2 || lines[0] == "" || lines[1] == "" {
-		return false, fmt.Errorf("git rev-parse --git-dir --git-common-dir: unreadable output %q", out)
+		return "", "", fmt.Errorf("git rev-parse --git-dir --git-common-dir: unreadable output %q", out)
 	}
-	return filepath.Clean(lines[0]) != filepath.Clean(lines[1]), nil
+	return filepath.Clean(lines[0]), filepath.Clean(lines[1]), nil
+}
+
+func linkedFrom(out string) (bool, error) {
+	g, c, err := gitDirsFrom(out)
+	if err != nil {
+		return false, err
+	}
+	return g != c, nil
 }
 
 func (r Repo) Resolve(ref string) (string, error) {

@@ -462,6 +462,15 @@ func (k *Kernel) Seat(id, session, location, baseRef, actor string) (item.Seat, 
 	if err != nil {
 		return item.Seat{}, err
 	}
+	if wt.target != reporeg.Self {
+		w, linked, err := k.seatedWorktree(it.ID, wt, location)
+		if err != nil {
+			return item.Seat{}, err
+		}
+		if linked {
+			wt, s.Location = w, LocationLocal+w.dir
+		}
+	}
 	if baseRef != "" {
 		base, err := k.seatBase(wt, baseRef)
 		if err != nil {
