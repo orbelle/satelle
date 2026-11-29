@@ -5,6 +5,7 @@ package kernel
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,19 +50,25 @@ groups = [{ gates = ["code-ac"] }]
 	return k, d
 }
 
-func mainRepo(t *testing.T) (dir string, k *Kernel, d *fakeDispatcher, m0 string) {
+func configuredRepo(t *testing.T, configure func(dir string)) (dir, m0 string) {
 	t.Helper()
 	dir = t.TempDir()
 	gittest.Git(t, dir, "init", "-q", "-b", "main")
 	write(t, filepath.Join(dir, "README"), "r\n")
 	gittest.Git(t, dir, "add", "-A")
 	gittest.Git(t, dir, "commit", "-q", "-m", "init")
-	k, d = acKernel(t, dir)
+	configure(dir)
 	write(t, filepath.Join(dir, ".gitignore"), ".satelle/runtime/\n")
 	gittest.Git(t, dir, "add", "-A")
 	gittest.Git(t, dir, "commit", "-q", "-m", "config")
 	m0 = gittest.Git(t, dir, "rev-parse", "HEAD")
 	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", m0)
+	return dir, m0
+}
+
+func mainRepo(t *testing.T) (dir string, k *Kernel, d *fakeDispatcher, m0 string) {
+	t.Helper()
+	dir, m0 = configuredRepo(t, func(dir string) { k, d = acKernel(t, dir) })
 	return dir, k, d, m0
 }
 
@@ -89,13 +96,19 @@ func seatedItem(t *testing.T, k *Kernel, dir, baseRef string) (item.Item, item.S
 	return it, s
 }
 
-func advanceMain(t *testing.T, dir, branch string) string {
+func advanceMainOnly(t *testing.T, dir, branch string) string {
 	t.Helper()
 	gittest.Git(t, dir, "checkout", "-q", "main")
 	commitFile(t, dir, "other/notes.md", "notes\n")
 	m1 := commitFile(t, dir, "other/other.go", "package other\n")
 	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", m1)
 	gittest.Git(t, dir, "checkout", "-q", branch)
+	return m1
+}
+
+func advanceMain(t *testing.T, dir, branch string) string {
+	t.Helper()
+	m1 := advanceMainOnly(t, dir, branch)
 	gittest.Git(t, dir, "merge", "-q", "--no-edit", "origin/main")
 	return m1
 }
@@ -303,4 +316,176 @@ func TestItemChangeListsUntrackedApart(t *testing.T) {
 	if got := strings.Join(d.Untracked, ","); got != "scratch.txt" {
 		t.Fatalf("untracked = %q, want scratch.txt", got)
 	}
+}
+
+func planFlowKernel(t *testing.T, dir string) *Kernel {
+	t.Helper()
+	root := filepath.Join(dir, ".satelle")
+	write(t, filepath.Join(root, "satelle.toml"), "[workflows]\ndefault = \"flow\"\n")
+	write(t, filepath.Join(root, "agents.toml"), `
+[agents.planner]
+command = "claude"
+tools = ["Read"]
+[agents.coder]
+command = "claude"
+tools = ["Read"]
+`)
+	write(t, filepath.Join(root, "skills", "do.md"), "Do.\n")
+	write(t, filepath.Join(root, "skills", "touches.md"), "---\ntype: check\n---\n```sh\necho \"base=$SATELLE_BASE\"\nchanged=$(git diff --name-only \"$SATELLE_BASE\")\n[ -z \"$changed\" ] || { echo \"$changed\"; exit 1; }\n```\n")
+	write(t, filepath.Join(root, "workflows", "flow.toml"), `
+[states.backlog]
+start = true
+[states.plan]
+performer = { agent = "planner", skill = "do" }
+edits = "attachments"
+[states.build]
+performer = { agent = "coder", skill = "do" }
+[states.held]
+[states.done]
+terminal = true
+[gates.touches]
+skill = "touches"
+[[transition]]
+from = ["backlog"]
+to = "plan"
+[[transition]]
+from = ["plan"]
+to = "build"
+groups = [{ gates = ["touches"] }]
+[[transition]]
+from = ["plan"]
+to = "held"
+[[transition]]
+from = ["build"]
+to = "done"
+`)
+	k, err := Open(Options{Root: root, Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { k.Close() })
+	k.Dispatcher = &fakeDispatcher{answers: map[string]string{}}
+	return k
+}
+
+func planRepo(t *testing.T) (dir string, k *Kernel, m0 string) {
+	t.Helper()
+	dir, m0 = configuredRepo(t, func(dir string) { k = planFlowKernel(t, dir) })
+	return dir, k, m0
+}
+
+func itemAtPlan(t *testing.T, k *Kernel, dir, baseRef string) item.Item {
+	t.Helper()
+	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("t")}, "ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := k.Transition(context.Background(), it.ID, "plan", "ada"); err != nil || !res.Moved {
+		t.Fatalf("to plan: %+v %v", res, err)
+	}
+	if _, err := k.Seat(it.ID, "s1", "local:"+dir, baseRef, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	return it
+}
+
+func wantChange(t *testing.T, k *Kernel, id, base string) {
+	t.Helper()
+	d, stale, err := k.ItemChange(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Base != base || len(d.Paths) != 0 || stale != nil {
+		t.Fatalf("change = base %s paths %q stale %v; want base %s, no paths", d.Base, d.Paths, stale, base)
+	}
+}
+
+func TestACodeFreeItemAtPlanIsJudgedFromItsMergeBase(t *testing.T) {
+	t.Run("fast-forwarded to main: the merge base, and plan-touches sees nothing", func(t *testing.T) {
+		dir, k, _ := planRepo(t)
+		gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
+		it := itemAtPlan(t, k, dir, "")
+		m1 := advanceMainOnly(t, dir, "feat/story")
+		gittest.Git(t, dir, "merge", "-q", "--ff-only", "origin/main")
+		wantChange(t, k, it.ID, m1)
+		res, err := k.Transition(context.Background(), it.ID, "build", "ada")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.Moved || len(res.Gates) != 1 || res.Gates[0].Result != "accept" || len(res.Gates[0].Changed) != 0 {
+			t.Fatalf("transition = %+v", res)
+		}
+		if !strings.Contains(res.Gates[0].Notes, "base="+m1) {
+			t.Fatalf("touches judged from %q, want base=%s", res.Gates[0].Notes, m1)
+		}
+	})
+	t.Run("branch not moved: the recorded base, no paths", func(t *testing.T) {
+		dir, k, m0 := planRepo(t)
+		gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
+		it := itemAtPlan(t, k, dir, "")
+		advanceMainOnly(t, dir, "feat/story")
+		wantChange(t, k, it.ID, m0)
+	})
+	t.Run("past its plan: the recorded base stands", func(t *testing.T) {
+		dir, k, m0 := planRepo(t)
+		gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
+		it := itemAtPlan(t, k, dir, "")
+		if res, err := k.Transition(context.Background(), it.ID, "build", "ada"); err != nil || !res.Moved {
+			t.Fatalf("to build: %+v %v", res, err)
+		}
+		advanceMainOnly(t, dir, "feat/story")
+		gittest.Git(t, dir, "merge", "-q", "--ff-only", "origin/main")
+		d, _, err := k.ItemChange(it.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Base != m0 {
+			t.Fatalf("judged base = %s, want the recorded %s", d.Base, m0)
+		}
+	})
+	for _, state := range []string{"build", "held"} {
+		t.Run("at "+state+" with its commits inside the base branch: the recorded base and its paths", func(t *testing.T) {
+			dir, k, m0 := planRepo(t)
+			gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
+			it := itemAtPlan(t, k, dir, "")
+			if res, err := k.Transition(context.Background(), it.ID, state, "ada"); err != nil || !res.Moved {
+				t.Fatalf("to %s: %+v %v", state, res, err)
+			}
+			head := commitFile(t, dir, "feat.go", "package feat\n")
+			gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", head)
+			d, _, err := k.ItemChange(it.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Base != m0 || !slices.Contains(d.Paths, "feat.go") {
+				t.Fatalf("change = base %s paths %q; want the recorded %s with feat.go", d.Base, d.Paths, m0)
+			}
+		})
+	}
+}
+
+func TestACodeFreeStackedItemAtPlanIgnoresItsParentsNewPaths(t *testing.T) {
+	stacked := func(t *testing.T) (string, *Kernel, item.Item, string) {
+		dir, k, _ := planRepo(t)
+		gittest.Git(t, dir, "checkout", "-q", "-b", "chore/parent")
+		p1 := commitFile(t, dir, "parent.go", "package parent\n")
+		gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
+		it := itemAtPlan(t, k, dir, "chore/parent")
+		return dir, k, it, p1
+	}
+	t.Run("fast-forwarded to the parent: the parent's tip", func(t *testing.T) {
+		dir, k, it, _ := stacked(t)
+		gittest.Git(t, dir, "checkout", "-q", "chore/parent")
+		p2 := commitFile(t, dir, "parent2.go", "package parent\n")
+		gittest.Git(t, dir, "checkout", "-q", "feat/story")
+		gittest.Git(t, dir, "merge", "-q", "--ff-only", "chore/parent")
+		wantChange(t, k, it.ID, p2)
+	})
+	t.Run("branch not moved: the recorded base, no paths", func(t *testing.T) {
+		dir, k, it, p1 := stacked(t)
+		gittest.Git(t, dir, "checkout", "-q", "chore/parent")
+		commitFile(t, dir, "parent2.go", "package parent\n")
+		gittest.Git(t, dir, "checkout", "-q", "feat/story")
+		wantChange(t, k, it.ID, p1)
+	})
 }

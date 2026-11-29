@@ -27,6 +27,14 @@ as the app, the same way: every value is passed through, and a dry run
 which a gate sets for every check; with neither the command refuses. A project
 with no binding is refused (FAILED_PRECONDITION).
 
+A workspace admin moves a repository between projects with `satelle github bind
+<owner/name> --project P --session <session>` and frees it with `satelle github unbind <owner/name> --session <session>`;
+each prints the repository, the project it is bound to and the project it left.
+satelle.dev refuses a caller who is not a workspace admin (PERMISSION_DENIED)
+and a repository held by a project of another workspace (FAILED_PRECONDITION,
+naming it), and the command prints the refusal as satelle.dev states it. These
+are not `satelle project bind --session <session>`, which binds this local repo to a project.
+
 The app that reviews this repo's pull requests is the satelle GitHub app (app
 5379260, satelle[bot]). The approval check matches that account, satelle[bot]
 (id 344745317); reviews by orbelle-reviewer, an internal app, never count.

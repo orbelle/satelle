@@ -323,7 +323,7 @@ func securityPackTree(t *testing.T) map[string][]byte {
 func publishSecurityPack(t *testing.T) *fakeserver.Server {
 	t.Helper()
 	srv := fakeserver.Start(t, devToken)
-	srv.SetPackAdmins("ws_sec", devToken)
+	srv.SetWorkspaceAdmins("ws_sec", devToken)
 	s := newSandbox(t)
 	s.env["SATELLE_TOKEN"] = devToken
 	copyCheckout(t, "..", s.dir)

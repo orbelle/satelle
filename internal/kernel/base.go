@@ -7,6 +7,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 const DefaultBaseBranch = "origin/main"
@@ -55,13 +56,23 @@ func (k *Kernel) judgedBase(git Git, it item.Item, events []ledger.Event) string
 		return recorded
 	}
 	mb, err := g.MergeBase(head, tip)
-	if err != nil || mb == recorded || mb == head {
+	if err != nil || mb == recorded {
 		return recorded
+	}
+	if mb == head {
+		w, err := k.workflowOf(it)
+		if err != nil || !beforeCode(w, it) {
+			return recorded
+		}
 	}
 	if in, err := g.IsAncestor(recorded, mb); err != nil || !in {
 		return recorded
 	}
 	return mb
+}
+
+func beforeCode(w *workflow.Workflow, it item.Item) bool {
+	return w.States[it.Status].EditScope() == workflow.EditsAttachments
 }
 
 type StaleBaseError struct {

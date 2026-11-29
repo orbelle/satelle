@@ -33,32 +33,34 @@ const MaxMissing = 100
 type Server struct {
 	URL string
 
-	mu         sync.Mutex
-	tokens     map[string]bool
-	me         *satellepb.GetMeResponse
-	calls      []Call
-	projects   []*satellepb.Project
-	spaces     []*satellepb.Workspace
-	chains     map[string]map[string][]*chainpb.Event
-	subs       map[*subscriber]bool
-	items      map[string]map[string]*satellepb.Item
-	atts       []*satellepb.Attachment
-	runs       map[string]*satellepb.ItemRun
-	nodes      map[string]*Node
-	relays     map[string]*relayPair
-	streams    map[*relayStream]bool
-	gh         map[string]*github
-	packs      map[packKey]*seededPack
-	packAdmins map[string]map[string]bool
-	published  []*satellepb.PublishPackRequest
-	packOrder  map[string][]string
-	packVis    map[string]*satellepb.Pack
-	visReqs    []*satellepb.SetPackVisibilityRequest
-	nextID     int
-	grpc       *grpc.Server
-	down       bool
-	failing    []string
-	refusals   []itemRefusal
+	mu        sync.Mutex
+	tokens    map[string]bool
+	me        *satellepb.GetMeResponse
+	calls     []Call
+	projects  []*satellepb.Project
+	spaces    []*satellepb.Workspace
+	chains    map[string]map[string][]*chainpb.Event
+	subs      map[*subscriber]bool
+	items     map[string]map[string]*satellepb.Item
+	atts      []*satellepb.Attachment
+	runs      map[string]*satellepb.ItemRun
+	nodes     map[string]*Node
+	relays    map[string]*relayPair
+	streams   map[*relayStream]bool
+	gh        map[string]*github
+	packs     map[packKey]*seededPack
+	wsAdmins  map[string]map[string]bool
+	projectWS map[string]string
+	installs  map[string]int64
+	published []*satellepb.PublishPackRequest
+	packOrder map[string][]string
+	packVis   map[string]*satellepb.Pack
+	visReqs   []*satellepb.SetPackVisibilityRequest
+	nextID    int
+	grpc      *grpc.Server
+	down      bool
+	failing   []string
+	refusals  []itemRefusal
 }
 
 type itemRefusal struct {
@@ -73,16 +75,18 @@ type Call struct {
 func Start(t testing.TB, tokens ...string) *Server {
 	t.Helper()
 	s := &Server{
-		tokens:  map[string]bool{},
-		me:      &satellepb.GetMeResponse{Id: "usr_1", Email: "ada@example.com", DisplayName: "Ada", Role: "member"},
-		spaces:  []*satellepb.Workspace{{Id: "wsp_personal", Kind: "personal", Name: "personal"}},
-		chains:  map[string]map[string][]*chainpb.Event{},
-		subs:    map[*subscriber]bool{},
-		items:   map[string]map[string]*satellepb.Item{},
-		runs:    map[string]*satellepb.ItemRun{},
-		nodes:   map[string]*Node{},
-		relays:  map[string]*relayPair{},
-		streams: map[*relayStream]bool{},
+		tokens:    map[string]bool{},
+		me:        &satellepb.GetMeResponse{Id: "usr_1", Email: "ada@example.com", DisplayName: "Ada", Role: "member"},
+		spaces:    []*satellepb.Workspace{{Id: "wsp_personal", Kind: "personal", Name: "personal"}},
+		chains:    map[string]map[string][]*chainpb.Event{},
+		subs:      map[*subscriber]bool{},
+		items:     map[string]map[string]*satellepb.Item{},
+		runs:      map[string]*satellepb.ItemRun{},
+		nodes:     map[string]*Node{},
+		relays:    map[string]*relayPair{},
+		streams:   map[*relayStream]bool{},
+		projectWS: map[string]string{},
+		installs:  map[string]int64{},
 	}
 	for _, tok := range tokens {
 		s.tokens[tok] = true
@@ -379,6 +383,11 @@ func (p projects) CreateProject(_ context.Context, r *satellepb.CreateProjectReq
 	}
 	pr := &satellepb.Project{Id: p.s.newID("prj"), Slug: slug, Name: name, Role: "owner"}
 	p.s.projects = append(p.s.projects, pr)
+	ws := strings.TrimSpace(r.GetWorkspaceId())
+	if ws == "" {
+		ws = "wsp_personal"
+	}
+	p.s.projectWS[pr.Id] = ws
 	return proto.Clone(pr).(*satellepb.Project), nil
 }
 
