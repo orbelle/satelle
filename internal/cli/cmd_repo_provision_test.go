@@ -594,6 +594,23 @@ func TestRepoProvisionRefusesWhileSessionHasProblemSeat(t *testing.T) {
 	})
 }
 
+func TestRepoProvisionRefusesAttachOnlySeatAtCheckout(t *testing.T) {
+	f := provisionFixture(t)
+	f.cloned(t)
+	seatOnTarget(t, "r", "st-build")
+	held := seatOnTargetAt(t, "r", "st-plan", "s-1", "local:"+f.path)
+	head, remote := revParse(t, f.path, "HEAD"), revParse(t, f.path, "origin/main")
+	f.push(t, map[string]string{"src/a": "a2\n"})
+	res := f.provision(t, "r", "--session", "s-1")
+	res.mustFail(t, held, "st-plan", "attachment")
+	if res.wrote("fetch") || res.wrote("reset") {
+		t.Error("a refused refresh fetched or reset")
+	}
+	if revParse(t, f.path, "HEAD") != head || revParse(t, f.path, "origin/main") != remote || readFileString(t, filepath.Join(f.path, "src", "a")) != "a\n" {
+		t.Error("a refused refresh changed the checkout")
+	}
+}
+
 func TestRepoProvisionRefusesSharedCheckout(t *testing.T) {
 	shared := func(t *testing.T) (*provFix, string) {
 		f := provisionFixture(t)
