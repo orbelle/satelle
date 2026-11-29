@@ -46,7 +46,7 @@ var keptHelperPins = [][2]string{
 	{"protocol.allow", "never"},
 	{"protocol.https.allow", "always"},
 	{"protocol.ssh.allow", "always"},
-	{"protocol.file.allow", "always"},
+	{"protocol.file.allow", "user"},
 	{"fetch.recurseSubmodules", "false"},
 	{"push.recurseSubmodules", "no"},
 }
@@ -791,7 +791,7 @@ var credentialHelperKey = regexp.MustCompile(`^credential\.(.+\.)?helper$`)
 
 func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, err error) {
 	out, err := r.git("config", "--list", "--show-scope", "--null")
-	if err != nil {
+	if err != nil && !exitOne(err) {
 		return nil, nil, err
 	}
 	fields := strings.Split(out, "\x00")
@@ -801,7 +801,7 @@ func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, e
 	if len(fields)%2 != 0 {
 		return nil, nil, fmt.Errorf("git config --list --show-scope: malformed output")
 	}
-	inRepo, submoduleKey := false, false
+	submoduleKey := false
 	for i := 0; i < len(fields); i += 2 {
 		scope, rec := fields[i], fields[i+1]
 		key, val, _ := strings.Cut(rec, "\n")
@@ -814,9 +814,9 @@ func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, e
 				helpers = append(helpers, [2]string{key, val})
 			}
 		case "local", "worktree":
-			inRepo = true
 			if section, _, _ := splitKey(key); section == "submodule" {
 				submoduleKey = true
+				continue
 			}
 			if steersTransport(key, val) {
 				if name := RedactedKey(key); !slices.Contains(steering, name) {
@@ -827,7 +827,7 @@ func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, e
 	}
 	held := submoduleKey
 	if !held {
-		if held, err = r.hasSubmodules(inRepo); err != nil {
+		if held, err = r.hasSubmodules(); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -837,43 +837,37 @@ func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, e
 	return helpers, steering, nil
 }
 
-func (r Repo) hasSubmodules(localConfig bool) (bool, error) {
+func (r Repo) hasSubmodules() (bool, error) {
+	if in, err := r.inWorkTree(); err != nil || !in {
+		return false, err
+	}
 	gitDir, commonDir, err := r.GitDirs()
 	if err != nil {
-		var ee *exec.ExitError
-		if !localConfig && errors.As(err, &ee) {
-			return false, nil
-		}
 		return false, err
 	}
-	paths := []string{filepath.Join(gitDir, "modules"), filepath.Join(commonDir, "modules")}
-	var ee *exec.ExitError
 	top, err := r.TopLevel()
-	if err != nil && !errors.As(err, &ee) {
+	if err != nil {
 		return false, err
 	}
-	if top != "" {
-		paths = append(paths, filepath.Join(top, ".gitmodules"))
-	}
-	for _, p := range paths {
+	for _, p := range []string{filepath.Join(gitDir, "modules"), filepath.Join(commonDir, "modules"), filepath.Join(top, ".gitmodules")} {
 		if _, err := os.Lstat(p); err == nil {
 			return true, nil
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
 	}
-	if _, ok, err := r.verify(":.gitmodules"); err != nil || ok {
+	if _, ok, err := r.verifyRev(":.gitmodules"); err != nil || ok {
 		return ok, err
 	}
-	head, ok, err := r.verify("HEAD^{commit}")
+	head, ok, err := r.verifyRev("HEAD^{commit}")
 	if err != nil || !ok {
 		return false, err
 	}
-	tree := r
-	tree.AttrSource = head
-	if top != "" {
-		tree.Dir = top
+	if !objectID.MatchString(head) {
+		return false, fmt.Errorf("git rev-parse HEAD: unreadable commit %q", head)
 	}
+	tree := r
+	tree.Dir, tree.AttrSource = top, head
 	entries, err := tree.Tree(head)
 	if err != nil {
 		return false, err
@@ -881,21 +875,15 @@ func (r Repo) hasSubmodules(localConfig bool) (bool, error) {
 	return slices.ContainsFunc(entries, func(e TreeEntry) bool { return e.Path == ".gitmodules" || e.Mode == "160000" }), nil
 }
 
-func (r Repo) verify(spec string) (string, bool, error) {
-	cmd, err := r.command("rev-parse", "--verify", "--quiet", spec)
-	if err != nil {
-		return "", false, err
-	}
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	var ee *exec.ExitError
-	switch err := cmd.Run(); {
+func (r Repo) verifyRev(rev string) (string, bool, error) {
+	out, err := r.git("rev-parse", "--verify", "--quiet", "--end-of-options", rev)
+	switch {
 	case err == nil:
-		return strings.TrimSpace(out.String()), true, nil
-	case errors.As(err, &ee) && ee.ExitCode() == 1:
+		return strings.TrimSpace(out), true, nil
+	case exitOne(err):
 		return "", false, nil
 	default:
-		return "", false, fmt.Errorf("git rev-parse %s: %w", spec, err)
+		return "", false, err
 	}
 }
 

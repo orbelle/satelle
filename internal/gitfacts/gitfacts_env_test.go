@@ -490,6 +490,10 @@ func TestCheckCredentialConfigSteering(t *testing.T) {
 	if err := os.WriteFile(inc, []byte("[http]\n\tsslVerify = false\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	benignInc := filepath.Join(t.TempDir(), "benign")
+	if err := os.WriteFile(benignInc, []byte("[user]\n\tname = x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		key, value, want string
 	}{
@@ -509,7 +513,11 @@ func TestCheckCredentialConfigSteering(t *testing.T) {
 		{"core.gitProxy", "x", "core.gitproxy"},
 		{"credential.https://h.username", "x", "credential.*.username"},
 		{"include.path", inc, "include.path,http.sslverify"},
+		{"include.path", benignInc, "include.path"},
 		{"includeIf.onbranch:never.path", inc, "includeif.*.path"},
+		{"lfs.url", "http://h/r.git/info/lfs", "lfs.url"},
+		{"submodule.x.url", "https://h/x", "submodules"},
+		{"submodule.recurse", "true", "submodules"},
 	} {
 		t.Run(c.key+"="+c.value, func(t *testing.T) {
 			_, steering, err := credentialRepo(t, "", [2]string{c.key, c.value}).CheckCredentialConfig()
@@ -518,7 +526,7 @@ func TestCheckCredentialConfigSteering(t *testing.T) {
 			}
 			joined := strings.Join(steering, ",")
 			for _, name := range steering {
-				if !shape.MatchString(name) {
+				if name != "submodules" && !shape.MatchString(name) {
 					t.Errorf("steering name %q carries more than a section and variable", name)
 				}
 			}
@@ -529,7 +537,7 @@ func TestCheckCredentialConfigSteering(t *testing.T) {
 			}
 		})
 	}
-	benign := [][2]string{{"remote.origin.url", "https://h/r"}, {"user.name", "x"}, {"credential.helper", "evil"}, {"credential.https://h.helper", "evil2"}, {"core.askPass", "/x"}, {"fetch.recurseSubmodules", "true"}}
+	benign := [][2]string{{"remote.origin.url", "https://h/r"}, {"remote.mirror.url", "ftp://h/r"}, {"user.name", "x"}, {"credential.helper", "evil"}, {"credential.https://h.helper", "evil2"}, {"core.askPass", "/x"}, {"fetch.recurseSubmodules", "true"}}
 	if _, steering, err := credentialRepo(t, "", benign...).CheckCredentialConfig(); err != nil || len(steering) != 0 {
 		t.Fatalf("benign local keys gave steering %q, %v", steering, err)
 	}
@@ -632,9 +640,14 @@ func TestUntrustedTreeEnvReaddsHelpersAfterReset(t *testing.T) {
 		t.Fatalf("core.askPass at %d = %q in %q", i, v, env)
 	}
 	deny, _ := configIndex(env, "protocol.allow")
-	for _, pin := range [][2]string{{"protocol.allow", "never"}, {"protocol.https.allow", "always"}, {"protocol.ssh.allow", "always"}, {"protocol.file.allow", "always"}, {"fetch.recurseSubmodules", "false"}, {"push.recurseSubmodules", "no"}} {
+	for _, pin := range [][2]string{{"protocol.allow", "never"}, {"protocol.https.allow", "always"}, {"protocol.ssh.allow", "always"}, {"protocol.file.allow", "user"}, {"fetch.recurseSubmodules", "false"}, {"push.recurseSubmodules", "no"}} {
 		if i, v := configIndex(env, pin[0]); i <= reset || i < deny || v != pin[1] {
 			t.Fatalf("%s at %d = %q, want %q above the reset at %d and the deny at %d in %q", pin[0], i, v, pin[1], reset, deny, env)
+		}
+	}
+	for key, value := range configPairs(env) {
+		if strings.HasPrefix(key, "protocol.") && value == "always" && key != "protocol.https.allow" && key != "protocol.ssh.allow" {
+			t.Fatalf("%s=always in %q; only https and ssh may be always", key, env)
 		}
 	}
 	if i, _ := configIndex(env, "protocol.http.allow"); i >= 0 {
@@ -642,6 +655,81 @@ func TestUntrustedTreeEnvReaddsHelpersAfterReset(t *testing.T) {
 	}
 	if env[0] != "GIT_CONFIG_COUNT="+strconv.Itoa((len(env)-1)/2) {
 		t.Fatalf("count %q for %d pairs", env[0], (len(env)-1)/2)
+	}
+}
+
+func configPairs(env []string) map[string]string {
+	pairs := map[string]string{}
+	for _, kv := range env {
+		name, key, _ := strings.Cut(kv, "=")
+		if n, ok := strings.CutPrefix(name, "GIT_CONFIG_KEY_"); ok {
+			for _, v := range env {
+				if value, ok := strings.CutPrefix(v, "GIT_CONFIG_VALUE_"+n+"="); ok {
+					pairs[key] = value
+				}
+			}
+		}
+	}
+	return pairs
+}
+
+func TestUntrustedTreeEnvPinsNeverLoosenGitDefaults(t *testing.T) {
+	rank := map[string]int{"never": 0, "false": 0, "no": 0, "user": 1, "on-demand": 2, "check": 2, "always": 3, "true": 3, "yes": 3, "": 4}
+	defaults := map[string]string{
+		"protocol.allow":          "",
+		"protocol.https.allow":    "always",
+		"protocol.ssh.allow":      "always",
+		"protocol.file.allow":     "user",
+		"protocol.http.allow":     "always",
+		"protocol.ext.allow":      "never",
+		"fetch.recurseSubmodules": "on-demand",
+		"push.recurseSubmodules":  "no",
+		"submodule.recurse":       "false",
+	}
+	pinned := 0
+	for key, value := range configPairs(UntrustedTreeEnv([2]string{"credential.helper", "x"})) {
+		if !strings.HasPrefix(key, "protocol.") && !strings.HasPrefix(key, "fetch.") && !strings.HasPrefix(key, "push.") && !strings.HasPrefix(key, "submodule.") {
+			continue
+		}
+		pinned++
+		def, ok := defaults[key]
+		if !ok {
+			t.Errorf("%s=%s is pinned but its git default is not in this table", key, value)
+			continue
+		}
+		got, known := rank[value]
+		if !known || got > rank[def] {
+			t.Errorf("%s=%s loosens git's default %q", key, value, def)
+		}
+	}
+	if pinned != 7 {
+		t.Errorf("%d protocol and recursion pins, want 7", pinned)
+	}
+}
+
+func TestCheckCredentialConfigOutsideWorkTree(t *testing.T) {
+	r := credentialRepo(t, "[credential]\n\thelper = a\n")
+	r.Dir = t.TempDir()
+	helpers, steering, err := r.CheckCredentialConfig()
+	if err != nil || !slices.Equal(helpers, [][2]string{{"credential.helper", "a"}}) || len(steering) != 0 {
+		t.Fatalf("outside a work tree: %q, %q, %v; want the global helper, no steering and no error", helpers, steering, err)
+	}
+}
+
+func TestCheckCredentialConfigUnbornHead(t *testing.T) {
+	global := "[credential]\n\thelper = a\n[credential \"https://dev.azure.com\"]\n\thelper = b\n"
+	want := [][2]string{{"credential.helper", "a"}, {"credential.https://dev.azure.com.helper", "b"}}
+	r := credentialRepo(t, global)
+	if helpers, steering, err := r.CheckCredentialConfig(); err != nil || !slices.Equal(helpers, want) || len(steering) != 0 {
+		t.Fatalf("unborn HEAD: %q, %q, %v; want %q and no steering", helpers, steering, err, want)
+	}
+	scratch := t.TempDir()
+	gittest.Git(t, scratch, "init", "-q")
+	gittest.Git(t, scratch, "commit", "-q", "--allow-empty", "-m", "one")
+	gittest.Git(t, r.Dir, "fetch", "-q", scratch, "HEAD")
+	gittest.Git(t, r.Dir, "update-ref", "refs/heads/other", "FETCH_HEAD")
+	if helpers, steering, err := r.CheckCredentialConfig(); err != nil || !slices.Equal(helpers, want) || len(steering) != 0 {
+		t.Fatalf("unborn HEAD with refs: %q, %q, %v; want %q and no steering", helpers, steering, err, want)
 	}
 }
 

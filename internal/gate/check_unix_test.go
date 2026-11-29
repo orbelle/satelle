@@ -138,14 +138,16 @@ func TestPartCheckGitHardened(t *testing.T) {
 	t.Setenv("GIT_CONFIG_VALUE_0", "inherited")
 	t.Setenv("GIT_AUTHOR_NAME", "inherited")
 	script := `printf 'evil-helpers=%s;' "$(` + effectiveHelpers + ` | grep -c evil)"; for k in core.sshCommand core.hooksPath core.fsmonitor submodule.recurse core.attributesFile core.askPass x.y; do printf '%s=%s;' "$k" "$(git config --get "$k")"; done; printf 'prompt=%s;lazy=%s;author=%s' "$GIT_TERMINAL_PROMPT" "$GIT_NO_LAZY_FETCH" "${GIT_AUTHOR_NAME-unset}"`
-	want := "satelle kept no git credential helper for this check: the checkout's own config sets submodules, which can steer where a credential is sent; remove them from the checkout's config to let the check authenticate\n" +
-		"evil-helpers=0;core.sshCommand=ssh;core.hooksPath=" + os.DevNull + ";core.fsmonitor=false;submodule.recurse=false;core.attributesFile=;core.askPass=;x.y=;prompt=0;lazy=1;author=unset"
+	want := "evil-helpers=0;core.sshCommand=ssh;core.hooksPath=" + os.DevNull + ";core.fsmonitor=false;submodule.recurse=false;core.attributesFile=;core.askPass=;x.y=;prompt=0;lazy=1;author=unset"
 	_, out, err := RunCheckCode(context.Background(), script, wt, CheckEnv{Worktree: wt, Control: t.TempDir()}, time.Minute)
-	if err != nil || out != want {
-		t.Errorf("a part check in the worktree saw %q, %v; want %q", out, err, want)
+	if err != nil || !strings.HasSuffix(out, want) {
+		t.Errorf("a part check in the worktree saw %q, %v; want it to end %q", out, err, want)
+	}
+	if prefix := strings.TrimSuffix(out, want); prefix != "" && (!strings.Contains(prefix, "kept no git credential helper") || !strings.Contains(prefix, "submodules")) {
+		t.Errorf("a part check in the worktree printed %q before its output; want only the withhold note naming submodules", prefix)
 	}
 	_, out, err = RunCheckCode(context.Background(), script, wt, CheckEnv{Worktree: wt}, time.Minute)
-	if err != nil || !strings.Contains(out, "core.sshCommand=evil") || !strings.Contains(out, "x.y=inherited") || !strings.Contains(out, "author=inherited") {
+	if err != nil || !strings.Contains(out, "evil-helpers=1") || !strings.Contains(out, "core.sshCommand=evil") || !strings.Contains(out, "x.y=inherited") || !strings.Contains(out, "author=inherited") {
 		t.Errorf("a check outside a part saw %q, %v; want the tree's own config and the inherited environment", out, err)
 	}
 }
@@ -910,7 +912,7 @@ func TestPartCheckWithholdsUserHelperWhenCheckoutSteersTransport(t *testing.T) {
 			if code == 0 || exists(f.userMarker) || f.authorised.Load() {
 				t.Fatalf("fetch exit %d, user helper ran %v, authorised %v; notes:\n%s", code, exists(f.userMarker), f.authorised.Load(), notes)
 			}
-			if !strings.Contains(note, "remove them from the checkout's config") || !strings.Contains(note, c.want) || strings.Contains(note, "global git config") {
+			if !strings.Contains(note, "kept no git credential helper") || !strings.Contains(note, "remove them from the checkout") || !strings.Contains(note, c.want) || strings.Contains(note, "global git config") {
 				t.Errorf("note %q does not name %q with the remove wording", note, c.want)
 			}
 			for _, leak := range []string{c.leak, "u:"} {
@@ -923,54 +925,88 @@ func TestPartCheckWithholdsUserHelperWhenCheckoutSteersTransport(t *testing.T) {
 	}
 }
 
-func TestPartCheckClearTextSubmoduleGetsNoCredential(t *testing.T) {
-	for _, c := range []struct{ name, prefix string }{{"http", ""}, {"https::http", "https::"}} {
+func (f *credFixture) addUnscopedUserHelper(t *testing.T) {
+	t.Helper()
+	b, err := os.ReadFile(f.gitconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.writeGlobal(t, string(b)+"[credential]\n\thelper = \"!f(){ touch '"+f.userMarker+"'; echo username=u; echo password=p; }; f\"\n")
+}
+
+func bareRepoOnDisk(t *testing.T) string {
+	t.Helper()
+	work := t.TempDir()
+	gittest.Git(t, work, "init", "-q")
+	gittest.Git(t, work, "commit", "-q", "--allow-empty", "-m", "one")
+	bare := filepath.Join(t.TempDir(), "d.git")
+	gittest.Git(t, work, "clone", "-q", "--bare", work, bare)
+	return bare
+}
+
+func TestPartCheckKeptHelpersNeverReachClearTextSubmodule(t *testing.T) {
+	var requests atomic.Int32
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("WWW-Authenticate", `Basic realm="r"`)
+		http.Error(w, "unauthorised", http.StatusUnauthorized)
+	}))
+	t.Cleanup(plain.Close)
+	bare := bareRepoOnDisk(t)
+	for _, c := range []struct{ name, url, refusal string }{
+		{"http", plain.URL + "/r.git", ""},
+		{"https::http", "https::" + plain.URL + "/r.git", ""},
+		{"local path", bare, "transport 'file' not allowed"},
+		{"file url", "file://" + bare, "transport 'file' not allowed"},
+	} {
 		t.Run(c.name, func(t *testing.T) {
-			var authed atomic.Int32
-			plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get("Authorization") != "" {
-					authed.Add(1)
-				}
-				w.Header().Set("WWW-Authenticate", `Basic realm="r"`)
-				http.Error(w, "unauthorised", http.StatusUnauthorized)
-			}))
-			t.Cleanup(plain.Close)
+			requests.Store(0)
 			f := newCredFixture(t)
 			f.addUserHelper(t)
-			b, err := os.ReadFile(f.gitconfig)
-			if err != nil {
-				t.Fatal(err)
-			}
-			f.writeGlobal(t, string(b)+"[credential]\n\thelper = \"!f(){ touch '"+f.userMarker+"'; echo username=u; echo password=p; }; f\"\n")
-			if err := os.WriteFile(filepath.Join(f.wt, ".gitmodules"), []byte("[submodule \"sub\"]\n\tpath = sub\n\turl = "+c.prefix+plain.URL+"/r.git\n"), 0o644); err != nil {
+			f.addUnscopedUserHelper(t)
+			gittest.Git(t, f.wt, "commit", "-q", "--allow-empty", "-m", "base")
+			home := gittest.Git(t, f.wt, "rev-parse", "--abbrev-ref", "HEAD")
+			gittest.Git(t, f.wt, "checkout", "-q", "-b", "withsub")
+			if err := os.WriteFile(filepath.Join(f.wt, ".gitmodules"), []byte("[submodule \"sub\"]\n\tpath = sub\n\turl = "+c.url+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			gittest.Git(t, f.wt, "add", ".gitmodules")
-			gittest.Git(t, f.wt, "commit", "-q", "-m", "modules")
 			gittest.Git(t, f.wt, "update-index", "--add", "--cacheinfo", "160000,"+gittest.Git(t, f.wt, "rev-parse", "HEAD")+",sub")
 			gittest.Git(t, f.wt, "commit", "-q", "-m", "sub")
-			code, notes, err := RunCheckCode(context.Background(), "git submodule update --init", f.wt, CheckEnv{Worktree: f.wt, Control: t.TempDir()}, time.Minute)
+			gittest.Git(t, f.wt, "checkout", "-q", home)
+			code, notes, err := RunCheckCode(context.Background(), "git checkout -q withsub && git submodule update --init", f.wt, CheckEnv{Worktree: f.wt, Control: t.TempDir()}, time.Minute)
 			if err != nil {
 				t.Fatalf("part check: %v\n%s", err, notes)
 			}
-			if code == 0 || exists(f.userMarker) || authed.Load() != 0 {
-				t.Fatalf("submodule update exit %d, user helper ran %v, clear-text requests with credentials %d; notes:\n%s", code, exists(f.userMarker), authed.Load(), notes)
+			if code == 0 || exists(f.userMarker) || requests.Load() != 0 {
+				t.Fatalf("submodule update exit %d, user helper ran %v, clear-text requests %d; notes:\n%s", code, exists(f.userMarker), requests.Load(), notes)
 			}
-			if note, _, _ := strings.Cut(notes, "\n"); !strings.Contains(note, "kept no git credential helper") || !strings.Contains(note, "submodules") {
-				t.Errorf("helpers were not withheld for a checkout with submodules: %s", notes)
+			if strings.Contains(notes, "kept no git credential helper") {
+				t.Errorf("helpers were withheld, so the pins were not exercised: %s", notes)
+			}
+			if c.refusal != "" && !strings.Contains(notes, c.refusal) {
+				t.Errorf("notes do not carry git's %q refusal:\n%s", c.refusal, notes)
 			}
 			f.noCheckoutProgramRan(t)
 		})
 	}
 }
 
+func TestPartCheckKeptHelperFetchesUserNamedFile(t *testing.T) {
+	f := newCredFixture(t)
+	f.addUserHelper(t)
+	code, notes, err := RunCheckCode(context.Background(), "git fetch -q file://"+bareRepoOnDisk(t), f.wt, CheckEnv{Worktree: f.wt, Control: t.TempDir()}, time.Minute)
+	if err != nil || code != 0 {
+		t.Fatalf("a file:// fetch the check names: exit %d, %v; notes:\n%s", code, err, notes)
+	}
+	if strings.Contains(notes, "kept no git credential helper") {
+		t.Errorf("helpers were withheld, so the pin was not exercised: %s", notes)
+	}
+}
+
 func TestPartCheckKeptHelperRefusesOtherTransports(t *testing.T) {
 	f := newCredFixture(t)
-	b, err := os.ReadFile(f.gitconfig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.writeGlobal(t, string(b)+"[credential]\n\thelper = \"!f(){ touch '"+f.userMarker+"'; echo username=u; echo password=p; }; f\"\n")
+	f.addUnscopedUserHelper(t)
 	for _, url := range []string{"ftp://", "ftps://", "git://"} {
 		t.Run(url, func(t *testing.T) {
 			gittest.Git(t, f.wt, "config", "remote.origin.url", url+strings.TrimPrefix(f.url, "https://"))
