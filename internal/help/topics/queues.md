@@ -29,7 +29,10 @@ This repo's `.satelle/queues/release.toml`:
 - The name is the file's name (lower-case letters, digits, dashes). Every queue
   command takes it: `satelle queue show release --session <session>`.
 - The queue's chain is `id` when set, keeping that queue's members and fire
-  history, else `que_<name>`, created on first use.
+  history, else `que_<name>`, created on first use. `satelle validate --session <session>` lists
+  a pinned `id` or `[trigger] task` this repository's ledger does not hold
+  (`queue_warnings` with `--json`), as a substrate copied from another
+  repository would.
 - An edit to the file applies on the next command. `satelle queue set` refuses
   the title, filter and trigger of a file-defined queue: edit the file.
 - The chain mirrors the file, so a reader of the chain alone (a synced replica,

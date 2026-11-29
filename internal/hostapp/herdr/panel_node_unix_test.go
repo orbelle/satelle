@@ -99,6 +99,7 @@ const snap = (view) => {
     stories: find(root, (n) => typeof n.id === "string" && n.id.startsWith("story-")).map((n) => ({ id: n.id, text: text(n) })),
     nested: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("children-"))
       .map((n) => [n.id, find(n, (k) => typeof k.id === "string" && k.id.startsWith("story-")).map((k) => k.id).join(",")])),
+    kids: find(root, (n) => typeof n.id === "string" && n.id.startsWith("kid-")).map((n) => ({ id: n.id, text: text(n) })),
     list: find(root, (n) => n.id === "satelle-list").map(text).join(""),
     chip: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-") && n.bg).map((n) => n.id).join(","),
     filter: view.input.value(),
@@ -182,7 +183,9 @@ version)
   if [ "${FAKE_VERSION_CODE:-0}" != 0 ]; then echo "satelle: version broke" >&2; exit "$FAKE_VERSION_CODE"; fi
   cat "$FAKE_VERSION_FILE"; exit 0 ;;
 story)
-  if [ "$2" = route ]; then cat "$FAKE_ROUTE"; else cat "$FAKE_STORIES"; fi; exit 0 ;;
+  if [ "$2" = route ]; then cat "$FAKE_ROUTE"; exit 0; fi
+  for a in "$@"; do if [ "$a" = --parent ]; then cat "$FAKE_CHILDREN"; exit 0; fi; done
+  cat "$FAKE_STORIES"; exit 0 ;;
 ledger) cat "$FAKE_LEDGER"; exit 0 ;;
 *) exit 1 ;;
 esac
@@ -195,6 +198,10 @@ type panelSnap struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
 	} `json:"stories"`
+	Kids []struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	} `json:"kids"`
 	Nested map[string]string `json:"nested"`
 	List   string            `json:"list"`
 	Chip   string            `json:"chip"`
@@ -234,6 +241,7 @@ type panelCase struct {
 	story       string
 	route       string
 	ledger      string
+	children    string
 	checking    string
 }
 
@@ -278,7 +286,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		main = strings.Replace(main, from, `from "./`+mod+`.mjs"`, 1)
 	}
 	versionFile, storiesFile := filepath.Join(dir, "version.txt"), filepath.Join(dir, "stories.json")
-	routeFile, ledgerFile := filepath.Join(dir, "route.json"), filepath.Join(dir, "ledger.json")
+	routeFile, ledgerFile, childrenFile := filepath.Join(dir, "route.json"), filepath.Join(dir, "ledger.json"), filepath.Join(dir, "children.json")
 	orDefault := func(v, d string) string {
 		if v == "" {
 			return d
@@ -296,6 +304,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		storiesFile:                         orDefault(c.stories, "[]"),
 		routeFile:                           orDefault(c.route, "{}"),
 		ledgerFile:                          orDefault(c.ledger, "[]"),
+		childrenFile:                        orDefault(c.children, "[]"),
 	} {
 		if err := os.WriteFile(name, []byte(body), 0o755); err != nil {
 			t.Fatal(err)
@@ -314,7 +323,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 	cmd.Env = []string{"PATH=" + path, "HOME=" + dir, "PANEL_FOLDER=" + folder,
 		"FAKE_VERSION_FILE=" + versionFile, "FAKE_VERSION_CODE=" + code, "FAKE_STORIES=" + storiesFile, "NEXT_VERSION=" + c.next,
 		"SCENARIO=" + c.scenario, "STORE_FILE=" + c.storeFile, "STORE_SEED=" + c.seed,
-		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile}
+		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile, "FAKE_CHILDREN=" + childrenFile}
 	stdout, err := cmd.Output()
 	if err != nil {
 		var stderr []byte
@@ -584,6 +593,45 @@ func TestPanelListsChildrenUnderParentWithRepo(t *testing.T) {
 				t.Errorf("%s: %s row = %q, want a parent:sto_gone chip on the orphan only", c.label, id, st.Text)
 			}
 		}
+	}
+}
+
+const kidParent = `[{"id":"sto_p","title":"Epic P","status":"plan","updated_at":"2026-01-01T00:00:00Z"}]`
+
+const kidChildren = `[{"id":"sto_k1","title":"Kid one","status":"implement","repo":"satelle-web","parent":"sto_p","updated_at":"2026-01-03T00:00:00Z"},` +
+	`{"id":"sto_k2","title":"Kid two","status":"backlog","parent":"sto_p","updated_at":"2026-01-02T00:00:00Z"},` +
+	`{"id":"sto_k3","title":"Kid three","status":"done","repo":"satelle-web","parent":"sto_p","updated_at":"2026-01-01T00:00:00Z"}]`
+
+func TestPanelSelectedStoryShowsChildrenView(t *testing.T) {
+	r := runPanel(t, panelCase{stories: kidParent, story: "sto_p", children: kidChildren})
+	s := r.Snaps[len(r.Snaps)-1]
+	want := []struct{ id, title, repo, status string }{
+		{"sto_k1", "Kid one", "satelle-web", "implement"},
+		{"sto_k2", "Kid two", "self", "backlog"},
+		{"sto_k3", "Kid three", "satelle-web", "done"},
+	}
+	if len(s.Kids) != len(want) {
+		t.Fatalf("children view rows = %+v, want %d", s.Kids, len(want))
+	}
+	for i, w := range want {
+		k := s.Kids[i]
+		if k.ID != "kid-sto_p-"+w.id {
+			t.Errorf("row %d id = %q, want kid-sto_p-%s", i, k.ID, w.id)
+		}
+		for _, part := range []string{w.title, "repo:" + w.repo, w.status} {
+			if !strings.Contains(k.Text, part) {
+				t.Errorf("row %s = %q, want %q", w.id, k.Text, part)
+			}
+		}
+	}
+	if !strings.Contains(s.List, "Children (3)") {
+		t.Errorf("list = %q, want a Children (3) section", s.List)
+	}
+
+	r = runPanel(t, panelCase{stories: kidParent, story: "sto_p"})
+	s = r.Snaps[len(r.Snaps)-1]
+	if len(s.Kids) != 0 || strings.Contains(s.List, "Children (") {
+		t.Errorf("childless story: kids = %+v, list = %q, want no children view", s.Kids, s.List)
 	}
 }
 

@@ -88,7 +88,7 @@ func TestRepoWorkflowsAndReadmesNameWhatExists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range substrate.CheckText(repoSatelleReadme, "md", string(readme), tree, repoLinks(t)) {
+	for _, f := range substrate.CheckText(repoSatelleReadme, "md", string(readme), tree, templateLinks(t)) {
 		t.Errorf("%s: command, flag, topic or link: %s", repoSatelleReadme, f.String())
 	}
 	exists := func(rel string) bool {

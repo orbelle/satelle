@@ -14,6 +14,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/substrate"
 	"github.com/bobmcallan/satelle/internal/substratetest"
+	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func TestValidateReportsSubstrateDrift(t *testing.T) {
@@ -71,23 +72,32 @@ func TestValidateReportsSubstrateDrift(t *testing.T) {
 	}
 }
 
-func repoLinks(t *testing.T) map[string]bool {
+func templateLinks(t *testing.T) map[string]bool {
 	t.Helper()
+	root := filepath.Join("..", "..", "internal", "kernel", "template")
 	links := map[string]bool{}
-	for _, d := range []string{"principles", "skills"} {
-		ents, err := os.ReadDir(filepath.Join(substratetest.Root(t), d))
+	for _, d := range substrate.RuleDirs {
+		ents, err := os.ReadDir(filepath.Join(root, d))
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, e := range ents {
-			links[strings.TrimSuffix(e.Name(), ".md")] = true
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
+				links[strings.TrimSuffix(e.Name(), ".md")] = true
+				continue
+			}
+			if e.IsDir() {
+				if info, err := os.Stat(filepath.Join(root, d, e.Name(), workflow.SkillFile)); err == nil && info.Mode().IsRegular() {
+					links[e.Name()] = true
+				}
+			}
 		}
 	}
 	return links
 }
 
 func TestHelpTopicsNameTheBinary(t *testing.T) {
-	links := repoLinks(t)
+	links := templateLinks(t)
 	tree := substrateTree(NewRootCmd())
 	for _, tp := range help.List() {
 		for _, f := range substrate.CheckText("internal/help/topics/"+tp.Name+".md", "md", tp.Body, tree, links) {
@@ -172,7 +182,7 @@ func TestReadmeNamesTheBinaryAndRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range substrate.CheckText("README.md", "md", string(b), substrateTree(NewRootCmd()), repoLinks(t)) {
+	for _, f := range substrate.CheckText("README.md", "md", string(b), substrateTree(NewRootCmd()), templateLinks(t)) {
 		t.Error(f.String())
 	}
 	for _, miss := range readmePathMisses(root, substratetest.Root(t), string(b)) {
