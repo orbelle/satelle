@@ -80,7 +80,8 @@ Always and never:
   W is a linked worktree of that checkout
   (`satelle story seat <id> --location local:<W> --session <session>`), opens
   W instead of the checkout; from that seat the checkout and its other linked
-  worktrees stay refused. A seat whose worktree is gone, is replaced by a link,
+  worktrees stay refused. A seat bound at `local:<checkout>` opens the
+  checkout, and its linked worktrees stay refused from that seat. A seat whose worktree is gone, is replaced by a link,
   is no longer linked to the checkout, or is held by another item's seat
   refuses every edit until it is re-seated. An attachments-only seat at a
   worktree refuses this repository (`edit_exempt_paths` included) as well as

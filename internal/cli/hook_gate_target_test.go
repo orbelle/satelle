@@ -109,6 +109,24 @@ func TestHookGateSeatedLinkedWorktree(t *testing.T) {
 	wantGate(t, f.ctl, "Bash", "", "git -C "+w1+" commit -m x", false, "st-plan")
 }
 
+func TestHookGateSeatedAtCheckout(t *testing.T) {
+	f := seatedTargetFix(t)
+	w1, _ := linkedWorktrees(t, f)
+	id := seatOnTargetAt(t, "a", "st-build", "s-1", "local:"+f.a)
+
+	wantWrite(t, f.ctl, filepath.Join(f.a, "x.go"), true)
+	wantGate(t, f.ctl, "Bash", "", "git -C "+f.a+" commit -m x", true)
+	wantWrite(t, f.ctl, filepath.Join(w1, "x.go"), false, "repo a at "+f.a)
+	wantWrite(t, f.ctl, filepath.Join(f.b, "x.go"), false)
+
+	must(t, "story", "release", id, "--session", "s-1")
+	seatOnTargetAt(t, "a", "st-plan", "s-1", "local:"+f.a)
+	for _, p := range []string{filepath.Join(f.a, "x.go"), filepath.Join(f.ctl, "notes", "n.md")} {
+		wantWrite(t, f.ctl, p, false, "st-plan")
+	}
+	wantWrite(t, f.ctl, filepath.Join(w1, "x.go"), false)
+}
+
 func TestControlGrantAttachOnlyAtLinkedWorktree(t *testing.T) {
 	f := seatedTargetFix(t)
 	w1, _ := linkedWorktrees(t, f)

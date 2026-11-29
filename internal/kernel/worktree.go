@@ -162,12 +162,8 @@ func (k *Kernel) checkoutAt(name, dir string) (worktree, error) {
 	return worktree{git: at, dir: top, target: name}, nil
 }
 
-type gitDirser interface {
-	GitDirs() (gitDir, commonDir string, err error)
-}
-
-func gitDirsOf(g gitDirser) (gitDir, common string, err error) {
-	gitDir, common, err = g.GitDirs()
+func (k *Kernel) gitDirsAt(dir string) (gitDir, common string, err error) {
+	gitDir, common, err = gitfacts.Repo{Dir: dir, Env: k.targetEnv, Untrusted: true}.GitDirs()
 	if err != nil {
 		return "", "", err
 	}
@@ -177,21 +173,8 @@ func gitDirsOf(g gitDirser) (gitDir, common string, err error) {
 	return gitDir, common, nil
 }
 
-func (k *Kernel) gitDirsAt(dir string) (gitDir, common string, err error) {
-	return gitDirsOf(gitfacts.Repo{Dir: dir, Env: k.targetEnv, Untrusted: true})
-}
-
-func mappedCommon(mapped worktree) (string, error) {
-	g, ok := mapped.git.(gitDirser)
-	if !ok {
-		return "", errors.New("the checkout " + mapped.dir + " has no readable git dirs")
-	}
-	_, common, err := gitDirsOf(g)
-	return common, err
-}
-
 func (k *Kernel) sharesCommon(mapped worktree, dir string) bool {
-	want, err := mappedCommon(mapped)
+	_, want, err := k.gitDirsAt(mapped.dir)
 	if err != nil {
 		return false
 	}
@@ -239,7 +222,7 @@ func (k *Kernel) linkedWorktree(id string, mapped worktree, rec string) (worktre
 		return refuse(CheckoutSwapped)
 	}
 	gitDir, common, err := k.gitDirsAt(rec)
-	want, werr := mappedCommon(mapped)
+	_, want, werr := k.gitDirsAt(mapped.dir)
 	if err != nil || werr != nil || common != want {
 		return moved()
 	}
@@ -308,19 +291,19 @@ func WorktreeSeat(it item.Item, events []ledger.Event, session string) (string, 
 	return "", false
 }
 
-func (k *Kernel) SeatWorktree(it item.Item, checkout string) (string, bool, error) {
+func (k *Kernel) SeatWorktree(it item.Item, checkout string) (string, error) {
 	wt, err := k.worktreeFor(it)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	if checkout == wt.dir {
-		return "", false, nil
+		return wt.dir, nil
 	}
 	w, err := k.linkedWorktree(it.ID, wt, checkout)
 	if err != nil {
-		return "", true, err
+		return "", err
 	}
-	return w.dir, true, nil
+	return w.dir, nil
 }
 
 func (k *Kernel) worktreeFor(it item.Item) (worktree, error) {

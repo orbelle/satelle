@@ -311,12 +311,9 @@ func seatedTargets(k *kernel.Kernel, r repo, session string) []hook.Target {
 			if !at {
 				continue
 			}
-			dir, linked, err := k.SeatWorktree(it, checkout)
+			dir, err := k.SeatWorktree(it, checkout)
 			if err != nil {
 				problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: err.Error()})
-				continue
-			}
-			if !linked {
 				continue
 			}
 			tree = dir
