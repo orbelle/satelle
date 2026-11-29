@@ -119,6 +119,12 @@ func TestPathAndRel(t *testing.T) {
 	if !strings.Contains(r.fatal, "is not under the substrate root") {
 		t.Errorf("Rel outside the root: fatal %q", r.fatal)
 	}
+	for _, escape := range []string{".satelle/../../x", "../x", "/etc/passwd"} {
+		r := &recorder{TB: t}
+		if got := Path(r, escape); got != "" || !strings.Contains(r.fatal, "is not a path inside the repository") {
+			t.Errorf("Path(%q) = %q, fatal %q, want a refusal", escape, got, r.fatal)
+		}
+	}
 }
 
 func TestFiles(t *testing.T) {
@@ -132,7 +138,11 @@ func TestFiles(t *testing.T) {
 
 	repo := realTemp(t)
 	gittest.Git(t, repo, "init", "-q")
-	sub := filepath.Join(repo, "repos", "satelle")
+	write(t, filepath.Join(repo, "Makefile"), "all:\n")
+	write(t, filepath.Join(repo, ".env"), "K=v\n")
+	write(t, filepath.Join(repo, "repos", "other.toml"), "x\n")
+	gittest.Git(t, repo, "add", "Makefile", "repos/other.toml")
+	sub := filepath.Join(repo, ".satelle", "repos", "satelle")
 	write(t, filepath.Join(sub, ".gitignore"), "runs/\n")
 	write(t, filepath.Join(sub, "satelle.toml"), "x\n")
 	write(t, filepath.Join(sub, "runs", "r.json"), "{}\n")

@@ -150,6 +150,9 @@ func copyCheckout(t *testing.T, tree, dst string) {
 		}
 	}
 	for _, rel := range slices.Sorted(maps.Keys(srcs)) {
+		if !filepath.IsLocal(filepath.FromSlash(rel)) {
+			t.Fatalf("copyCheckout: %s is outside the checkout", rel)
+		}
 		src := srcs[rel]
 		fi, err := os.Lstat(src)
 		if os.IsNotExist(err) {

@@ -78,6 +78,10 @@ func Root(t testing.TB) string {
 func Path(t testing.TB, rel string) string {
 	t.Helper()
 	clean := path.Clean(filepath.ToSlash(rel))
+	if !filepath.IsLocal(filepath.FromSlash(clean)) {
+		t.Fatalf("%s is not a path inside the repository", rel)
+		return ""
+	}
 	if clean == dirName {
 		return Root(t)
 	}
@@ -132,7 +136,7 @@ func Files(t testing.TB) []string {
 	}
 	var rels []string
 	if out, err := gittest.Command(t, root, "rev-parse", "--is-inside-work-tree").Output(); err == nil && strings.TrimSpace(string(out)) == "true" {
-		out, err := gittest.Command(t, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
+		out, err := gittest.Command(t, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ".").Output()
 		if err != nil {
 			t.Fatalf("git ls-files in %s: %v", root, err)
 			return nil
@@ -142,6 +146,10 @@ func Files(t testing.TB) []string {
 				continue
 			}
 			rel := string(name)
+			if !filepath.IsLocal(filepath.FromSlash(rel)) {
+				t.Fatalf("git ls-files in %s listed %s, which is outside the substrate", root, rel)
+				return nil
+			}
 			if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
 				continue
 			}

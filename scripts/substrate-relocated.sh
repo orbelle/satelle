@@ -31,8 +31,8 @@ if [ "$mode" = set ]; then
 	export SATELLE_SUBSTRATE="$tmp/part/satelle"
 	echo "substrate-relocated: SATELLE_SUBSTRATE=$SATELLE_SUBSTRATE make test"
 	make test
-	echo "substrate-relocated: SATELLE_SUBSTRATE=$SATELLE_SUBSTRATE go test ./..."
-	go test ./...
+	echo "substrate-relocated: SATELLE_SUBSTRATE=$SATELLE_SUBSTRATE go test ./... under credguard and hermetic"
+	sh scripts/credguard.sh -- sh scripts/hermetic.sh -- go test ./...
 	echo "substrate-relocated: set: make test and go test ./... passed against the relocated substrate"
 	exit 0
 fi
