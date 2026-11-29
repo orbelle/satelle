@@ -1,7 +1,14 @@
-# satelle's repository tracks no harness wiring (.claude/, .agents/, .cursor/,
-# .grok/, .pi/, .mcp.json) and no agent instruction files: sessions that work
-# on satelle run from satelle-factory, whose own wiring governs them. Secrets
-# (.env) stay out.
+# satelle's repository tracks no harness wiring and no agent instruction
+# files: sessions that work on satelle run from satelle-factory, whose own
+# wiring governs them. The harness paths are ignored so that nothing a local
+# harness writes there (settings.local.json, a token, an allowlist) can be
+# committed. Secrets (.env) stay out.
+/.claude/
+/.agents/
+/.cursor/
+/.grok/
+/.pi/
+/.mcp.json
 .env
 AGENTS.md
 CLAUDE.md
