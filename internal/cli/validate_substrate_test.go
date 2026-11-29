@@ -118,8 +118,8 @@ func readmePathMisses(root, data, text string) []string {
 	}
 	exists := func(p string) bool {
 		p = strings.TrimSuffix(p, "/")
-		if rest, ok := strings.CutPrefix(p, config.DefaultDataDir+"/"); ok {
-			if _, err := os.Stat(filepath.Join(data, filepath.FromSlash(rest))); err == nil {
+		if d := strings.TrimPrefix(p, "./"); d == config.DefaultDataDir || strings.HasPrefix(d, config.DefaultDataDir+"/") {
+			if _, err := os.Stat(filepath.Join(data, filepath.FromSlash(strings.TrimPrefix(d, config.DefaultDataDir)))); err == nil {
 				return true
 			}
 		}

@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	relativeSubstrate = regexp.MustCompile(`"(\.\./)+\.satelle|Join\(("\.\.",\s*)+"\.satelle"`)
+	relativeSubstrate = regexp.MustCompile(`"(\.\./)+\.satelle|Join\(("\.\.",\s*)+"\.satelle"|"(\.\./)+"\s*\+`)
 	repoGitScan       = regexp.MustCompile(`(Command|Git)\(t, "\.\.", "(ls-files|grep)"`)
 )
 
@@ -62,6 +62,7 @@ func TestGuardPatternsCatchARelativeRead(t *testing.T) {
 		`os.ReadFile("../../.satelle/satelle.toml")`,
 		`filepath.Join("..", "..", ".satelle", "skills")`,
 		`filepath.Join("..", ".satelle")`,
+		`filepath.Abs("../" + releaseNodeScript)`,
 	} {
 		if !relativeSubstrate.MatchString(line) {
 			t.Errorf("the guard misses %s", line)

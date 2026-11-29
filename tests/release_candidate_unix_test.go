@@ -244,7 +244,7 @@ func (c *candidateSandbox) node(step string, args ...string) result {
 			delete(c.env, k)
 		}
 	}()
-	script, err := filepath.Abs("../" + releaseNodeScript)
+	script, err := filepath.Abs(substratetest.Path(c.t, releaseNodeScript))
 	if err != nil {
 		c.t.Fatal(err)
 	}

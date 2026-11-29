@@ -185,7 +185,7 @@ func (c *changelogSandbox) verdict(id, head, tip string) string {
 
 func changelogBlock(t *testing.T, wt, ver string, ids ...string) string {
 	t.Helper()
-	script, err := filepath.Abs("../" + releaseNodeScript)
+	script, err := filepath.Abs(substratetest.Path(t, releaseNodeScript))
 	if err != nil {
 		t.Fatal(err)
 	}
