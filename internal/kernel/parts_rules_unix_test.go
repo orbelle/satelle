@@ -638,3 +638,52 @@ func TestRuleFilesIgnoreGitRedirection(t *testing.T) {
 		}
 	}
 }
+
+func TestCommittedFile(t *testing.T) {
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q")
+	const ref, rel = "refs/remotes/origin/main", ".satelle/auto-mode.md"
+	if _, found, err := CommittedFile(dir, ref, rel); err != nil || found {
+		t.Fatalf("unborn repo: %v %v", found, err)
+	}
+	write(t, filepath.Join(dir, "other.md"), "x\n")
+	gittest.Git(t, dir, "add", "-A")
+	gittest.Git(t, dir, "commit", "-q", "-m", "one")
+	gittest.Git(t, dir, "update-ref", ref, "HEAD")
+	if _, found, err := CommittedFile(dir, ref, rel); err != nil || found {
+		t.Fatalf("absent path: %v %v", found, err)
+	}
+	write(t, filepath.Join(dir, ".satelle", "auto-mode.md"), "committed\n")
+	gittest.Git(t, dir, "add", "-A")
+	gittest.Git(t, dir, "commit", "-q", "-m", "two")
+	gittest.Git(t, dir, "update-ref", ref, "HEAD")
+	write(t, filepath.Join(dir, ".satelle", "auto-mode.md"), "working\n")
+	status := gittest.Git(t, dir, "status", "--porcelain")
+	head := gittest.Git(t, dir, "rev-parse", "HEAD")
+	body, found, err := CommittedFile(dir, ref, rel)
+	if err != nil || !found || string(body) != "committed\n" {
+		t.Fatalf("found = %q %v %v", body, found, err)
+	}
+	if got := gittest.Git(t, dir, "status", "--porcelain"); got != status {
+		t.Errorf("status changed: %q -> %q", status, got)
+	}
+	if got := gittest.Git(t, dir, "rev-parse", "HEAD"); got != head {
+		t.Errorf("HEAD moved")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, ".satelle", "auto-mode.md")); string(b) != "working\n" {
+		t.Errorf("working copy = %q", b)
+	}
+	if _, found, err := CommittedFile(dir, "refs/remotes/origin/absent", rel); err != nil || found {
+		t.Errorf("absent ref: %v %v", found, err)
+	}
+	os.Remove(filepath.Join(dir, ".satelle", "auto-mode.md"))
+	if err := os.Symlink("../other.md", filepath.Join(dir, ".satelle", "auto-mode.md")); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Git(t, dir, "add", "-A")
+	gittest.Git(t, dir, "commit", "-q", "-m", "link")
+	gittest.Git(t, dir, "update-ref", ref, "HEAD")
+	if _, _, err := CommittedFile(dir, ref, rel); err == nil || !strings.Contains(err.Error(), "is not a regular file") {
+		t.Errorf("symlink blob: %v", err)
+	}
+}
