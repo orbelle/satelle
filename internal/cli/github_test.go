@@ -214,3 +214,126 @@ func TestGitHubCommandsTakeNoRepository(t *testing.T) {
 		t.Fatalf("a refused command published: %d reviews, %d statuses", n, m)
 	}
 }
+
+// bindSetup is a machine bound to project alpha, which holds orbelle/acme
+// (installation 7), beside project beta of the same workspace.
+func bindSetup(t *testing.T, admin string) *fakeserver.Server {
+	t.Helper()
+	srv := fakeserver.Start(t, testToken)
+	newMachine(t)
+	must(t, "project", "create", "alpha", "--bind", "--server", srv.URL)
+	must(t, "project", "create", "beta", "--server", srv.URL)
+	srv.BindGitHubVia("alpha", "orbelle/acme", 7)
+	srv.SetWorkspaceAdmins("wsp_personal", admin)
+	return srv
+}
+
+func wantBindings(t *testing.T, srv *fakeserver.Server, project string, want ...*satellepb.RepositoryBinding) {
+	t.Helper()
+	got := srv.RepositoryBindings(project)
+	if len(got) != len(want) {
+		t.Fatalf("%s bindings = %v, want %v", project, got, want)
+	}
+	for i := range want {
+		if !proto.Equal(got[i], want[i]) {
+			t.Fatalf("%s bindings = %v, want %v", project, got, want)
+		}
+	}
+}
+
+type repoBindingJSON struct {
+	Repository      string `json:"repository"`
+	Project         string `json:"project"`
+	PreviousProject string `json:"previous_project"`
+	InstallationID  int64  `json:"installation_id"`
+}
+
+func decodeBinding(t *testing.T, out string) repoBindingJSON {
+	t.Helper()
+	var got repoBindingJSON
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	return got
+}
+
+var acme = &satellepb.RepositoryBinding{Repository: "orbelle/acme", InstallationId: 7}
+
+func TestGitHubBindMovesARepository(t *testing.T) {
+	srv := bindSetup(t, testToken)
+
+	out := must(t, "github", "bind", "orbelle/acme", "--project", "beta")
+	if want := "bound orbelle/acme to beta (left alpha)"; strings.TrimSpace(out) != want {
+		t.Fatalf("bind = %q, want %q", out, want)
+	}
+	wantBindings(t, srv, "beta", acme)
+	wantBindings(t, srv, "alpha")
+
+	out = must(t, "github", "bind", "orbelle/acme", "--project", "alpha", "--json")
+	if got, want := decodeBinding(t, out), (repoBindingJSON{"orbelle/acme", "alpha", "beta", 7}); got != want {
+		t.Fatalf("json = %+v, want %+v", got, want)
+	}
+
+	if _, err := run(t, "", "github", "bind", "orbelle/acme"); err == nil || !strings.Contains(err.Error(), "--project is required") {
+		t.Fatalf("no --project: %v", err)
+	}
+	if _, err := run(t, "", "github", "bind", "orbelle/acme", "--project", "gamma"); err == nil || !strings.Contains(err.Error(), "NotFound") {
+		t.Fatalf("unknown project: %v", err)
+	}
+}
+
+func TestGitHubUnbindFreesARepository(t *testing.T) {
+	srv := bindSetup(t, testToken)
+
+	out := must(t, "github", "unbind", "orbelle/acme")
+	if want := "unbound orbelle/acme from alpha"; strings.TrimSpace(out) != want {
+		t.Fatalf("unbind = %q, want %q", out, want)
+	}
+	wantBindings(t, srv, "alpha")
+	wantBindings(t, srv, "beta")
+
+	_, err := run(t, "", "github", "unbind", "orbelle/acme")
+	if err == nil || !strings.Contains(err.Error(), "NotFound") || !strings.Contains(err.Error(), "bound to no project") {
+		t.Fatalf("second unbind: %v", err)
+	}
+
+	if out := must(t, "github", "bind", "orbelle/acme", "--project", "alpha"); strings.TrimSpace(out) != "bound orbelle/acme to alpha (left no project)" {
+		t.Fatalf("re-bind = %q", out)
+	}
+	out = must(t, "github", "unbind", "orbelle/acme", "--json")
+	if got, want := decodeBinding(t, out), (repoBindingJSON{"orbelle/acme", "", "alpha", 7}); got != want {
+		t.Fatalf("json = %+v, want %+v", got, want)
+	}
+}
+
+func TestGitHubBindRefusesANonAdmin(t *testing.T) {
+	srv := bindSetup(t, "someone-else")
+
+	for _, args := range [][]string{
+		{"github", "bind", "orbelle/acme", "--project", "beta"},
+		{"github", "unbind", "orbelle/acme"},
+	} {
+		_, err := run(t, "", args...)
+		if err == nil || !strings.Contains(err.Error(), "PermissionDenied") || !strings.Contains(err.Error(), "only admins of workspace wsp_personal") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	wantBindings(t, srv, "alpha", acme)
+	wantBindings(t, srv, "beta")
+}
+
+func TestGitHubBindRefusesARepositoryHeldInAnotherWorkspace(t *testing.T) {
+	srv := fakeserver.Start(t, testToken)
+	newMachine(t)
+	must(t, "project", "create", "beta", "--bind", "--server", srv.URL)
+	must(t, "project", "create", "other", "--workspace", "wsp_team", "--server", srv.URL)
+	srv.BindGitHub("other", "orbelle/held")
+	srv.SetWorkspaceAdmins("wsp_personal", testToken)
+
+	_, err := run(t, "", "github", "bind", "orbelle/held", "--project", "beta")
+	if err == nil || !strings.Contains(err.Error(), "FailedPrecondition") || !strings.Contains(err.Error(), "wsp_team") {
+		t.Fatalf("held in another workspace: %v", err)
+	}
+	wantBindings(t, srv, "other", &satellepb.RepositoryBinding{Repository: "orbelle/held", InstallationId: 1})
+	wantBindings(t, srv, "beta")
+}

@@ -87,6 +87,29 @@ review's event and body are the client's, passed through.
   empty `item_id`.
 - `FAILED_PRECONDITION` when the project has no GitHub binding.
 
+`BindRepository` and `UnbindRepository` do name the repository (owner/name),
+since they change which project holds it; a repository is held by at most one
+project.
+
+- `BindRepository{project, repository}` binds the repository to the project
+  (id or slug), moving it from the project that held it. Admins of the target
+  project's workspace only. The CLI is `satelle github bind <owner/name>
+  --project P [--json]`.
+- `UnbindRepository{repository}` binds it to no project. Admins of the holding
+  project's workspace only. The CLI is `satelle github unbind <owner/name>
+  [--json]`.
+- Both answer `{repository, project, previous_project, installation_id}`:
+  `project` is the project now bound (empty after an unbind), and
+  `previous_project` the project it left (empty when none held it), named as
+  the server names them.
+- `PERMISSION_DENIED` when the caller is not an admin of the workspace.
+- `FAILED_PRECONDITION` when the repository is held by a project of another
+  workspace; the message names that workspace.
+- `NOT_FOUND` for an unknown project, a repository the app is not installed
+  on, or (unbind) a repository no project holds.
+- The CLI makes no admin or workspace check of its own: it prints the server's
+  refusal as the server states it.
+
 ## OAuth (HTTP, exempt)
 
 Discovery reads `/.well-known/oauth-protected-resource/api` on the server, then

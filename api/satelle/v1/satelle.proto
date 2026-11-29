@@ -305,6 +305,13 @@ message RelayFrame {
 // INVALID_ARGUMENT when a PublishReview or PublishStatus request has no
 // item_id; FAILED_PRECONDITION when the project has no GitHub binding or the
 // app is not configured; NOT_FOUND or PERMISSION_DENIED for a non-member.
+// BindRepository and UnbindRepository name the repository (owner/name), since
+// they change which project holds it; a repository is held by at most one
+// project. Their errors: PERMISSION_DENIED when the caller is not an admin of
+// the workspace; FAILED_PRECONDITION when the repository is held by a project
+// of another workspace, the message naming that workspace; NOT_FOUND for an
+// unknown project, a repository the app is not installed on, or (unbind) a
+// repository no project holds.
 service GitHubService {
   rpc PublishReview(PublishReviewRequest) returns (PublishReviewResponse);
   rpc PublishStatus(PublishStatusRequest) returns (PublishStatusResponse);
@@ -312,6 +319,33 @@ service GitHubService {
   // received for the project's repository, oldest first, retained for a
   // server-configured time.
   rpc ListPullRequestEvents(ListPullRequestEventsRequest) returns (ListPullRequestEventsResponse);
+  // BindRepository binds the repository to the project, moving it from the
+  // project that held it. Admins of the target project's workspace only.
+  rpc BindRepository(BindRepositoryRequest) returns (BindRepositoryResponse);
+  // UnbindRepository binds the repository to no project. Admins of the
+  // holding project's workspace only.
+  rpc UnbindRepository(UnbindRepositoryRequest) returns (UnbindRepositoryResponse);
+}
+
+message BindRepositoryRequest {
+  string project = 1;    // id or slug
+  string repository = 2; // owner/name
+}
+message UnbindRepositoryRequest {
+  string repository = 1; // owner/name
+}
+// Both answers name the projects as the server names them.
+message BindRepositoryResponse {
+  string repository = 1;       // owner/name
+  string project = 2;          // the project now bound
+  string previous_project = 3; // the project it left; empty when none held it
+  int64 installation_id = 4;
+}
+message UnbindRepositoryResponse {
+  string repository = 1;       // owner/name
+  string project = 2;          // empty: bound to no project
+  string previous_project = 3; // the project it left
+  int64 installation_id = 4;
 }
 
 message PublishReviewRequest {
