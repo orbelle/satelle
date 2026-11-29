@@ -39,20 +39,6 @@ func HeldSeat(events []ledger.Event) bool {
 	return slices.ContainsFunc(events, func(e ledger.Event) bool { return e.Kind == KindSeatBound })
 }
 
-func SeatedCheckout(events []ledger.Event) (checkout string, seated bool) {
-	for _, e := range events {
-		if e.Kind != KindSeatBound {
-			continue
-		}
-		seated = true
-		var s Seat
-		if e.Decode(&s) == nil && s.Checkout != "" {
-			checkout = s.Checkout
-		}
-	}
-	return checkout, seated
-}
-
 func FoldSeats(events []ledger.Event) []Seat {
 	var seats []Seat
 	drop := func(session string) {

@@ -1506,3 +1506,267 @@ func TestSeatRefusesOtherMissingCheckouts(t *testing.T) {
 		}
 	})
 }
+
+func addWorktree(t *testing.T, f *targetFix, dir, branch string) string {
+	t.Helper()
+	gittest.Git(t, f.tgt, "worktree", "add", "-q", "-b", branch, dir, "main")
+	return gittest.Git(t, dir, "rev-parse", "HEAD")
+}
+
+func linkedFix(t *testing.T) (*targetFix, string, string) {
+	t.Helper()
+	f := targetFixture(t, true)
+	w := filepath.Join(t.TempDir(), "p", "w1")
+	return f, w, addWorktree(t, f, w, "sto_w")
+}
+
+func logLines(t *testing.T, path string) map[string][]string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		k, v, _ := strings.Cut(l, "=")
+		got[k] = append(got[k], strings.TrimSpace(v))
+	}
+	return got
+}
+
+func TestTargetLinkedWorktreeSeat(t *testing.T) {
+	f, w, cut := linkedFix(t)
+	log := filepath.Join(t.TempDir(), "facts.log")
+	write(t, filepath.Join(f.ctl, ".satelle", "skills", "facts.md"), "---\ntype: check\n---\n```sh\n{\n  echo \"base=$SATELLE_BASE\"\n  echo \"worktree=${SATELLE_WORKTREE-unset}\"\n  echo \"head=$(git -C \"$SATELLE_WORKTREE\" rev-parse HEAD)\"\n  echo \"names=$(git -C \"$SATELLE_WORKTREE\" diff --name-only \"$SATELLE_BASE\" | tr '\\n' ' ')\"\n} >> '"+log+"'\n```\n")
+	tree := "---\ntype: check\n---\n```sh\n{\n  echo \"tree-pwd=$PWD\"\n  echo \"tree-diff=$(git diff --name-only \"$SATELLE_BASE\" | tr '\\n' ' ')\"\n  echo \"tree-untracked=$(git ls-files --others --exclude-standard | tr '\\n' ' ')\"\n} >> '" + log + "'\n```\n"
+	write(t, filepath.Join(f.ctl, ".satelle", "skills", "tree.md"), tree)
+	write(t, filepath.Join(f.ctl, ".satelle", PartsDir, "web", SkillsDir, "tree.md"), tree)
+	f.extra = "[gates.git-facts]\nskill = \"facts\"\n[gates.tree]\nskill = \"tree\"\n"
+	f.group = `"git-facts", "tree", "code-ac"`
+	k, d := f.open(t)
+	gittest.Git(t, f.tgt, "checkout", "-q", "-b", "other")
+	commitFile(t, f.tgt, "foreign/z.go", "package foreign\n")
+	write(t, filepath.Join(f.tgt, "foreign", "u.txt"), "u\n")
+	it := atB(t, k, "web")
+	s, err := k.Seat(it.ID, "s1", "local:"+w, "", "ada")
+	if err != nil || s.Checkout != w || s.Location != "local:"+w || s.Base != cut {
+		t.Fatalf("seat %+v %v", s, err)
+	}
+	head := commitFile(t, w, "feat/mine.go", "package feat\n")
+	dry, err := dryInput(t, k, it.ID, "git-facts")
+	if err != nil || dry.Input.Worktree != w || !slices.Contains(dry.Input.Check.Env, "SATELLE_WORKTREE="+w) || !slices.Contains(dry.Input.Check.Env, "SATELLE_BASE="+cut) {
+		t.Fatalf("dry %v %+v", err, dry.Input)
+	}
+	ch, _, err := k.ItemChange(it.ID)
+	if err != nil || ch.Base != cut || !slices.Equal(ch.Paths, []string{"feat/mine.go"}) || len(ch.Untracked) != 0 {
+		t.Fatalf("change %+v %v", ch, err)
+	}
+	if _, err := k.Transition(context.Background(), it.ID, "c", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(log)
+	got := logLines(t, log)
+	one := func(key, want string) {
+		t.Helper()
+		if !slices.Equal(got[key], []string{want}) {
+			t.Fatalf("%s = %q, want %q; log:\n%s", key, got[key], want, b)
+		}
+	}
+	one("worktree", w)
+	one("base", cut)
+	one("head", head)
+	one("names", "feat/mine.go")
+	one("tree-pwd", w)
+	one("tree-diff", "feat/mine.go")
+	one("tree-untracked", "")
+	if strings.Contains(string(b), "foreign/") {
+		t.Fatalf("the checks saw the checkout's branch:\n%s", b)
+	}
+	if m := lastMove(t, k, it.ID); m.Change == nil || m.Change.Head != head || m.Change.Base != cut {
+		t.Fatalf("frozen %+v", m.Change)
+	}
+	if len(d.reqs) != 1 || d.reqs[0].Dir != w || d.reqs[0].Target == nil || d.reqs[0].Target.Worktree != w {
+		t.Fatalf("reqs %+v", d.reqs)
+	}
+	j := atB(t, k, "web")
+	if s, err := k.Seat(j.ID, "s1", "local:"+w, "", "ada"); err != nil || s.Checkout != w {
+		t.Fatalf("seat %+v %v", s, err)
+	}
+	if s := f.seat(t, k, j.ID); s.Checkout != f.tgt || s.Location != "local:"+f.ctl {
+		t.Fatalf("re-seat %+v", s)
+	}
+	if _, _, err := k.ItemChange(j.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTargetLiveSeatsJudgeOneTree(t *testing.T) {
+	f, w, _ := linkedFix(t)
+	k, _ := f.open(t)
+	it := atB(t, k, "web")
+	if _, err := k.Seat(it.ID, "s1", "local:"+w, "", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := k.Seat(it.ID, "s2", "local:"+f.ctl, "", "ada"); err != nil || s.Checkout != f.tgt {
+		t.Fatalf("seat %+v %v", s, err)
+	}
+	_, _, changeErr := k.ItemChange(it.ID)
+	_, dryErr := dryInput(t, k, it.ID, "code-ac")
+	_, moveErr := k.Transition(context.Background(), it.ID, "c", "ada")
+	for _, err := range []error{changeErr, dryErr, moveErr} {
+		msg := checkoutState(t, err, CheckoutSplit).Error()
+		for _, want := range []string{"s1", "s2", w, f.tgt} {
+			if !strings.Contains(msg, want) {
+				t.Fatalf("%q lacks %q", msg, want)
+			}
+		}
+	}
+	if err := k.Release(it.ID, "s2", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if dry, err := dryInput(t, k, it.ID, "code-ac"); err != nil || dry.Input.Worktree != w {
+		t.Fatalf("dry %v %+v", err, dry.Input)
+	}
+	if err := k.Release(it.ID, "s1", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Seat(it.ID, "s2", "local:"+f.ctl, "", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if dry, err := dryInput(t, k, it.ID, "code-ac"); err != nil || dry.Input.Worktree != f.tgt {
+		t.Fatalf("dry %v %+v", err, dry.Input)
+	}
+	if _, _, err := k.ItemChange(it.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTargetLinkedWorktreeRefusals(t *testing.T) {
+	ctx := context.Background()
+	type fix struct {
+		f      *targetFix
+		k      *Kernel
+		d      *fakeDispatcher
+		it     item.Item
+		w      string
+		marker string
+	}
+	setup := func(t *testing.T) fix {
+		t.Helper()
+		f, w, _ := linkedFix(t)
+		marker := filepath.Join(t.TempDir(), "check.ran")
+		write(t, filepath.Join(f.ctl, ".satelle", "skills", "facts.md"), "---\ntype: check\n---\n```sh\ntouch '"+marker+"'\n```\n")
+		f.extra = "[gates.facts]\nskill = \"facts\"\n"
+		f.group = `"facts", "code-ac"`
+		k, d := f.open(t)
+		it := atB(t, k, "web")
+		if _, err := k.Seat(it.ID, "s1", "local:"+w, "", "ada"); err != nil {
+			t.Fatal(err)
+		}
+		commitFile(t, w, "feat/mine.go", "package feat\n")
+		return fix{f, k, d, it, w, marker}
+	}
+	refused := func(t *testing.T, x fix, state string) *TargetCheckoutError {
+		t.Helper()
+		_, err := x.k.Transition(ctx, x.it.ID, "c", "ada")
+		tce := checkoutState(t, err, state)
+		if _, err := os.Stat(x.marker); err == nil || len(x.d.calls) != 0 || kindCount(t, x.k, x.it.ID, "gate.run") != 0 || lastMove(t, x.k, x.it.ID).To != "b" {
+			t.Fatalf("a refused move judged: %v", x.d.calls)
+		}
+		return tce
+	}
+	second := func(t *testing.T, x fix, dir string) (item.Item, string) {
+		t.Helper()
+		addWorktree(t, x.f, dir, "sto_w2")
+		j := atB(t, x.k, "web")
+		if _, err := x.k.Seat(j.ID, "s2", "local:"+dir, "", "ada"); err != nil {
+			t.Fatal(err)
+		}
+		return j, dir
+	}
+	aside := func(t *testing.T, x fix) {
+		t.Helper()
+		if err := os.Rename(x.w, x.w+".real"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(t *testing.T, target, at string) {
+		t.Helper()
+		if err := os.Symlink(target, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("link to the checkout", func(t *testing.T) {
+		x := setup(t)
+		aside(t, x)
+		link(t, x.f.tgt, x.w)
+		refused(t, x, CheckoutSwapped)
+		_, _, err := x.k.ItemChange(x.it.ID)
+		checkoutState(t, err, CheckoutSwapped)
+		if !strings.Contains(err.Error(), x.w) || !strings.Contains(err.Error(), "re-seat") {
+			t.Fatalf("err %v", err)
+		}
+	})
+	t.Run("link to another worktree", func(t *testing.T) {
+		x := setup(t)
+		_, w2 := second(t, x, filepath.Join(t.TempDir(), "w2"))
+		aside(t, x)
+		link(t, w2, x.w)
+		refused(t, x, CheckoutSwapped)
+	})
+	t.Run("parent link", func(t *testing.T) {
+		x := setup(t)
+		other := t.TempDir()
+		second(t, x, filepath.Join(other, "w1"))
+		parent := filepath.Dir(x.w)
+		if err := os.Rename(parent, parent+".real"); err != nil {
+			t.Fatal(err)
+		}
+		link(t, other, parent)
+		refused(t, x, CheckoutSwapped)
+	})
+	t.Run("forged git file", func(t *testing.T) {
+		x := setup(t)
+		_, w2 := second(t, x, filepath.Join(t.TempDir(), "w2"))
+		b, err := os.ReadFile(filepath.Join(w2, ".git"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		aside(t, x)
+		write(t, filepath.Join(x.w, ".git"), string(b))
+		refused(t, x, CheckoutNotLinked)
+	})
+	t.Run("symlinked git file", func(t *testing.T) {
+		x := setup(t)
+		_, w2 := second(t, x, filepath.Join(t.TempDir(), "w2"))
+		aside(t, x)
+		if err := os.Mkdir(x.w, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link(t, filepath.Join(w2, ".git"), filepath.Join(x.w, ".git"))
+		refused(t, x, CheckoutNotLinked)
+	})
+	t.Run("worktree removed", func(t *testing.T) {
+		x := setup(t)
+		gittest.Git(t, x.f.tgt, "worktree", "remove", "--force", x.w)
+		if tce := refused(t, x, CheckoutMoved); tce.Seated != x.w || !strings.Contains(tce.Error(), x.w) {
+			t.Fatalf("err %v", tce)
+		}
+	})
+	t.Run("seat refusals", func(t *testing.T) {
+		x := setup(t)
+		j := atB(t, x.k, "web")
+		_, err := x.k.Seat(j.ID, "s2", "local:"+x.w, "", "ada")
+		if tce := checkoutState(t, err, CheckoutHeld); tce.Found != x.it.ID || !strings.Contains(err.Error(), x.it.ID) {
+			t.Fatalf("err %v", err)
+		}
+		_, err = x.k.Seat(j.ID, "s2", "local:"+filepath.Join(x.w, "feat"), "", "ada")
+		checkoutState(t, err, CheckoutNotTopLevel)
+		if kindCount(t, x.k, j.ID, item.KindSeatBound) != 0 {
+			t.Fatal("a refused seat was bound")
+		}
+		if s, err := x.k.Seat(j.ID, "s2", "local:"+x.f.tgt, "", "ada"); err != nil || s.Checkout != x.f.tgt {
+			t.Fatalf("seat at the checkout %+v %v", s, err)
+		}
+	})
+}

@@ -255,6 +255,14 @@ func (r Repo) CommonDir() (string, error) {
 	return strings.TrimSpace(out), err
 }
 
+func (r Repo) GitDirs() (gitDir, commonDir string, err error) {
+	out, err := r.git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+	if err != nil {
+		return "", "", err
+	}
+	return gitDirsFrom(out)
+}
+
 func (r Repo) IsLinked() (bool, error) {
 	gitDir, common, err := r.GitDirs()
 	if err != nil {
@@ -263,15 +271,7 @@ func (r Repo) IsLinked() (bool, error) {
 	return gitDir != common, nil
 }
 
-func (r Repo) GitDirs() (string, string, error) {
-	out, err := r.git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
-	if err != nil {
-		return "", "", err
-	}
-	return gitDirsFrom(out)
-}
-
-func gitDirsFrom(out string) (string, string, error) {
+func gitDirsFrom(out string) (gitDir, commonDir string, err error) {
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	for i := range lines {
 		lines[i] = strings.TrimSuffix(lines[i], "\r")

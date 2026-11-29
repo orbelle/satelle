@@ -11,7 +11,6 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/hosted"
-	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/pack"
 	"github.com/bobmcallan/satelle/internal/reporeg"
@@ -242,7 +241,15 @@ func provisionGate(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree st
 	if err != nil {
 		return g, fmt.Errorf("%s: the seats of %s cannot be read: %w", verb, id, err)
 	}
-	if rec, _ := item.SeatedCheckout(events); rec != tree {
+	it, ok, err := k.Cache.Item(id)
+	if err != nil || !ok {
+		return g, fmt.Errorf("%s: %s cannot be read: %v", verb, id, err)
+	}
+	rec, err := kernel.LiveCheckout(it, events)
+	if err != nil {
+		return g, fmt.Errorf("%s: %w", verb, err)
+	}
+	if rec != tree {
 		return g, fmt.Errorf("%s: %s now resolves to %s, but the seat on %s recorded its checkout as %s; release and re-seat %s, then re-run",
 			verb, name, reporeg.PathLiteral(tree), id, reporeg.PathLiteral(rec), id)
 	}
