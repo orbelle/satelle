@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -223,6 +224,12 @@ func provisionRefresh(req ProvisionRequest, origin, base string) (string, error)
 		}
 		return "", fmt.Errorf("repo provision: %s has commits no remote holds; push them, then re-run", PathLiteral(path))
 	}
+	if rel, err := skipWorktreeChanged(repo, path); err != nil || rel != "" {
+		if err != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("repo provision: %s has uncommitted work in %s; commit and push it, or remove it, then re-run", PathLiteral(path), PathLiteral(rel))
+	}
 	stored, err := repo.RemoteURL(req.Remote)
 	if err != nil {
 		return "", err
@@ -253,6 +260,54 @@ func provisionRefresh(req ProvisionRequest, origin, base string) (string, error)
 		return "", err
 	}
 	return repo.Head()
+}
+
+func skipWorktreeChanged(repo gitfacts.Repo, path string) (string, error) {
+	entries, err := repo.SkipWorktree()
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		file := filepath.Join(path, filepath.FromSlash(e.Path))
+		info, err := os.Lstat(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		switch e.Mode {
+		case "160000":
+			continue
+		case "120000":
+			if info.Mode()&fs.ModeSymlink == 0 {
+				return e.Path, nil
+			}
+			target, err := os.Readlink(file)
+			if err != nil {
+				return "", err
+			}
+			blobs, err := repo.Blobs(e.OID)
+			if err != nil {
+				return "", err
+			}
+			if string(blobs[e.OID]) != filepath.ToSlash(target) {
+				return e.Path, nil
+			}
+		default:
+			if !info.Mode().IsRegular() {
+				return e.Path, nil
+			}
+			oid, err := repo.HashFile(e.Path)
+			if err != nil {
+				return "", err
+			}
+			if oid != e.OID {
+				return e.Path, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 func refreshPaths(repo gitfacts.Repo, path, remote string, exclude []string) ([]string, error) {

@@ -150,6 +150,52 @@ func (r Repo) Unpushed() (bool, error) {
 	return strings.TrimSpace(out) != "", err
 }
 
+type IndexEntry struct {
+	Mode string
+	OID  string
+	Path string
+}
+
+func (r Repo) SkipWorktree() ([]IndexEntry, error) {
+	tags, err := r.git("ls-files", "-v", "-z")
+	if err != nil {
+		return nil, err
+	}
+	skip := map[string]bool{}
+	for _, rec := range strings.Split(tags, "\x00") {
+		if tag, path, ok := strings.Cut(rec, " "); ok && tag == "S" {
+			skip[path] = true
+		}
+	}
+	if len(skip) == 0 {
+		return nil, nil
+	}
+	staged, err := r.git("ls-files", "-s", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var entries []IndexEntry
+	for _, rec := range strings.Split(staged, "\x00") {
+		if rec == "" {
+			continue
+		}
+		meta, path, ok := strings.Cut(rec, "\t")
+		f := strings.Fields(meta)
+		if !ok || len(f) != 3 || !objectID.MatchString(f[1]) {
+			return nil, fmt.Errorf("git ls-files: unreadable record %q", rec)
+		}
+		if skip[path] {
+			entries = append(entries, IndexEntry{Mode: f[0], OID: f[1], Path: path})
+		}
+	}
+	return entries, nil
+}
+
+func (r Repo) HashFile(path string) (string, error) {
+	out, err := r.git("hash-object", "--no-filters", "--", path)
+	return strings.TrimSpace(out), err
+}
+
 func nulPaths(out string) []string {
 	var paths []string
 	for _, p := range strings.Split(out, "\x00") {

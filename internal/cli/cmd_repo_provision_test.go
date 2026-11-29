@@ -844,6 +844,40 @@ func TestRepoProvisionRefusesWorkAndLeavesItUnchanged(t *testing.T) {
 	}
 }
 
+func TestRepoProvisionRefusesEditedExcludedFile(t *testing.T) {
+	cases := map[string]struct {
+		expectOutside bool
+		want          string
+	}{
+		"bit cleared by git":          {false, "uncommitted work"},
+		"bit kept by checkout config": {true, "uncommitted work in .satelle/x"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := provisionFixture(t)
+			f.cloned(t)
+			if c.expectOutside {
+				gittest.Git(t, f.path, "config", "sparse.expectFilesOutsideOfPatterns", "true")
+			}
+			excluded := filepath.Join(f.path, ".satelle", "x")
+			writeFile(t, excluded, "mine\n")
+			before := f.state(t)
+			f.push(t, map[string]string{"src/a": "a2\n"})
+			res := f.provision(t, "r", "--session", "s-1")
+			res.mustFail(t, c.want)
+			if got := readFileString(t, excluded); got != "mine\n" {
+				t.Errorf(".satelle/x = %q, want the edit kept", got)
+			}
+			if after := f.state(t); after != before {
+				t.Errorf("a refused checkout changed: %+v -> %+v", before, after)
+			}
+			if w := res.writes(); len(w) > 0 {
+				t.Errorf("a refused checkout ran git writes: %+v", w)
+			}
+		})
+	}
+}
+
 func TestRepoProvisionRefreshHonoursLockedPaths(t *testing.T) {
 	f := provisionFixture(t)
 	f.cloned(t)
