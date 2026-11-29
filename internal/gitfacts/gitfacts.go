@@ -701,7 +701,7 @@ func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, e
 	if len(fields)%2 != 0 {
 		return nil, nil, fmt.Errorf("git config --list --show-scope: malformed output")
 	}
-	inRepo := false
+	inRepo, submoduleKey := false, false
 	for i := 0; i < len(fields); i += 2 {
 		scope, rec := fields[i], fields[i+1]
 		key, val, _ := strings.Cut(rec, "\n")
@@ -715,6 +715,9 @@ func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, e
 			}
 		case "local", "worktree":
 			inRepo = true
+			if section, _, _ := splitKey(key); section == "submodule" {
+				submoduleKey = true
+			}
 			if steersTransport(key, val) {
 				if name := RedactedKey(key); !slices.Contains(steering, name) {
 					steering = append(steering, name)
@@ -722,17 +725,23 @@ func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, e
 			}
 		}
 	}
-	held, err := r.hasSubmoduleGitDir(inRepo)
-	if err != nil {
-		return nil, nil, err
+	held := submoduleKey
+	if !held {
+		if held, err = r.hasSubmodules(inRepo); err != nil {
+			return nil, nil, err
+		}
 	}
 	if held {
-		steering = append(steering, "submodule gitdir")
+		steering = append(steering, "submodules")
 	}
 	return helpers, steering, nil
 }
 
-func (r Repo) hasSubmoduleGitDir(localConfig bool) (bool, error) {
+// hasSubmodules reports whether the checkout has a .gitmodules file (in the
+// index or on disk at the worktree top) or a modules directory under its git
+// dir or common dir; a submodule git dir's config is the checkout's, and the
+// superproject's config read never sees it.
+func (r Repo) hasSubmodules(localConfig bool) (bool, error) {
 	gitDir, commonDir, err := r.GitDirs()
 	if err != nil {
 		var ee *exec.ExitError
@@ -741,14 +750,32 @@ func (r Repo) hasSubmoduleGitDir(localConfig bool) (bool, error) {
 		}
 		return false, err
 	}
-	for _, d := range []string{gitDir, commonDir} {
-		if _, err := os.Lstat(filepath.Join(d, "modules")); err == nil {
+	paths := []string{filepath.Join(gitDir, "modules"), filepath.Join(commonDir, "modules")}
+	var ee *exec.ExitError
+	if top, err := r.TopLevel(); err == nil && top != "" {
+		paths = append(paths, filepath.Join(top, ".gitmodules"))
+	} else if err != nil && !errors.As(err, &ee) {
+		return false, err
+	}
+	for _, p := range paths {
+		if _, err := os.Lstat(p); err == nil {
 			return true, nil
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
 	}
-	return false, nil
+	cmd, err := r.command("rev-parse", "--verify", "--quiet", ":.gitmodules")
+	if err != nil {
+		return false, err
+	}
+	switch err := cmd.Run(); {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &ee) && ee.ExitCode() == 1:
+		return false, nil
+	default:
+		return false, fmt.Errorf("git rev-parse :.gitmodules: %w", err)
+	}
 }
 
 func splitKey(key string) (section, subsection, variable string) {

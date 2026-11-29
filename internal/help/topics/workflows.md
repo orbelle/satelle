@@ -190,9 +190,10 @@ global git config set, and while it keeps them git refuses clear-text
 `http://` transport and submodule recursion. When the checkout's own config
 has any `http.*`, `url.*`, `include.*`, `includeIf.*` or `protocol.*` key, a
 remote proxy or `vcs` key, `core.gitProxy`, a `credential.*` key other than a
-helper, or an `http://` or `::` URL, or the checkout already has submodule git
-dirs, the check runs with no helper, and its notes name those keys with any URL
-part shown as `*`.
+helper, a `submodule.*` key, or an `http://` or `::` URL, or the checkout has
+a `.gitmodules` file (in the index or at its top) or submodule git dirs, the
+check runs with no helper, and its notes name those keys with any URL part
+shown as `*`, and name `submodules` for a checkout with submodules.
 Read `.satelle` through `$SATELLE_SUBSTRATE_DIR`, which is always the control
 repository's. The validate command lists a part check whose check block reads
 `.satelle/` by a relative path. When the worktree cannot be resolved the move is refused, and a

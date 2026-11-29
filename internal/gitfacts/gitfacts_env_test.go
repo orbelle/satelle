@@ -533,12 +533,44 @@ func TestCheckCredentialConfigSteering(t *testing.T) {
 	if _, steering, err := credentialRepo(t, "", benign...).CheckCredentialConfig(); err != nil || len(steering) != 0 {
 		t.Fatalf("benign local keys gave steering %q, %v", steering, err)
 	}
-	sub := credentialRepo(t, "")
-	if err := os.MkdirAll(filepath.Join(sub.Dir, ".git", "modules", "x"), 0o755); err != nil {
-		t.Fatal(err)
+	writeGitmodules := func(t *testing.T, dir string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, ".gitmodules"), []byte("[submodule \"x\"]\n\tpath = x\n\turl = https://h/x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, steering, err := sub.CheckCredentialConfig(); err != nil || !slices.Equal(steering, []string{"submodule gitdir"}) {
-		t.Fatalf("a checkout with a submodule gitdir gave steering %q, %v; want [submodule gitdir]", steering, err)
+	for name, setup := range map[string]func(*testing.T, *Repo){
+		"modules dir": func(t *testing.T, r *Repo) {
+			if err := os.MkdirAll(filepath.Join(r.Dir, ".git", "modules", "x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"gitmodules on disk": func(t *testing.T, r *Repo) { writeGitmodules(t, r.Dir) },
+		"gitmodules in the index only": func(t *testing.T, r *Repo) {
+			writeGitmodules(t, r.Dir)
+			gittest.Git(t, r.Dir, "add", ".gitmodules")
+			if err := os.Remove(filepath.Join(r.Dir, ".gitmodules")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"gitmodules seen from a subdirectory": func(t *testing.T, r *Repo) {
+			writeGitmodules(t, r.Dir)
+			r.Dir = filepath.Join(r.Dir, "d")
+			if err := os.MkdirAll(r.Dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"local submodule key": func(t *testing.T, r *Repo) {
+			gittest.Git(t, r.Dir, "config", "submodule.x.active", "true")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := credentialRepo(t, "")
+			setup(t, &r)
+			if _, steering, err := r.CheckCredentialConfig(); err != nil || !slices.Equal(steering, []string{"submodules"}) {
+				t.Fatalf("steering %q, %v; want [submodules]", steering, err)
+			}
+		})
 	}
 	if _, steering, err := credentialRepo(t, "").CheckCredentialConfig(); err != nil || len(steering) != 0 {
 		t.Fatalf("an empty local config gave steering %q, %v", steering, err)
