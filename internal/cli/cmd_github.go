@@ -19,16 +19,22 @@ import (
 func githubCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "github",
-		Short: "Publish to the bound project's GitHub repository through satelle.dev",
+		Short: "Publish to the bound project's GitHub repository, or bind a repository to a project, through satelle.dev",
 		Long: `The satelle GitHub app, installed on a repository, binds it to a satelle.dev
-project. These commands ask satelle.dev to act as the app on the repository it
-resolves for the item among the project's bound repositories; the repository
-is never named on the command line. The item comes from --item, else from
-SATELLE_ITEM, which a gate sets for every check. satelle.dev decides nothing:
-what to publish (a review's event and body, a status's state, context and
-description) is the caller's.`,
+project. review and status ask satelle.dev to act as the app on the repository
+it resolves for the item among the project's bound repositories; they never
+name the repository. The item comes from --item, else from SATELLE_ITEM, which
+a gate sets for every check. satelle.dev decides nothing: what to publish (a
+review's event and body, a status's state, context and description) is the
+caller's.
+
+bind and unbind name the repository (owner/name), since they change which
+satelle.dev project holds it: a workspace admin moves it to another project or
+frees it. They are not 'satelle project bind', which binds this local repo to a
+satelle.dev project. satelle.dev states the rules: it refuses a caller who is
+not a workspace admin and a repository held by a project of another workspace.`,
 	}
-	cmd.AddCommand(githubReviewCmd(), githubStatusCmd())
+	cmd.AddCommand(githubReviewCmd(), githubStatusCmd(), githubBindCmd(), githubUnbindCmd())
 	return cmd
 }
 
@@ -159,4 +165,100 @@ server (FAILED_PRECONDITION).`,
 	githubItemFlag(cmd, &itemID)
 	asJSON = jsonFlag(cmd)
 	return cmd
+}
+
+func githubRepoCmd(use, short, long string, call func(cmd *cobra.Command, c *hosted.Client, repo string) (repoBinding, error)) *cobra.Command {
+	var server string
+	var asJSON *bool
+	cmd := &cobra.Command{
+		Use:   use,
+		Short: short,
+		Long:  long,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			srv, err := projectServer(server)
+			if err != nil {
+				return err
+			}
+			c, err := dial(srv)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			r, err := call(cmd, c, strings.TrimSpace(args[0]))
+			if err != nil {
+				return err
+			}
+			if *asJSON {
+				return writeJSON(cmd.OutOrStdout(), map[string]any{
+					"repository": r.GetRepository(), "project": r.GetProject(),
+					"previous_project": r.GetPreviousProject(), "installation_id": r.GetInstallationId(),
+				})
+			}
+			left := r.GetPreviousProject()
+			if r.GetProject() == "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "unbound %s from %s\n", r.GetRepository(), left)
+				return nil
+			}
+			if left == "" {
+				left = "no project"
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "bound %s to %s (left %s)\n", r.GetRepository(), r.GetProject(), left)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&server, "server", "", "satelle.dev server (default this repo's binding, else the global server)")
+	asJSON = jsonFlag(cmd)
+	return cmd
+}
+
+type repoBinding interface {
+	GetRepository() string
+	GetProject() string
+	GetPreviousProject() string
+	GetInstallationId() int64
+}
+
+func githubBindCmd() *cobra.Command {
+	var project string
+	cmd := githubRepoCmd(
+		"bind <owner/name> --project P [--server URL] [--json]",
+		"Bind a GitHub repository to a satelle.dev project (GitHubService.BindRepository)",
+		`Binds the GitHub repository owner/name to project P (an id or slug), moving it
+from the project that held it, and prints the repository, the project it is
+now bound to and the project it left. satelle.dev refuses a caller who is not
+an admin of the workspace (PERMISSION_DENIED), a repository held by a project
+of another workspace (FAILED_PRECONDITION, naming that workspace), and an
+unknown project or a repository the app is not installed on (NOT_FOUND); each
+refusal is printed as satelle.dev states it.`,
+		func(cmd *cobra.Command, c *hosted.Client, repo string) (repoBinding, error) {
+			if strings.TrimSpace(project) == "" {
+				return nil, errors.New("--project is required")
+			}
+			r, err := c.GitHub.BindRepository(cmd.Context(), &satellepb.BindRepositoryRequest{Project: project, Repository: repo})
+			if err != nil {
+				return nil, hosted.Describe("github bind", err)
+			}
+			return r, nil
+		})
+	cmd.Flags().StringVar(&project, "project", "", "the satelle.dev project (id or slug) to bind the repository to")
+	return cmd
+}
+
+func githubUnbindCmd() *cobra.Command {
+	return githubRepoCmd(
+		"unbind <owner/name> [--server URL] [--json]",
+		"Bind a GitHub repository to no satelle.dev project (GitHubService.UnbindRepository)",
+		`Binds the GitHub repository owner/name to no project and prints the repository
+and the project it left. satelle.dev refuses a caller who is not an admin of
+the holding project's workspace (PERMISSION_DENIED), and a repository the app
+is not installed on or no project holds (NOT_FOUND); each refusal is printed
+as satelle.dev states it.`,
+		func(cmd *cobra.Command, c *hosted.Client, repo string) (repoBinding, error) {
+			r, err := c.GitHub.UnbindRepository(cmd.Context(), &satellepb.UnbindRepositoryRequest{Repository: repo})
+			if err != nil {
+				return nil, hosted.Describe("github unbind", err)
+			}
+			return r, nil
+		})
 }

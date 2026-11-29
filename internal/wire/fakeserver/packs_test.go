@@ -70,7 +70,7 @@ func TestPackService(t *testing.T) {
 		t.Fatalf("missing version: got %v, want NotFound", err)
 	}
 
-	srv.SetPackAdmins("ws_1", "tok-ada")
+	srv.SetWorkspaceAdmins("ws_1", "tok-ada")
 	made, _ := fakeserver.PackBundle("made", "1.0.0", []fakeserver.PackFile{{Path: "made/SKILL.md", Body: []byte("made")}})
 	req := &satellepb.PublishPackRequest{OwnerWorkspaceId: "ws_1", Manifest: made.GetVersion().GetManifest(), Files: made.GetFiles(),
 		Visibility: satellepb.PackVisibility_PACK_VISIBILITY_PUBLIC}
@@ -113,7 +113,7 @@ func TestPublishPackRefusesUnspecifiedVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ada.Close() })
-	srv.SetPackAdmins("ws_1", "tok-ada")
+	srv.SetWorkspaceAdmins("ws_1", "tok-ada")
 
 	made, _ := fakeserver.PackBundle("made", "1.0.0", []fakeserver.PackFile{{Path: "made/SKILL.md", Body: []byte("made")}})
 	_, err = ada.Packs.PublishPack(ctx, &satellepb.PublishPackRequest{OwnerWorkspaceId: "ws_1", Manifest: made.GetVersion().GetManifest(), Files: made.GetFiles()})
@@ -178,7 +178,7 @@ func TestSetPackVisibility(t *testing.T) {
 	ada, other := dial("tok-ada"), dial("tok-other")
 	b, _ := fakeserver.PackBundle("review", "1.0.0", []fakeserver.PackFile{{Path: "SKILL.md", Body: []byte("v1")}})
 	srv.SeedPack("ws_1/review", "1.0.0", b)
-	srv.SetPackAdmins("ws_1", "tok-ada")
+	srv.SetWorkspaceAdmins("ws_1", "tok-ada")
 
 	got, err := ada.Packs.SetPackVisibility(ctx, &satellepb.SetPackVisibilityRequest{
 		Ref: "ws_1/review", Visibility: satellepb.PackVisibility_PACK_VISIBILITY_SHARED, SharedWith: []string{"ws_2", "ws_3"},

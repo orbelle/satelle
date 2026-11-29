@@ -428,7 +428,11 @@ named, else `origin/main`. When the recorded base is an ancestor of HEAD's
 merge base with that branch, the gates judge from the merge base instead, so
 merging `origin/main` into the item's branch never widens the judged diff. The
 recorded base stands when the branch is not there, when HEAD is wholly inside
-it, or when the base is not behind it (a stacked or story-branch seat).
+it, or when the base is not behind it (a stacked or story-branch seat). An item
+that has not passed its plan (its current state has an agent performer that
+edits attachments only) is judged from the merge base even when HEAD is
+wholly inside the branch, so a code-free branch whose base moved on shows no
+foreign paths.
 
 The item's changed paths are the paths changed by its commits since the base
 and by uncommitted changes to tracked files. Untracked files in the worktree
