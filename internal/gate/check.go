@@ -357,9 +357,13 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 	}
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(env.Payload())
+	var note string
 	if env.inTarget() {
 		var secrets []string
-		cmd.Env, secrets = targetCheckEnv(os.Environ(), env.TargetEnv)
+		cmd.Env, secrets, note, err = targetCheckEnv(os.Environ(), env.TargetEnv, dir)
+		if err != nil {
+			return -1, "", fmt.Errorf("read the git config for the part check: %w", err)
+		}
 		env.Redact = common.Chain(env.Redact, common.ValueRedactor(secrets))
 	} else {
 		cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, config.WorktreeEnv+"=") })
@@ -372,6 +376,9 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err = cmd.Run()
 	raw := out.String()
+	if note != "" {
+		raw = note + "\n" + raw
+	}
 	if env.Redact != nil {
 		raw = env.Redact(raw)
 	}
@@ -389,20 +396,31 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 	return 0, notes, nil
 }
 
-func targetCheckEnv(environ, extra []string) ([]string, []string) {
+// targetCheckEnv builds a part check's environment. It keeps the system and
+// global credential helpers unless the checkout's own config steers the
+// transport; then note names those keys, redacted.
+func targetCheckEnv(environ, extra []string, dir string) (env, secrets []string, note string, err error) {
 	out, secrets := config.TargetAgentEnv(environ, nil, extra)
 	for _, kv := range config.TargetGitEnv(environ) {
 		if strings.HasPrefix(kv, "GIT_") {
 			out = append(out, kv)
 		}
 	}
-	out = append(out, gitfacts.UntrustedTreeEnv()...)
+	helpers, steering, err := gitfacts.Repo{Dir: dir, Env: out, Untrusted: true}.CheckCredentialConfig()
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if len(steering) > 0 {
+		helpers = nil
+		note = "satelle kept no git credential helper for this check: the checkout's own config sets " + strings.Join(steering, ", ") + "; move those settings to your global git config to let the check authenticate"
+	}
+	out = append(out, gitfacts.UntrustedTreeEnv(helpers)...)
 	for _, kv := range environ {
 		if strings.HasPrefix(kv, "SATELLE_HOME=") {
 			out = append(out, kv)
 		}
 	}
-	return out, secrets
+	return out, secrets, note, nil
 }
 
 type TimeoutError struct{ Bound time.Duration }

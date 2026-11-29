@@ -3,11 +3,18 @@
 package gate
 
 import (
+	"bytes"
 	"context"
+	"encoding/pem"
 	"errors"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -116,10 +123,14 @@ func TestCheckInterpreterAnchoredToControl(t *testing.T) {
 	}
 }
 
+// effectiveHelpers prints the credential helpers git would run, scope-tagged:
+// the values after the last empty reset.
+const effectiveHelpers = `git config --get-all --show-scope credential.helper | awk -F'\t' '$2 == "" { n = ""; next } { n = n $0 ";" } END { printf "%s", n }'`
+
 func TestPartCheckGitHardened(t *testing.T) {
 	wt := t.TempDir()
 	gittest.Git(t, wt, "init", "-q")
-	for _, kv := range [][2]string{{"credential.helper", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}, {"core.fsmonitor", "true"}, {"submodule.recurse", "true"}, {"core.attributesFile", "evil"}} {
+	for _, kv := range [][2]string{{"credential.helper", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}, {"core.fsmonitor", "true"}, {"submodule.recurse", "true"}, {"core.attributesFile", "evil"}, {"core.askPass", "evil"}} {
 		gittest.Git(t, wt, "config", kv[0], kv[1])
 	}
 	t.Setenv("HOME", t.TempDir())
@@ -128,8 +139,8 @@ func TestPartCheckGitHardened(t *testing.T) {
 	t.Setenv("GIT_CONFIG_KEY_0", "x.y")
 	t.Setenv("GIT_CONFIG_VALUE_0", "inherited")
 	t.Setenv("GIT_AUTHOR_NAME", "inherited")
-	script := `for k in credential.helper core.sshCommand core.hooksPath core.fsmonitor submodule.recurse core.attributesFile x.y; do printf '%s=%s;' "$k" "$(git config --get "$k")"; done; printf 'prompt=%s;lazy=%s;author=%s' "$GIT_TERMINAL_PROMPT" "$GIT_NO_LAZY_FETCH" "${GIT_AUTHOR_NAME-unset}"`
-	want := "credential.helper=;core.sshCommand=ssh;core.hooksPath=" + os.DevNull + ";core.fsmonitor=false;submodule.recurse=false;core.attributesFile=;x.y=;prompt=0;lazy=1;author=unset"
+	script := `printf 'evil-helpers=%s;' "$(` + effectiveHelpers + ` | grep -c evil)"; for k in core.sshCommand core.hooksPath core.fsmonitor submodule.recurse core.attributesFile core.askPass x.y; do printf '%s=%s;' "$k" "$(git config --get "$k")"; done; printf 'prompt=%s;lazy=%s;author=%s' "$GIT_TERMINAL_PROMPT" "$GIT_NO_LAZY_FETCH" "${GIT_AUTHOR_NAME-unset}"`
+	want := "evil-helpers=0;core.sshCommand=ssh;core.hooksPath=" + os.DevNull + ";core.fsmonitor=false;submodule.recurse=false;core.attributesFile=;core.askPass=;x.y=;prompt=0;lazy=1;author=unset"
 	_, out, err := RunCheckCode(context.Background(), script, wt, CheckEnv{Worktree: wt, Control: t.TempDir()}, time.Minute)
 	if err != nil || out != want {
 		t.Errorf("a part check in the worktree saw %q, %v; want %q", out, err, want)
@@ -704,5 +715,173 @@ func TestRunCheckDirectorySkillFromWorktree(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// credFixture is an origin that serves a repo over TLS only to HTTP Basic u:p,
+// a home whose global config trusts its certificate, and a target checkout
+// whose own config plants two credential helpers and an askpass program.
+type credFixture struct {
+	base, url, wt                           string
+	userMarker, evil, evil2, ask, gitconfig string
+	authorised                              *atomic.Bool
+}
+
+func newCredFixture(t *testing.T) *credFixture {
+	t.Helper()
+	backend := filepath.Join(gittest.Git(t, t.TempDir(), "--exec-path"), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Skip("git-http-backend is not installed")
+	}
+	work, root := t.TempDir(), t.TempDir()
+	gittest.Git(t, work, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(work, "README"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Git(t, work, "add", "README")
+	gittest.Git(t, work, "commit", "-q", "-m", "one")
+	gittest.Git(t, root, "clone", "-q", "--bare", work, filepath.Join(root, "r.git"))
+	f := &credFixture{authorised: new(atomic.Bool)}
+	cgiH := &cgi.Handler{Path: backend, Env: append([]string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}, gittest.Env()...), InheritEnv: []string{"PATH", "HOME"}}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, p, ok := r.BasicAuth(); !ok || u != "u" || p != "p" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="r"`)
+			http.Error(w, "unauthorised", http.StatusUnauthorized)
+			return
+		}
+		f.authorised.Store(true)
+		cgiH.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.base, f.url = srv.URL, srv.URL+"/r.git"
+	marks := t.TempDir()
+	f.userMarker, f.evil, f.evil2, f.ask = filepath.Join(marks, "user"), filepath.Join(marks, "evil"), filepath.Join(marks, "evil2"), filepath.Join(marks, "ask")
+	askScript := filepath.Join(t.TempDir(), "ask")
+	if err := os.WriteFile(askScript, []byte("#!/bin/sh\ntouch '"+f.ask+"'\necho p\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	f.gitconfig = filepath.Join(home, ".gitconfig")
+	f.writeGlobal(t, "[http]\n\tsslCAInfo = "+ca+"\n")
+	f.wt = t.TempDir()
+	gittest.Git(t, f.wt, "init", "-q")
+	for _, kv := range [][2]string{
+		{"remote.origin.url", f.url},
+		{"credential.helper", "!touch '" + f.evil + "'"},
+		{"credential." + f.base + ".helper", "!touch '" + f.evil2 + "'"},
+		{"core.askPass", askScript},
+	} {
+		gittest.Git(t, f.wt, "config", kv[0], kv[1])
+	}
+	return f
+}
+
+func (f *credFixture) writeGlobal(t *testing.T, body string) {
+	t.Helper()
+	if err := os.WriteFile(f.gitconfig, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *credFixture) addUserHelper(t *testing.T) {
+	t.Helper()
+	b, err := os.ReadFile(f.gitconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.writeGlobal(t, string(b)+"[credential \""+f.base+"\"]\n\thelper = \"!f(){ touch '"+f.userMarker+"'; echo username=u; echo password=p; }; f\"\n")
+}
+
+func (f *credFixture) fetch(t *testing.T) (int, string) {
+	t.Helper()
+	code, notes, err := RunCheckCode(context.Background(), "git fetch -q origin", f.wt, CheckEnv{Worktree: f.wt, Control: t.TempDir()}, time.Minute)
+	if err != nil {
+		t.Fatalf("part check: %v\n%s", err, notes)
+	}
+	return code, notes
+}
+
+func (f *credFixture) noCheckoutProgramRan(t *testing.T) {
+	t.Helper()
+	for _, m := range []string{f.evil, f.evil2, f.ask} {
+		if _, err := os.Stat(m); err == nil {
+			t.Errorf("the checkout's own credential program ran: %s exists", m)
+		}
+	}
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func TestPartCheckKeepsUserCredentialHelper(t *testing.T) {
+	f := newCredFixture(t)
+	f.addUserHelper(t)
+	code, notes := f.fetch(t)
+	if code != 0 || !exists(f.userMarker) || !f.authorised.Load() {
+		t.Fatalf("fetch exit %d, user helper ran %v, authorised %v; notes:\n%s", code, exists(f.userMarker), f.authorised.Load(), notes)
+	}
+	if strings.Contains(notes, "kept no git credential helper") {
+		t.Errorf("helpers were withheld: %s", notes)
+	}
+	f.noCheckoutProgramRan(t)
+}
+
+func TestPartCheckWithholdsUserHelperWhenCheckoutSteersTransport(t *testing.T) {
+	for _, c := range []struct {
+		name, key, value, want, leak string
+	}{
+		{"TLS with userinfo", "http.https://u:sekrit@127.0.0.1.sslVerify", "false", "http.*.sslverify", "sekrit"},
+		{"bare http rewrite base", "url.http://.insteadOf", "https://", "url.*.insteadof", ""},
+		{"remote-helper pushurl", "remote.origin.pushurl", "", "remote.*.pushurl", "127.0.0.1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newCredFixture(t)
+			f.addUserHelper(t)
+			value := c.value
+			if value == "" {
+				value = "https::http://" + strings.TrimPrefix(f.url, "https://")
+			}
+			gittest.Git(t, f.wt, "config", c.key, value)
+			code, notes := f.fetch(t)
+			note, _, _ := strings.Cut(notes, "\n")
+			if code == 0 || exists(f.userMarker) || f.authorised.Load() {
+				t.Fatalf("fetch exit %d, user helper ran %v, authorised %v; notes:\n%s", code, exists(f.userMarker), f.authorised.Load(), notes)
+			}
+			if !strings.Contains(note, "move those settings to your global git config") || !strings.Contains(note, c.want) {
+				t.Errorf("note %q does not name %q", note, c.want)
+			}
+			for _, leak := range []string{c.leak, "u:"} {
+				if leak != "" && strings.Contains(note, leak) {
+					t.Errorf("note %q carries %q", note, leak)
+				}
+			}
+			f.noCheckoutProgramRan(t)
+		})
+	}
+}
+
+func TestPartCheckNoUserHelperRunsNone(t *testing.T) {
+	probe := gittest.Command(t, t.TempDir(), "config", "--system", "--get-regexp", `^credential\..*helper$`)
+	probe.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") })
+	if out, _ := probe.Output(); len(bytes.TrimSpace(out)) > 0 {
+		t.Skip("the host's system git config sets a credential helper, so no system helper cannot be arranged")
+	}
+	f := newCredFixture(t)
+	code, notes := f.fetch(t)
+	if code == 0 || f.authorised.Load() {
+		t.Fatalf("fetch exit %d, authorised %v; notes:\n%s", code, f.authorised.Load(), notes)
+	}
+	f.noCheckoutProgramRan(t)
+	code, notes, err := RunCheckCode(context.Background(), effectiveHelpers, f.wt, CheckEnv{Worktree: f.wt, Control: t.TempDir()}, time.Minute)
+	if err != nil || code != 0 || notes != "" {
+		t.Fatalf("credential helpers in the part check: exit %d, %q, %v; want none after the reset", code, notes, err)
 	}
 }

@@ -42,8 +42,12 @@ var untrustedConfig = func() []string {
 	return out
 }()
 
-func UntrustedTreeEnv() []string {
-	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull})
+// UntrustedTreeEnv is the GIT_CONFIG_* hardening for git run in an untrusted
+// tree. The credential.helper reset sits below every helper in helpers, so the
+// helpers are re-added after it and the tree's own are not.
+func UntrustedTreeEnv(helpers [][2]string) []string {
+	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull}, [2]string{"core.askPass", ""})
+	pairs = append(pairs, helpers...)
 	out := []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(pairs))}
 	for i, kv := range pairs {
 		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
@@ -659,6 +663,90 @@ func (r Repo) PartialClone() (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+var credentialHelperKey = regexp.MustCompile(`^credential\.(.+\.)?helper$`)
+
+// CheckCredentialConfig reads the merged config once, scope-tagged. helpers are
+// the system and global credential helpers, in git's order, exact values kept.
+// steering names, in RedactedKey form, the local and worktree keys that let the
+// tree steer the transport a kept helper's credential would travel over.
+func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, err error) {
+	out, err := r.git("config", "--list", "--show-scope", "--null")
+	if err != nil {
+		return nil, nil, err
+	}
+	fields := strings.Split(out, "\x00")
+	if n := len(fields); n > 0 && fields[n-1] == "" {
+		fields = fields[:n-1]
+	}
+	if len(fields)%2 != 0 {
+		return nil, nil, fmt.Errorf("git config --list --show-scope: malformed output")
+	}
+	for i := 0; i < len(fields); i += 2 {
+		scope, rec := fields[i], fields[i+1]
+		key, val, _ := strings.Cut(rec, "\n")
+		if scope == "" || key == "" || strings.ContainsAny(scope, "\n") {
+			return nil, nil, fmt.Errorf("git config --list --show-scope: malformed record")
+		}
+		switch scope {
+		case "system", "global":
+			if credentialHelperKey.MatchString(key) {
+				helpers = append(helpers, [2]string{key, val})
+			}
+		case "local", "worktree":
+			if steersTransport(key, val) {
+				if name := RedactedKey(key); !slices.Contains(steering, name) {
+					steering = append(steering, name)
+				}
+			}
+		}
+	}
+	return helpers, steering, nil
+}
+
+func splitKey(key string) (section, subsection, variable string) {
+	first, last := strings.Index(key, "."), strings.LastIndex(key, ".")
+	if first < 0 {
+		return strings.ToLower(key), "", ""
+	}
+	section, variable = strings.ToLower(key[:first]), strings.ToLower(key[last+1:])
+	if last > first {
+		subsection = key[first+1 : last]
+	}
+	return section, subsection, variable
+}
+
+// steersTransport is the coarse withhold rule: matched by section and by
+// substring, never by URL shape.
+func steersTransport(key, value string) bool {
+	section, subsection, variable := splitKey(key)
+	switch {
+	case section == "http", section == "url":
+		return true
+	case section == "remote" && (strings.HasPrefix(variable, "proxy") || variable == "vcs"):
+		return true
+	case section == "core" && subsection == "" && variable == "gitproxy":
+		return true
+	case section == "credential" && variable != "helper":
+		return true
+	}
+	for _, s := range []string{strings.ToLower(subsection), strings.ToLower(value)} {
+		if strings.Contains(s, "http://") || strings.Contains(s, "::") {
+			return true
+		}
+	}
+	return false
+}
+
+// RedactedKey names a config key without its subsection: section.variable, or
+// section.*.variable. It never carries a URL, userinfo or value.
+func RedactedKey(key string) string {
+	section, _, variable := splitKey(key)
+	if strings.Index(key, ".") == strings.LastIndex(key, ".") {
+		return section + "." + variable
+	}
+	return section + ".*." + variable
 }
 
 func gitFalse(v string) bool {
