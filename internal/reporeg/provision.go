@@ -265,7 +265,7 @@ func provisionRefresh(req ProvisionRequest, origin, base string) (string, error)
 	return repo.Head()
 }
 
-const runnableConfigKeys = `^(filter|url|include|includeif|http|uploadpack)\.|^core\.(gitproxy|askpass|sshcommand)$|^remote\..*\.(uploadpack|receivepack|proxy)$`
+const runnableConfigKeys = `^(filter|url|include|includeif|http|uploadpack)\.|^core\.(gitproxy|askpass|sshcommand|alternaterefscommand)$|^remote\..*\.(uploadpack|receivepack|proxy)$`
 
 func runnableConfig(repo gitfacts.Repo, path string) error {
 	keys, err := repo.LocalConfigNames(runnableConfigKeys)

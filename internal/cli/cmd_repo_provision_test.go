@@ -1050,6 +1050,9 @@ func TestRepoProvisionRefreshRefusesRunnableCheckoutConfig(t *testing.T) {
 		"core sshCommand": {func(t *testing.T, f *provFix) {
 			gittest.Git(t, f.path, "config", "--local", "core.sshCommand", "/tmp/never")
 		}, "core.sshcommand"},
+		"core alternateRefsCommand": {func(t *testing.T, f *provFix) {
+			gittest.Git(t, f.path, "config", "--local", "core.alternateRefsCommand", "/tmp/never")
+		}, "core.alternaterefscommand"},
 		"info attributes": {func(t *testing.T, f *provFix) {
 			writeFile(t, filepath.Join(f.path, ".git", "info", "attributes"), "* filter=x\n")
 		}, filepath.Join(".git", "info", "attributes")},
