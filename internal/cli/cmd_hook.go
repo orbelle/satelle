@@ -291,6 +291,19 @@ func seatedTargets(k *kernel.Kernel, r repo, session string) []hook.Target {
 		if name == reporeg.Self {
 			continue
 		}
+		events, err := k.Cache.Events(it.ID, "")
+		if err != nil {
+			problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: "this session's seat on " + it.ID + " cannot be read: " + err.Error()})
+			continue
+		}
+		checkout, at := kernel.WorktreeSeat(it, events, session)
+		if s.Location != want && !at {
+			continue
+		}
+		if _, err := kernel.LiveCheckout(it, events); err != nil {
+			problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: err.Error()})
+			continue
+		}
 		var tree string
 		if s.Location == want {
 			v := resolve(name)
@@ -303,14 +316,6 @@ func seatedTargets(k *kernel.Kernel, r repo, session string) []hook.Target {
 			}
 			tree = v.tree
 		} else {
-			checkout, at, err := worktreeSeatOf(k.Cache, it, session)
-			if err != nil {
-				problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: "this session's seat on " + it.ID + " cannot be read: " + err.Error()})
-				continue
-			}
-			if !at {
-				continue
-			}
 			dir, err := k.SeatWorktree(it, checkout)
 			if err != nil {
 				problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: err.Error()})

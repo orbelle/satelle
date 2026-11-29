@@ -83,7 +83,9 @@ Always and never:
   worktrees stay refused. A seat bound at `local:<checkout>` opens the
   checkout, and its linked worktrees stay refused from that seat. A seat whose worktree is gone, is replaced by a link,
   is no longer linked to the checkout, or is held by another item's seat
-  refuses every edit until it is re-seated. An attachments-only seat at a
+  refuses every edit until it is re-seated, and so does a seat on an item
+  whose live seats are at different checkouts, until all but one are
+  released: the tree a seat edits is always the tree its item's gates judge. An attachments-only seat at a
   worktree refuses this repository (`edit_exempt_paths` included) as well as
   the worktree. A tree-edit seat on an item that targets another repository does
   not open this repository, by hook or by `satelle pack`; an attachments-only

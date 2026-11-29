@@ -1437,6 +1437,38 @@ func TestTargetLinkedWorktreeSeat(t *testing.T) {
 	}
 }
 
+func TestTargetLiveSeatsJudgeOneTree(t *testing.T) {
+	f, w, _ := linkedFix(t)
+	k, _ := f.open(t)
+	it := atB(t, k, "web")
+	if _, err := k.Seat(it.ID, "s1", "local:"+w, "", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := k.Seat(it.ID, "s2", "local:"+f.ctl, "", "ada"); err != nil || s.Checkout != f.tgt {
+		t.Fatalf("seat %+v %v", s, err)
+	}
+	_, _, changeErr := k.ItemChange(it.ID)
+	_, dryErr := dryInput(t, k, it.ID, "code-ac")
+	_, moveErr := k.Transition(context.Background(), it.ID, "c", "ada")
+	for _, err := range []error{changeErr, dryErr, moveErr} {
+		msg := checkoutState(t, err, CheckoutSplit).Error()
+		for _, want := range []string{"s1", "s2", w, f.tgt} {
+			if !strings.Contains(msg, want) {
+				t.Fatalf("%q lacks %q", msg, want)
+			}
+		}
+	}
+	if err := k.Release(it.ID, "s1", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if dry, err := dryInput(t, k, it.ID, "code-ac"); err != nil || dry.Input.Worktree != f.tgt {
+		t.Fatalf("dry %v %+v", err, dry.Input)
+	}
+	if _, _, err := k.ItemChange(it.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTargetLinkedWorktreeRefusals(t *testing.T) {
 	ctx := context.Background()
 	type fix struct {

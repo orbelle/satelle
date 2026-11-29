@@ -109,6 +109,19 @@ func TestHookGateSeatedLinkedWorktree(t *testing.T) {
 	wantGate(t, f.ctl, "Bash", "", "git -C "+w1+" commit -m x", false, "st-plan")
 }
 
+func TestHookGateSplitSeats(t *testing.T) {
+	f := seatedTargetFix(t)
+	w1, _ := linkedWorktrees(t, f)
+	id := seatOnTargetAt(t, "a", "st-build", "s-1", "local:"+w1)
+	must(t, "story", "seat", id, "--session", "s-9", "--location", "local:"+f.a)
+	for _, p := range []string{filepath.Join(w1, "x.go"), filepath.Join(f.a, "x.go")} {
+		wantWrite(t, f.ctl, p, false, "different checkouts", "s-1", "s-9")
+	}
+	must(t, "story", "release", id, "--session", "s-9")
+	wantWrite(t, f.ctl, filepath.Join(w1, "x.go"), true)
+	wantWrite(t, f.ctl, filepath.Join(f.a, "x.go"), false, "repo a at "+w1)
+}
+
 func TestHookGateSeatedAtCheckout(t *testing.T) {
 	f := seatedTargetFix(t)
 	w1, _ := linkedWorktrees(t, f)

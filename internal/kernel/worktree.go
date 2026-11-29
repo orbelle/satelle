@@ -25,6 +25,7 @@ const (
 	CheckoutSwapped          = "worktree swapped"
 	CheckoutNotLinked        = "not a linked worktree"
 	CheckoutHeld             = "worktree held"
+	CheckoutSplit            = "seats at different checkouts"
 )
 
 type worktree struct {
@@ -76,6 +77,8 @@ func (e *TargetCheckoutError) Error() string {
 		what = ", whose seated worktree " + path + " is not a linked worktree of its checkout: its .git file or its back-pointer in the checkout's worktrees/ does not name it; re-seat the item at a linked worktree of its checkout"
 	case CheckoutHeld:
 		what = ", whose seated worktree " + path + " is held by item " + reporeg.Literal(e.Found) + "'s seat; one worktree holds one item's seats, so re-seat the item at a worktree of its own"
+	case CheckoutSplit:
+		what = ", whose live seats are at different checkouts (" + e.Found + "), so satelle judges no tree; release all but one of them, or re-seat them at one checkout"
 	case CheckoutNotRecorded:
 		what = ", whose seat did not record its checkout; re-seat the item so satelle records the checkout it judges"
 	default:
@@ -323,12 +326,36 @@ func (k *Kernel) worktreeOf(it item.Item, events []ledger.Event) (worktree, erro
 	if err != nil || wt.target == reporeg.Self {
 		return wt, err
 	}
-	rec, seated := item.SeatedCheckout(events)
-	switch {
-	case seated && rec == "":
-		return worktree{}, &TargetCheckoutError{Item: it.ID, Target: wt.target, State: CheckoutNotRecorded, Path: wt.dir}
-	case rec != "" && rec != wt.dir:
+	rec, err := LiveCheckout(it, events)
+	if err != nil {
+		return worktree{}, err
+	}
+	if rec != "" && rec != wt.dir {
 		return k.linkedWorktree(it.ID, wt, rec)
 	}
 	return wt, nil
+}
+
+func LiveCheckout(it item.Item, events []ledger.Event) (string, error) {
+	var rec string
+	var at []string
+	split, unrecorded := false, false
+	for _, s := range item.FoldSeats(events) {
+		if s.Checkout == "" {
+			unrecorded = true
+			continue
+		}
+		at = append(at, "session "+reporeg.Literal(s.Session)+" at "+reporeg.PathLiteral(s.Checkout))
+		if rec == "" {
+			rec = s.Checkout
+		}
+		split = split || s.Checkout != rec
+	}
+	switch {
+	case split:
+		return "", &TargetCheckoutError{Item: it.ID, Target: it.Target(), State: CheckoutSplit, Found: strings.Join(at, ", ")}
+	case rec == "" && unrecorded:
+		return "", &TargetCheckoutError{Item: it.ID, Target: it.Target(), State: CheckoutNotRecorded}
+	}
+	return rec, nil
 }
