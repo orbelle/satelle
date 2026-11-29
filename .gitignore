@@ -1,11 +1,7 @@
-# Harness wiring (.claude/, .grok/, .pi/, .cursor/, .agents/) is tracked, so every clone
-# gets the same hooks and settings. In .claude/ only the shared settings.json
-# is tracked; Claude Code's runtime files there (locks, worktrees, checkpoints,
-# settings.local.json) stay out. The !.claude/ re-include overrides a
-# machine-wide git ignore that lists .claude/. Secrets (.env) stay out.
-!.claude/
-.claude/*
-!.claude/settings.json
+# satelle's repository tracks no harness wiring (.claude/, .agents/, .cursor/,
+# .grok/, .pi/, .mcp.json) and no agent instruction files: sessions that work
+# on satelle run from satelle-factory, whose own wiring governs them. Secrets
+# (.env) stay out.
 .env
 AGENTS.md
 CLAUDE.md
