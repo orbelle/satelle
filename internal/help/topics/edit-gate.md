@@ -76,8 +76,15 @@ Always and never:
   the registered checkout of a repository that a seated item targets
   (`satelle story create --repo <name> --session <session>`): that checkout is
   editable while every seat on it allows tree edits; `[gate] locked_paths`
-  apply there, `edit_exempt_paths` do not, and its linked worktrees stay
-  refused. A tree-edit seat on an item that targets another repository does
+  apply there, `edit_exempt_paths` do not. A seat bound at `local:<W>`, where
+  W is a linked worktree of that checkout
+  (`satelle story seat <id> --location local:<W> --session <session>`), opens
+  W instead of the checkout; from that seat the checkout and its other linked
+  worktrees stay refused. A seat whose worktree is gone, is replaced by a link,
+  is no longer linked to the checkout, or is held by another item's seat
+  refuses every edit until it is re-seated. An attachments-only seat at a
+  worktree refuses this repository (`edit_exempt_paths` included) as well as
+  the worktree. A tree-edit seat on an item that targets another repository does
   not open this repository, by hook or by `satelle pack`; an attachments-only
   seat refuses both. A seat whose target is not registered, has no checkout
   mapped in `.satelle/repos.local.toml`, or has a checkout whose origin does

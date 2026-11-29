@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/gittest"
+	"github.com/bobmcallan/satelle/internal/hook"
 )
 
 type targetFix struct{ ctl, a, b string }
@@ -37,6 +38,11 @@ func seatedTargetFix(t *testing.T) targetFix {
 
 func seatOnTarget(t *testing.T, repo, status string) string {
 	t.Helper()
+	return seatOnTargetAt(t, repo, status, "s-1", "")
+}
+
+func seatOnTargetAt(t *testing.T, repo, status, session, location string) string {
+	t.Helper()
 	args := []string{"story", "create", "--title", "t", "--workflow", "planned"}
 	if repo != "" {
 		args = append(args, "--repo", repo)
@@ -46,8 +52,96 @@ func seatOnTarget(t *testing.T, repo, status string) string {
 	if status == "st-build" {
 		must(t, "story", "set", id, "--status", "st-build")
 	}
-	must(t, "story", "seat", id, "--session", "s-1")
+	seat := []string{"story", "seat", id, "--session", session}
+	if location != "" {
+		seat = append(seat, "--location", location)
+	}
+	must(t, seat...)
 	return id
+}
+
+func linkedWorktrees(t *testing.T, f targetFix) (w1, w2 string) {
+	t.Helper()
+	gittest.Git(t, f.a, "commit", "--allow-empty", "-q", "-m", "init")
+	base := canonical(t.TempDir())
+	w1, w2 = filepath.Join(base, "w1"), filepath.Join(base, "w2")
+	gittest.Git(t, f.a, "worktree", "add", "-q", "-b", "w1", w1)
+	gittest.Git(t, f.a, "worktree", "add", "-q", "-b", "w2", w2)
+	return w1, w2
+}
+
+func TestHookGateSeatedLinkedWorktree(t *testing.T) {
+	f := seatedTargetFix(t)
+	w1, w2 := linkedWorktrees(t, f)
+	s1 := seatOnTargetAt(t, "a", "st-build", "s-1", "local:"+w1)
+	seatOnTargetAt(t, "a", "st-build", "s-2", "local:"+w2)
+
+	wantWrite(t, f.ctl, filepath.Join(w1, "x.go"), true)
+	wantGate(t, f.ctl, "Bash", "", "git -C "+w1+" commit -m x", true)
+	wantWrite(t, f.ctl, filepath.Join(f.a, "x.go"), false, "repo a at "+w1, s1)
+	wantGate(t, f.ctl, "Bash", "", "git -C "+f.a+" commit -m x", false, "repo a at "+w1)
+	wantWrite(t, f.ctl, filepath.Join(w2, "x.go"), false, "repo a at "+w1)
+	wantWrite(t, f.ctl, filepath.Join(f.b, "x.go"), false)
+	wantWrite(t, f.ctl, filepath.Join(f.ctl, "main.go"), false, "targets repo a")
+
+	if err := os.Rename(w1, w1+".real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(f.a, w1); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(w1, "x.go"), filepath.Join(f.a, "x.go"), filepath.Join(f.ctl, "notes", "n.md")} {
+		wantWrite(t, f.ctl, p, false, "is no longer the linked worktree", "re-seat")
+	}
+	if err := os.Remove(w1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(w1+".real", w1); err != nil {
+		t.Fatal(err)
+	}
+	wantWrite(t, f.ctl, filepath.Join(w1, "x.go"), true)
+
+	must(t, "story", "release", s1, "--session", "s-1")
+	seatOnTargetAt(t, "a", "st-plan", "s-1", "local:"+w1)
+	for _, p := range []string{filepath.Join(w1, "x.go"), filepath.Join(f.ctl, "main.go"), filepath.Join(f.ctl, "notes", "n.md")} {
+		wantWrite(t, f.ctl, p, false, "st-plan")
+	}
+	wantGate(t, f.ctl, "Bash", "", "git -C "+w1+" commit -m x", false, "st-plan")
+}
+
+func TestControlGrantAttachOnlyAtLinkedWorktree(t *testing.T) {
+	f := seatedTargetFix(t)
+	w1, _ := linkedWorktrees(t, f)
+	id := seatOnTargetAt(t, "a", "st-plan", "s-1", "local:"+w1)
+	r, err := findRepo(f.ctl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := r.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, g := range map[string]hook.Grant{"grantAt": grantAt(k, "s-1", f.ctl), "seatGrantUnconfigured": seatGrantUnconfigured(r, "s-1", f.ctl)} {
+		if !g.AttachOnly || g.Item != id || g.State != "st-plan" || g.Tree {
+			t.Errorf("%s = %+v", name, g)
+		}
+	}
+	k.Close()
+	t.Setenv("SATELLE_SESSION", "s-1")
+	broken := filepath.Join(f.ctl, ".satelle", "workflows", "broken.toml")
+	for _, prospective := range []bool{false, true} {
+		if prospective {
+			writeFile(t, broken, "name = [\n")
+		}
+		_, check, closeFn, err := treeEditCheck("pack install", prospective)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := check(filepath.Join(f.ctl, ".satelle", "packs.toml")); err == nil {
+			t.Errorf("prospective %v: an attachments-only seat at a linked worktree may change packs.toml", prospective)
+		}
+		closeFn()
+	}
 }
 
 func gateAt(t *testing.T, cwd, tool, path, command string) (deny bool, reason string) {
