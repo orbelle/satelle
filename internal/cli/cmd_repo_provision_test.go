@@ -337,6 +337,35 @@ func TestRepoProvisionRefusesPathOtherThanTheSeatRecorded(t *testing.T) {
 	})
 }
 
+func TestRepoProvisionRefreshRefusesSymlinkInsideGitDir(t *testing.T) {
+	for _, rel := range []string{filepath.Join("refs", "heads"), "refs", "logs"} {
+		t.Run(rel, func(t *testing.T) {
+			f := provisionFixture(t)
+			f.cloned(t)
+			other := filepath.Join(canonical(t.TempDir()), "other")
+			gittest.Git(t, "", "clone", "-q", f.bare, other)
+			gittest.Git(t, other, "commit", "-q", "--allow-empty", "-m", "local")
+			link := filepath.Join(f.path, ".git", rel)
+			if err := os.RemoveAll(link); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(other, ".git", rel), link); err != nil {
+				t.Fatal(err)
+			}
+			before := refsOf(t, other)
+			f.push(t, map[string]string{"src/a": "a2\n"})
+			res := f.provision(t, "r", "--session", "s-1")
+			res.mustFail(t, "has a symlink inside its .git", "re-provision into a fresh path")
+			if w := res.writes(); len(w) > 0 {
+				t.Errorf("a refused refresh ran git writes: %+v", w)
+			}
+			if after := refsOf(t, other); after != before {
+				t.Errorf("the other repository's refs changed: %s -> %s", before, after)
+			}
+		})
+	}
+}
+
 func TestRepoProvisionClonesSparseAtBase(t *testing.T) {
 	f := provisionFixture(t)
 	seatOnTarget(t, "r", "st-build")

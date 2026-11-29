@@ -323,6 +323,23 @@ func ownGitDir(repo gitfacts.Repo, path string) error {
 			return refuse
 		}
 	}
+	var link string
+	err = filepath.WalkDir(dotGit, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			link = p
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if link != "" {
+		return fmt.Errorf("repo provision: %s has a symlink inside its .git (%s); satelle will not refresh it; re-provision into a fresh path, then re-run", PathLiteral(path), PathLiteral(link))
+	}
 	return nil
 }
 
