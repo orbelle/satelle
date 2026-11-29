@@ -153,16 +153,7 @@ it. A remote gate refuses a skill that holds a symlink or special file, and
 When the item targets a repository registered in `.satelle/repos.toml`, every
 check also gets `SATELLE_WORKTREE`, and `worktree` is added to the stdin JSON
 object: the top level of that repository's checkout, mapped in
-`.satelle/repos.local.toml` and the one the item was seated at, or the linked
-worktree of it the item was seated at
-(`satelle story seat <id> --location local:<worktree> --session <session>`).
-A seated worktree
-that is gone, swapped for a link, no longer linked to the checkout, or held by
-another item's seat is refused, and nothing is judged until the item is
-re-seated. The tree judged is the checkout of the item's live seats; a
-released seat is never judged, an item with no live seat is judged at the
-mapped checkout, and live seats at different checkouts are refused, naming
-each, until all but one are released. satelle
+`.satelle/repos.local.toml` and the one the item was seated at. satelle
 guarantees the value holds only the characters `A-Z a-z 0-9 . _ / + @ -`
 (`[A-Za-z0-9._/+@-]`); a checkout at any other path is refused before a check
 runs. satelle reads a target checkout only with git 2.44 or later and only when

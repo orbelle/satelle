@@ -381,37 +381,6 @@ func TestIsLinked(t *testing.T) {
 	}
 }
 
-func TestGitDirs(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	tmp, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	main := filepath.Join(tmp, "main")
-	os.MkdirAll(main, 0o755)
-	gittest.Git(t, main, "init", "-q")
-	os.WriteFile(filepath.Join(main, "a.txt"), []byte("1\n"), 0o644)
-	gittest.Git(t, main, "add", ".")
-	gittest.Git(t, main, "commit", "-qm", "one")
-	wt := filepath.Join(tmp, "wt")
-	gittest.Git(t, main, "worktree", "add", "-q", wt, "-b", "wt")
-	common := filepath.Join(main, ".git")
-	if g, c, err := (Repo{Dir: main}).GitDirs(); err != nil || g != common || c != common {
-		t.Fatalf("main checkout: %q %q %v", g, c, err)
-	}
-	if g, c, err := (Repo{Dir: wt}).GitDirs(); err != nil || g != filepath.Join(common, "worktrees", "wt") || c != common {
-		t.Fatalf("linked worktree: %q %q %v", g, c, err)
-	}
-	if linked, err := (Repo{Dir: wt}).IsLinked(); !linked || err != nil {
-		t.Fatalf("linked worktree: linked %v, %v", linked, err)
-	}
-	if _, _, err := (Repo{Dir: t.TempDir()}).GitDirs(); err == nil {
-		t.Fatal("a directory outside git gave no error")
-	}
-}
-
 func TestLinkedFrom(t *testing.T) {
 	for _, c := range []struct {
 		out     string

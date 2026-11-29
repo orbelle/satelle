@@ -16,7 +16,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/bobmcallan/satelle/internal/cache"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/item"
@@ -196,18 +195,12 @@ func grantAt(k *kernel.Kernel, session, tree string) hook.Grant {
 	}
 	want := kernel.LocalLocation(tree)
 	for _, s := range seats {
+		if s.Location != want {
+			continue
+		}
 		it, ok, err := k.Cache.Item(s.Item)
 		if err != nil || !ok {
 			continue
-		}
-		if s.Location != want {
-			at, err := worktreeSeated(k.Cache, it, session)
-			if err != nil {
-				return hook.Grant{AttachOnly: true, Item: it.ID, State: it.Status, Unread: err.Error()}
-			}
-			if !at {
-				continue
-			}
 		}
 		scope, err := editScope(k.Resolver(), it)
 		if err != nil {
@@ -225,23 +218,6 @@ func grantAt(k *kernel.Kernel, session, tree string) hook.Grant {
 		}
 	}
 	return g
-}
-
-func worktreeSeated(c *cache.Cache, it item.Item, session string) (bool, error) {
-	_, ok, err := worktreeSeatOf(c, it, session)
-	return ok, err
-}
-
-func worktreeSeatOf(c *cache.Cache, it item.Item, session string) (string, bool, error) {
-	if it.Target() == reporeg.Self {
-		return "", false, nil
-	}
-	events, err := c.Events(it.ID, "")
-	if err != nil {
-		return "", false, err
-	}
-	checkout, ok := kernel.WorktreeSeat(it, events, session)
-	return checkout, ok, nil
 }
 
 func seatedTargets(k *kernel.Kernel, r repo, session string) []hook.Target {
@@ -277,11 +253,12 @@ func seatedTargets(k *kernel.Kernel, r repo, session string) []hook.Target {
 	seen := map[string]bool{}
 	want := kernel.LocalLocation(r.Tree)
 	for _, s := range seats {
+		if s.Location != want {
+			continue
+		}
 		it, ok, err := k.Cache.Item(s.Item)
 		if err != nil {
-			if s.Location == want {
-				problems = append(problems, unread(err))
-			}
+			problems = append(problems, unread(err))
 			continue
 		}
 		if !ok {
@@ -291,37 +268,13 @@ func seatedTargets(k *kernel.Kernel, r repo, session string) []hook.Target {
 		if name == reporeg.Self {
 			continue
 		}
-		events, err := k.Cache.Events(it.ID, "")
-		if err != nil {
-			problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: "this session's seat on " + it.ID + " cannot be read: " + err.Error()})
-			continue
-		}
-		checkout, at := kernel.WorktreeSeat(it, events, session)
-		if s.Location != want && !at {
-			continue
-		}
-		if _, err := kernel.LiveCheckout(it, events); err != nil {
-			problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: err.Error()})
-			continue
-		}
-		var tree string
-		if s.Location == want {
-			v := resolve(name)
-			if v.problem != "" {
-				if !seen[name] {
-					seen[name] = true
-					problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: v.problem})
-				}
-				continue
+		v := resolve(name)
+		if v.problem != "" {
+			if !seen[name] {
+				seen[name] = true
+				problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: v.problem})
 			}
-			tree = v.tree
-		} else {
-			dir, err := k.SeatWorktree(it, checkout)
-			if err != nil {
-				problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: err.Error()})
-				continue
-			}
-			tree = dir
+			continue
 		}
 		var gr hook.Grant
 		scope, err := editScope(k.Resolver(), it)
@@ -337,10 +290,10 @@ func seatedTargets(k *kernel.Kernel, r repo, session string) []hook.Target {
 		default:
 			continue
 		}
-		t := byTree[tree]
+		t := byTree[v.tree]
 		if t == nil {
-			t = &hook.Target{Tree: tree, Item: it.ID}
-			byTree[tree] = t
+			t = &hook.Target{Tree: v.tree, Item: it.ID}
+			byTree[v.tree] = t
 		}
 		if !slices.Contains(t.Names, name) {
 			t.Names = append(t.Names, name)
@@ -384,28 +337,16 @@ func seatGrantUnconfigured(r repo, session, tree string) hook.Grant {
 	want := kernel.LocalLocation(tree)
 	dir := filepath.Join(r.DataDir, kernel.WorkflowsDir)
 	for _, s := range seats {
-		if g.AttachOnly {
+		if s.Location != want || g.AttachOnly {
 			continue
 		}
 		it, ok, err := ch.Item(s.Item)
 		if err != nil {
-			if s.Location == want {
-				g = hook.Grant{AttachOnly: true, Unread: "this session's seats cannot be read: " + err.Error()}
-			}
+			g = hook.Grant{AttachOnly: true, Unread: "this session's seats cannot be read: " + err.Error()}
 			continue
 		}
 		if !ok {
 			continue
-		}
-		if s.Location != want {
-			at, err := worktreeSeated(ch, it, session)
-			if err != nil {
-				g = hook.Grant{AttachOnly: true, Item: it.ID, State: it.Status, Unread: err.Error()}
-				continue
-			}
-			if !at {
-				continue
-			}
 		}
 		scope, err := workflow.StateEditScope(dir, it.Workflow, it.Status)
 		switch {
