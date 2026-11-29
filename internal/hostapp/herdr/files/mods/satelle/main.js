@@ -21,6 +21,7 @@ function location() {
   return { cwd: cwd || space?.folder || null, on: space?.machine ?? null };
 }
 const key = () => JSON.stringify(location());
+const repoOf = (s) => s.repo || "self";
 const took = (ms) => !ms ? null : ms < 1000 ? ms + "ms" : ms < 60000 ? Math.round(ms / 1000) + "s" : Math.floor(ms / 60000) + "m " + Math.round((ms % 60000) / 1000) + "s";
 
 function readLedger(events) {
@@ -63,7 +64,7 @@ function mainPath(route) {
 }
 
 const SAMPLE = {
-  id: "sto_sample", title: "A sample story", status: "plan", workflow: "delivery", category: "feature", tags: ["sample"],
+  id: "sto_sample", title: "A sample story", status: "plan", repo: "self", workflow: "delivery", category: "feature", tags: ["sample"],
   body: "## Feature\n\nA **sample** body.", criteria: ["Given a thing, when it runs, then it works"], assignees: ["someone"], working: ["someone"], updated_at: "2026-01-01T00:00:00Z",
 };
 const SAMPLE_ROUTE = {
@@ -231,10 +232,25 @@ export default class Satelle extends View {
       if (this.mode === "backlog" && s.status !== "backlog") return false;
       if (this.mode === "done" && this.openIds.has(s.id)) return false;
       if (!words.length) return true;
-      const text = [s.id, s.title, s.status, s.category && "category:" + s.category, s.workflow && "workflow:" + s.workflow,
+      const text = [s.id, s.title, s.status, "repo:" + repoOf(s), s.parent && "parent:" + s.parent, s.category && "category:" + s.category, s.workflow && "workflow:" + s.workflow,
         ...(s.assignees ?? []).map((a) => "assignee:" + a), ...(s.tags ?? [])].filter(Boolean).join(" ").toLowerCase();
       return words.every((w) => text.includes(w));
     }).sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+  }
+
+  tree(rows) {
+    const ids = new Set(rows.map((s) => s.id)), kids = {}, placed = new Set();
+    for (const s of rows) if (s.parent && s.parent !== s.id && ids.has(s.parent)) (kids[s.parent] ??= []).push(s);
+    const place = (s) => {
+      placed.add(s.id);
+      const node = { s, kids: [] };
+      for (const c of kids[s.id] ?? []) if (!placed.has(c.id)) node.kids.push(place(c));
+      return node;
+    };
+    const roots = [];
+    for (const s of rows) if (!placed.has(s.id) && !(s.parent && ids.has(s.parent) && s.parent !== s.id)) roots.push(place(s));
+    for (const s of rows) if (!placed.has(s.id)) roots.push(place(s));
+    return roots;
   }
 
   statusColor(s, t) {
@@ -318,7 +334,7 @@ export default class Satelle extends View {
         s.body ? TextView.markdown("body-" + s.id, s.body).selectable(true) : div().text_color(t.dim).child("None")));
   }
 
-  chips(s, t) {
+  chips(s, t, root) {
     const working = s.working ?? [];
     const pick = (el, token) => el.id("chip-" + s.id + "-" + token).cursor_pointer().hover((st) => st.opacity(0.75))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -331,7 +347,8 @@ export default class Satelle extends View {
     const kv = (k, v, color, extra) => pick(h_flex().px(5).rounded(3).bg(color + "22").text_color(color), k + ":" + v)
       .child(div().font_semibold().child(k)).child(div().opacity(0.55).child(":")).child(div().child(v))
       .when(Boolean(extra), (e) => e.child(div().opacity(0.55).px(3).child("·")).child(div().font_semibold().child(extra)));
-    const out = [];
+    const out = [kv("repo", repoOf(s), t.ansi2)];
+    if (root && s.parent) out.push(kv("parent", s.parent, t.muted));
     if (s.category) out.push(kv("category", s.category, t.ansi3));
     if (s.workflow) out.push(kv("workflow", s.workflow, t.ansi4));
     for (const a of s.assignees ?? []) out.push(kv("assignee", a, t.ansi5, working.includes(a) ? "working" : null));
@@ -342,7 +359,7 @@ export default class Satelle extends View {
     return out;
   }
 
-  row(s, t) {
+  row(s, t, kids, root) {
     const open = Boolean(this.expanded[s.id]), color = this.statusColor(s, t), busy = (s.working ?? []).length > 0;
     return v_flex().flex_none().rounded(7).when(open, (e) => e.bg(t.surface).border_1().border_color(t.border))
       .child(h_flex().id("story-" + s.id).flex_none().px(8).py(6).gap(8).items_start().rounded(7).cursor_pointer()
@@ -353,7 +370,7 @@ export default class Satelle extends View {
             .child(div().flex_1().min_w(0).child(s.title))
             .when(busy, (e) => e.child(div().mt(6).size(6).flex_none().rounded(3).bg(t.ansi2).loop("opacity", { from: 0.35, to: 1, period: 1200 })))
             .child(div().px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(s.status)))
-          .child(h_flex().flex_wrap().gap(4).text_size(10).children(this.chips(s, t))))
+          .child(h_flex().flex_wrap().gap(4).text_size(10).children(this.chips(s, t, root))))
         .child(div().id("copy-" + s.id).flex_none().px(4).py(1).rounded(4).text_size(10).cursor_pointer()
           .text_color(this.copied === s.id ? t.ansi2 : t.dim).hover((st) => st.bg(t.raised).text_color(t.foreground))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -362,7 +379,8 @@ export default class Satelle extends View {
             cx.timer.after(1500, (cx) => { if (this.copied === s.id) { this.copied = null; cx.notify(); } });
           })
           .child(this.copied === s.id ? "copied" : s.id)))
-      .when(open, (e) => e.child(this.detail(s, t)));
+      .when(open, (e) => e.child(this.detail(s, t)))
+      .when(kids.length > 0, (e) => e.child(v_flex().id("children-" + s.id).pl(16).gap(2).children(kids)));
   }
 
   render(cx) {
@@ -372,7 +390,16 @@ export default class Satelle extends View {
       if (moved) this.enterSpace(spaceId());
       if (key() !== this.context || (moved && this.wantsRest())) this.refresh(cx);
     }
-    const t = theme(), rows = this.rows(), shown = rows.slice(0, MAX_ROWS);
+    const t = theme(), rows = this.rows();
+    let left = MAX_ROWS;
+    const draw = (n, root) => {
+      left--;
+      const kids = [];
+      for (const k of n.kids) if (left > 0) kids.push(draw(k, false));
+      return this.row(n.s, t, kids, root);
+    };
+    const shown = [];
+    for (const n of this.tree(rows)) if (left > 0) shown.push(draw(n, true));
     const repo = (this.cwd ?? location().cwd ?? "").split("/").filter(Boolean).pop() ?? "";
     const empty = this.error || (this.loading ? "Loading stories…" : this.filter ? "No stories match" : "No " + (this.mode === "all" ? "" : this.mode + " ") + "stories");
     return v_flex().id("satelle").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
@@ -404,7 +431,7 @@ export default class Satelle extends View {
             .on_click((_e, cx) => this.setMode(m, cx)).child(m)))))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("satelle-list").absolute().inset_0().overflow_y_scroll().p(6).gap(2)
-          .children(shown.map((s) => this.row(s, t)))
+          .children(shown)
           .when(!shown.length, (e) => e.child(div().p(8).text_color(this.error ? t.blocked : t.dim).child(empty)))
           .when(rows.length > MAX_ROWS, (e) => e.child(div().p(8).text_size(11).text_color(t.dim).child("Showing the first " + MAX_ROWS + " of " + rows.length + ": filter to narrow"))))
         .child(Scrollbar.vertical("satelle-list").absolute().inset_0()))

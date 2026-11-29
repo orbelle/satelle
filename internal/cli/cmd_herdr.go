@@ -20,7 +20,8 @@ func herdrCmd() *cobra.Command {
 		Short: "Install satelle's stories panel into herdr-app",
 		Long: `herdr installs satelle's stories panel and its 'satelle' layout into herdr-app
 (herdr.dev), the desktop app for terminals and coding agents. The panel is
-read-only: it shows the focused folder's stories, their criteria and their
+read-only: it shows the focused folder's stories, each child story listed under
+its parent and every row with its repo and state, their criteria and their
 workflow progress from 'satelle story list', 'satelle story route' and
 'satelle ledger list'.
 
