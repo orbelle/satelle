@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestGatePlacementValidation(t *testing.T) {
@@ -65,7 +67,7 @@ groups = [{ gates = ["g"] }]
 }
 
 func TestGatePlacementAcceptsTheIntegrationRemoteAsFlySprite(t *testing.T) {
-	orig, err := os.ReadFile(filepath.Join("..", "..", ".satelle", "remotes", "integration", "remote.toml"))
+	orig, err := os.ReadFile(filepath.Join(substratetest.Root(t), "remotes", "integration", "remote.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}

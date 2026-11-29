@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func pushFixture(t *testing.T) (dir, a, b string) {
@@ -88,7 +90,7 @@ func TestEditGateAllowsPushToOwnItemsBranch(t *testing.T) {
 
 func skillLine(t *testing.T, rel, line string) string {
 	t.Helper()
-	body, err := os.ReadFile(filepath.Join("..", "..", ".satelle", "skills", rel))
+	body, err := os.ReadFile(filepath.Join(substratetest.Root(t), "skills", rel))
 	if err != nil {
 		t.Fatal(err)
 	}

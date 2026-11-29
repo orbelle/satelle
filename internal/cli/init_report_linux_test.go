@@ -16,6 +16,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 const fixtureCategory = "cat sub's"
@@ -584,7 +585,7 @@ func TestRecordedRemovalIsNeitherAddedNorReported(t *testing.T) {
 }
 
 func TestThisRepoNamesItsSubstrateCategory(t *testing.T) {
-	root := filepath.Join("..", "..", ".satelle")
+	root := substratetest.Root(t)
 	cfg, err := kernel.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)

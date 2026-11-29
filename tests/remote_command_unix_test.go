@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 const fakeCommandNode = `#!/bin/sh
@@ -104,7 +106,7 @@ func installCommandNode(t *testing.T, s *sandbox) (root, guard string) {
 func commandSandbox(t *testing.T, scope string) *commandBox {
 	t.Helper()
 	s, task, _, _ := taskSandbox(t, false)
-	overlay, err := os.ReadFile(filepath.Join("..", ".satelle", "remotes", "docker-task-probe", "satelle.toml"))
+	overlay, err := os.ReadFile(filepath.Join(substratetest.Root(t), "remotes", "docker-task-probe", "satelle.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}

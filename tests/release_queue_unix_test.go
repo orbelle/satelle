@@ -15,6 +15,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func shBlock(t *testing.T, rel, heading, task string) string {
@@ -28,7 +29,7 @@ var skillRunLine = regexp.MustCompile("(?m)^Run `(\\.satelle/skills/release/scri
 
 func skillDoc(t *testing.T, rel string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", rel))
+	b, err := os.ReadFile(substratetest.Path(t, rel))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +38,7 @@ func skillDoc(t *testing.T, rel string) string {
 	}
 	return skillRunLine.ReplaceAllStringFunc(string(b), func(line string) string {
 		script := skillRunLine.FindStringSubmatch(line)[1]
-		s, err := os.ReadFile(filepath.Join("..", script))
+		s, err := os.ReadFile(substratetest.Path(t, script))
 		if err != nil {
 			t.Fatalf("%s runs %s: %v", rel, script, err)
 		}
@@ -55,7 +56,7 @@ func TestReleaseSkillRunsEachScriptOnce(t *testing.T) {
 		t.Errorf("%s still holds an sh block; each step's script is a file under scripts/", releaseSkill)
 	}
 	scriptsDir := filepath.Dir(releaseSkill) + "/scripts/"
-	entries, err := os.ReadDir(filepath.Join("..", scriptsDir))
+	entries, err := os.ReadDir(substratetest.Path(t, scriptsDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func TestReleaseSkillRunsEachScriptOnce(t *testing.T) {
 }
 
 func TestReleaseSkillScriptNamesAreNotRepoScriptNames(t *testing.T) {
-	entries, err := os.ReadDir(filepath.Join("..", filepath.Dir(releaseSkill), "scripts"))
+	entries, err := os.ReadDir(substratetest.Path(t, filepath.Dir(releaseSkill)+"/scripts"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +126,7 @@ func releaseSandbox(t *testing.T, tools ...string) (*sandbox, string, item.Item)
 	s.git("push", "-q", "origin", "HEAD:refs/heads/main")
 	s.must("init")
 
-	settings, err := os.ReadFile("../.satelle/satelle.toml")
+	settings, err := os.ReadFile(substratetest.Path(t, ".satelle/satelle.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +399,7 @@ func repoReleaseQueue(t *testing.T) string {
 	t.Helper()
 	re := regexp.MustCompile(`(?m)^\[states\.approved\]\n(?:#.*\n)*enqueue = \["release"\]$`)
 	for _, wf := range []string{"delivery", "chore"} {
-		b, err := os.ReadFile("../.satelle/workflows/" + wf + ".toml")
+		b, err := os.ReadFile(substratetest.Path(t, ".satelle/workflows/"+wf+".toml"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -406,7 +407,7 @@ func repoReleaseQueue(t *testing.T) string {
 			t.Fatalf("%s.toml: the approved state does not enqueue into release", wf)
 		}
 	}
-	b, err := os.ReadFile("../.satelle/queues/release.toml")
+	b, err := os.ReadFile(substratetest.Path(t, ".satelle/queues/release.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +441,7 @@ func TestRepoWorkflowsDeclareTheirWaits(t *testing.T) {
 				Waits string `toml:"waits"`
 			} `toml:"states"`
 		}
-		if _, err := toml.DecodeFile("../.satelle/workflows/"+wf+".toml", &def); err != nil {
+		if _, err := toml.DecodeFile(substratetest.Path(t, ".satelle/workflows/"+wf+".toml"), &def); err != nil {
 			t.Fatal(err)
 		}
 		st, ok := def.States[state]
@@ -463,7 +464,7 @@ func TestRepoWorkflowsDeclareTheirWaits(t *testing.T) {
 }
 
 func TestSubstrateNamesWhoFiresAtApproved(t *testing.T) {
-	root := filepath.Join("..", ".satelle")
+	root := substratetest.Root(t)
 	var files []string
 	for _, dir := range []string{"principles", "skills", "workflows", "queues"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d os.DirEntry, err error) error {
@@ -515,7 +516,7 @@ func TestSubstrateNamesWhoFiresAtApproved(t *testing.T) {
 		if !slices.Contains(conf.Hook.Inject, f) {
 			t.Errorf("satelle.toml does not inject %s", f)
 		}
-		if !strings.Contains(read(filepath.Join("..", f)), "queue fire") {
+		if !strings.Contains(read(substratetest.Path(t, f)), "queue fire") {
 			t.Errorf("injected %s does not name the queue fire", f)
 		}
 	}

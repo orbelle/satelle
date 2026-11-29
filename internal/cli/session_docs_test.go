@@ -13,20 +13,31 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/spf13/cobra"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
-const repoRoot = "../.."
+type docRoot func(rel string) string
 
-func sessionDocs(t *testing.T, root string) []string {
+func dirRoot(root string) docRoot {
+	return func(rel string) string { return filepath.Join(root, filepath.FromSlash(rel)) }
+}
+
+func repoRoot(t *testing.T) docRoot {
+	return func(rel string) string { return substratetest.Path(t, rel) }
+}
+
+func sessionDocs(t *testing.T, at docRoot) []string {
 	t.Helper()
 	var out []string
 	add := func(rel string) {
-		if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
+		if _, err := os.Stat(at(rel)); err == nil {
 			out = append(out, rel)
 		}
 	}
 	walk := func(dir string) {
-		_ = filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
+		base := at(dir)
+		_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
 			}
@@ -34,8 +45,8 @@ func sessionDocs(t *testing.T, root string) []string {
 				return filepath.SkipDir
 			}
 			if !d.IsDir() && strings.HasSuffix(d.Name(), ".md") {
-				rel, _ := filepath.Rel(root, p)
-				out = append(out, filepath.ToSlash(rel))
+				rel, _ := filepath.Rel(base, p)
+				out = append(out, dir+"/"+filepath.ToSlash(rel))
 			}
 			return nil
 		})
@@ -355,12 +366,12 @@ type sessionException struct {
 	Why  string `toml:"why"`
 }
 
-func loadSessionExceptions(t *testing.T, root string) []sessionException {
+func loadSessionExceptions(t *testing.T, at docRoot) []sessionException {
 	t.Helper()
 	var f struct {
 		Exception []sessionException `toml:"exception"`
 	}
-	md, err := toml.DecodeFile(filepath.Join(root, sessionExceptionsFile), &f)
+	md, err := toml.DecodeFile(at(sessionExceptionsFile), &f)
 	if err != nil {
 		t.Fatalf("%s: %v", sessionExceptionsFile, err)
 	}
@@ -395,12 +406,12 @@ func isCheckSkill(text string) bool {
 	return regexp.MustCompile(`(?m)^type:\s*check\s*$`).MatchString(text[4 : 4+end])
 }
 
-func missingSession(t *testing.T, root string, exceptions []sessionException) []string {
+func missingSession(t *testing.T, at docRoot, exceptions []sessionException) []string {
 	t.Helper()
 	tree := NewRootCmd()
 	var out []string
-	for _, rel := range sessionDocs(t, root) {
-		b, err := os.ReadFile(filepath.Join(root, rel))
+	for _, rel := range sessionDocs(t, at) {
+		b, err := os.ReadFile(at(rel))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -415,10 +426,10 @@ func missingSession(t *testing.T, root string, exceptions []sessionException) []
 	return out
 }
 
-func staleExceptions(t *testing.T, root string, exceptions []sessionException) []string {
+func staleExceptions(t *testing.T, at docRoot, exceptions []sessionException) []string {
 	t.Helper()
 	tree := NewRootCmd()
-	docs := sessionDocs(t, root)
+	docs := sessionDocs(t, at)
 	var out []string
 	for _, e := range exceptions {
 		found := false
@@ -426,7 +437,7 @@ func staleExceptions(t *testing.T, root string, exceptions []sessionException) [
 			if e.File != "*" && e.File != rel {
 				continue
 			}
-			b, _ := os.ReadFile(filepath.Join(root, rel))
+			b, _ := os.ReadFile(at(rel))
 			for _, c := range scanDoc(tree, string(b)) {
 				if strings.HasPrefix(c.Text, e.Text) {
 					found = true
@@ -441,11 +452,12 @@ func staleExceptions(t *testing.T, root string, exceptions []sessionException) [
 }
 
 func TestEveryShownCommandNamesTheSession(t *testing.T) {
-	exceptions := loadSessionExceptions(t, repoRoot)
-	for _, m := range missingSession(t, repoRoot, exceptions) {
+	repo := repoRoot(t)
+	exceptions := loadSessionExceptions(t, repo)
+	for _, m := range missingSession(t, repo, exceptions) {
 		t.Errorf("no --session: %s", m)
 	}
-	for _, s := range staleExceptions(t, repoRoot, exceptions) {
+	for _, s := range staleExceptions(t, repo, exceptions) {
 		t.Error(s)
 	}
 }
@@ -464,23 +476,23 @@ func TestTheSessionCheckReadsItsExceptionsFromTheFile(t *testing.T) {
 	}
 	put(".satelle/skills/s.md", "Run `satelle story list` first.\n\nThen `satelle status --session <session>`.\n")
 	put(sessionExceptionsFile, "")
-	none := loadSessionExceptions(t, root)
-	if got := missingSession(t, root, none); !slices.Equal(got, []string{".satelle/skills/s.md:1: satelle story list"}) {
+	none := loadSessionExceptions(t, dirRoot(root))
+	if got := missingSession(t, dirRoot(root), none); !slices.Equal(got, []string{".satelle/skills/s.md:1: satelle story list"}) {
 		t.Errorf("no exceptions: missing = %v, want the uncovered command named with its file and line", got)
 	}
 
 	put(sessionExceptionsFile, "[[exception]]\nfile = \".satelle/skills/s.md\"\ntext = \"satelle story list\"\nwhy = \"x\"\n")
-	covered := loadSessionExceptions(t, root)
-	if got := missingSession(t, root, covered); len(got) != 0 {
+	covered := loadSessionExceptions(t, dirRoot(root))
+	if got := missingSession(t, dirRoot(root), covered); len(got) != 0 {
 		t.Errorf("an entry in the file covers it: missing = %v, want none", got)
 	}
-	if got := staleExceptions(t, root, covered); len(got) != 0 {
+	if got := staleExceptions(t, dirRoot(root), covered); len(got) != 0 {
 		t.Errorf("a used entry is reported stale: %v", got)
 	}
 
 	put(sessionExceptionsFile, "[[exception]]\nfile = \"*\"\ntext = \"satelle queue show\"\nwhy = \"unused\"\n")
-	stale := loadSessionExceptions(t, root)
-	if got := staleExceptions(t, root, stale); len(got) != 1 || !strings.Contains(got[0], `stale exception "satelle queue show"`) {
+	stale := loadSessionExceptions(t, dirRoot(root))
+	if got := staleExceptions(t, dirRoot(root), stale); len(got) != 1 || !strings.Contains(got[0], `stale exception "satelle queue show"`) {
 		t.Errorf("an entry matching no shown command: stale = %v, want it named", got)
 	}
 }
@@ -497,12 +509,12 @@ func TestSessionDocsCoverTheSubstrate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := sessionDocs(t, tmp)
+	got := sessionDocs(t, dirRoot(tmp))
 	want := []string{".satelle/README.md", ".satelle/queues/q.md", ".satelle/remotes/n/tasks/t.md", ".satelle/skills/s.md", ".satelle/tasks/README.md"}
 	if !slices.Equal(got, want) {
 		t.Errorf("sessionDocs = %v, want %v", got, want)
 	}
-	repo := sessionDocs(t, repoRoot)
+	repo := sessionDocs(t, repoRoot(t))
 	for _, must := range []string{".satelle/README.md", ".satelle/tasks/README.md", ".satelle/constitution.md",
 		".satelle/remotes/satelle-cicd/tasks/tsk_release.md", ".satelle-market/manifest.md", "internal/kernel/template/README.md",
 		"internal/help/topics/edit-gate.md", "README.md"} {
@@ -566,8 +578,8 @@ func TestTheScannerFindsCommands(t *testing.T) {
 }
 
 func TestScriptBlocksDefineTheSession(t *testing.T) {
-	for _, rel := range sessionDocs(t, repoRoot) {
-		b, _ := os.ReadFile(filepath.Join(repoRoot, rel))
+	for _, rel := range sessionDocs(t, repoRoot(t)) {
+		b, _ := os.ReadFile(repoRoot(t)(rel))
 		inFence, defined, uses := false, false, 0
 		for i, l := range strings.Split(string(b), "\n") {
 			trim := strings.TrimSpace(l)
@@ -594,8 +606,8 @@ func TestDocsShowOnlyTheSessionFlag(t *testing.T) {
 		regexp.MustCompile(`export\s+SATELLE_SESSION`),
 		regexp.MustCompile(`Bash\([A-Z_]+=[^)\s]*\*`),
 	}
-	for _, rel := range sessionDocs(t, repoRoot) {
-		b, _ := os.ReadFile(filepath.Join(repoRoot, rel))
+	for _, rel := range sessionDocs(t, repoRoot(t)) {
+		b, _ := os.ReadFile(repoRoot(t)(rel))
 		for i, l := range strings.Split(string(b), "\n") {
 			for _, re := range bad {
 				if re.MatchString(l) {

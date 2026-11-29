@@ -18,6 +18,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 const driftTaskLine = `(?m)^task=(tas_[A-Za-z0-9_]+)$`
@@ -37,7 +38,7 @@ func repoText(t *testing.T, rel string) string {
 
 func repoTextRaw(t *testing.T, rel string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", rel))
+	b, err := os.ReadFile(substratetest.Path(t, rel))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bobmcallan/satelle/internal/shq"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -184,19 +186,19 @@ func (c *changelogSandbox) verdict(id, head, tip string) string {
 
 func changelogBlock(t *testing.T, wt, ver string, ids ...string) string {
 	t.Helper()
-	script, err := filepath.Abs("../" + releaseNodeScript)
+	script, err := filepath.Abs(substratetest.Path(t, releaseNodeScript))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return `set -u
 root=$(mktemp -d) || exit 1
-mkdir -p "$root/in/changelog" && ln -s '` + wt + `' "$root/work" || exit 1
+mkdir -p "$root/in/changelog" && ln -s ` + shq.Quote(wt) + ` "$root/work" || exit 1
 : >"$root/in/notes-ids"
 for id in ` + strings.Join(ids, " ") + `; do
   satelle story attachment "$id" changelog >"$root/in/changelog/$id" 2>/dev/null || { echo "no changelog attachment on $id: stop the run" >&2; exit 1; }
   echo "$id" >>"$root/in/notes-ids"
 done
-SATELLE_RELEASE_ROOT="$root" bash '` + script + `' notes '` + ver + `'
+SATELLE_RELEASE_ROOT="$root" bash ` + shq.Quote(script) + ` notes ` + shq.Quote(ver) + `
 `
 }
 
@@ -578,7 +580,7 @@ func TestSentBackItemMergesMainCleanly(t *testing.T) {
 
 func TestReworkRerunsTheFullSuite(t *testing.T) {
 	for _, wf := range []string{"delivery", "chore"} {
-		w, err := workflow.Parse("../.satelle/workflows/" + wf + ".toml")
+		w, err := workflow.Parse(substratetest.Path(t, ".satelle/workflows/"+wf+".toml"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -605,11 +607,11 @@ func TestReworkRerunsTheFullSuite(t *testing.T) {
 
 func TestProcessUsesNoUnreleasedHeading(t *testing.T) {
 	word := "Unreleased"
-	reference := filepath.Join("..", ".satelle", "remotes", "satelle-cicd")
+	reference := filepath.Join(substratetest.Root(t), "remotes", "satelle-cicd")
 	for _, root := range []string{".satelle/skills", ".satelle/workflows", ".satelle/queues", ".satelle/tasks", ".satelle/remotes", "scripts"} {
-		err := filepath.WalkDir(filepath.Join("..", root), func(p string, d fs.DirEntry, err error) error {
+		err := filepath.WalkDir(substratetest.Path(t, root), func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
-				if os.IsNotExist(err) && p == filepath.Join("..", root) {
+				if os.IsNotExist(err) && p == substratetest.Path(t, root) {
 					return nil
 				}
 				return err

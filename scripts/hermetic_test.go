@@ -85,6 +85,41 @@ func TestHermeticWrapperEnvironment(t *testing.T) {
 	}
 }
 
+func TestHermeticPassesTheSubstrateRoot(t *testing.T) {
+	for _, underHome := range []bool{false, true} {
+		home := t.TempDir()
+		base := t.TempDir()
+		if underHome {
+			base = home
+		}
+		sub := filepath.Join(base, "part", "satelle")
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("sh", "hermetic.sh", "--", "sh", "-c", `printf %s "$SATELLE_SUBSTRATE"`)
+		cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "SATELLE_SUBSTRATE=" + sub}, optIn()...)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("under HOME %v: hermetic.sh: %v", underHome, err)
+		}
+		got := string(out)
+		if !underHome {
+			if got != sub {
+				t.Errorf("SATELLE_SUBSTRATE = %q, want %q", got, sub)
+			}
+			continue
+		}
+		if strings.Contains(got, home) {
+			t.Errorf("SATELLE_SUBSTRATE = %q names the caller's HOME", got)
+		}
+		real, err := filepath.EvalSymlinks(got)
+		want, _ := filepath.EvalSymlinks(sub)
+		if err != nil || real != want {
+			t.Errorf("SATELLE_SUBSTRATE = %q resolves to %q (%v), want %q", got, real, err, want)
+		}
+	}
+}
+
 func TestHermeticWrapperPinsReleaseEndpoints(t *testing.T) {
 	names := []string{"SATELLE_RELEASE_API", "SATELLE_RELEASE_LIST_API", "SATELLE_RELEASE_BASE"}
 	cmd := exec.Command("sh", "hermetic.sh", "--", "env")

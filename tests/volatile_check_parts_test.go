@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestVolatileCheckSkipsAPartsVolatileToml(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", ".satelle", "skills", "satelle-volatile-literal-check.md"))
+	data, err := os.ReadFile(filepath.Join(substratetest.Root(t), "skills", "satelle-volatile-literal-check.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

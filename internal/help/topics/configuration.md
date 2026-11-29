@@ -125,7 +125,9 @@ its `commands` key.
 - `auto-mode.md` — the repo's prose auto-mode guidance, one entry per non-empty
   line. `satelle agents auto-mode <harness> --session <session>` formats it into
   the harness's auto-mode block on stdout and names where it belongs on stderr
-  without writing any file (see `satelle help agents --session <session>`). A
+  without writing any file; `satelle agents install claude --session <session>`
+  and `satelle agents refresh --session <session>` apply the copy committed on
+  `origin/main` to `~/.claude/settings.json` (see `satelle help agents --session <session>`). A
   first `satelle init --session <session>` writes the starter copy and the repo
   edits it.
 - `agents.toml` — the agents catalog (see `satelle help workflows --session <session>`).

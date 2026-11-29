@@ -10,11 +10,12 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/gittest"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func integrationCheckScript(t *testing.T) string {
 	t.Helper()
-	doc := readText(t, "../.satelle/skills/satelle-integration-check.md")
+	doc := readText(t, substratetest.Path(t, ".satelle/skills/satelle-integration-check.md"))
 	_, rest, ok := strings.Cut(doc, "```check\n")
 	if !ok {
 		t.Fatal("satelle-integration-check.md has no check block")

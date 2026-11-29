@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 const releaseToolsScript = ".satelle/skills/satelle-release-node/scripts/tools.sh"
@@ -40,7 +42,7 @@ out=; prev=
 for a in "$@"; do [ "$prev" = -o ] && out=$a; prev=$a; done
 printf 'not the pinned tarball\n' >"$out"
 `, 0o755)
-	script, err := filepath.Abs("../" + releaseToolsScript)
+	script, err := filepath.Abs(substratetest.Path(t, releaseToolsScript))
 	if err != nil {
 		t.Fatal(err)
 	}

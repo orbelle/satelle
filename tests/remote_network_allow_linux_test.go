@@ -16,6 +16,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/remote/provider"
 	"github.com/bobmcallan/satelle/internal/remotedef"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func realDocker(t *testing.T, ctx context.Context) provider.DockerLocal {
@@ -115,7 +116,7 @@ func TestIntegrationRemoteDownloadsAGoModuleThroughItsAllowList(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-	b, err := os.ReadFile(filepath.Join("..", ".satelle", "remotes", "integration", "remote.toml"))
+	b, err := os.ReadFile(filepath.Join(substratetest.Root(t), "remotes", "integration", "remote.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}

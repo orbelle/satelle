@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/gate"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -24,7 +25,7 @@ func runRule(t *testing.T, rule string, members ...gate.CheckMember) (bool, stri
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Fatal("jq is required by the verdict rules and is not on PATH")
 	}
-	skills, err := workflow.LoadSkills("../.satelle/skills")
+	skills, err := workflow.LoadSkills(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func TestVerdictReferenceRule(t *testing.T) {
 }
 
 func TestVerdictRulesDeclaredOnTheRepoGates(t *testing.T) {
-	routes, err := workflow.Load("../.satelle/workflows")
+	routes, err := workflow.Load(substratetest.Path(t, ".satelle/workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}

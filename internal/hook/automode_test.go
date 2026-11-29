@@ -3,6 +3,9 @@ package hook
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -137,5 +140,70 @@ func TestAutoModeOtherHarnessesUnavailable(t *testing.T) {
 		if !strings.Contains(call.err.Error(), `unknown harness "unknown-tool"`) {
 			t.Errorf("%s(unknown-tool): error = %q, want unknown harness message", call.name, call.err.Error())
 		}
+	}
+}
+
+func TestInstallAutoModeWrites(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".claude")
+	path := filepath.Join(dir, "settings.json")
+	res, err := InstallAutoMode(Claude, []string{"a"})
+	if err != nil || !res.NoSettingsDir || res.Changed {
+		t.Fatalf("absent ~/.claude: %+v %v", res, err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("~/.claude was created: %v", err)
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err = InstallAutoMode(Claude, []string{"a", "b"})
+	if err != nil || !res.Changed || res.Path != path || !slices.Equal(res.Added, []string{"a", "b"}) || len(res.Removed) != 0 {
+		t.Fatalf("absent settings: %+v %v", res, err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o644 {
+		t.Errorf("mode = %v, want 0644", st.Mode().Perm())
+	}
+	if tmps, _ := filepath.Glob(filepath.Join(dir, ".settings.json.*")); len(tmps) != 0 {
+		t.Errorf("temp files left: %v", tmps)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(path, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err = InstallAutoMode(Claude, []string{"b", "c"})
+	if err != nil || !res.Changed || !slices.Equal(res.Added, []string{"c"}) || !slices.Equal(res.Removed, []string{"a"}) {
+		t.Fatalf("update: %+v %v", res, err)
+	}
+	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, want 0600 kept", st.Mode().Perm())
+	}
+	if res, err := InstallAutoMode(Claude, []string{"b", "c"}); err != nil || res.Changed {
+		t.Errorf("current: %+v %v", res, err)
+	}
+	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallAutoMode(Claude, []string{"x"}); err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("invalid JSON: %v", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "not json" {
+		t.Errorf("invalid settings rewritten: %q", b)
+	}
+	if _, err := InstallAutoMode(Cursor, []string{"x"}); !errors.Is(err, ErrAutoModeUnavailable) {
+		t.Errorf("cursor: %v", err)
+	}
+	if got := AutoModeHarnesses(Harnesses); !slices.Equal(got, []string{Claude}) {
+		t.Errorf("AutoModeHarnesses = %v, want [%s]", got, Claude)
 	}
 }

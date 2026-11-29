@@ -3,6 +3,9 @@ package claude
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
 
 	"github.com/bobmcallan/satelle/internal/integration/common"
 )
@@ -68,15 +71,80 @@ func (Hook) FormatAutoMode(guidance []byte) ([]byte, error) {
 	type doc struct {
 		AutoMode block `json:"autoMode"`
 	}
-	env := append([]string{autoModeSeed}, common.AutoModeLines(guidance)...)
+	return encodeSettings(doc{AutoMode: block{Environment: environment(common.AutoModeLines(guidance))}})
+}
+
+func environment(lines []string) []string {
+	return append([]string{autoModeSeed}, lines...)
+}
+
+func encodeSettings(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(doc{AutoMode: block{Environment: env}}); err != nil {
+	if err := enc.Encode(v); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func (Hook) MergeAutoMode(prev []byte, lines []string) (common.AutoModeMerge, error) {
+	top := map[string]json.RawMessage{}
+	if len(bytes.TrimSpace(prev)) > 0 {
+		if err := json.Unmarshal(prev, &top); err != nil {
+			return common.AutoModeMerge{}, fmt.Errorf("settings are not a JSON object: %w", err)
+		}
+		if top == nil {
+			return common.AutoModeMerge{}, errors.New("settings are not a JSON object")
+		}
+	}
+	am := map[string]json.RawMessage{}
+	if raw, ok := top["autoMode"]; ok {
+		if err := json.Unmarshal(raw, &am); err != nil || am == nil {
+			return common.AutoModeMerge{}, errors.New("autoMode is not a JSON object")
+		}
+	}
+	want := environment(lines)
+	var have []string
+	if raw, ok := am["environment"]; ok && json.Unmarshal(raw, &have) == nil && slices.Equal(have, want) {
+		return common.AutoModeMerge{Body: prev}, nil
+	}
+	env, err := encodeSettings(want)
+	if err != nil {
+		return common.AutoModeMerge{}, err
+	}
+	am["environment"] = bytes.TrimSpace(env)
+	block, err := encodeSettings(am)
+	if err != nil {
+		return common.AutoModeMerge{}, err
+	}
+	top["autoMode"] = bytes.TrimSpace(block)
+	body, err := encodeSettings(top)
+	if err != nil {
+		return common.AutoModeMerge{}, err
+	}
+	old := withoutSeed(have)
+	return common.AutoModeMerge{
+		Body:    body,
+		Changed: true,
+		Added:   missingFrom(lines, old),
+		Removed: missingFrom(old, lines),
+	}, nil
+}
+
+func withoutSeed(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(s string) bool { return s == autoModeSeed })
+}
+
+func missingFrom(lines, other []string) []string {
+	var out []string
+	for _, l := range lines {
+		if !slices.Contains(other, l) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func (Hook) Plan(prev []byte, absent bool, stale func(string) bool, _ bool) ([]byte, bool, error) {

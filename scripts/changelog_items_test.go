@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func runBashScript(t *testing.T, script, stdin string, args ...string) (string, string, int) {
@@ -205,7 +207,7 @@ func TestHas(t *testing.T) {
 }
 
 func TestSkillChangelogLinesMatchesChangelogItems(t *testing.T) {
-	skillScript := filepath.Join("..", ".satelle", "skills", "satelle-pr-ready-check", "scripts", "changelog-lines.sh")
+	skillScript := filepath.Join(substratetest.Root(t), "skills", "satelle-pr-ready-check", "scripts", "changelog-lines.sh")
 	var allSections strings.Builder
 	for _, s := range []string{"Added", "Changed", "Deprecated", "Removed", "Fixed", "Security", "Breaking"} {
 		allSections.WriteString("### " + s + "\n- a " + s + " entry\n\n")
