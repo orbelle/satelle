@@ -167,8 +167,6 @@ server (FAILED_PRECONDITION).`,
 	return cmd
 }
 
-// githubRepoCmd builds bind or unbind: an account-level call on the server the
-// repo binding names (else the global server), needing no bound cwd repo.
 func githubRepoCmd(use, short, long string, call func(cmd *cobra.Command, c *hosted.Client, repo string) (repoBinding, error)) *cobra.Command {
 	var server string
 	var asJSON *bool
@@ -214,7 +212,6 @@ func githubRepoCmd(use, short, long string, call func(cmd *cobra.Command, c *hos
 	return cmd
 }
 
-// repoBinding is what BindRepository and UnbindRepository both answer.
 type repoBinding interface {
 	GetRepository() string
 	GetProject() string

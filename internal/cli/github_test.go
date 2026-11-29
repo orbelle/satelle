@@ -215,8 +215,6 @@ func TestGitHubCommandsTakeNoRepository(t *testing.T) {
 	}
 }
 
-// bindSetup is a machine bound to project alpha, which holds orbelle/acme
-// (installation 7), beside project beta of the same workspace.
 func bindSetup(t *testing.T, admin string) *fakeserver.Server {
 	t.Helper()
 	srv := fakeserver.Start(t, testToken)

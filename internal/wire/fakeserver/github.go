@@ -173,8 +173,6 @@ func (h githubSvc) ListPullRequestEvents(_ context.Context, r *satellepb.ListPul
 	return out, nil
 }
 
-// RepositoryBindings is the repositories the fake records bound to project,
-// for a test to read what a bind or unbind changed.
 func (s *Server) RepositoryBindings(project string) []*satellepb.RepositoryBinding {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -187,7 +185,6 @@ func (s *Server) RepositoryBindings(project string) []*satellepb.RepositoryBindi
 	return out
 }
 
-// holder is the id of the project holding repo, or "" when none does.
 func (s *Server) holder(repo string) string {
 	for id, g := range s.gh {
 		for _, b := range g.bindings {
