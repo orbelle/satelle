@@ -11,6 +11,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/hosted"
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/pack"
 	"github.com/bobmcallan/satelle/internal/reporeg"
@@ -236,6 +237,14 @@ func provisionGate(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree st
 	case !gr.Tree:
 		return g, fmt.Errorf("%s: %s is written only from a seat at local:%s on an item that targets repo %s in a state whose performer may change the tree; "+
 			"satelle story create --repo %s --session %s, then seat it", verb, name, r.Tree, name, name, session)
+	}
+	events, err := k.Ledger.Read(id)
+	if err != nil {
+		return g, fmt.Errorf("%s: the seats of %s cannot be read: %w", verb, id, err)
+	}
+	if rec, _ := item.SeatedCheckout(events); rec != tree {
+		return g, fmt.Errorf("%s: %s now resolves to %s, but the seat on %s recorded its checkout as %s; release and re-seat %s, then re-run",
+			verb, name, reporeg.PathLiteral(tree), id, reporeg.PathLiteral(rec), id)
 	}
 	targets, err := provisionTargets(k, r, session, name, tree, co)
 	if err != nil {

@@ -296,6 +296,47 @@ func TestRepoProvisionFromRealSeatOnAbsentCheckout(t *testing.T) {
 	}
 }
 
+func TestRepoProvisionRefusesPathOtherThanTheSeatRecorded(t *testing.T) {
+	t.Run("clone", func(t *testing.T) {
+		f := provisionFixture(t)
+		seatOnTarget(t, "r", "st-build")
+		real := filepath.Join(canonical(t.TempDir()), "real")
+		if err := os.MkdirAll(real, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(real, filepath.Dir(f.path)); err != nil {
+			t.Fatal(err)
+		}
+		res := f.provision(t, "r", "--session", "s-1")
+		res.mustFail(t, "recorded its checkout as "+f.path)
+		if w := res.writes(); len(w) > 0 {
+			t.Errorf("a refused provision ran git writes: %+v", w)
+		}
+		absent(t, filepath.Join(real, "r"))
+	})
+	t.Run("refresh", func(t *testing.T) {
+		f := provisionFixture(t)
+		f.cloned(t)
+		moved := filepath.Join(canonical(t.TempDir()), "moved")
+		if err := os.Rename(filepath.Dir(f.path), moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(moved, filepath.Dir(f.path)); err != nil {
+			t.Fatal(err)
+		}
+		before := revParse(t, filepath.Join(moved, "r"), "HEAD")
+		f.push(t, map[string]string{"src/a": "a2\n"})
+		res := f.provision(t, "r", "--session", "s-1")
+		res.mustFail(t, "recorded its checkout as "+f.path)
+		if w := res.writes(); len(w) > 0 {
+			t.Errorf("a refused provision ran git writes: %+v", w)
+		}
+		if after := revParse(t, filepath.Join(moved, "r"), "HEAD"); after != before {
+			t.Errorf("HEAD moved %s -> %s", before, after)
+		}
+	})
+}
+
 func TestRepoProvisionClonesSparseAtBase(t *testing.T) {
 	f := provisionFixture(t)
 	seatOnTarget(t, "r", "st-build")
@@ -1182,11 +1223,15 @@ func TestRepoProvisionRefreshRefusesForeignGitDir(t *testing.T) {
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := provisionFixture(t)
-			f.cloned(t)
+			id := f.cloned(t)
 			other := filepath.Join(canonical(t.TempDir()), "other")
 			gittest.Git(t, "", "clone", "-q", f.bare, other)
 			gittest.Git(t, other, "remote", "set-url", "origin", provOrigin)
 			p := setup(t, f, other)
+			if p != f.path {
+				must(t, "story", "release", id, "--session", "s-1")
+				must(t, "story", "seat", id, "--session", "s-1")
+			}
 			before := refsOf(t, other)
 			f.push(t, map[string]string{"src/a": "a2\n"})
 			res := f.provision(t, "r", "--session", "s-1")
