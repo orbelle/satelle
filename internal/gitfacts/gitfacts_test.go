@@ -382,23 +382,25 @@ func TestIsLinked(t *testing.T) {
 	}
 }
 
-func TestLinkedFrom(t *testing.T) {
+func TestGitDirsFrom(t *testing.T) {
 	for _, c := range []struct {
 		out     string
+		gitDir  string
+		common  string
 		linked  bool
 		wantErr bool
 	}{
-		{"/a b/.git\n/a b/.git\n", false, false},
-		{"/a b/.git/worktrees/w x\n/a b/.git\n", true, false},
-		{"/a b/.git\r\n/a b/.git\r\n", false, false},
-		{"", false, true},
-		{"/a b/.git\n", false, true},
-		{"/a\n/b\n/c\n", false, true},
-		{"/a b/.git\n\n", false, true},
+		{"/a b/.git\n/a b/.git\n", "/a b/.git", "/a b/.git", false, false},
+		{"/a b/.git/worktrees/w x\n/a b/.git\n", "/a b/.git/worktrees/w x", "/a b/.git", true, false},
+		{"/a b/.git\r\n/a b/.git\r\n", "/a b/.git", "/a b/.git", false, false},
+		{"", "", "", false, true},
+		{"/a b/.git\n", "", "", false, true},
+		{"/a\n/b\n/c\n", "", "", false, true},
+		{"/a b/.git\n\n", "", "", false, true},
 	} {
-		linked, err := linkedFrom(c.out)
-		if linked != c.linked || (err != nil) != c.wantErr {
-			t.Errorf("linkedFrom(%q) = %v, %v; want %v, error %v", c.out, linked, err, c.linked, c.wantErr)
+		gitDir, common, err := gitDirsFrom(c.out)
+		if (err != nil) != c.wantErr || gitDir != filepath.FromSlash(c.gitDir) || common != filepath.FromSlash(c.common) || (err == nil && (gitDir != common) != c.linked) {
+			t.Errorf("gitDirsFrom(%q) = %q, %q, %v; want %q, %q, linked %v, error %v", c.out, gitDir, common, err, c.gitDir, c.common, c.linked, c.wantErr)
 		}
 	}
 }
@@ -678,11 +680,6 @@ func TestGitDirs(t *testing.T) {
 	gitDir, common, err = (Repo{Dir: wt}).GitDirs()
 	if err != nil || gitDir == common {
 		t.Errorf("linked worktree: GitDirs = %q, %q, %v; want differing dirs", gitDir, common, err)
-	}
-	for _, out := range []string{"", "/a\n", "/a\n/b\n/c\n", "/a\n\n"} {
-		if _, _, err := gitDirsFrom(out); err == nil {
-			t.Errorf("gitDirsFrom(%q) gave no error", out)
-		}
 	}
 }
 

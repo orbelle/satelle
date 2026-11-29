@@ -270,14 +270,6 @@ func (r Repo) GitDirs() (string, string, error) {
 	return gitDirsFrom(out)
 }
 
-func linkedFrom(out string) (bool, error) {
-	gitDir, common, err := gitDirsFrom(out)
-	if err != nil {
-		return false, err
-	}
-	return gitDir != common, nil
-}
-
 func gitDirsFrom(out string) (string, string, error) {
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	for i := range lines {

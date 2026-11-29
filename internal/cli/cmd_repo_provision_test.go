@@ -366,6 +366,29 @@ func TestRepoProvisionRefreshRefusesSymlinkInsideGitDir(t *testing.T) {
 	}
 }
 
+func TestProvisionIgnoresCheckoutLocalTrace2(t *testing.T) {
+	f := provisionFixture(t)
+	f.cloned(t)
+	out := canonical(t.TempDir())
+	targets := []string{filepath.Join(out, "included")}
+	for _, k := range []string{"normalTarget", "perfTarget", "eventTarget"} {
+		targets = append(targets, filepath.Join(out, k))
+		gittest.Git(t, f.path, "config", "--local", "trace2."+k, filepath.Join(out, k))
+	}
+	inc := filepath.Join(canonical(t.TempDir()), "inc.cfg")
+	writeFile(t, inc, "[trace2]\n\tnormalTarget = "+filepath.Join(out, "included")+"\n")
+	gittest.Git(t, f.path, "config", "--local", "include.path", inc)
+	f.push(t, map[string]string{"src/a": "a2\n"})
+	res := f.provision(t, "r", "--session", "s-1")
+	res.mustFail(t, "trace2.normaltarget", "trace2.perftarget", "trace2.eventtarget", "include.path")
+	if w := res.writes(); len(w) > 0 {
+		t.Errorf("a refused refresh ran git writes: %+v", w)
+	}
+	for _, p := range targets {
+		absent(t, p)
+	}
+}
+
 func TestRepoProvisionClonesSparseAtBase(t *testing.T) {
 	f := provisionFixture(t)
 	seatOnTarget(t, "r", "st-build")
