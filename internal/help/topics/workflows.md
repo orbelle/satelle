@@ -186,8 +186,8 @@ command run inside the worktree reads the control repository and refuses to
 write it, and git ignores the checkout's own credential helper and askpass
 program, ssh command, hooks, fsmonitor, attributes file and submodule
 recursion, and never prompts. It keeps the credential helpers your system and
-global git config set. When the checkout's own config has any `http.*` or
-`url.*` key, a remote proxy or `vcs` key, `core.gitProxy`, a `credential.*` key
+global git config set. When the checkout's own config has any `http.*`,
+`url.*`, `include.*` or `includeIf.*` key, a remote proxy or `vcs` key, `core.gitProxy`, a `credential.*` key
 other than a helper, or an `http://` or `::` URL, the check runs with no
 helper, and its notes name those keys with any URL part shown as `*`.
 Read `.satelle` through `$SATELLE_SUBSTRATE_DIR`, which is always the control

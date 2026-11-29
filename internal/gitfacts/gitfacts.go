@@ -729,7 +729,7 @@ func splitKey(key string) (section, subsection, variable string) {
 func steersTransport(key, value string) bool {
 	section, subsection, variable := splitKey(key)
 	switch {
-	case section == "http", section == "url":
+	case section == "http", section == "url", section == "include", section == "includeif":
 		return true
 	case section == "remote" && (strings.HasPrefix(variable, "proxy") || variable == "vcs"):
 		return true

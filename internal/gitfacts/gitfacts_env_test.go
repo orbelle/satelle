@@ -507,12 +507,13 @@ func TestCheckCredentialConfigSteering(t *testing.T) {
 		{"remote.up.url", "ext::sh -c x", "remote.*.url"},
 		{"core.gitProxy", "x", "core.gitproxy"},
 		{"credential.https://h.username", "x", "credential.*.username"},
-		{"include.path", inc, "http.sslverify"},
+		{"include.path", inc, "include.path,http.sslverify"},
+		{"includeIf.onbranch:never.path", inc, "includeif.*.path"},
 	} {
 		t.Run(c.key+"="+c.value, func(t *testing.T) {
 			_, steering, err := credentialRepo(t, "", [2]string{c.key, c.value}).CheckCredentialConfig()
-			if err != nil || !slices.Equal(steering, []string{c.want}) {
-				t.Fatalf("steering = %q, %v; want [%q]", steering, err, c.want)
+			if err != nil || strings.Join(steering, ",") != c.want {
+				t.Fatalf("steering = %q, %v; want %q", steering, err, c.want)
 			}
 			joined := strings.Join(steering, ",")
 			for _, name := range steering {
