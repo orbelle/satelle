@@ -428,6 +428,9 @@ func skipWorktreeChanged(repo gitfacts.Repo, path string) (string, error) {
 		file := filepath.Join(path, filepath.FromSlash(e.Path))
 		info, err := os.Lstat(file)
 		if errors.Is(err, fs.ErrNotExist) {
+			if !e.SkipWorktree {
+				return e.Path, nil
+			}
 			continue
 		}
 		if err != nil {

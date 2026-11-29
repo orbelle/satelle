@@ -770,7 +770,7 @@ func TestRepoProvisionGitEnvScrubbed(t *testing.T) {
 	provCommit(t, otherSrc, "other", map[string]string{"other": "o\n"})
 	gittest.Git(t, "", "clone", "-q", "--bare", otherSrc, other)
 	f.parentEnv = []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url." + other + ".insteadOf", "GIT_CONFIG_VALUE_0=" + provOrigin,
-		"GIT_DIR=" + filepath.Join(f.ctl, ".git"), "SATELLE_TEST_TOKEN=t0k", "GH_PASSWORD=pw"}
+		"GIT_DIR=" + filepath.Join(f.ctl, ".git"), "GIT_TRACE2=" + filepath.Join(f.ctl, "trace2.log"), "SATELLE_TEST_TOKEN=t0k", "GH_PASSWORD=pw"}
 	untrusted := gitfacts.UntrustedTreeEnv()
 	check := func(t *testing.T, res provRun) {
 		t.Helper()
@@ -780,7 +780,7 @@ func TestRepoProvisionGitEnvScrubbed(t *testing.T) {
 		}
 		pinned := []string{"GIT_DIR=" + filepath.Join(f.path, ".git"), "GIT_COMMON_DIR=" + filepath.Join(f.path, ".git"), "GIT_WORK_TREE=" + f.path}
 		for _, c := range calls {
-			for _, bad := range []string{"SATELLE_TEST_TOKEN=", "GH_PASSWORD="} {
+			for _, bad := range []string{"SATELLE_TEST_TOKEN=", "GH_PASSWORD=", "GIT_TRACE2="} {
 				if c.envHas(bad) {
 					t.Errorf("%s inherited %s", c.argv, bad)
 				}
@@ -830,7 +830,7 @@ func TestRepoProvisionGitEnvScrubbed(t *testing.T) {
 	}
 	f.push(t, map[string]string{"src/a": "a2\n"})
 	f.parentEnv = []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url." + other + ".insteadOf", "GIT_CONFIG_VALUE_0=" + provOrigin,
-		"GIT_DIR=" + filepath.Join(f.ctl, ".git"), "SATELLE_TEST_TOKEN=t0k", "GH_PASSWORD=pw"}
+		"GIT_DIR=" + filepath.Join(f.ctl, ".git"), "GIT_TRACE2=" + filepath.Join(f.ctl, "trace2.log"), "SATELLE_TEST_TOKEN=t0k", "GH_PASSWORD=pw"}
 	res = f.provision(t, "r", "--session", "s-1")
 	res.mustSucceed(t)
 	check(t, res)
@@ -841,7 +841,7 @@ func TestRepoProvisionGitEnvScrubbed(t *testing.T) {
 	wt := filepath.Join(canonical(t.TempDir()), "wt")
 	gittest.Git(t, f.ctl, "worktree", "add", "-q", wt)
 	f.mapping(t, "r", wt)
-	f.parentEnv = []string{"GIT_DIR=" + filepath.Join(f.ctl, ".git"), "SATELLE_TEST_TOKEN=t0k", "GH_PASSWORD=pw"}
+	f.parentEnv = []string{"GIT_DIR=" + filepath.Join(f.ctl, ".git"), "GIT_TRACE2=" + filepath.Join(f.ctl, "trace2.log"), "SATELLE_TEST_TOKEN=t0k", "GH_PASSWORD=pw"}
 	res = f.provision(t, "r", "--session", "s-1")
 	res.mustFail(t, "a worktree of the control repository")
 	n := 0
@@ -998,6 +998,21 @@ func TestRepoProvisionRefusesHiddenWork(t *testing.T) {
 		if got := readFileString(t, edited); got != "mine\n" {
 			t.Errorf("src/a = %q, want the edit kept", got)
 		}
+		if w := res.writes(); len(w) > 0 {
+			t.Errorf("a refused checkout ran git writes: %+v", w)
+		}
+	})
+	t.Run("assume-unchanged deletion", func(t *testing.T) {
+		f := provisionFixture(t)
+		f.cloned(t)
+		gittest.Git(t, f.path, "update-index", "--assume-unchanged", "src/a")
+		if err := os.Remove(filepath.Join(f.path, "src", "a")); err != nil {
+			t.Fatal(err)
+		}
+		f.push(t, map[string]string{"src/a": "a2\n"})
+		res := f.provision(t, "r", "--session", "s-1")
+		res.mustFail(t, "uncommitted work in src/a")
+		absent(t, filepath.Join(f.path, "src", "a"))
 		if w := res.writes(); len(w) > 0 {
 			t.Errorf("a refused checkout ran git writes: %+v", w)
 		}

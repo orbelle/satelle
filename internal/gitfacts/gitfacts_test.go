@@ -744,7 +744,7 @@ func TestSkipWorktree(t *testing.T) {
 	gittest.Git(t, dir, "update-index", "--skip-worktree", "s/b.txt")
 	oid := strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD:s/b.txt"))
 	got, err := r.SkipWorktree()
-	if err != nil || len(got) != 1 || got[0] != (IndexEntry{Mode: "100644", OID: oid, Path: "s/b.txt"}) {
+	if err != nil || len(got) != 1 || got[0] != (IndexEntry{Mode: "100644", OID: oid, Path: "s/b.txt", SkipWorktree: true}) {
 		t.Errorf("SkipWorktree = %+v, %v; want s/b.txt with its mode and oid", got, err)
 	}
 }

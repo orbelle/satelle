@@ -151,9 +151,10 @@ func (r Repo) Unpushed() (bool, error) {
 }
 
 type IndexEntry struct {
-	Mode string
-	OID  string
-	Path string
+	Mode         string
+	OID          string
+	Path         string
+	SkipWorktree bool
 }
 
 func (r Repo) SkipWorktree() ([]IndexEntry, error) {
@@ -163,8 +164,8 @@ func (r Repo) SkipWorktree() ([]IndexEntry, error) {
 	}
 	skip := map[string]bool{}
 	for _, rec := range strings.Split(tags, "\x00") {
-		if tag, path, ok := strings.Cut(rec, " "); ok && (tag == "S" || (tag != strings.ToUpper(tag))) {
-			skip[path] = true
+		if tag, path, ok := strings.Cut(rec, " "); ok && (tag == "S" || tag != strings.ToUpper(tag)) {
+			skip[path] = strings.ToUpper(tag) == "S"
 		}
 	}
 	if len(skip) == 0 {
@@ -184,8 +185,8 @@ func (r Repo) SkipWorktree() ([]IndexEntry, error) {
 		if !ok || len(f) != 3 || !objectID.MatchString(f[1]) {
 			return nil, fmt.Errorf("git ls-files: unreadable record %q", rec)
 		}
-		if skip[path] {
-			entries = append(entries, IndexEntry{Mode: f[0], OID: f[1], Path: path})
+		if s, hidden := skip[path]; hidden {
+			entries = append(entries, IndexEntry{Mode: f[0], OID: f[1], Path: path, SkipWorktree: s})
 		}
 	}
 	return entries, nil
