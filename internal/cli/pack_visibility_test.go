@@ -19,7 +19,7 @@ func visibilityFixture(t *testing.T) *fakeserver.Server {
 	newMachine(t)
 	bundle, _ := fakeserver.PackBundle("review", "1.2.3", []fakeserver.PackFile{{Path: "rev/SKILL.md", Body: skillBody("rev")}})
 	srv.SeedPack("ws_1/review", "1.2.3", bundle)
-	srv.SetPackAdmins("ws_1", testToken)
+	srv.SetWorkspaceAdmins("ws_1", testToken)
 	return srv
 }
 
@@ -146,7 +146,7 @@ func TestPackVisibilityRefusesFlags(t *testing.T) {
 func TestPackVisibilityRefusals(t *testing.T) {
 	t.Run("permission denied", func(t *testing.T) {
 		srv := visibilityFixture(t)
-		srv.SetPackAdmins("ws_1", "someone-else")
+		srv.SetWorkspaceAdmins("ws_1", "someone-else")
 		_, err := setVisibility(t, srv, "ws_1/review", "--visibility", "public")
 		wantErr(t, err, "only admins of workspace ws_1", "ask an admin of ws_1", "was not changed")
 		if n := len(srv.VisibilityRequests()); n != 1 {

@@ -128,17 +128,17 @@ func (p packsSvc) FetchPack(ctx context.Context, r *satellepb.GetPackRequest) (*
 	return proto.Clone(entry.bundle).(*satellepb.PackBundle), nil
 }
 
-func (s *Server) SetPackAdmins(workspace string, tokens ...string) {
+func (s *Server) SetWorkspaceAdmins(workspace string, tokens ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.packAdmins == nil {
-		s.packAdmins = map[string]map[string]bool{}
+	if s.wsAdmins == nil {
+		s.wsAdmins = map[string]map[string]bool{}
 	}
 	set := make(map[string]bool, len(tokens))
 	for _, tok := range tokens {
 		set[tok] = true
 	}
-	s.packAdmins[workspace] = set
+	s.wsAdmins[workspace] = set
 }
 
 func (s *Server) Published() []*satellepb.PublishPackRequest {
@@ -166,7 +166,7 @@ func (p packsSvc) PublishPack(ctx context.Context, r *satellepb.PublishPackReque
 		return nil, err
 	}
 	ws := r.GetOwnerWorkspaceId()
-	if !p.s.packAdmins[ws][tok] {
+	if !p.s.wsAdmins[ws][tok] {
 		return nil, status.Errorf(codes.PermissionDenied, "only admins of workspace %s may publish its packs", ws)
 	}
 	m := r.GetManifest()
@@ -251,7 +251,7 @@ func (p packsSvc) SetPackVisibility(ctx context.Context, r *satellepb.SetPackVis
 	if !ok || len(order) == 0 {
 		return nil, status.Errorf(codes.NotFound, "pack %s not found", ref)
 	}
-	if !p.s.packAdmins[owner][tok] {
+	if !p.s.wsAdmins[owner][tok] {
 		return nil, status.Errorf(codes.PermissionDenied, "only admins of workspace %s may change the visibility of its packs", owner)
 	}
 	if err := knownVisibility(r.GetVisibility()); err != nil {

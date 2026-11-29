@@ -46,7 +46,7 @@ func TestPackPublishSendsManifestAndFiles(t *testing.T) {
 	srv := fakeserver.Start(t, testToken)
 	m := newMachine(t)
 	files := publishFixture(t, m.dir)
-	srv.SetPackAdmins("ws_1", testToken)
+	srv.SetWorkspaceAdmins("ws_1", testToken)
 
 	_, digest := fakeserver.PackBundle("review", "1.2.3", files)
 	out, err := publish(t, srv, "rev", "ws_1")
@@ -135,7 +135,7 @@ func TestPackPublishRefusesChangedVersion(t *testing.T) {
 	srv := fakeserver.Start(t, testToken)
 	m := newMachine(t)
 	files := publishFixture(t, m.dir)
-	srv.SetPackAdmins("ws_1", testToken)
+	srv.SetWorkspaceAdmins("ws_1", testToken)
 	if _, err := publish(t, srv, "rev", "ws_1"); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestPackPublishPermissionDenied(t *testing.T) {
 	srv := fakeserver.Start(t, testToken)
 	m := newMachine(t)
 	publishFixture(t, m.dir)
-	srv.SetPackAdmins("ws_1", testToken)
+	srv.SetWorkspaceAdmins("ws_1", testToken)
 
 	_, err := publish(t, srv, "rev", "ws_2")
 	if err == nil || !strings.Contains(err.Error(), "may not publish") || !strings.Contains(err.Error(), "ws_2") || !strings.Contains(err.Error(), "nothing was published") {
@@ -184,7 +184,7 @@ func TestPackPublishSendsVisibility(t *testing.T) {
 	srv := fakeserver.Start(t, testToken)
 	m := newMachine(t)
 	publishFixture(t, m.dir)
-	srv.SetPackAdmins("ws_1", testToken)
+	srv.SetWorkspaceAdmins("ws_1", testToken)
 
 	for _, c := range []struct {
 		flags  []string
@@ -211,7 +211,7 @@ func TestPackPublishRefusesVisibilityFlags(t *testing.T) {
 	srv := fakeserver.Start(t, testToken)
 	m := newMachine(t)
 	publishFixture(t, m.dir)
-	srv.SetPackAdmins("ws_1", testToken)
+	srv.SetWorkspaceAdmins("ws_1", testToken)
 
 	for _, c := range []struct {
 		flags []string
