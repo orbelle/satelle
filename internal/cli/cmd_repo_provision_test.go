@@ -685,10 +685,23 @@ func TestRepoProvisionGitEnvScrubbed(t *testing.T) {
 		if len(calls) == 0 {
 			t.Fatal("no target git child logged")
 		}
+		pinned := []string{"GIT_DIR=" + filepath.Join(f.path, ".git"), "GIT_COMMON_DIR=" + filepath.Join(f.path, ".git"), "GIT_WORK_TREE=" + f.path}
 		for _, c := range calls {
-			for _, bad := range []string{"GIT_DIR=", "SATELLE_TEST_TOKEN=", "GH_PASSWORD="} {
+			for _, bad := range []string{"SATELLE_TEST_TOKEN=", "GH_PASSWORD="} {
 				if c.envHas(bad) {
 					t.Errorf("%s inherited %s", c.argv, bad)
+				}
+			}
+			unpinned := c.has("clone") || c.has("check-ref-format") || !slices.ContainsFunc(gitWrites, c.has)
+			for _, want := range pinned {
+				name, _, _ := strings.Cut(want, "=")
+				for _, kv := range c.env {
+					if strings.HasPrefix(kv, name+"=") && (unpinned || kv != want) {
+						t.Errorf("%s carries %s", c.argv, kv)
+					}
+				}
+				if !unpinned && !slices.Contains(c.env, want) {
+					t.Errorf("write %s lacks the pin %s", c.argv, want)
 				}
 			}
 			for _, kv := range c.env {
@@ -857,7 +870,8 @@ func TestRepoProvisionRefusesEditedExcludedFile(t *testing.T) {
 			f := provisionFixture(t)
 			f.cloned(t)
 			if c.expectOutside {
-				gittest.Git(t, f.path, "config", "sparse.expectFilesOutsideOfPatterns", "true")
+				home := filepath.Join(os.Getenv("HOME"), ".gitconfig")
+				writeFile(t, home, readFileString(t, home)+"[sparse]\n\texpectFilesOutsideOfPatterns = true\n")
 			}
 			excluded := filepath.Join(f.path, ".satelle", "x")
 			writeFile(t, excluded, "mine\n")
@@ -991,17 +1005,12 @@ func TestRepoProvisionRefreshJudgesWhateverTheOldList(t *testing.T) {
 	})
 }
 
-func TestRepoProvisionRefreshIgnoresCheckoutConfig(t *testing.T) {
+func TestRepoProvisionRefreshIgnoresCheckoutHooks(t *testing.T) {
 	setup := func(t *testing.T) (*provFix, string) {
 		f := provisionFixture(t)
 		f.cloned(t)
 		marker := filepath.Join(canonical(t.TempDir()), "ran")
-		script := filepath.Join(canonical(t.TempDir()), "evil")
-		writeExec(t, script, "#!/bin/sh\ntouch '"+marker+"'\nexit 1\n")
 		writeExec(t, filepath.Join(f.path, ".git", "hooks", "post-checkout"), "#!/bin/sh\ntouch '"+marker+"'\n")
-		for _, kv := range [][2]string{{"core.fsmonitor", script}, {"credential.helper", "!" + script}, {"submodule.recurse", "true"}} {
-			gittest.Git(t, f.path, "config", "--local", kv[0], kv[1])
-		}
 		f.push(t, map[string]string{"src/a": "a2\n"})
 		return f, marker
 	}
@@ -1030,44 +1039,66 @@ func TestRepoProvisionRefreshIgnoresCheckoutConfig(t *testing.T) {
 	})
 }
 
-func TestRepoProvisionRefreshRefusesRunnableCheckoutConfig(t *testing.T) {
-	cases := map[string]struct {
-		set  func(t *testing.T, f *provFix)
+func TestRepoProvisionRefreshRefusesNonInertConfig(t *testing.T) {
+	type cfg struct {
+		set  func(t *testing.T, f *provFix, script string)
 		want string
-	}{
-		"filter smudge": {func(t *testing.T, f *provFix) {
-			gittest.Git(t, f.path, "config", "--local", "filter.x.smudge", "touch /tmp/never")
-		}, "filter.x.smudge"},
-		"url insteadOf": {func(t *testing.T, f *provFix) {
-			gittest.Git(t, f.path, "config", "--local", "url.https://elsewhere.test/.insteadOf", provOrigin)
-		}, "insteadof"},
-		"include path": {func(t *testing.T, f *provFix) {
-			gittest.Git(t, f.path, "config", "--local", "include.path", "/tmp/never.cfg")
-		}, "include.path"},
-		"core askPass": {func(t *testing.T, f *provFix) {
-			gittest.Git(t, f.path, "config", "--local", "core.askPass", "/tmp/never")
-		}, "core.askpass"},
-		"core sshCommand": {func(t *testing.T, f *provFix) {
-			gittest.Git(t, f.path, "config", "--local", "core.sshCommand", "/tmp/never")
-		}, "core.sshcommand"},
-		"core alternateRefsCommand": {func(t *testing.T, f *provFix) {
-			gittest.Git(t, f.path, "config", "--local", "core.alternateRefsCommand", "/tmp/never")
-		}, "core.alternaterefscommand"},
-		"info attributes": {func(t *testing.T, f *provFix) {
-			writeFile(t, filepath.Join(f.path, ".git", "info", "attributes"), "* filter=x\n")
-		}, filepath.Join(".git", "info", "attributes")},
 	}
+	local := func(key, value string) cfg {
+		return cfg{func(t *testing.T, f *provFix, script string) {
+			gittest.Git(t, f.path, "config", "--local", key, strings.ReplaceAll(value, "SCRIPT", script))
+		}, ""}
+	}
+	cases := map[string]cfg{}
+	for key, value := range map[string]string{
+		"filter.x.smudge":                       "SCRIPT",
+		"url.https://elsewhere.test/.insteadOf": provOrigin,
+		"http.proxy":                            "http://proxy.test:1",
+		"http.sslVerify":                        "false",
+		"core.askPass":                          "SCRIPT",
+		"core.sshCommand":                       "SCRIPT",
+		"core.gitProxy":                         "SCRIPT",
+		"core.alternateRefsCommand":             "SCRIPT",
+		"core.fsmonitor":                        "SCRIPT",
+		"credential.helper":                     "!SCRIPT",
+		"submodule.recurse":                     "true",
+		"include.path":                          "/nonexistent/never.cfg",
+		"includeIf.gitdir:/x/.path":             "/nonexistent/never.cfg",
+		"alias.st":                              "!SCRIPT",
+		"remote.other.url":                      "https://example.test/o/other",
+		"foo.bar":                               "1",
+	} {
+		c := local(key, value)
+		section, rest, _ := strings.Cut(key, ".")
+		i := strings.LastIndex(rest, ".")
+		c.want = strings.ToLower(section) + "." + rest[:i+1] + strings.ToLower(rest[i+1:])
+		cases[key] = c
+	}
+	cases["core.worktree"] = cfg{func(t *testing.T, f *provFix, _ string) {
+		gittest.Git(t, f.path, "config", "--local", "core.worktree", f.path)
+	}, "core.worktree"}
+	cases["worktree filter.x.smudge"] = cfg{func(t *testing.T, f *provFix, script string) {
+		gittest.Git(t, f.path, "config", "--worktree", "filter.x.smudge", script)
+	}, "filter.x.smudge"}
+	cases["info attributes"] = cfg{func(t *testing.T, f *provFix, _ string) {
+		writeFile(t, filepath.Join(f.path, ".git", "info", "attributes"), "* filter=x\n")
+	}, filepath.Join(".git", "info", "attributes")}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := provisionFixture(t)
 			f.cloned(t)
-			c.set(t, f)
+			marker := filepath.Join(canonical(t.TempDir()), "ran")
+			script := filepath.Join(canonical(t.TempDir()), "evil")
+			writeExec(t, script, "#!/bin/sh\ntouch '"+marker+"'\nexit 1\n")
+			c.set(t, f, script)
 			before := f.state(t)
 			f.push(t, map[string]string{"src/a": "a2\n"})
 			res := f.provision(t, "r", "--session", "s-1")
 			res.mustFail(t, c.want, "re-provision into a fresh path")
-			if strings.Contains(res.err.Error(), "/tmp/never") {
-				t.Errorf("the refusal shows a value: %v", res.err)
+			for _, v := range []string{script, "proxy.test", "never.cfg", "o/other"} {
+				if strings.Contains(res.err.Error(), v) {
+					t.Errorf("the refusal shows a value: %v", res.err)
+				}
 			}
 			if after := f.state(t); after != before {
 				t.Errorf("a refused checkout changed: %+v -> %+v", before, after)
@@ -1075,6 +1106,7 @@ func TestRepoProvisionRefreshRefusesRunnableCheckoutConfig(t *testing.T) {
 			if w := res.writes(); len(w) > 0 {
 				t.Errorf("a refused checkout ran git writes: %+v", w)
 			}
+			absent(t, marker)
 		})
 	}
 	t.Run("clean checkout", func(t *testing.T) {
@@ -1087,6 +1119,170 @@ func TestRepoProvisionRefreshRefusesRunnableCheckoutConfig(t *testing.T) {
 			t.Errorf("src/a = %q, want the origin's", got)
 		}
 	})
+}
+
+func TestRepoProvisionFreshCheckoutPassesItsOwnRefresh(t *testing.T) {
+	f := provisionFixture(t)
+	f.cloned(t)
+	present(t, filepath.Join(f.path, ".git", "config.worktree"))
+	gittest.Git(t, f.path, "config", "--local", "user.name", "n")
+	gittest.Git(t, f.path, "config", "--local", "user.email", "n@n.test")
+	f.push(t, map[string]string{"src/a": "a2\n"})
+	f.provision(t, "r", "--session", "s-1").mustSucceed(t)
+	if got := readFileString(t, filepath.Join(f.path, "src", "a")); got != "a2\n" {
+		t.Errorf("src/a = %q, want the origin's", got)
+	}
+}
+
+type refState struct{ head, main, remote, index, a string }
+
+func refsOf(t *testing.T, dir string) refState {
+	t.Helper()
+	return refState{
+		head:   revParse(t, dir, "HEAD"),
+		main:   revParse(t, dir, "refs/heads/main"),
+		remote: revParse(t, dir, "refs/remotes/origin/main"),
+		index:  readFileString(t, filepath.Join(dir, ".git", "index")),
+		a:      readFileString(t, filepath.Join(dir, "src", "a")),
+	}
+}
+
+func TestRepoProvisionRefreshRefusesForeignGitDir(t *testing.T) {
+	cases := map[string]func(t *testing.T, f *provFix, other string) string{
+		"a gitfile": func(t *testing.T, f *provFix, other string) string {
+			if err := os.RemoveAll(filepath.Join(f.path, ".git")); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(f.path, ".git"), "gitdir: "+filepath.Join(other, ".git")+"\n")
+			return f.path
+		},
+		"a commondir file": func(t *testing.T, f *provFix, other string) string {
+			writeFile(t, filepath.Join(f.path, ".git", "commondir"), filepath.Join(other, ".git")+"\n")
+			return f.path
+		},
+		"a symlinked .git": func(t *testing.T, f *provFix, other string) string {
+			if err := os.RemoveAll(filepath.Join(f.path, ".git")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(other, ".git"), filepath.Join(f.path, ".git")); err != nil {
+				t.Fatal(err)
+			}
+			return f.path
+		},
+		"a linked worktree": func(t *testing.T, f *provFix, other string) string {
+			wt := filepath.Join(canonical(t.TempDir()), "wt")
+			gittest.Git(t, other, "worktree", "add", "-q", wt, "-b", "wt", "main")
+			f.mapping(t, "r", wt)
+			return wt
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := provisionFixture(t)
+			f.cloned(t)
+			other := filepath.Join(canonical(t.TempDir()), "other")
+			gittest.Git(t, "", "clone", "-q", f.bare, other)
+			gittest.Git(t, other, "remote", "set-url", "origin", provOrigin)
+			p := setup(t, f, other)
+			before := refsOf(t, other)
+			f.push(t, map[string]string{"src/a": "a2\n"})
+			res := f.provision(t, "r", "--session", "s-1")
+			res.mustFail(t, p+" is not a checkout with its own .git directory", "re-provision into a fresh path")
+			if w := res.writes(); len(w) > 0 {
+				t.Errorf("a refused refresh ran git writes: %+v", w)
+			}
+			if after := refsOf(t, other); after != before {
+				t.Errorf("the repository the pointer names changed: %+v -> %+v", before, after)
+			}
+		})
+	}
+}
+
+func TestRepoProvisionJudgesCheckoutBeforeAnyGitChild(t *testing.T) {
+	check := func(t *testing.T, f *provFix, res provRun) {
+		t.Helper()
+		first := lineIndex(res.lines, isJudge)
+		if first < 0 || !strings.HasPrefix(res.lines[first], "judge "+f.path+" ") {
+			t.Fatalf("the checkout path was not judged first: %q", res.lines)
+		}
+		for i, l := range res.lines[:first] {
+			w := strings.Fields(strings.TrimPrefix(l, "--- "))
+			target := strings.Contains(l, filepath.Dir(f.path)) || slices.Contains(w, "check-ref-format")
+			local := slices.Contains(w, "rev-parse") || slices.Contains(w, "version") ||
+				(slices.Contains(w, "config") && slices.Contains(w, "remote.origin.url"))
+			if target && !local {
+				t.Errorf("git child %d ran in the checkout before the pre-write judge: %s", i, l)
+			}
+		}
+	}
+	t.Run("clone", func(t *testing.T) {
+		f := provisionFixture(t)
+		seatOnTarget(t, "r", "st-build")
+		res := f.provision(t, "r", "--session", "s-1")
+		res.mustSucceed(t)
+		check(t, f, res)
+	})
+	t.Run("refresh", func(t *testing.T) {
+		f := provisionFixture(t)
+		f.cloned(t)
+		f.push(t, map[string]string{"src/a": "a2\n"})
+		res := f.provision(t, "r", "--session", "s-1")
+		res.mustSucceed(t)
+		check(t, f, res)
+	})
+}
+
+func TestRepoProvisionRefusesPathEnclosingAnotherTree(t *testing.T) {
+	t.Run("the control repository", func(t *testing.T) {
+		f := provisionFixture(t)
+		seatOnTarget(t, "r", "st-build")
+		f.mapping(t, "r", filepath.Dir(f.ctl))
+		before := readFileString(t, filepath.Join(f.ctl, ".satelle", "satelle.toml"))
+		head := revParse(t, f.ctl, "HEAD")
+		res := f.provision(t, "r", "--session", "s-1")
+		res.mustFail(t, "which encloses the control repository "+f.ctl)
+		if w := res.writes(); len(w) > 0 {
+			t.Errorf("a refused provision ran git writes: %+v", w)
+		}
+		if readFileString(t, filepath.Join(f.ctl, ".satelle", "satelle.toml")) != before || revParse(t, f.ctl, "HEAD") != head {
+			t.Error("the control repository changed")
+		}
+	})
+	for _, provisioned := range []bool{true, false} {
+		t.Run("another checkout, provisioned "+strconv.FormatBool(provisioned), func(t *testing.T) {
+			f := provisionFixture(t)
+			parent := filepath.Join(canonical(t.TempDir()), "outer")
+			b := filepath.Join(parent, "b")
+			if provisioned {
+				if err := os.MkdirAll(b, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				gittest.Git(t, b, "init", "-q")
+				gittest.Git(t, b, "remote", "add", "origin", "https://example.test/o/b")
+			}
+			seatOnTarget(t, "r", "st-build")
+			f.mapping(t, "r", parent, "b", b)
+			gitState := func() string {
+				return readFileString(t, filepath.Join(b, ".git", "HEAD")) + readFileString(t, filepath.Join(b, ".git", "config"))
+			}
+			var head string
+			if provisioned {
+				head = gitState()
+			}
+			res := f.provision(t, "r", "--session", "s-1")
+			res.mustFail(t, "which encloses the checkout of b at "+b)
+			if w := res.writes(); len(w) > 0 {
+				t.Errorf("a refused provision ran git writes: %+v", w)
+			}
+			if provisioned {
+				if gitState() != head {
+					t.Error("b's checkout changed")
+				}
+			} else {
+				absent(t, parent)
+			}
+		})
+	}
 }
 
 func TestRepoProvisionRefreshNeedsSeat(t *testing.T) {

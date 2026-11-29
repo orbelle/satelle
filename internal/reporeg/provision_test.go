@@ -56,6 +56,100 @@ func TestNamesAt(t *testing.T) {
 	if got := reg.NamesAt(canon(filepath.Join(real, "r")), canon); !slices.Equal(got, []string{"a", "b"}) {
 		t.Errorf("NamesAt = %q, want both names mapped there, and no unregistered or unmapped name", got)
 	}
+	mapped := reg.MappedPaths(canon)
+	if len(mapped) != 2 || mapped["a"] != canon(filepath.Join(real, "r")) || mapped["b"] != mapped["a"] {
+		t.Errorf("MappedPaths = %q, want a and b at one canonical path", mapped)
+	}
+	for n, p := range mapped {
+		if !slices.Contains(reg.NamesAt(p, canon), n) {
+			t.Errorf("NamesAt(%s) misses %s, which MappedPaths puts there", p, n)
+		}
+	}
+}
+
+func TestInertConfigKey(t *testing.T) {
+	for _, k := range []string{
+		"core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates", "core.ignorecase",
+		"core.precomposeunicode", "core.symlinks", "core.sparsecheckout", "core.sparsecheckoutcone", "index.sparse",
+		"extensions.objectformat", "extensions.refstorage", "extensions.worktreeconfig", "user.name", "user.email",
+		"remote.origin.url", "remote.origin.fetch", "branch.main.remote", "branch.main.merge", "branch.feature.x.merge",
+	} {
+		if !inertConfigKey(k, "origin") {
+			t.Errorf("inertConfigKey(%q) = false, want true", k)
+		}
+	}
+	for _, k := range []string{
+		"remote.other.url", "remote.origin.pushurl", "remote.origin.uploadpack", "branch.remote", "branch..merge",
+		"branch.main.pushremote", "core.worktree", "core.hookspath", "core.askpass", "alias.x", "include.path",
+		"includeif.gitdir:/x/.path", "filter.x.smudge", "url.https://e.test/.insteadof", "foo.bar", "user.signingkey",
+	} {
+		if inertConfigKey(k, "origin") {
+			t.Errorf("inertConfigKey(%q) = true, want false", k)
+		}
+	}
+}
+
+func TestOwnGitDir(t *testing.T) {
+	tree, _ := gitfacts.EmptyTree("sha1")
+	repoAt := func(p string) gitfacts.Repo { return gitfacts.Repo{Dir: p, Untrusted: true, AttrSource: tree} }
+	other := t.TempDir()
+	gittest.Git(t, other, "init", "-q", "-b", "main")
+	if err := ownGitDir(repoAt(other), other); err != nil {
+		t.Errorf("a plain repository: %v", err)
+	}
+	cases := map[string]func(t *testing.T, p string){
+		"gitfile": func(t *testing.T, p string) {
+			if err := os.WriteFile(filepath.Join(p, ".git"), []byte("gitdir: "+filepath.Join(other, ".git")+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"symlinked .git": func(t *testing.T, p string) {
+			if err := os.Symlink(filepath.Join(other, ".git"), filepath.Join(p, ".git")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"commondir redirect": func(t *testing.T, p string) {
+			gittest.Git(t, p, "init", "-q", "-b", "main")
+			if err := os.WriteFile(filepath.Join(p, ".git", "commondir"), []byte(filepath.Join(other, ".git")+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"absent .git": func(*testing.T, string) {},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := t.TempDir()
+			setup(t, p)
+			err := ownGitDir(repoAt(p), p)
+			if err == nil || !strings.Contains(err.Error(), "own .git directory") {
+				t.Errorf("ownGitDir = %v, want the own-.git-directory refusal", err)
+			}
+		})
+	}
+}
+
+func TestProvisionJudgesBeforeAnyGitChild(t *testing.T) {
+	f := provisionFix(t, true)
+	marker := filepath.Join(t.TempDir(), "ran")
+	wrap := t.TempDir()
+	if err := os.WriteFile(filepath.Join(wrap, "git"), []byte("#!/bin/sh\ntouch '"+marker+"'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	req := f.request(func(string) error { return errors.New("refused") })
+	t.Setenv("PATH", wrap)
+	if _, err := Provision(f.reg, req); err == nil || err.Error() != "refused" {
+		t.Fatalf("Provision under a refusing judge: %v", err)
+	}
+	if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a git child ran before the pre-write judge refused")
+	}
+	req.Judge = nil
+	if _, err := Provision(f.reg, req); err == nil || !strings.Contains(err.Error(), "judge") {
+		t.Errorf("a nil judge: %v, want a refusal", err)
+	}
+	if _, err := os.Lstat(filepath.Dir(f.path)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a refused provision left %s: %v", filepath.Dir(f.path), err)
+	}
 }
 
 func TestCloneTarget(t *testing.T) {
@@ -162,7 +256,7 @@ func TestProvisionClonesSparse(t *testing.T) {
 	if res.Action != ActionCloned || res.Base != "main" || len(res.Head) != 40 {
 		t.Errorf("result %+v", res)
 	}
-	if !slices.Equal(judged, []string{"", "src/a"}) {
+	if !slices.Equal(judged, []string{"", "", "src/a"}) {
 		t.Errorf("judged %q, want the checkout and every kept path", judged)
 	}
 	if _, err := os.Stat(filepath.Join(f.path, "src", "a")); err != nil {

@@ -267,9 +267,6 @@ func targetEditCheck(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree 
 		}
 		return nil
 	}
-	if err := judge(""); err != nil {
-		return nil, err
-	}
 	return judge, nil
 }
 

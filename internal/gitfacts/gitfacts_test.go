@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -455,8 +456,8 @@ func TestUntrustedTreeEnvOverridesCheckoutConfig(t *testing.T) {
 	}
 	want := map[string]string{"core.askPass": "", "core.sshCommand": "ssh", "core.hooksPath": os.DevNull}
 	for key, v := range want {
-		cmd := exec.Command("git", "-C", dir, "config", "--get", key)
-		cmd.Env = append(os.Environ(), UntrustedTreeEnv()...)
+		cmd := gittest.Command(t, dir, "config", "--get", key)
+		cmd.Env = append(cmd.Env, UntrustedTreeEnv()...)
 		out, err := cmd.Output()
 		if err != nil || strings.TrimSuffix(string(out), "\n") != v {
 			t.Errorf("%s under UntrustedTreeEnv = %q, %v; want %q", key, out, err, v)
@@ -661,36 +662,93 @@ func commitAll(t *testing.T, dir, msg string, files map[string]string) string {
 	return strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD"))
 }
 
-func TestTreePathsAndDiffPaths(t *testing.T) {
+func TestGitDirs(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
 	dir := t.TempDir()
 	gittest.Git(t, dir, "init", "-q", "-b", "main")
-	one := commitAll(t, dir, "one", map[string]string{"a.txt": "1\n", "d/b.txt": "b\n", "d/c.txt": "c\n"})
-	two := commitAll(t, dir, "two", map[string]string{"a.txt": "2\n", "e/f.txt": "f\n"})
-	if err := os.Remove(filepath.Join(dir, "d", "c.txt")); err != nil {
+	commitAll(t, dir, "one", map[string]string{"a.txt": "1\n"})
+	gitDir, common, err := (Repo{Dir: dir, Untrusted: true}).GitDirs()
+	if err != nil || gitDir != common || filepath.Base(gitDir) != ".git" {
+		t.Errorf("plain clone: GitDirs = %q, %q, %v; want one .git directory", gitDir, common, err)
+	}
+	wt := filepath.Join(t.TempDir(), "wt")
+	gittest.Git(t, dir, "worktree", "add", "-q", wt, "-b", "wt")
+	gitDir, common, err = (Repo{Dir: wt}).GitDirs()
+	if err != nil || gitDir == common {
+		t.Errorf("linked worktree: GitDirs = %q, %q, %v; want differing dirs", gitDir, common, err)
+	}
+	for _, out := range []string{"", "/a\n", "/a\n/b\n/c\n", "/a\n\n"} {
+		if _, _, err := gitDirsFrom(out); err == nil {
+			t.Errorf("gitDirsFrom(%q) gave no error", out)
+		}
+	}
+}
+
+func TestLocalConfigKeys(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	r := Repo{Dir: dir, Untrusted: true}
+	keys, err := r.LocalConfigKeys()
+	if err != nil || !slices.Contains(keys, "core.repositoryformatversion") {
+		t.Errorf("fresh init: LocalConfigKeys = %v, %v", keys, err)
+	}
+	inc := filepath.Join(t.TempDir(), "inc")
+	if err := os.WriteFile(inc, []byte("[foo]\n\tbar = 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	three := commitAll(t, dir, "three", nil)
-	r := Repo{Dir: filepath.Join(dir, "d")}
-	got, err := r.TreePaths(three)
-	if err != nil || strings.Join(got, ",") != "a.txt,d/b.txt,e/f.txt" {
-		t.Errorf("TreePaths from a subdirectory = %v, %v; want every root-relative path", got, err)
+	gittest.Git(t, dir, "config", "--local", "include.path", inc)
+	keys, err = r.LocalConfigKeys()
+	if err != nil || !slices.Contains(keys, "include.path") || slices.Contains(keys, "foo.bar") {
+		t.Errorf("include.path: LocalConfigKeys = %v, %v; want include.path listed and foo.bar unread", keys, err)
 	}
-	got, err = r.DiffPaths(one, three)
-	if err != nil || strings.Join(got, ",") != "a.txt,d/c.txt,e/f.txt" {
-		t.Errorf("DiffPaths = %v, %v; want the changed, removed and added paths", got, err)
+	gittest.Git(t, dir, "config", "--local", "extensions.worktreeConfig", "false")
+	if keys, err := r.LocalConfigKeys(); err != nil || slices.Contains(keys, "wt.key") {
+		t.Errorf("worktreeConfig off, no config.worktree: LocalConfigKeys = %v, %v", keys, err)
 	}
-	if got, err := r.DiffPaths(two, two); err != nil || len(got) != 0 {
-		t.Errorf("DiffPaths of one commit = %v, %v", got, err)
+	gittest.Git(t, dir, "config", "--local", "extensions.worktreeConfig", "true")
+	if keys, err := r.LocalConfigKeys(); err != nil || slices.Contains(keys, "wt.key") {
+		t.Errorf("worktreeConfig on, no config.worktree: LocalConfigKeys = %v, %v", keys, err)
 	}
-	if _, err := (Repo{Dir: dir, Untrusted: true}).TreePaths(three); err != ErrNoAttrSource {
-		t.Errorf("untrusted TreePaths without an attribute source: %v, want ErrNoAttrSource", err)
+	gittest.Git(t, dir, "config", "--local", "extensions.worktreeConfig", "false")
+	gittest.Git(t, dir, "config", "--file", filepath.Join(dir, ".git", "config.worktree"), "wt.key", "1")
+	if keys, err := r.LocalConfigKeys(); err != nil || slices.Contains(keys, "wt.key") {
+		t.Errorf("worktreeConfig off: LocalConfigKeys = %v, %v; want no config.worktree key", keys, err)
 	}
-	tree, _ := EmptyTree("sha1")
-	if got, err := (Repo{Dir: dir, Untrusted: true, AttrSource: tree}).TreePaths(three); err != nil || len(got) != 3 {
-		t.Errorf("untrusted TreePaths = %v, %v", got, err)
+	gittest.Git(t, dir, "config", "--local", "extensions.worktreeConfig", "true")
+	if keys, err := r.LocalConfigKeys(); err != nil || !slices.Contains(keys, "wt.key") {
+		t.Errorf("worktreeConfig on: LocalConfigKeys = %v, %v; want wt.key", keys, err)
+	}
+	empty := t.TempDir()
+	gittest.Git(t, empty, "init", "-q")
+	if err := os.WriteFile(filepath.Join(empty, ".git", "config"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := (Repo{Dir: empty, Untrusted: true}).LocalConfigKeys(); err != nil || len(keys) != 0 {
+		t.Errorf("empty config: LocalConfigKeys = %v, %v; want none", keys, err)
+	}
+}
+
+func TestSkipWorktree(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	commitAll(t, dir, "one", map[string]string{"a.txt": "1\n", "s/b.txt": "b\n"})
+	r := Repo{Dir: dir}
+	if got, err := r.SkipWorktree(); err != nil || len(got) != 0 {
+		t.Errorf("full checkout: SkipWorktree = %v, %v", got, err)
+	}
+	gittest.Git(t, dir, "update-index", "--skip-worktree", "s/b.txt")
+	oid := strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD:s/b.txt"))
+	got, err := r.SkipWorktree()
+	if err != nil || len(got) != 1 || got[0] != (IndexEntry{Mode: "100644", OID: oid, Path: "s/b.txt"}) {
+		t.Errorf("SkipWorktree = %+v, %v; want s/b.txt with its mode and oid", got, err)
 	}
 }
 

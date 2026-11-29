@@ -3,8 +3,10 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -40,13 +42,17 @@ func repoProvisionCmd() *cobra.Command {
 			"the sparse pattern.\n\n" +
 			"It needs a seat at this worktree on an item that targets the repository, in a state whose performer may change " +
 			"the tree (an item whose registered, mapped checkout does not exist yet can be seated for this, without --base), and it is " +
-			"refused while any of the session's seats has another registry problem, as every edit is. The checkout " +
-			"must belong to one registered name and lie outside the control repository and every other work tree. It honours " +
-			"[gate] locked_paths for every file it would write and every file it would remove, before git touches the working " +
-			"tree. It never touches a checkout with uncommitted or unpushed work, and refuses a checkout whose origin remote is " +
-			"not a plain repository URL. It fetches only the registered origin, never the checkout's stored remote. It passes " +
-			"no parent GIT_* variable to git, overrides checkout-local hooks, fsmonitor, ssh command, credential helper and " +
-			"submodule recursion, and authenticates only through the ssh agent. It never runs the registry's fetch command.",
+			"refused while any of the session's seats has another registry problem, as every edit is: the edit gate judges the " +
+			"checkout path before any clone or fetch runs. The checkout must belong to one registered name, lie outside the " +
+			"control repository and every other work tree, and enclose neither the control repository nor another registered " +
+			"checkout's mapped path. It honours [gate] locked_paths for every file it would write and every file it would remove, " +
+			"before git touches the working tree. It refreshes only an idle checkout whose .git is its own directory: it refuses a " +
+			"checkout with uncommitted or unpushed work, a .git that is a file, a symlink or points its common directory elsewhere, " +
+			"checkout-local git configuration holding any key outside a fixed inert set, a non-empty .git/info/attributes, and an " +
+			"origin remote that is not a plain repository URL. It fetches only the registered origin, never the checkout's stored " +
+			"remote. It passes no parent GIT_* variable to git, pins GIT_DIR, GIT_COMMON_DIR and GIT_WORK_TREE to the checkout's " +
+			"own .git for every write in an existing checkout, overrides hooks, fsmonitor, askpass, ssh command, credential helper " +
+			"and submodule recursion, and authenticates only through the ssh agent. It never runs the registry's fetch command.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return repoProvision(cmd, args[0])
@@ -113,7 +119,11 @@ func provisionPlacement(r repo, k *kernel.Kernel, name string) (string, error) {
 	case !ok:
 		return "", fmt.Errorf("repo provision: fix .satelle/%s first; satelle validate lists its problems", kernel.ReposLocalFile)
 	}
-	p := provisionCanonical(raw)
+	mappedAt := k.Repos.MappedPaths(provisionCanonical)
+	p := mappedAt[name]
+	if p == "" {
+		p = provisionCanonical(raw)
+	}
 	if !reporeg.ShellSafePath(p) {
 		return "", fmt.Errorf("repo provision: %s is mapped to %s, which is not a valid checkout path: it may hold only the characters A-Z a-z 0-9 . _ / + @ -", name, reporeg.PathLiteral(p))
 	}
@@ -130,6 +140,14 @@ func provisionPlacement(r repo, k *kernel.Kernel, name string) (string, error) {
 	c := hook.CanonicalPath(r.Tree)
 	if hook.Within(c, p) {
 		return "", fmt.Errorf("repo provision: %s is mapped to %s, inside the control repository %s; map it outside every repository", name, p, c)
+	}
+	if hook.Within(p, c) {
+		return "", fmt.Errorf("repo provision: %s is mapped to %s, which encloses the control repository %s; map it to a path outside it and re-run", name, p, c)
+	}
+	for _, o := range slices.Sorted(maps.Keys(mappedAt)) {
+		if o != name && hook.Within(p, mappedAt[o]) {
+			return "", fmt.Errorf("repo provision: %s is mapped to %s, which encloses the checkout of %s at %s; map it to a path outside it and re-run", name, p, o, mappedAt[o])
+		}
 	}
 	inside := func(tree string) error {
 		return fmt.Errorf("repo provision: %s is mapped to %s, inside the work tree %s; map it outside every repository", name, p, tree)

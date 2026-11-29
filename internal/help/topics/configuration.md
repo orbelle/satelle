@@ -97,7 +97,13 @@ its `commands` key.
   path of letters, digits and `. _ / + @ -`, with no glob and no `.` or `..`
   segment; one ending in `/` is a directory. No list is compiled in: an absent
   or empty list gives a full checkout. `[repo]` is decoded strictly, and a bad
-  entry is refused by its index.
+  entry is refused by its index. A refresh reads the checkout's own git
+  configuration (`.git/config`, and `config.worktree` when
+  `extensions.worktreeConfig` is on, never an included file) and refuses any
+  key outside a fixed inert set: the core, index and extensions keys a clone
+  and sparse checkout write, `user.name`, `user.email`, `remote.origin.url`,
+  `remote.origin.fetch`, and `branch.<name>.remote` and `.merge`. Remove the
+  key, or re-provision into a fresh path.
 
   `[review]` picks a gate's reviewers from the item's tier. The tier is the
   value of the item's tag whose key is `tier_tag`, set by whatever the repo
