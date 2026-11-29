@@ -259,6 +259,13 @@ func provisionRefresh(req ProvisionRequest, origin, base string) (string, error)
 		}
 		return "", fmt.Errorf("repo provision: %s has uncommitted work; commit and push it, or remove it, then re-run", PathLiteral(path))
 	}
+	untracked, err := repo.Untracked()
+	if err != nil {
+		return "", err
+	}
+	if len(untracked) > 0 {
+		return "", fmt.Errorf("repo provision: %s has uncommitted work in %s; commit and push it, or remove it, then re-run", PathLiteral(path), PathLiteral(untracked[0]))
+	}
 	if unpushed, err := repo.Unpushed(); err != nil || unpushed {
 		if err != nil {
 			return "", err

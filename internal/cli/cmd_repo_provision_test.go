@@ -985,6 +985,40 @@ func TestRepoProvisionRefusesEditedExcludedFile(t *testing.T) {
 	}
 }
 
+func TestRepoProvisionRefusesHiddenWork(t *testing.T) {
+	t.Run("assume-unchanged edit", func(t *testing.T) {
+		f := provisionFixture(t)
+		f.cloned(t)
+		gittest.Git(t, f.path, "update-index", "--assume-unchanged", "src/a")
+		edited := filepath.Join(f.path, "src", "a")
+		writeFile(t, edited, "mine\n")
+		f.push(t, map[string]string{"src/a": "a2\n"})
+		res := f.provision(t, "r", "--session", "s-1")
+		res.mustFail(t, "uncommitted work in src/a")
+		if got := readFileString(t, edited); got != "mine\n" {
+			t.Errorf("src/a = %q, want the edit kept", got)
+		}
+		if w := res.writes(); len(w) > 0 {
+			t.Errorf("a refused checkout ran git writes: %+v", w)
+		}
+	})
+	t.Run("untracked file outside the sparse pattern", func(t *testing.T) {
+		f := provisionFixture(t)
+		f.cloned(t)
+		extra := filepath.Join(f.path, ".claude", "mine")
+		writeFile(t, extra, "mine\n")
+		f.push(t, map[string]string{"src/a": "a2\n"})
+		res := f.provision(t, "r", "--session", "s-1")
+		res.mustFail(t, "uncommitted work")
+		if got := readFileString(t, extra); got != "mine\n" {
+			t.Errorf(".claude/mine = %q, want it kept", got)
+		}
+		if w := res.writes(); len(w) > 0 {
+			t.Errorf("a refused checkout ran git writes: %+v", w)
+		}
+	})
+}
+
 func TestRepoProvisionRefreshHonoursLockedPaths(t *testing.T) {
 	f := provisionFixture(t)
 	f.cloned(t)

@@ -163,7 +163,7 @@ func (r Repo) SkipWorktree() ([]IndexEntry, error) {
 	}
 	skip := map[string]bool{}
 	for _, rec := range strings.Split(tags, "\x00") {
-		if tag, path, ok := strings.Cut(rec, " "); ok && tag == "S" {
+		if tag, path, ok := strings.Cut(rec, " "); ok && (tag == "S" || (tag != strings.ToUpper(tag))) {
 			skip[path] = true
 		}
 	}
