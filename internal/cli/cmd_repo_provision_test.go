@@ -1030,6 +1030,56 @@ func TestRepoProvisionRefreshIgnoresCheckoutConfig(t *testing.T) {
 	})
 }
 
+func TestRepoProvisionRefreshRefusesRunnableCheckoutConfig(t *testing.T) {
+	cases := map[string]struct {
+		set  func(t *testing.T, f *provFix)
+		want string
+	}{
+		"filter smudge": {func(t *testing.T, f *provFix) {
+			gittest.Git(t, f.path, "config", "--local", "filter.x.smudge", "touch /tmp/never")
+		}, "filter.x.smudge"},
+		"url insteadOf": {func(t *testing.T, f *provFix) {
+			gittest.Git(t, f.path, "config", "--local", "url.https://elsewhere.test/.insteadOf", provOrigin)
+		}, "insteadof"},
+		"include path": {func(t *testing.T, f *provFix) {
+			gittest.Git(t, f.path, "config", "--local", "include.path", "/tmp/never.cfg")
+		}, "include.path"},
+		"info attributes": {func(t *testing.T, f *provFix) {
+			writeFile(t, filepath.Join(f.path, ".git", "info", "attributes"), "* filter=x\n")
+		}, filepath.Join(".git", "info", "attributes")},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := provisionFixture(t)
+			f.cloned(t)
+			c.set(t, f)
+			before := f.state(t)
+			f.push(t, map[string]string{"src/a": "a2\n"})
+			res := f.provision(t, "r", "--session", "s-1")
+			res.mustFail(t, c.want, "re-provision into a fresh path")
+			if strings.Contains(res.err.Error(), "/tmp/never") {
+				t.Errorf("the refusal shows a value: %v", res.err)
+			}
+			if after := f.state(t); after != before {
+				t.Errorf("a refused checkout changed: %+v -> %+v", before, after)
+			}
+			if w := res.writes(); len(w) > 0 {
+				t.Errorf("a refused checkout ran git writes: %+v", w)
+			}
+		})
+	}
+	t.Run("clean checkout", func(t *testing.T) {
+		f := provisionFixture(t)
+		f.cloned(t)
+		writeFile(t, filepath.Join(f.path, ".git", "info", "attributes"), "")
+		f.push(t, map[string]string{"src/a": "a2\n"})
+		f.provision(t, "r", "--session", "s-1").mustSucceed(t)
+		if got := readFileString(t, filepath.Join(f.path, "src", "a")); got != "a2\n" {
+			t.Errorf("src/a = %q, want the origin's", got)
+		}
+	})
+}
+
 func TestRepoProvisionRefreshNeedsSeat(t *testing.T) {
 	f := provisionFixture(t)
 	id := f.cloned(t)

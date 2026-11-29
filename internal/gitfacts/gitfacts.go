@@ -191,6 +191,18 @@ func (r Repo) SkipWorktree() ([]IndexEntry, error) {
 	return entries, nil
 }
 
+func (r Repo) LocalConfigNames(pattern string) ([]string, error) {
+	out, err := r.git("config", "--local", "--null", "--name-only", "--get-regexp", pattern)
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && ee.ExitCode() == 1 {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return nulPaths(out), nil
+}
+
 func (r Repo) HashFile(path string) (string, error) {
 	out, err := r.git("hash-object", "--no-filters", "--", path)
 	return strings.TrimSpace(out), err

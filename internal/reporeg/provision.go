@@ -212,6 +212,9 @@ func provisionRefresh(req ProvisionRequest, origin, base string) (string, error)
 	if err != nil {
 		return "", err
 	}
+	if err := runnableConfig(repo, path); err != nil {
+		return "", err
+	}
 	if dirty, err := repo.Dirty(); err != nil || dirty {
 		if err != nil {
 			return "", err
@@ -260,6 +263,31 @@ func provisionRefresh(req ProvisionRequest, origin, base string) (string, error)
 		return "", err
 	}
 	return repo.Head()
+}
+
+const runnableConfigKeys = `^(filter|url|include|includeif|http|uploadpack)\.|^core\.gitproxy$|^remote\..*\.(uploadpack|receivepack|proxy)$`
+
+func runnableConfig(repo gitfacts.Repo, path string) error {
+	keys, err := repo.LocalConfigNames(runnableConfigKeys)
+	if err != nil {
+		return err
+	}
+	if len(keys) > 0 {
+		return fmt.Errorf("repo provision: %s has checkout-local git configuration that could run a program or redirect git (%s); remove those entries, or re-provision into a fresh path, then re-run", PathLiteral(path), Literals(keys))
+	}
+	common, err := repo.CommonDir()
+	if err != nil {
+		return err
+	}
+	attrs := filepath.Join(common, "info", "attributes")
+	info, err := os.Lstat(attrs)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err == nil && (!info.Mode().IsRegular() || info.Size() > 0) {
+		return fmt.Errorf("repo provision: %s has %s; remove it, or re-provision into a fresh path, then re-run", PathLiteral(path), PathLiteral(attrs))
+	}
+	return nil
 }
 
 func skipWorktreeChanged(repo gitfacts.Repo, path string) (string, error) {
