@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -65,5 +66,74 @@ func TestParseEnvelope(t *testing.T) {
 	}
 	if _, err := parse([]byte(`{"subtype":"error_max_turns","is_error":true}`)); err == nil {
 		t.Fatal("error envelope accepted")
+	}
+}
+
+func TestMergeAutoModeClaude(t *testing.T) {
+	prev := []byte(`{"theme":"dark","permissions":{"allow":["Bash(ls)"]},"hooks":{"Stop":[]},"big":12345678901234567890,"autoMode":{"soft_deny":["keep me"],"environment":["$defaults","old"]}}`)
+	lines := []string{"Run satelle --session <session> && check > out", "Second line."}
+	body, changed, err := Hook{}.MergeAutoMode(prev, lines)
+	if err != nil || !changed {
+		t.Fatalf("MergeAutoMode = %v, %v", changed, err)
+	}
+	for _, esc := range []string{`\u003c`, `\u003e`, `\u0026`} {
+		if strings.Contains(string(body), esc) {
+			t.Errorf("output escapes %s:\n%s", esc, body)
+		}
+	}
+	decode := func(b []byte) map[string]any {
+		t.Helper()
+		dec := json.NewDecoder(strings.NewReader(string(b)))
+		dec.UseNumber()
+		var m map[string]any
+		if err := dec.Decode(&m); err != nil {
+			t.Fatalf("decode: %v\n%s", err, b)
+		}
+		return m
+	}
+	was, got := decode(prev), decode(body)
+	if len(got) != len(was) {
+		t.Errorf("top-level keys = %v, want %v", got, was)
+	}
+	for k, v := range was {
+		if k == "autoMode" {
+			continue
+		}
+		if !reflect.DeepEqual(got[k], v) {
+			t.Errorf("%s = %#v, want %#v", k, got[k], v)
+		}
+	}
+	am := got["autoMode"].(map[string]any)
+	if !reflect.DeepEqual(am["soft_deny"], was["autoMode"].(map[string]any)["soft_deny"]) {
+		t.Errorf("soft_deny = %#v", am["soft_deny"])
+	}
+	var env []string
+	for _, v := range am["environment"].([]any) {
+		env = append(env, v.(string))
+	}
+	if want := append([]string{"$defaults"}, lines...); !slices.Equal(env, want) {
+		t.Errorf("environment = %q, want %q", env, want)
+	}
+	if again, changed, err := (Hook{}).MergeAutoMode(body, lines); err != nil || changed || string(again) != string(body) {
+		t.Errorf("second merge = %v, %v", changed, err)
+	}
+	fresh, changed, err := Hook{}.MergeAutoMode(nil, []string{"x"})
+	if err != nil || !changed {
+		t.Fatalf("empty prev: %v, %v", changed, err)
+	}
+	if m := decode(fresh); len(m) != 1 || len(m["autoMode"].(map[string]any)) != 1 {
+		t.Errorf("empty prev gave %s", fresh)
+	}
+	reordered, _, err := Hook{}.MergeAutoMode(body, []string{"Second line."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(reordered), "check > out") || strings.Contains(string(reordered), `"old"`) {
+		t.Errorf("old lines left behind:\n%s", reordered)
+	}
+	for _, bad := range []string{`not json`, `[1,2]`, `{"autoMode":"string"}`, `null`} {
+		if _, _, err := (Hook{}).MergeAutoMode([]byte(bad), lines); err == nil {
+			t.Errorf("MergeAutoMode(%s): no error", bad)
+		}
 	}
 }

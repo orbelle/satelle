@@ -53,6 +53,32 @@ func regularBlob(e gitfacts.TreeEntry) bool {
 	return e.Type == "blob" && (e.Mode == "100644" || e.Mode == "100755")
 }
 
+func CommittedFile(dir, ref, rel string) ([]byte, bool, error) {
+	g := gitfacts.Repo{Dir: dir, Env: ruleGitEnv(os.Environ())}
+	oid, found, err := g.RefCommit(ref)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	entries, err := g.Tree(oid, rel)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, e := range entries {
+		if e.Path != rel {
+			continue
+		}
+		if !regularBlob(e) {
+			return nil, false, fmt.Errorf("%s on %s is not a regular file", rel, ref)
+		}
+		blobs, err := g.Blobs(e.OID)
+		if err != nil {
+			return nil, false, err
+		}
+		return blobs[e.OID], true, nil
+	}
+	return nil, false, nil
+}
+
 func principleName(name string) (string, bool, error) {
 	if name == ".gitkeep" || name == "README.md" {
 		return "", false, nil

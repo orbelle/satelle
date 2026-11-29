@@ -184,6 +184,39 @@ func (r Repo) Resolve(ref string) (string, error) {
 	return "", fmt.Errorf("resolve %s: %w", ref, last)
 }
 
+func (r Repo) RefCommit(ref string) (string, bool, error) {
+	if !strings.HasPrefix(ref, "refs/") {
+		return "", false, fmt.Errorf("ref %q is not a full ref under refs/", ref)
+	}
+	out, err := r.git("for-each-ref", "--format=%(refname) %(objectname)", ref)
+	if err != nil {
+		return "", false, err
+	}
+	var oid string
+	for _, line := range strings.Split(out, "\n") {
+		name, id, ok := strings.Cut(strings.TrimSuffix(line, "\r"), " ")
+		if ok && name == ref {
+			oid = id
+			break
+		}
+	}
+	if oid == "" {
+		return "", false, nil
+	}
+	if !objectID.MatchString(oid) {
+		return "", false, fmt.Errorf("git for-each-ref %s: unreadable object %q", ref, oid)
+	}
+	peeled, err := r.git("rev-parse", "--verify", "--quiet", "--end-of-options", oid+"^{commit}")
+	if err != nil {
+		return "", false, fmt.Errorf("%s is not a commit: %w", ref, err)
+	}
+	commit := strings.TrimSpace(peeled)
+	if !objectID.MatchString(commit) {
+		return "", false, fmt.Errorf("git rev-parse %s: unreadable commit %q", ref, commit)
+	}
+	return commit, true, nil
+}
+
 func (r Repo) IsAncestor(a, b string) (bool, error) {
 	cmd, err := r.command("merge-base", "--is-ancestor", a, b)
 	if err != nil {
@@ -369,8 +402,10 @@ func (r Repo) Tracks(path string) (bool, error) {
 	return false, nil
 }
 
-func (r Repo) inWorkTree() (bool, error) {
-	dir, err := filepath.Abs(r.Dir)
+func (r Repo) inWorkTree() (bool, error) { return InWorkTree(r.Dir) }
+
+func InWorkTree(start string) (bool, error) {
+	dir, err := filepath.Abs(start)
 	if err != nil {
 		return false, err
 	}

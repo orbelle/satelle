@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -42,6 +45,10 @@ configuration directory (.claude, .cursor, .grok, .pi, .agents) the repo has. It
 a file git tracks, a pi extension that is not satelle's, and every file of a
 repo whose .satelle/satelle.toml sets [hook] refresh = false, and names each.
 satelle update runs it after replacing the binaries.
+agents install claude and agents refresh, and so satelle update, also write
+satelle's autoMode.environment in ~/.claude/settings.json from each registered
+project's .satelle/auto-mode.md as committed on refs/remotes/origin/main, and
+keep every other setting.
 agents auto-mode <harness> prints a harness's auto-mode configuration block
 built from .satelle/auto-mode.md to stdout and names where it belongs on
 stderr, without writing any file.`,
@@ -68,7 +75,16 @@ stderr, without writing any file.`,
 					}
 					return nil
 				}
-				return installHooks(out, r.Tree, args, staleHook(substrateTree(NewRootCmd())))
+				if err := installHooks(out, r.Tree, args, staleHook(substrateTree(NewRootCmd()))); err != nil {
+					return err
+				}
+				if !slices.Contains(args, hook.Claude) {
+					return nil
+				}
+				if failed := refreshAutoMode(out); failed > 0 {
+					return &exitError{code: ExitError, msg: fmt.Sprintf("agents install: claude auto-mode guidance not refreshed (%d failure(s))", failed)}
+				}
+				return nil
 			},
 		})
 	}
@@ -323,4 +339,65 @@ func refreshAllHooks(out io.Writer) (failed int) {
 	}
 	fmt.Fprintf(out, "harness files: %d refreshed across %d project(s)\n", n, len(repos))
 	return failed
+}
+
+func refreshAutoMode(out io.Writer) (failed int) {
+	repos, err := registeredRepos()
+	if err != nil {
+		fmt.Fprintf(out, "auto-mode guidance: cannot read the registered projects: %v\n", err)
+		return 1
+	}
+	ref := "refs/remotes/" + kernel.DefaultBaseBranch
+	rel := config.DefaultDataDir + "/" + kernel.AutoModeFile
+	var lines []string
+	projects := 0
+	for _, r := range repos {
+		if len(kernel.LegacyMarkers(r.DataDir)) > 0 {
+			continue
+		}
+		body, found, err := kernel.CommittedFile(r.Tree, ref, rel)
+		if err != nil {
+			fmt.Fprintf(out, "%s: auto-mode guidance not read from %s: %v\n", r.Tree, ref, err)
+			failed++
+			continue
+		}
+		if !found {
+			continue
+		}
+		projects++
+		for _, l := range hook.AutoModeLines(body) {
+			if !slices.Contains(lines, l) {
+				lines = append(lines, l)
+			}
+		}
+		if work, err := readRegularFile(filepath.Join(r.DataDir, kernel.AutoModeFile)); err != nil || !bytes.Equal(work, body) {
+			fmt.Fprintf(out, "note: %s differs from its copy on %s; the committed lines were applied\n", filepath.Join(r.Tree, filepath.FromSlash(rel)), ref)
+		}
+	}
+	if failed > 0 {
+		fmt.Fprintf(out, "claude auto-mode guidance: not refreshed; %d project(s) unread\n", failed)
+		return failed
+	}
+	if len(lines) == 0 {
+		return 0
+	}
+	res, err := hook.InstallAutoMode(hook.Claude, lines)
+	switch {
+	case err != nil:
+		fmt.Fprintf(out, "%v\n", err)
+		return 1
+	case res.NoClaude:
+		return 0
+	case !res.Changed:
+		fmt.Fprintf(out, "claude auto-mode guidance is current: %s\n", res.Path)
+		return 0
+	}
+	fmt.Fprintf(out, "refreshed claude auto-mode guidance: %s (%d line(s) from %d project(s))\n", res.Path, len(lines), projects)
+	for _, l := range res.Added {
+		fmt.Fprintf(out, "  + %s\n", strconv.Quote(l))
+	}
+	for _, l := range res.Removed {
+		fmt.Fprintf(out, "  - %s\n", strconv.Quote(l))
+	}
+	return 0
 }

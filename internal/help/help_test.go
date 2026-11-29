@@ -397,6 +397,10 @@ func TestAgentsTopicDocumentsAutoMode(t *testing.T) {
 		`"$defaults"`,
 		"unavailable",
 		"`pi`, `grok`, `cursor`, `agy`",
+		"agents refresh",
+		"agents install claude",
+		"autoMode.environment",
+		"refs/remotes/origin/main",
 	} {
 		if !strings.Contains(agents.Body, want) {
 			t.Errorf("agents topic lacks %q", want)

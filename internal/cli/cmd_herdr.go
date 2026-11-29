@@ -113,5 +113,6 @@ func refreshHerdr(out io.Writer) {
 func refreshMachine(out io.Writer) (failed int) {
 	failed = refreshAllHooks(out)
 	refreshHerdr(out)
+	failed += refreshAutoMode(out)
 	return failed
 }
