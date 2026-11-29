@@ -1038,3 +1038,30 @@ func TestStartRunAdoptsExisting(t *testing.T) {
 		t.Fatalf("startRun at %s under another parent: %v", run, err)
 	}
 }
+
+func TestQueueWarningsNameUnheldIDs(t *testing.T) {
+	root, open := queueKernel(t)
+	queueFile(t, root, "release", "id = \"que_0000dead\"\ntitle = \"Release\"\n[trigger]\ntask = \"tas_0000beef\"\n")
+	k := open()
+	got, err := k.QueueWarnings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []QueueWarning{
+		{File: ".satelle/queues/release.toml", Field: "id", ID: "que_0000dead"},
+		{File: ".satelle/queues/release.toml", Field: "trigger task", ID: "tas_0000beef"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("warnings %+v, want %+v", got, want)
+	}
+	if s := got[0].String(); s != ".satelle/queues/release.toml: id que_0000dead: this repository's ledger does not hold it" {
+		t.Fatalf("line %q", s)
+	}
+
+	task := mustCreate(t, k, item.Fields{Kind: ptr("task"), Title: ptr("release")})
+	queueFile(t, root, "release", "title = \"Release\"\n[trigger]\ntask = \""+task.ID+"\"\n")
+	k = open()
+	if got, err := k.QueueWarnings(); err != nil || len(got) != 0 {
+		t.Fatalf("a held task and a derived id are reported: %+v %v", got, err)
+	}
+}
