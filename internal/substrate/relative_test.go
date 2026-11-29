@@ -167,3 +167,22 @@ func TestRelativeReadsQuotesNoCommand(t *testing.T) {
 		t.Errorf("Why %q suggests a command", why)
 	}
 }
+
+func TestRelativeReadsIgnoresCasePatternsButNotTheirCommands(t *testing.T) {
+	data := writeTree(t, map[string]string{
+		"skills/c.sh": "case \"$p\" in\n  .satelle/*) continue ;;\n  .satelle/y|$(cat .satelle/sub)) continue ;;\n  *) cat .satelle/real ;;\nesac\n",
+	})
+	got, err := substrate.RelativeReads(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{".satelle/sub", ".satelle/real"}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want findings for %v", got, want)
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(got[i].Why, "reads "+w+" relative") {
+			t.Errorf("finding %d = %+v, want a read of %s", i, got[i], w)
+		}
+	}
+}
