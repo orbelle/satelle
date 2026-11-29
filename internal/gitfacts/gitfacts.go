@@ -43,7 +43,10 @@ var untrustedConfig = func() []string {
 }()
 
 var keptHelperPins = [][2]string{
-	{"protocol.http.allow", "never"},
+	{"protocol.allow", "never"},
+	{"protocol.https.allow", "always"},
+	{"protocol.ssh.allow", "always"},
+	{"protocol.file.allow", "always"},
 	{"fetch.recurseSubmodules", "false"},
 	{"push.recurseSubmodules", "no"},
 }
@@ -845,10 +848,12 @@ func (r Repo) hasSubmodules(localConfig bool) (bool, error) {
 	}
 	paths := []string{filepath.Join(gitDir, "modules"), filepath.Join(commonDir, "modules")}
 	var ee *exec.ExitError
-	if top, err := r.TopLevel(); err == nil && top != "" {
-		paths = append(paths, filepath.Join(top, ".gitmodules"))
-	} else if err != nil && !errors.As(err, &ee) {
+	top, err := r.TopLevel()
+	if err != nil && !errors.As(err, &ee) {
 		return false, err
+	}
+	if top != "" {
+		paths = append(paths, filepath.Join(top, ".gitmodules"))
 	}
 	for _, p := range paths {
 		if _, err := os.Lstat(p); err == nil {
@@ -857,17 +862,40 @@ func (r Repo) hasSubmodules(localConfig bool) (bool, error) {
 			return false, err
 		}
 	}
-	cmd, err := r.command("rev-parse", "--verify", "--quiet", ":.gitmodules")
+	if _, ok, err := r.verify(":.gitmodules"); err != nil || ok {
+		return ok, err
+	}
+	head, ok, err := r.verify("HEAD^{commit}")
+	if err != nil || !ok {
+		return false, err
+	}
+	tree := r
+	tree.AttrSource = head
+	if top != "" {
+		tree.Dir = top
+	}
+	entries, err := tree.Tree(head)
 	if err != nil {
 		return false, err
 	}
+	return slices.ContainsFunc(entries, func(e TreeEntry) bool { return e.Path == ".gitmodules" || e.Mode == "160000" }), nil
+}
+
+func (r Repo) verify(spec string) (string, bool, error) {
+	cmd, err := r.command("rev-parse", "--verify", "--quiet", spec)
+	if err != nil {
+		return "", false, err
+	}
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	var ee *exec.ExitError
 	switch err := cmd.Run(); {
 	case err == nil:
-		return true, nil
+		return strings.TrimSpace(out.String()), true, nil
 	case errors.As(err, &ee) && ee.ExitCode() == 1:
-		return false, nil
+		return "", false, nil
 	default:
-		return false, fmt.Errorf("git rev-parse :.gitmodules: %w", err)
+		return "", false, fmt.Errorf("git rev-parse %s: %w", spec, err)
 	}
 }
 

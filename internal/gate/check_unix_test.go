@@ -884,6 +884,22 @@ func TestPartCheckWithholdsUserHelperWhenCheckoutSteersTransport(t *testing.T) {
 			f.commitSubmodule(t, "\tfetchRecurseSubmodules = true\n")
 		}, "submodules", ""},
 		{"local submodule key", setKey("submodule.x.url", "https://<url>"), "submodules", "127.0.0.1"},
+		{"gitmodules removed but committed", func(t *testing.T, f *credFixture) {
+			sub := filepath.Join(f.wt, "sub")
+			if err := os.MkdirAll(sub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			gittest.Git(t, sub, "init", "-q")
+			gittest.Git(t, sub, "config", "http.sslVerify", "false")
+			f.commitSubmodule(t, "\tfetchRecurseSubmodules = true\n")
+			gittest.Git(t, f.wt, "rm", "-q", ".gitmodules")
+		}, "submodules", ""},
+		{"gitlink in HEAD only", func(t *testing.T, f *credFixture) {
+			gittest.Git(t, f.wt, "commit", "-q", "--allow-empty", "-m", "base")
+			gittest.Git(t, f.wt, "update-index", "--add", "--cacheinfo", "160000,"+gittest.Git(t, f.wt, "rev-parse", "HEAD")+",sub")
+			gittest.Git(t, f.wt, "commit", "-q", "-m", "sub")
+			gittest.Git(t, f.wt, "rm", "-q", "--cached", "sub")
+		}, "submodules", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newCredFixture(t)
@@ -942,6 +958,28 @@ func TestPartCheckClearTextSubmoduleGetsNoCredential(t *testing.T) {
 			}
 			if note, _, _ := strings.Cut(notes, "\n"); !strings.Contains(note, "kept no git credential helper") || !strings.Contains(note, "submodules") {
 				t.Errorf("helpers were not withheld for a checkout with submodules: %s", notes)
+			}
+			f.noCheckoutProgramRan(t)
+		})
+	}
+}
+
+func TestPartCheckKeptHelperRefusesOtherTransports(t *testing.T) {
+	f := newCredFixture(t)
+	b, err := os.ReadFile(f.gitconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.writeGlobal(t, string(b)+"[credential]\n\thelper = \"!f(){ touch '"+f.userMarker+"'; echo username=u; echo password=p; }; f\"\n")
+	for _, url := range []string{"ftp://", "ftps://", "git://"} {
+		t.Run(url, func(t *testing.T) {
+			gittest.Git(t, f.wt, "config", "remote.origin.url", url+strings.TrimPrefix(f.url, "https://"))
+			code, notes := f.fetch(t)
+			if code == 0 || exists(f.userMarker) || !strings.Contains(notes, "not allowed") {
+				t.Fatalf("fetch exit %d, user helper ran %v; want the transport refused; notes:\n%s", code, exists(f.userMarker), notes)
+			}
+			if strings.Contains(notes, "kept no git credential helper") {
+				t.Errorf("helpers were withheld, so the pin was not exercised: %s", notes)
 			}
 			f.noCheckoutProgramRan(t)
 		})

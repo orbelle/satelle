@@ -563,6 +563,22 @@ func TestCheckCredentialConfigSteering(t *testing.T) {
 		"local submodule key": func(t *testing.T, r *Repo) {
 			gittest.Git(t, r.Dir, "config", "submodule.x.active", "true")
 		},
+		"gitmodules removed but committed": func(t *testing.T, r *Repo) {
+			writeGitmodules(t, r.Dir)
+			gittest.Git(t, r.Dir, "add", ".gitmodules")
+			gittest.Git(t, r.Dir, "commit", "-q", "-m", "modules")
+			gittest.Git(t, r.Dir, "rm", "-q", ".gitmodules")
+		},
+		"gitlink in HEAD only": func(t *testing.T, r *Repo) {
+			gittest.Git(t, r.Dir, "commit", "-q", "--allow-empty", "-m", "base")
+			gittest.Git(t, r.Dir, "update-index", "--add", "--cacheinfo", "160000,"+gittest.Git(t, r.Dir, "rev-parse", "HEAD")+",d/sub")
+			gittest.Git(t, r.Dir, "commit", "-q", "-m", "sub")
+			gittest.Git(t, r.Dir, "rm", "-q", "--cached", "d/sub")
+			r.Dir = filepath.Join(r.Dir, "e")
+			if err := os.MkdirAll(r.Dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := credentialRepo(t, "")
@@ -615,10 +631,14 @@ func TestUntrustedTreeEnvReaddsHelpersAfterReset(t *testing.T) {
 	if i, v := configIndex(env, "core.askPass"); i < 0 || v != "" {
 		t.Fatalf("core.askPass at %d = %q in %q", i, v, env)
 	}
-	for _, pin := range [][2]string{{"protocol.http.allow", "never"}, {"fetch.recurseSubmodules", "false"}, {"push.recurseSubmodules", "no"}} {
-		if i, v := configIndex(env, pin[0]); i <= reset || v != pin[1] {
-			t.Fatalf("%s at %d = %q, want %q above the reset at %d in %q", pin[0], i, v, pin[1], reset, env)
+	deny, _ := configIndex(env, "protocol.allow")
+	for _, pin := range [][2]string{{"protocol.allow", "never"}, {"protocol.https.allow", "always"}, {"protocol.ssh.allow", "always"}, {"protocol.file.allow", "always"}, {"fetch.recurseSubmodules", "false"}, {"push.recurseSubmodules", "no"}} {
+		if i, v := configIndex(env, pin[0]); i <= reset || i < deny || v != pin[1] {
+			t.Fatalf("%s at %d = %q, want %q above the reset at %d and the deny at %d in %q", pin[0], i, v, pin[1], reset, deny, env)
 		}
+	}
+	if i, _ := configIndex(env, "protocol.http.allow"); i >= 0 {
+		t.Fatalf("protocol.http.allow set at %d in %q; the allowlist already refuses http", i, env)
 	}
 	if env[0] != "GIT_CONFIG_COUNT="+strconv.Itoa((len(env)-1)/2) {
 		t.Fatalf("count %q for %d pairs", env[0], (len(env)-1)/2)
