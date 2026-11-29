@@ -255,7 +255,7 @@ or the queue changed while firing.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&base, "base", "", "the ref the run's base comes from (default: the trigger's base, else HEAD)")
+	cmd.Flags().StringVar(&base, "base", "", "the ref the run's base comes from, resolved in the run's target checkout: the trigger task's repo, else this repository (default: the trigger's base, else HEAD)")
 	asJSON = jsonFlag(cmd)
 	return cmd
 }

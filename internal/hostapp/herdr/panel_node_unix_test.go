@@ -97,6 +97,8 @@ const snap = (view) => {
     footer: footer.length === 1 ? text(footer[0]) : null,
     footers: footer.length,
     stories: find(root, (n) => typeof n.id === "string" && n.id.startsWith("story-")).map((n) => ({ id: n.id, text: text(n) })),
+    nested: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("children-"))
+      .map((n) => [n.id, find(n, (k) => typeof k.id === "string" && k.id.startsWith("story-")).map((k) => k.id).join(",")])),
     list: find(root, (n) => n.id === "satelle-list").map(text).join(""),
     chip: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-") && n.bg).map((n) => n.id).join(","),
     filter: view.input.value(),
@@ -137,6 +139,11 @@ const scenarios = {
     const btn = find(view.render(cx).__node, (n) => n.id === "satelle-filter-clear");
     if (btn.length !== 1 || !btn[0].click) throw new Error("no satelle-filter-clear button to click");
     btn[0].click({}, cx);
+    out.snaps.push(snap(view));
+  },
+  async "all-mode"(view) {
+    view.setMode("all", cx);
+    await settle();
     out.snaps.push(snap(view));
   },
   async "restart-set"(view) {
@@ -188,6 +195,7 @@ type panelSnap struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
 	} `json:"stories"`
+	Nested map[string]string `json:"nested"`
 	List   string            `json:"list"`
 	Chip   string            `json:"chip"`
 	Filter string            `json:"filter"`
@@ -535,6 +543,47 @@ func TestPanelClearAllEmptiesFilterKeepsChip(t *testing.T) {
 	store := r.Snaps[3].Store
 	if store["filter:s1"] != "" || store["mode:s1"] != "backlog" {
 		t.Errorf("store = %v, want filter:s1 empty and mode:s1=backlog", store)
+	}
+}
+
+const treeStories = `[{"id":"sto_c1","title":"Child One","status":"implement","repo":"satelle-web","parent":"sto_p","updated_at":"2026-01-06T00:00:00Z"},` +
+	`{"id":"sto_s","title":"Standalone","status":"plan","repo":"satelle-web","updated_at":"2026-01-05T00:00:00Z"},` +
+	`{"id":"sto_p","title":"Parent","status":"plan","repo":"self","updated_at":"2026-01-03T00:00:00Z"},` +
+	`{"id":"sto_c2","title":"Child Two","status":"backlog","parent":"sto_p","updated_at":"2026-01-02T00:00:00Z"},` +
+	`{"id":"sto_o","title":"Orphan","status":"implement","repo":"satelle-web","parent":"sto_gone","updated_at":"2026-01-01T00:00:00Z"}]`
+
+func TestPanelListsChildrenUnderParentWithRepo(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "all-mode", stories: treeStories})
+	if len(r.Snaps) != 2 {
+		t.Fatalf("driver rendered %d times, want 2", len(r.Snaps))
+	}
+	want := map[string][2]string{
+		"sto_c1": {"satelle-web", "implement"}, "sto_s": {"satelle-web", "plan"}, "sto_p": {"self", "plan"},
+		"sto_c2": {"self", "backlog"}, "sto_o": {"satelle-web", "implement"},
+	}
+	for _, c := range []struct {
+		label, order, kids string
+		snap               panelSnap
+	}{
+		{"all", "sto_s,sto_p,sto_c1,sto_c2,sto_o", "story-sto_c1,story-sto_c2", r.Snaps[1]},
+		{"active", "sto_s,sto_p,sto_c1,sto_o", "story-sto_c1", r.Snaps[0]},
+	} {
+		if got := storyIDs(c.snap); got != c.order {
+			t.Errorf("%s: stories = %q, want %q", c.label, got, c.order)
+		}
+		if len(c.snap.Nested) != 1 || c.snap.Nested["children-sto_p"] != c.kids {
+			t.Errorf("%s: nested = %v, want only children-sto_p holding %q", c.label, c.snap.Nested, c.kids)
+		}
+		for _, st := range c.snap.Stories {
+			id := strings.TrimPrefix(st.ID, "story-")
+			w := want[id]
+			if !strings.Contains(st.Text, "repo:"+w[0]) || !strings.Contains(st.Text, w[1]) {
+				t.Errorf("%s: %s row = %q, want repo:%s and state %s", c.label, id, st.Text, w[0], w[1])
+			}
+			if orphan := id == "sto_o"; orphan != strings.Contains(st.Text, "parent:sto_gone") || !orphan && strings.Contains(st.Text, "parent:") {
+				t.Errorf("%s: %s row = %q, want a parent:sto_gone chip on the orphan only", c.label, id, st.Text)
+			}
+		}
 	}
 }
 

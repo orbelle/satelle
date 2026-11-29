@@ -1428,6 +1428,8 @@ const (
 	GitHubService_PublishReview_FullMethodName         = "/satelle.v1.GitHubService/PublishReview"
 	GitHubService_PublishStatus_FullMethodName         = "/satelle.v1.GitHubService/PublishStatus"
 	GitHubService_ListPullRequestEvents_FullMethodName = "/satelle.v1.GitHubService/ListPullRequestEvents"
+	GitHubService_BindRepository_FullMethodName        = "/satelle.v1.GitHubService/BindRepository"
+	GitHubService_UnbindRepository_FullMethodName      = "/satelle.v1.GitHubService/UnbindRepository"
 )
 
 // GitHubServiceClient is the client API for GitHubService service.
@@ -1445,6 +1447,13 @@ const (
 // INVALID_ARGUMENT when a PublishReview or PublishStatus request has no
 // item_id; FAILED_PRECONDITION when the project has no GitHub binding or the
 // app is not configured; NOT_FOUND or PERMISSION_DENIED for a non-member.
+// BindRepository and UnbindRepository name the repository (owner/name), since
+// they change which project holds it; a repository is held by at most one
+// project. Their errors: PERMISSION_DENIED when the caller is not an admin of
+// the workspace; FAILED_PRECONDITION when the repository is held by a project
+// of another workspace, the message naming that workspace; NOT_FOUND for an
+// unknown project, a repository the app is not installed on, or (unbind) a
+// repository no project holds.
 type GitHubServiceClient interface {
 	PublishReview(ctx context.Context, in *PublishReviewRequest, opts ...grpc.CallOption) (*PublishReviewResponse, error)
 	PublishStatus(ctx context.Context, in *PublishStatusRequest, opts ...grpc.CallOption) (*PublishStatusResponse, error)
@@ -1452,6 +1461,12 @@ type GitHubServiceClient interface {
 	// received for the project's repository, oldest first, retained for a
 	// server-configured time.
 	ListPullRequestEvents(ctx context.Context, in *ListPullRequestEventsRequest, opts ...grpc.CallOption) (*ListPullRequestEventsResponse, error)
+	// BindRepository binds the repository to the project, moving it from the
+	// project that held it. Admins of the target project's workspace only.
+	BindRepository(ctx context.Context, in *BindRepositoryRequest, opts ...grpc.CallOption) (*BindRepositoryResponse, error)
+	// UnbindRepository binds the repository to no project. Admins of the
+	// holding project's workspace only.
+	UnbindRepository(ctx context.Context, in *UnbindRepositoryRequest, opts ...grpc.CallOption) (*UnbindRepositoryResponse, error)
 }
 
 type gitHubServiceClient struct {
@@ -1492,6 +1507,26 @@ func (c *gitHubServiceClient) ListPullRequestEvents(ctx context.Context, in *Lis
 	return out, nil
 }
 
+func (c *gitHubServiceClient) BindRepository(ctx context.Context, in *BindRepositoryRequest, opts ...grpc.CallOption) (*BindRepositoryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BindRepositoryResponse)
+	err := c.cc.Invoke(ctx, GitHubService_BindRepository_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gitHubServiceClient) UnbindRepository(ctx context.Context, in *UnbindRepositoryRequest, opts ...grpc.CallOption) (*UnbindRepositoryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UnbindRepositoryResponse)
+	err := c.cc.Invoke(ctx, GitHubService_UnbindRepository_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // GitHubServiceServer is the server API for GitHubService service.
 // All implementations must embed UnimplementedGitHubServiceServer
 // for forward compatibility.
@@ -1507,6 +1542,13 @@ func (c *gitHubServiceClient) ListPullRequestEvents(ctx context.Context, in *Lis
 // INVALID_ARGUMENT when a PublishReview or PublishStatus request has no
 // item_id; FAILED_PRECONDITION when the project has no GitHub binding or the
 // app is not configured; NOT_FOUND or PERMISSION_DENIED for a non-member.
+// BindRepository and UnbindRepository name the repository (owner/name), since
+// they change which project holds it; a repository is held by at most one
+// project. Their errors: PERMISSION_DENIED when the caller is not an admin of
+// the workspace; FAILED_PRECONDITION when the repository is held by a project
+// of another workspace, the message naming that workspace; NOT_FOUND for an
+// unknown project, a repository the app is not installed on, or (unbind) a
+// repository no project holds.
 type GitHubServiceServer interface {
 	PublishReview(context.Context, *PublishReviewRequest) (*PublishReviewResponse, error)
 	PublishStatus(context.Context, *PublishStatusRequest) (*PublishStatusResponse, error)
@@ -1514,6 +1556,12 @@ type GitHubServiceServer interface {
 	// received for the project's repository, oldest first, retained for a
 	// server-configured time.
 	ListPullRequestEvents(context.Context, *ListPullRequestEventsRequest) (*ListPullRequestEventsResponse, error)
+	// BindRepository binds the repository to the project, moving it from the
+	// project that held it. Admins of the target project's workspace only.
+	BindRepository(context.Context, *BindRepositoryRequest) (*BindRepositoryResponse, error)
+	// UnbindRepository binds the repository to no project. Admins of the
+	// holding project's workspace only.
+	UnbindRepository(context.Context, *UnbindRepositoryRequest) (*UnbindRepositoryResponse, error)
 	mustEmbedUnimplementedGitHubServiceServer()
 }
 
@@ -1532,6 +1580,12 @@ func (UnimplementedGitHubServiceServer) PublishStatus(context.Context, *PublishS
 }
 func (UnimplementedGitHubServiceServer) ListPullRequestEvents(context.Context, *ListPullRequestEventsRequest) (*ListPullRequestEventsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListPullRequestEvents not implemented")
+}
+func (UnimplementedGitHubServiceServer) BindRepository(context.Context, *BindRepositoryRequest) (*BindRepositoryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method BindRepository not implemented")
+}
+func (UnimplementedGitHubServiceServer) UnbindRepository(context.Context, *UnbindRepositoryRequest) (*UnbindRepositoryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UnbindRepository not implemented")
 }
 func (UnimplementedGitHubServiceServer) mustEmbedUnimplementedGitHubServiceServer() {}
 func (UnimplementedGitHubServiceServer) testEmbeddedByValue()                       {}
@@ -1608,6 +1662,42 @@ func _GitHubService_ListPullRequestEvents_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _GitHubService_BindRepository_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BindRepositoryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GitHubServiceServer).BindRepository(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GitHubService_BindRepository_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GitHubServiceServer).BindRepository(ctx, req.(*BindRepositoryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GitHubService_UnbindRepository_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UnbindRepositoryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GitHubServiceServer).UnbindRepository(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GitHubService_UnbindRepository_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GitHubServiceServer).UnbindRepository(ctx, req.(*UnbindRepositoryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // GitHubService_ServiceDesc is the grpc.ServiceDesc for GitHubService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1626,6 +1716,14 @@ var GitHubService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListPullRequestEvents",
 			Handler:    _GitHubService_ListPullRequestEvents_Handler,
+		},
+		{
+			MethodName: "BindRepository",
+			Handler:    _GitHubService_BindRepository_Handler,
+		},
+		{
+			MethodName: "UnbindRepository",
+			Handler:    _GitHubService_UnbindRepository_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

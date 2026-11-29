@@ -3,6 +3,7 @@ package fakeserver_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -161,5 +162,114 @@ func TestProjectRepositories(t *testing.T) {
 
 	if n, err := reporeg.NormaliseOrigin("https://github.com/" + got.GetRepositories()[1].GetRepository()); err != nil || n != "github.com/orbelle/acme-docs" {
 		t.Errorf("NormaliseOrigin of the second binding = %q %v", n, err)
+	}
+}
+
+func bindClient(t *testing.T) (*fakeserver.Server, *hosted.Client) {
+	t.Helper()
+	srv := fakeserver.Start(t, "tok")
+	c, err := hosted.Dial(srv.URL, hosted.NodeTokenStore{Server: srv.URL, Token: "tok"}, hosted.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	for _, slug := range []string{"alpha", "beta"} {
+		if _, err := c.Projects.CreateProject(context.Background(), &satellepb.CreateProjectRequest{Slug: slug}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv.BindGitHubVia("alpha", "orbelle/acme", 7)
+	srv.SetWorkspaceAdmins("wsp_personal", "tok")
+	return srv, c
+}
+
+func TestBindRepository(t *testing.T) {
+	ctx := context.Background()
+	srv, c := bindClient(t)
+
+	r, err := c.GitHub.BindRepository(ctx, &satellepb.BindRepositoryRequest{Project: "beta", Repository: "orbelle/acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.GetRepository() != "orbelle/acme" || r.GetProject() != "beta" || r.GetPreviousProject() != "alpha" || r.GetInstallationId() != 7 {
+		t.Fatalf("bind = %+v", r)
+	}
+	if got := srv.RepositoryBindings("beta"); len(got) != 1 || got[0].GetRepository() != "orbelle/acme" || got[0].GetInstallationId() != 7 {
+		t.Fatalf("beta bindings = %v", got)
+	}
+	if got := srv.RepositoryBindings("alpha"); len(got) != 0 {
+		t.Fatalf("alpha still holds %v", got)
+	}
+	if _, err := c.GitHub.PublishStatus(ctx, &satellepb.PublishStatusRequest{Project: "alpha", ItemId: "sto_1"}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("status on the project it left: %v", err)
+	}
+
+	again, err := c.GitHub.BindRepository(ctx, &satellepb.BindRepositoryRequest{Project: "beta", Repository: "orbelle/acme"})
+	if err != nil || again.GetProject() != "beta" || again.GetPreviousProject() != "beta" {
+		t.Fatalf("re-bind = %+v, %v", again, err)
+	}
+	if got := srv.RepositoryBindings("beta"); len(got) != 1 {
+		t.Fatalf("re-bind changed beta: %v", got)
+	}
+
+	if _, err := c.GitHub.BindRepository(ctx, &satellepb.BindRepositoryRequest{Project: "beta", Repository: "orbelle/none"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("uninstalled repository: %v", err)
+	}
+	if _, err := c.GitHub.BindRepository(ctx, &satellepb.BindRepositoryRequest{Project: "gamma", Repository: "orbelle/acme"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("unknown project: %v", err)
+	}
+}
+
+func TestBindRepositoryRefusals(t *testing.T) {
+	ctx := context.Background()
+	srv, c := bindClient(t)
+	if _, err := c.Projects.CreateProject(ctx, &satellepb.CreateProjectRequest{Slug: "other", WorkspaceId: "wsp_team"}); err != nil {
+		t.Fatal(err)
+	}
+	srv.BindGitHub("other", "orbelle/held")
+
+	_, err := c.GitHub.BindRepository(ctx, &satellepb.BindRepositoryRequest{Project: "beta", Repository: "orbelle/held"})
+	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "wsp_team") {
+		t.Fatalf("held in another workspace: %v", err)
+	}
+	if _, err := c.GitHub.UnbindRepository(ctx, &satellepb.UnbindRepositoryRequest{Repository: "orbelle/held"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unbind in a workspace the caller does not administer: %v", err)
+	}
+
+	srv.SetWorkspaceAdmins("wsp_personal", "someone-else")
+	if _, err := c.GitHub.BindRepository(ctx, &satellepb.BindRepositoryRequest{Project: "beta", Repository: "orbelle/acme"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-admin bind: %v", err)
+	}
+	if _, err := c.GitHub.UnbindRepository(ctx, &satellepb.UnbindRepositoryRequest{Repository: "orbelle/acme"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("non-admin unbind: %v", err)
+	}
+	if len(srv.RepositoryBindings("alpha")) != 1 || len(srv.RepositoryBindings("beta")) != 0 || len(srv.RepositoryBindings("other")) != 1 {
+		t.Fatal("a refused call changed a binding")
+	}
+}
+
+func TestUnbindRepository(t *testing.T) {
+	ctx := context.Background()
+	srv, c := bindClient(t)
+
+	r, err := c.GitHub.UnbindRepository(ctx, &satellepb.UnbindRepositoryRequest{Repository: "orbelle/acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.GetRepository() != "orbelle/acme" || r.GetProject() != "" || r.GetPreviousProject() != "alpha" || r.GetInstallationId() != 7 {
+		t.Fatalf("unbind = %+v", r)
+	}
+	if len(srv.RepositoryBindings("alpha")) != 0 || len(srv.RepositoryBindings("beta")) != 0 {
+		t.Fatal("the repository is still bound")
+	}
+	if _, err := c.GitHub.UnbindRepository(ctx, &satellepb.UnbindRepositoryRequest{Repository: "orbelle/acme"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("second unbind: %v", err)
+	}
+	if _, err := c.GitHub.UnbindRepository(ctx, &satellepb.UnbindRepositoryRequest{Repository: "orbelle/none"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("uninstalled repository: %v", err)
+	}
+	back, err := c.GitHub.BindRepository(ctx, &satellepb.BindRepositoryRequest{Project: "alpha", Repository: "orbelle/acme"})
+	if err != nil || back.GetPreviousProject() != "" || back.GetInstallationId() != 7 {
+		t.Fatalf("bind after unbind = %+v, %v", back, err)
 	}
 }

@@ -145,11 +145,7 @@ func (k *Kernel) create(f item.Fields, actor, id string) (item.Item, error) {
 	}
 	f.Workflow, f.Status = &name, &start
 	if f.Base == nil {
-		target := reporeg.Self
-		if f.Repo != nil && *f.Repo != "" {
-			target = *f.Repo
-		}
-		if wt, err := k.worktreeNamed(target); err == nil && wt.git != nil {
+		if wt, err := k.worktreeNamed(fieldsTarget(f)); err == nil && wt.git != nil {
 			if head, err := wt.git.Head(); err == nil {
 				f.Base = &head
 			}
@@ -808,6 +804,13 @@ func taskRunFields(task item.Item) item.Fields {
 	return f
 }
 
+func fieldsTarget(f item.Fields) string {
+	if f.Repo != nil && *f.Repo != "" {
+		return *f.Repo
+	}
+	return reporeg.Self
+}
+
 func (k *Kernel) selectInputs(sel item.Selection) ([]item.Item, error) {
 	all, err := k.List(cache.Query{Kind: sel.Kind, Status: sel.Status, Tag: sel.Tag, Category: sel.Category})
 	if err != nil {
@@ -817,14 +820,17 @@ func (k *Kernel) selectInputs(sel item.Selection) ([]item.Item, error) {
 }
 
 func (k *Kernel) startRun(id string, f item.Fields, baseRef string, rec TaskRunRecord, actor string) (item.Item, TaskRunRecord, error) {
+	target := fieldsTarget(f)
 	if baseRef != "" {
-		commit, err := k.resolveBase(k.self(), baseRef)
+		commit, err := k.runBase(target, baseRef)
 		if err != nil {
 			return item.Item{}, rec, err
 		}
 		f.Base, rec.BaseRef = &commit, baseRef
-	} else if g, ok := k.Git.(BranchGit); ok {
-		rec.BaseRef, _ = g.Branch()
+	} else if wt, err := k.worktreeNamed(target); err == nil {
+		if g, ok := wt.git.(BranchGit); ok {
+			rec.BaseRef, _ = g.Branch()
+		}
 	}
 	exec, err := k.create(f, actor, id)
 	var stale *ledger.StaleTail

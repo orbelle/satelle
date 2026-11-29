@@ -58,10 +58,11 @@ echo "run $exe: $head judged from $base"
 ```
 
 Every seat on the run, the first or a re-seat after a restart, carries
-`--base "$base"`. A seat without `--base` records HEAD (the released tag, or
-main after a binary-unchanged release), and the latest seat's base is the one
-the gates judge from: the diff would be empty and `drift-constitution` would
-be skipped before it judged anything.
+`--base "$base"`. Only the first seat without `--base` records HEAD (the
+released tag, or main after a binary-unchanged release); a later seat without
+it keeps the base an earlier seat recorded. A first seat that records HEAD
+leaves the diff empty, and `drift-constitution` would be skipped before it
+judged anything.
 
 ## 1. Substrate against the binary
 
