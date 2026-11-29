@@ -804,8 +804,6 @@ func taskRunFields(task item.Item) item.Fields {
 	return f
 }
 
-// fieldsTarget is the repo an item's fields target: its repo, else this
-// repository.
 func fieldsTarget(f item.Fields) string {
 	if f.Repo != nil && *f.Repo != "" {
 		return *f.Repo
