@@ -505,6 +505,7 @@ func TestCheckCredentialConfigSteering(t *testing.T) {
 		{"remote.up.url", "https::http://h/r", "remote.*.url"},
 		{"remote.up.pushurl", "HTTP://h/r", "remote.*.pushurl"},
 		{"remote.up.url", "ext::sh -c x", "remote.*.url"},
+		{"protocol.http.allow", "always", "protocol.*.allow"},
 		{"core.gitProxy", "x", "core.gitproxy"},
 		{"credential.https://h.username", "x", "credential.*.username"},
 		{"include.path", inc, "include.path,http.sslverify"},
@@ -528,9 +529,16 @@ func TestCheckCredentialConfigSteering(t *testing.T) {
 			}
 		})
 	}
-	benign := [][2]string{{"remote.origin.url", "https://h/r"}, {"user.name", "x"}, {"credential.helper", "evil"}, {"credential.https://h.helper", "evil2"}, {"core.askPass", "/x"}}
+	benign := [][2]string{{"remote.origin.url", "https://h/r"}, {"user.name", "x"}, {"credential.helper", "evil"}, {"credential.https://h.helper", "evil2"}, {"core.askPass", "/x"}, {"fetch.recurseSubmodules", "true"}}
 	if _, steering, err := credentialRepo(t, "", benign...).CheckCredentialConfig(); err != nil || len(steering) != 0 {
 		t.Fatalf("benign local keys gave steering %q, %v", steering, err)
+	}
+	sub := credentialRepo(t, "")
+	if err := os.MkdirAll(filepath.Join(sub.Dir, ".git", "modules", "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, steering, err := sub.CheckCredentialConfig(); err != nil || !slices.Equal(steering, []string{"submodule gitdir"}) {
+		t.Fatalf("a checkout with a submodule gitdir gave steering %q, %v; want [submodule gitdir]", steering, err)
 	}
 	if _, steering, err := credentialRepo(t, "").CheckCredentialConfig(); err != nil || len(steering) != 0 {
 		t.Fatalf("an empty local config gave steering %q, %v", steering, err)
@@ -574,6 +582,11 @@ func TestUntrustedTreeEnvReaddsHelpersAfterReset(t *testing.T) {
 	}
 	if i, v := configIndex(env, "core.askPass"); i < 0 || v != "" {
 		t.Fatalf("core.askPass at %d = %q in %q", i, v, env)
+	}
+	for _, pin := range [][2]string{{"protocol.http.allow", "never"}, {"fetch.recurseSubmodules", "false"}, {"push.recurseSubmodules", "no"}} {
+		if i, v := configIndex(env, pin[0]); i <= reset || v != pin[1] {
+			t.Fatalf("%s at %d = %q, want %q above the reset at %d in %q", pin[0], i, v, pin[1], reset, env)
+		}
 	}
 	if env[0] != "GIT_CONFIG_COUNT="+strconv.Itoa((len(env)-1)/2) {
 		t.Fatalf("count %q for %d pairs", env[0], (len(env)-1)/2)

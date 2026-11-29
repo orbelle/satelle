@@ -42,9 +42,18 @@ var untrustedConfig = func() []string {
 	return out
 }()
 
+var keptHelperPins = [][2]string{
+	{"protocol.http.allow", "never"},
+	{"fetch.recurseSubmodules", "false"},
+	{"push.recurseSubmodules", "no"},
+}
+
 func UntrustedTreeEnv(helpers [][2]string) []string {
 	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull}, [2]string{"core.askPass", ""})
-	pairs = append(pairs, helpers...)
+	if len(helpers) > 0 {
+		pairs = append(pairs, helpers...)
+		pairs = append(pairs, keptHelperPins...)
+	}
 	out := []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(pairs))}
 	for i, kv := range pairs {
 		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
@@ -692,6 +701,7 @@ func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, e
 	if len(fields)%2 != 0 {
 		return nil, nil, fmt.Errorf("git config --list --show-scope: malformed output")
 	}
+	inRepo := false
 	for i := 0; i < len(fields); i += 2 {
 		scope, rec := fields[i], fields[i+1]
 		key, val, _ := strings.Cut(rec, "\n")
@@ -704,6 +714,7 @@ func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, e
 				helpers = append(helpers, [2]string{key, val})
 			}
 		case "local", "worktree":
+			inRepo = true
 			if steersTransport(key, val) {
 				if name := RedactedKey(key); !slices.Contains(steering, name) {
 					steering = append(steering, name)
@@ -711,7 +722,33 @@ func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, e
 			}
 		}
 	}
+	held, err := r.hasSubmoduleGitDir(inRepo)
+	if err != nil {
+		return nil, nil, err
+	}
+	if held {
+		steering = append(steering, "submodule gitdir")
+	}
 	return helpers, steering, nil
+}
+
+func (r Repo) hasSubmoduleGitDir(localConfig bool) (bool, error) {
+	gitDir, commonDir, err := r.GitDirs()
+	if err != nil {
+		var ee *exec.ExitError
+		if !localConfig && errors.As(err, &ee) {
+			return false, nil
+		}
+		return false, err
+	}
+	for _, d := range []string{gitDir, commonDir} {
+		if _, err := os.Lstat(filepath.Join(d, "modules")); err == nil {
+			return true, nil
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 func splitKey(key string) (section, subsection, variable string) {
@@ -729,7 +766,7 @@ func splitKey(key string) (section, subsection, variable string) {
 func steersTransport(key, value string) bool {
 	section, subsection, variable := splitKey(key)
 	switch {
-	case section == "http", section == "url", section == "include", section == "includeif":
+	case section == "http", section == "url", section == "include", section == "includeif", section == "protocol":
 		return true
 	case section == "remote" && (strings.HasPrefix(variable, "proxy") || variable == "vcs"):
 		return true
