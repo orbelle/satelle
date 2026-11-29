@@ -43,7 +43,7 @@ var untrustedConfig = func() []string {
 }()
 
 func UntrustedTreeEnv() []string {
-	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull})
+	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.askPass", ""}, [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull})
 	out := []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(pairs))}
 	for i, kv := range pairs {
 		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
@@ -145,28 +145,148 @@ func (r Repo) Dirty() (bool, error) {
 	return strings.TrimSpace(out) != "", err
 }
 
+func (r Repo) Unpushed() (bool, error) {
+	out, err := r.git("rev-list", "--max-count=1", "HEAD", "--branches", "--not", "--remotes")
+	return strings.TrimSpace(out) != "", err
+}
+
+type IndexEntry struct {
+	Mode string
+	OID  string
+	Path string
+}
+
+func (r Repo) SkipWorktree() ([]IndexEntry, error) {
+	tags, err := r.git("ls-files", "-v", "-z")
+	if err != nil {
+		return nil, err
+	}
+	skip := map[string]bool{}
+	for _, rec := range strings.Split(tags, "\x00") {
+		if tag, path, ok := strings.Cut(rec, " "); ok && tag == "S" {
+			skip[path] = true
+		}
+	}
+	if len(skip) == 0 {
+		return nil, nil
+	}
+	staged, err := r.git("ls-files", "-s", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var entries []IndexEntry
+	for _, rec := range strings.Split(staged, "\x00") {
+		if rec == "" {
+			continue
+		}
+		meta, path, ok := strings.Cut(rec, "\t")
+		f := strings.Fields(meta)
+		if !ok || len(f) != 3 || !objectID.MatchString(f[1]) {
+			return nil, fmt.Errorf("git ls-files: unreadable record %q", rec)
+		}
+		if skip[path] {
+			entries = append(entries, IndexEntry{Mode: f[0], OID: f[1], Path: path})
+		}
+	}
+	return entries, nil
+}
+
+func (r Repo) LocalConfigKeys() ([]string, error) {
+	keys, err := r.configKeys("--local")
+	if err != nil || !slices.Contains(keys, "extensions.worktreeconfig") {
+		return keys, err
+	}
+	on, err := r.git("config", "--local", "--no-includes", "--bool", "--get", "extensions.worktreeConfig")
+	if err != nil && !exitOne(err) {
+		return nil, err
+	}
+	if strings.TrimSpace(on) != "true" {
+		return keys, nil
+	}
+	gitDir, _, err := r.GitDirs()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Lstat(filepath.Join(gitDir, "config.worktree")); errors.Is(err, fs.ErrNotExist) {
+		return keys, nil
+	}
+	more, err := r.configKeys("--worktree")
+	if err != nil {
+		return nil, err
+	}
+	return append(keys, more...), nil
+}
+
+func (r Repo) configKeys(scope string) ([]string, error) {
+	out, err := r.git("config", scope, "--no-includes", "--null", "--name-only", "--list")
+	if err != nil {
+		if exitOne(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return nulPaths(out), nil
+}
+
+func exitOne(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && ee.ExitCode() == 1
+}
+
+func (r Repo) HashFile(path string) (string, error) {
+	out, err := r.git("hash-object", "--no-filters", "--", path)
+	return strings.TrimSpace(out), err
+}
+
+func nulPaths(out string) []string {
+	var paths []string
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	sort.Strings(paths)
+	return paths
+}
+
 func (r Repo) CommonDir() (string, error) {
 	out, err := r.git("rev-parse", "--path-format=absolute", "--git-common-dir")
 	return strings.TrimSpace(out), err
 }
 
 func (r Repo) IsLinked() (bool, error) {
-	out, err := r.git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+	gitDir, common, err := r.GitDirs()
 	if err != nil {
 		return false, err
 	}
-	return linkedFrom(out)
+	return gitDir != common, nil
+}
+
+func (r Repo) GitDirs() (string, string, error) {
+	out, err := r.git("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+	if err != nil {
+		return "", "", err
+	}
+	return gitDirsFrom(out)
 }
 
 func linkedFrom(out string) (bool, error) {
+	gitDir, common, err := gitDirsFrom(out)
+	if err != nil {
+		return false, err
+	}
+	return gitDir != common, nil
+}
+
+func gitDirsFrom(out string) (string, string, error) {
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	for i := range lines {
 		lines[i] = strings.TrimSuffix(lines[i], "\r")
 	}
 	if len(lines) != 2 || lines[0] == "" || lines[1] == "" {
-		return false, fmt.Errorf("git rev-parse --git-dir --git-common-dir: unreadable output %q", out)
+		return "", "", fmt.Errorf("git rev-parse --git-dir --git-common-dir: unreadable output %q", out)
 	}
-	return filepath.Clean(lines[0]) != filepath.Clean(lines[1]), nil
+	return filepath.Clean(lines[0]), filepath.Clean(lines[1]), nil
 }
 
 func (r Repo) Resolve(ref string) (string, error) {
