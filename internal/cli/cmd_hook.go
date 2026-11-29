@@ -318,18 +318,12 @@ func seatedTargets(k *kernel.Kernel, r repo, session string) []hook.Target {
 			}
 			tree = dir
 		}
-		var gr hook.Grant
-		scope, err := editScope(k.Resolver(), it)
+		gr, grants, err := seatGrantFor(k, it)
 		if err != nil {
 			problems = append(problems, hook.Target{Names: []string{name}, Item: it.ID, Problem: err.Error()})
 			continue
 		}
-		switch scope {
-		case workflow.EditsTree:
-			gr.Tree = true
-		case workflow.EditsAttachments:
-			gr = hook.Grant{AttachOnly: true, Item: it.ID, State: it.Status}
-		default:
+		if !grants {
 			continue
 		}
 		t := byTree[tree]
@@ -354,6 +348,79 @@ func seatedTargets(k *kernel.Kernel, r repo, session string) []hook.Target {
 		out = append(out, *t)
 	}
 	return append(out, problems...)
+}
+
+func seatGrantFor(k *kernel.Kernel, it item.Item) (hook.Grant, bool, error) {
+	scope, err := editScope(k.Resolver(), it)
+	if err != nil {
+		return hook.Grant{}, false, err
+	}
+	switch scope {
+	case workflow.EditsTree:
+		return hook.Grant{Tree: true}, true, nil
+	case workflow.EditsAttachments:
+		return hook.Grant{AttachOnly: true, Item: it.ID, State: it.Status}, true, nil
+	}
+	return hook.Grant{}, false, nil
+}
+
+func targetGrant(k *kernel.Kernel, r repo, session, name string) (hook.Grant, string, error) {
+	seats, err := k.Cache.Seats(session, "")
+	if err != nil {
+		return hook.Grant{}, "", fmt.Errorf("this session's seats cannot be read: %w", err)
+	}
+	var g hook.Grant
+	id := ""
+	want := kernel.LocalLocation(r.Tree)
+	for _, s := range seats {
+		if s.Location != want {
+			continue
+		}
+		it, ok, err := k.Cache.Item(s.Item)
+		if err != nil {
+			return hook.Grant{}, "", fmt.Errorf("this session's seats cannot be read: %w", err)
+		}
+		if !ok || it.Target() != name {
+			continue
+		}
+		gr, grants, err := seatGrantFor(k, it)
+		if err != nil {
+			return hook.Grant{}, "", fmt.Errorf("the edit scope of %s cannot be read: %w", it.ID, err)
+		}
+		switch {
+		case !grants:
+		case gr.AttachOnly:
+			return gr, it.ID, nil
+		case !g.Tree:
+			g, id = gr, it.ID
+		}
+	}
+	return g, id, nil
+}
+
+func provisionTargets(k *kernel.Kernel, r repo, session, name, tree string, co reporeg.Checkout) ([]hook.Target, error) {
+	gr, id, err := targetGrant(k, r, session, name)
+	if err != nil {
+		return nil, err
+	}
+	scrubbed := r
+	scrubbed.gitEnv = config.TargetGitEnv(os.Environ())
+	missing := ""
+	if reporeg.CloneTarget(co) {
+		missing = checkoutProblem(k.Repos, name, checkoutOf(k.Repos, name, scrubbed.gitEnv))
+	}
+	var out []hook.Target
+	for _, t := range seatedTargets(k, scrubbed, session) {
+		if slices.Contains(t.Names, name) && t.Grant.AttachOnly {
+			return nil, fmt.Errorf("this session's seat on %s at local:%s is in state \"%s\", whose performer produces an attachment, not a change to the tree; no path of %s is written while that seat holds",
+				t.Item, t.Tree, t.Grant.State, name)
+		}
+		if slices.Contains(t.Names, name) && (t.Problem == "" || t.Problem == missing) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return append(out, hook.Target{Names: []string{name}, Tree: tree, Item: id, Grant: gr}), nil
 }
 
 func grantUnconfigured(r repo, session, tree string) hook.Grant {

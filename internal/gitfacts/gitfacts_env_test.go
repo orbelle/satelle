@@ -606,7 +606,7 @@ func configIndex(env []string, key string) (int, string) {
 }
 
 func TestUntrustedTreeEnvReaddsHelpersAfterReset(t *testing.T) {
-	env := UntrustedTreeEnv([][2]string{{"credential.https://h.helper", "x"}})
+	env := UntrustedTreeEnv([2]string{"credential.https://h.helper", "x"})
 	reset, rv := configIndex(env, "credential.helper")
 	readd, av := configIndex(env, "credential.https://h.helper")
 	if reset < 0 || readd < 0 || reset >= readd || rv != "" || av != "x" {
@@ -634,11 +634,11 @@ func TestUntrustedTreeEnvWithoutHelpers(t *testing.T) {
 		"GIT_CONFIG_KEY_3=diff.submodule", "GIT_CONFIG_VALUE_3=short",
 		"GIT_CONFIG_KEY_4=submodule.recurse", "GIT_CONFIG_VALUE_4=false",
 		"GIT_CONFIG_KEY_5=status.submoduleSummary", "GIT_CONFIG_VALUE_5=false",
-		"GIT_CONFIG_KEY_6=core.sshCommand", "GIT_CONFIG_VALUE_6=ssh",
-		"GIT_CONFIG_KEY_7=core.hooksPath", "GIT_CONFIG_VALUE_7=" + os.DevNull,
-		"GIT_CONFIG_KEY_8=core.askPass", "GIT_CONFIG_VALUE_8=",
+		"GIT_CONFIG_KEY_6=core.askPass", "GIT_CONFIG_VALUE_6=",
+		"GIT_CONFIG_KEY_7=core.sshCommand", "GIT_CONFIG_VALUE_7=ssh",
+		"GIT_CONFIG_KEY_8=core.hooksPath", "GIT_CONFIG_VALUE_8=" + os.DevNull,
 	}
-	if got := UntrustedTreeEnv(nil); !slices.Equal(got, want) {
-		t.Fatalf("UntrustedTreeEnv(nil) = %q, want %q", got, want)
+	if got := UntrustedTreeEnv(); !slices.Equal(got, want) {
+		t.Fatalf("UntrustedTreeEnv() = %q, want %q", got, want)
 	}
 }

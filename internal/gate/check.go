@@ -411,7 +411,7 @@ func targetCheckEnv(environ, extra []string, dir string) (env, secrets []string,
 		helpers = nil
 		note = "satelle kept no git credential helper for this check: the checkout's own config sets " + strings.Join(steering, ", ") + ", which can steer where a credential is sent; remove them from the checkout's config to let the check authenticate"
 	}
-	out = append(out, gitfacts.UntrustedTreeEnv(helpers)...)
+	out = append(out, gitfacts.UntrustedTreeEnv(helpers...)...)
 	for _, kv := range environ {
 		if strings.HasPrefix(kv, "SATELLE_HOME=") {
 			out = append(out, kv)

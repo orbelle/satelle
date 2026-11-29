@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -381,7 +382,7 @@ func TestIsLinked(t *testing.T) {
 	}
 }
 
-func TestGitDirs(t *testing.T) {
+func TestGitDirsLinkedWorktree(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
@@ -412,23 +413,25 @@ func TestGitDirs(t *testing.T) {
 	}
 }
 
-func TestLinkedFrom(t *testing.T) {
+func TestGitDirsFrom(t *testing.T) {
 	for _, c := range []struct {
 		out     string
+		gitDir  string
+		common  string
 		linked  bool
 		wantErr bool
 	}{
-		{"/a b/.git\n/a b/.git\n", false, false},
-		{"/a b/.git/worktrees/w x\n/a b/.git\n", true, false},
-		{"/a b/.git\r\n/a b/.git\r\n", false, false},
-		{"", false, true},
-		{"/a b/.git\n", false, true},
-		{"/a\n/b\n/c\n", false, true},
-		{"/a b/.git\n\n", false, true},
+		{"/a b/.git\n/a b/.git\n", "/a b/.git", "/a b/.git", false, false},
+		{"/a b/.git/worktrees/w x\n/a b/.git\n", "/a b/.git/worktrees/w x", "/a b/.git", true, false},
+		{"/a b/.git\r\n/a b/.git\r\n", "/a b/.git", "/a b/.git", false, false},
+		{"", "", "", false, true},
+		{"/a b/.git\n", "", "", false, true},
+		{"/a\n/b\n/c\n", "", "", false, true},
+		{"/a b/.git\n\n", "", "", false, true},
 	} {
-		linked, err := linkedFrom(c.out)
-		if linked != c.linked || (err != nil) != c.wantErr {
-			t.Errorf("linkedFrom(%q) = %v, %v; want %v, error %v", c.out, linked, err, c.linked, c.wantErr)
+		gitDir, common, err := gitDirsFrom(c.out)
+		if (err != nil) != c.wantErr || gitDir != filepath.FromSlash(c.gitDir) || common != filepath.FromSlash(c.common) || (err == nil && (gitDir != common) != c.linked) {
+			t.Errorf("gitDirsFrom(%q) = %q, %q, %v; want %q, %q, linked %v, error %v", c.out, gitDir, common, err, c.gitDir, c.common, c.linked, c.wantErr)
 		}
 	}
 }
@@ -475,6 +478,23 @@ func TestRemoteURLReadsLocalConfigOnly(t *testing.T) {
 	env := append(os.Environ(), "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=remote.origin.url", "GIT_CONFIG_VALUE_0=https://github.com/o/web")
 	if got, err := (Repo{Dir: dir, Env: env}).RemoteURL("origin"); got != "" || err != ErrNoRemote {
 		t.Fatalf("RemoteURL with an injected origin = %q, %v; want ErrNoRemote", got, err)
+	}
+}
+
+func TestUntrustedTreeEnvOverridesCheckoutConfig(t *testing.T) {
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q")
+	for _, kv := range [][2]string{{"core.askPass", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}} {
+		gittest.Git(t, dir, "config", "--local", kv[0], kv[1])
+	}
+	want := map[string]string{"core.askPass": "", "core.sshCommand": "ssh", "core.hooksPath": os.DevNull}
+	for key, v := range want {
+		cmd := gittest.Command(t, dir, "config", "--get", key)
+		cmd.Env = append(cmd.Env, UntrustedTreeEnv()...)
+		out, err := cmd.Output()
+		if err != nil || strings.TrimSuffix(string(out), "\n") != v {
+			t.Errorf("%s under UntrustedTreeEnv = %q, %v; want %q", key, out, err, v)
+		}
 	}
 }
 
@@ -656,6 +676,134 @@ func TestHeadTreeBlob(t *testing.T) {
 	gittest.Git(t, dir, "symbolic-ref", "HEAD", "refs/heads/none")
 	if _, born, err := r.HeadCommit(); born || err == nil {
 		t.Errorf("symbolic-ref to a missing branch: %v %v, want an error", born, err)
+	}
+}
+
+func commitAll(t *testing.T, dir, msg string, files map[string]string) string {
+	t.Helper()
+	for rel, body := range files {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gittest.Git(t, dir, "add", "-A")
+	gittest.Git(t, dir, "commit", "-qm", msg)
+	return strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD"))
+}
+
+func TestGitDirs(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	commitAll(t, dir, "one", map[string]string{"a.txt": "1\n"})
+	gitDir, common, err := (Repo{Dir: dir, Untrusted: true}).GitDirs()
+	if err != nil || gitDir != common || filepath.Base(gitDir) != ".git" {
+		t.Errorf("plain clone: GitDirs = %q, %q, %v; want one .git directory", gitDir, common, err)
+	}
+	wt := filepath.Join(t.TempDir(), "wt")
+	gittest.Git(t, dir, "worktree", "add", "-q", wt, "-b", "wt")
+	gitDir, common, err = (Repo{Dir: wt}).GitDirs()
+	if err != nil || gitDir == common {
+		t.Errorf("linked worktree: GitDirs = %q, %q, %v; want differing dirs", gitDir, common, err)
+	}
+}
+
+func TestLocalConfigKeys(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	r := Repo{Dir: dir, Untrusted: true}
+	keys, err := r.LocalConfigKeys()
+	if err != nil || !slices.Contains(keys, "core.repositoryformatversion") {
+		t.Errorf("fresh init: LocalConfigKeys = %v, %v", keys, err)
+	}
+	inc := filepath.Join(t.TempDir(), "inc")
+	if err := os.WriteFile(inc, []byte("[foo]\n\tbar = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Git(t, dir, "config", "--local", "include.path", inc)
+	keys, err = r.LocalConfigKeys()
+	if err != nil || !slices.Contains(keys, "include.path") || slices.Contains(keys, "foo.bar") {
+		t.Errorf("include.path: LocalConfigKeys = %v, %v; want include.path listed and foo.bar unread", keys, err)
+	}
+	gittest.Git(t, dir, "config", "--local", "extensions.worktreeConfig", "false")
+	if keys, err := r.LocalConfigKeys(); err != nil || slices.Contains(keys, "wt.key") {
+		t.Errorf("worktreeConfig off, no config.worktree: LocalConfigKeys = %v, %v", keys, err)
+	}
+	gittest.Git(t, dir, "config", "--local", "extensions.worktreeConfig", "true")
+	if keys, err := r.LocalConfigKeys(); err != nil || slices.Contains(keys, "wt.key") {
+		t.Errorf("worktreeConfig on, no config.worktree: LocalConfigKeys = %v, %v", keys, err)
+	}
+	gittest.Git(t, dir, "config", "--local", "extensions.worktreeConfig", "false")
+	gittest.Git(t, dir, "config", "--file", filepath.Join(dir, ".git", "config.worktree"), "wt.key", "1")
+	if keys, err := r.LocalConfigKeys(); err != nil || slices.Contains(keys, "wt.key") {
+		t.Errorf("worktreeConfig off: LocalConfigKeys = %v, %v; want no config.worktree key", keys, err)
+	}
+	gittest.Git(t, dir, "config", "--local", "extensions.worktreeConfig", "true")
+	if keys, err := r.LocalConfigKeys(); err != nil || !slices.Contains(keys, "wt.key") {
+		t.Errorf("worktreeConfig on: LocalConfigKeys = %v, %v; want wt.key", keys, err)
+	}
+	empty := t.TempDir()
+	gittest.Git(t, empty, "init", "-q")
+	if err := os.WriteFile(filepath.Join(empty, ".git", "config"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := (Repo{Dir: empty, Untrusted: true}).LocalConfigKeys(); err != nil || len(keys) != 0 {
+		t.Errorf("empty config: LocalConfigKeys = %v, %v; want none", keys, err)
+	}
+}
+
+func TestSkipWorktree(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	commitAll(t, dir, "one", map[string]string{"a.txt": "1\n", "s/b.txt": "b\n"})
+	r := Repo{Dir: dir}
+	if got, err := r.SkipWorktree(); err != nil || len(got) != 0 {
+		t.Errorf("full checkout: SkipWorktree = %v, %v", got, err)
+	}
+	gittest.Git(t, dir, "update-index", "--skip-worktree", "s/b.txt")
+	oid := strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD:s/b.txt"))
+	got, err := r.SkipWorktree()
+	if err != nil || len(got) != 1 || got[0] != (IndexEntry{Mode: "100644", OID: oid, Path: "s/b.txt", SkipWorktree: true}) {
+		t.Errorf("SkipWorktree = %+v, %v; want s/b.txt with its mode and oid", got, err)
+	}
+}
+
+func TestUnpushed(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	bare := t.TempDir()
+	gittest.Git(t, bare, "init", "-q", "--bare", "-b", "main")
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	gittest.Git(t, dir, "remote", "add", "origin", bare)
+	commitAll(t, dir, "one", map[string]string{"a.txt": "1\n"})
+	gittest.Git(t, dir, "push", "-q", "origin", "main")
+	r := Repo{Dir: dir}
+	if got, err := r.Unpushed(); err != nil || got {
+		t.Errorf("at the origin: Unpushed = %v, %v; want false", got, err)
+	}
+	commitAll(t, dir, "two", map[string]string{"a.txt": "2\n"})
+	if got, err := r.Unpushed(); err != nil || !got {
+		t.Errorf("after a local commit: Unpushed = %v, %v; want true", got, err)
+	}
+	gittest.Git(t, dir, "reset", "-q", "--hard", "origin/main")
+	gittest.Git(t, dir, "checkout", "-q", "--detach")
+	commitAll(t, dir, "detached", map[string]string{"a.txt": "3\n"})
+	if got, err := r.Unpushed(); err != nil || !got {
+		t.Errorf("an unpushed commit on a detached HEAD: Unpushed = %v, %v; want true", got, err)
 	}
 }
 
