@@ -123,8 +123,6 @@ func TestCheckInterpreterAnchoredToControl(t *testing.T) {
 	}
 }
 
-// effectiveHelpers prints the credential helpers git would run, scope-tagged:
-// the values after the last empty reset.
 const effectiveHelpers = `git config --get-all --show-scope credential.helper | awk -F'\t' '$2 == "" { n = ""; next } { n = n $0 ";" } END { printf "%s", n }'`
 
 func TestPartCheckGitHardened(t *testing.T) {
@@ -718,9 +716,6 @@ func TestRunCheckDirectorySkillFromWorktree(t *testing.T) {
 	}
 }
 
-// credFixture is an origin that serves a repo over TLS only to HTTP Basic u:p,
-// a home whose global config trusts its certificate, and a target checkout
-// whose own config plants two credential helpers and an askpass program.
 type credFixture struct {
 	base, url, wt                           string
 	userMarker, evil, evil2, ask, gitconfig string

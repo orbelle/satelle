@@ -42,9 +42,6 @@ var untrustedConfig = func() []string {
 	return out
 }()
 
-// UntrustedTreeEnv is the GIT_CONFIG_* hardening for git run in an untrusted
-// tree. The credential.helper reset sits below every helper in helpers, so the
-// helpers are re-added after it and the tree's own are not.
 func UntrustedTreeEnv(helpers [][2]string) []string {
 	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull}, [2]string{"core.askPass", ""})
 	pairs = append(pairs, helpers...)
@@ -667,10 +664,6 @@ func (r Repo) PartialClone() (bool, error) {
 
 var credentialHelperKey = regexp.MustCompile(`^credential\.(.+\.)?helper$`)
 
-// CheckCredentialConfig reads the merged config once, scope-tagged. helpers are
-// the system and global credential helpers, in git's order, exact values kept.
-// steering names, in RedactedKey form, the local and worktree keys that let the
-// tree steer the transport a kept helper's credential would travel over.
 func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, err error) {
 	out, err := r.git("config", "--list", "--show-scope", "--null")
 	if err != nil {
@@ -717,8 +710,6 @@ func splitKey(key string) (section, subsection, variable string) {
 	return section, subsection, variable
 }
 
-// steersTransport is the coarse withhold rule: matched by section and by
-// substring, never by URL shape.
 func steersTransport(key, value string) bool {
 	section, subsection, variable := splitKey(key)
 	switch {
@@ -739,8 +730,6 @@ func steersTransport(key, value string) bool {
 	return false
 }
 
-// RedactedKey names a config key without its subsection: section.variable, or
-// section.*.variable. It never carries a URL, userinfo or value.
 func RedactedKey(key string) string {
 	section, _, variable := splitKey(key)
 	if strings.Index(key, ".") == strings.LastIndex(key, ".") {

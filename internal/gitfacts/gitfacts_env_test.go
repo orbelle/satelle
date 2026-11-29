@@ -452,8 +452,6 @@ func TestUntrustedRepoSkipsSubmoduleWorkTree(t *testing.T) {
 	})
 }
 
-// credentialRepo is a repo whose global config is home/.gitconfig and whose
-// system config is empty, with every inherited GIT_* dropped.
 func credentialRepo(t *testing.T, global string, local ...[2]string) Repo {
 	t.Helper()
 	home := t.TempDir()

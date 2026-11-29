@@ -396,9 +396,6 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 	return 0, notes, nil
 }
 
-// targetCheckEnv builds a part check's environment. It keeps the system and
-// global credential helpers unless the checkout's own config steers the
-// transport; then note names those keys, redacted.
 func targetCheckEnv(environ, extra []string, dir string) (env, secrets []string, note string, err error) {
 	out, secrets := config.TargetAgentEnv(environ, nil, extra)
 	for _, kv := range config.TargetGitEnv(environ) {
