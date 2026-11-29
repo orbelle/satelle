@@ -42,8 +42,21 @@ var untrustedConfig = func() []string {
 	return out
 }()
 
-func UntrustedTreeEnv() []string {
+var keptHelperPins = [][2]string{
+	{"protocol.allow", "never"},
+	{"protocol.https.allow", "always"},
+	{"protocol.ssh.allow", "always"},
+	{"protocol.file.allow", "user"},
+	{"fetch.recurseSubmodules", "false"},
+	{"push.recurseSubmodules", "no"},
+}
+
+func UntrustedTreeEnv(helpers ...[2]string) []string {
 	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.askPass", ""}, [2]string{"core.sshCommand", "ssh"}, [2]string{"core.hooksPath", os.DevNull})
+	if len(helpers) > 0 {
+		pairs = append(pairs, helpers...)
+		pairs = append(pairs, keptHelperPins...)
+	}
 	out := []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(pairs))}
 	for i, kv := range pairs {
 		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
@@ -772,6 +785,146 @@ func (r Repo) PartialClone() (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+var credentialHelperKey = regexp.MustCompile(`^credential\.(.+\.)?helper$`)
+
+func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, err error) {
+	out, err := r.git("config", "--list", "--show-scope", "--null")
+	if err != nil && !exitOne(err) {
+		return nil, nil, err
+	}
+	fields := strings.Split(out, "\x00")
+	if n := len(fields); n > 0 && fields[n-1] == "" {
+		fields = fields[:n-1]
+	}
+	if len(fields)%2 != 0 {
+		return nil, nil, fmt.Errorf("git config --list --show-scope: malformed output")
+	}
+	submoduleKey := false
+	for i := 0; i < len(fields); i += 2 {
+		scope, rec := fields[i], fields[i+1]
+		key, val, _ := strings.Cut(rec, "\n")
+		if scope == "" || key == "" || strings.ContainsAny(scope, "\n") {
+			return nil, nil, fmt.Errorf("git config --list --show-scope: malformed record")
+		}
+		switch scope {
+		case "system", "global":
+			if credentialHelperKey.MatchString(key) {
+				helpers = append(helpers, [2]string{key, val})
+			}
+		case "local", "worktree":
+			if section, _, _ := splitKey(key); section == "submodule" {
+				submoduleKey = true
+				continue
+			}
+			if steersTransport(key, val) {
+				if name := RedactedKey(key); !slices.Contains(steering, name) {
+					steering = append(steering, name)
+				}
+			}
+		}
+	}
+	held := submoduleKey
+	if !held {
+		if held, err = r.hasSubmodules(); err != nil {
+			return nil, nil, err
+		}
+	}
+	if held {
+		steering = append(steering, "submodules")
+	}
+	return helpers, steering, nil
+}
+
+func (r Repo) hasSubmodules() (bool, error) {
+	if in, err := r.inWorkTree(); err != nil || !in {
+		return false, err
+	}
+	gitDir, commonDir, err := r.GitDirs()
+	if err != nil {
+		return false, err
+	}
+	top, err := r.TopLevel()
+	if err != nil {
+		return false, err
+	}
+	for _, p := range []string{filepath.Join(gitDir, "modules"), filepath.Join(commonDir, "modules"), filepath.Join(top, ".gitmodules")} {
+		if _, err := os.Lstat(p); err == nil {
+			return true, nil
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+	}
+	if _, ok, err := r.verifyRev(":.gitmodules"); err != nil || ok {
+		return ok, err
+	}
+	head, ok, err := r.verifyRev("HEAD^{commit}")
+	if err != nil || !ok {
+		return false, err
+	}
+	if !objectID.MatchString(head) {
+		return false, fmt.Errorf("git rev-parse HEAD: unreadable commit %q", head)
+	}
+	tree := r
+	tree.Dir, tree.AttrSource = top, head
+	entries, err := tree.Tree(head)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(entries, func(e TreeEntry) bool { return e.Path == ".gitmodules" || e.Mode == "160000" }), nil
+}
+
+func (r Repo) verifyRev(rev string) (string, bool, error) {
+	out, err := r.git("rev-parse", "--verify", "--quiet", "--end-of-options", rev)
+	switch {
+	case err == nil:
+		return strings.TrimSpace(out), true, nil
+	case exitOne(err):
+		return "", false, nil
+	default:
+		return "", false, err
+	}
+}
+
+func splitKey(key string) (section, subsection, variable string) {
+	first, last := strings.Index(key, "."), strings.LastIndex(key, ".")
+	if first < 0 {
+		return strings.ToLower(key), "", ""
+	}
+	section, variable = strings.ToLower(key[:first]), strings.ToLower(key[last+1:])
+	if last > first {
+		subsection = key[first+1 : last]
+	}
+	return section, subsection, variable
+}
+
+func steersTransport(key, value string) bool {
+	section, subsection, variable := splitKey(key)
+	switch {
+	case section == "http", section == "url", section == "include", section == "includeif", section == "protocol":
+		return true
+	case section == "remote" && (strings.HasPrefix(variable, "proxy") || variable == "vcs"):
+		return true
+	case section == "core" && subsection == "" && variable == "gitproxy":
+		return true
+	case section == "credential" && variable != "helper":
+		return true
+	}
+	for _, s := range []string{strings.ToLower(subsection), strings.ToLower(value)} {
+		if strings.Contains(s, "http://") || strings.Contains(s, "::") {
+			return true
+		}
+	}
+	return false
+}
+
+func RedactedKey(key string) string {
+	section, _, variable := splitKey(key)
+	if strings.Index(key, ".") == strings.LastIndex(key, ".") {
+		return section + "." + variable
+	}
+	return section + ".*." + variable
 }
 
 func gitFalse(v string) bool {
