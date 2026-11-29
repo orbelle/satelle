@@ -283,3 +283,99 @@ func TestCheckScriptLinesReadsTheBlockTheCheckRuns(t *testing.T) {
 		t.Fatalf("CheckScriptLines without frontmatter = %+v, want %+v", got, want)
 	}
 }
+
+const caseLoopBlock = "while IFS= read -r p; do\n  case \"$p\" in\n    .satelle/volatile.toml) continue ;;\n    .satelle/repos/*/volatile.toml|.satelle/x) continue ;;\n    .satelle/*) ;;\n    *) continue ;;\n  esac\ndone\n"
+
+func checkText(block string) string {
+	return "---\ntype: check\n---\n```sh\n" + block + "```\n"
+}
+
+func wordsWith(lines []ShellLine, prefix string) []string {
+	var out []string
+	for _, l := range lines {
+		for _, w := range l.Words {
+			if strings.HasPrefix(w, prefix) {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
+}
+
+func TestCheckScriptLinesDropsCasePatternWords(t *testing.T) {
+	lines := CheckScriptLines(checkText(caseLoopBlock))
+	if got := wordsWith(lines, ".satelle/"); len(got) != 0 {
+		t.Errorf("case-pattern words kept: %v", got)
+	}
+	want := map[int][]string{7: {"continue"}, 8: {"continue"}, 10: {"continue"}}
+	for _, l := range lines {
+		if w, ok := want[l.Line]; ok && !reflect.DeepEqual(l.Words, w) {
+			t.Errorf("line %d words = %v, want %v", l.Line, l.Words, w)
+		}
+	}
+	if got, want := ShellWords(`do case "$p" in .satelle/a) echo hit ;; esac`), []string{"do", "case", "$p", "in", "echo", "hit", "esac"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ShellWords one-line case = %v, want %v", got, want)
+	}
+	sub := CheckScriptLines(checkText("x=$(\ncase \"$p\" in\n.satelle/a) echo ;;\nesac\n)\n"))
+	if got := wordsWith(sub, ".satelle/"); len(got) != 0 {
+		t.Errorf("case inside a multi-line $( kept %v", got)
+	}
+}
+
+func TestCheckScriptLinesKeepsReadsInsideCasePatterns(t *testing.T) {
+	for name, tc := range map[string]struct {
+		block, want string
+	}{
+		"a substitution in a pattern list": {"case \"$p\" in\n.satelle/x|$(cat .satelle/satelle.toml)) continue ;;\nesac\n", ".satelle/satelle.toml"},
+		"backticks as a pattern":           {"case \"$p\" in\n`cat .satelle/satelle.toml`) ;;\nesac\n", ".satelle/satelle.toml"},
+		"a quoted substitution":            {"case \"$p\" in\n\"$(cat .satelle/satelle.toml)\") ;;\nesac\n", ".satelle/satelle.toml"},
+		"a multi-line subshell in an arm":  {"case \"$p\" in\n.satelle/a) y=$(\n  cat .satelle/real)\n;;\nesac\n", ".satelle/real"},
+		"a case in a heredoc body":         {"cat <<EOF\ncase \"$p\" in\nEOF\nx=$(\n  cat .satelle/real)\n", ".satelle/real"},
+		"a subshell outside any case":      {"x=$(\ncat .satelle/x)\n", ".satelle/x"},
+	} {
+		got := wordsWith(CheckScriptLines(checkText(tc.block)), ".satelle/")
+		found := false
+		for _, w := range got {
+			found = found || w == tc.want
+		}
+		if !found {
+			t.Errorf("%s: words %v lack %s", name, got, tc.want)
+		}
+		if strings.Contains(tc.block, ".satelle/a)") || strings.Contains(tc.block, ".satelle/x|") {
+			for _, w := range got {
+				if w == ".satelle/a" || w == ".satelle/x" {
+					t.Errorf("%s: pattern word %s kept", name, w)
+				}
+			}
+		}
+	}
+}
+
+func TestShellTokensUnchangedByCaseMarking(t *testing.T) {
+	for _, tc := range []struct {
+		line        string
+		strip, rest []string
+	}{
+		{`case "$p" in .satelle/a|.satelle/b) cat .satelle/c ;; esac`, []string{"case", "$p", "in", ".satelle/a", ".satelle/b", "cat", ".satelle/c", "esac"}, nil},
+		{`.satelle/x|$(cat .satelle/satelle.toml)) continue ;;`, []string{".satelle/x", "$", "cat", ".satelle/satelle.toml", "continue"}, nil},
+		{"`cat .satelle/satelle.toml`) ;;", []string{"cat", ".satelle/satelle.toml"}, nil},
+		{`x=$(cat "$(echo .satelle/y)") ;& a;;&b`, []string{"x=$", "cat", "echo", ".satelle/y", "a", "b"}, nil},
+		{`cat <<'EOF' >out # tail`, []string{"cat", "EOF", "out"}, []string{"cat", "EOF", "out", "#", "tail"}},
+		{`echo 'a b' "c\"d" e\ f <x> a<b>c`, []string{"echo", "a b", "c\"d", "e f", "x", "a<b>c"}, nil},
+		{`*) continue ;;`, []string{"*", "continue"}, nil},
+	} {
+		for _, strip := range []bool{true, false} {
+			want := tc.strip
+			if !strip && tc.rest != nil {
+				want = tc.rest
+			}
+			if got := shellTokens(tc.line, strip); !reflect.DeepEqual(got, want) {
+				t.Errorf("shellTokens(%q, %v) = %#v, want %#v", tc.line, strip, got, want)
+			}
+			st := shellState{cases: []caseFrame{{phase: casePattern}}}
+			if got := tokenTexts(shellTokenize(tc.line, strip, &st), true); !reflect.DeepEqual(got, want) {
+				t.Errorf("texts of %q inside a case = %#v, want %#v", tc.line, got, want)
+			}
+		}
+	}
+}
