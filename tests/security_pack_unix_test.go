@@ -17,6 +17,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/bobmcallan/satelle/internal/gittest"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
 	"github.com/bobmcallan/satelle/internal/workflow"
@@ -53,9 +54,9 @@ func securityRepoValuePatterns(t *testing.T) map[string]*regexp.Regexp {
 	for name := range agents.Agents {
 		out["the agent "+name] = regexp.MustCompile(regexp.QuoteMeta(name))
 	}
-	files, err := filepath.Glob("../.satelle/workflows/*.toml")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("workflows: %v %v", files, err)
+	files := substratetest.Glob(t, ".satelle/workflows/*.toml")
+	if len(files) == 0 {
+		t.Fatal("no workflows")
 	}
 	for _, f := range files {
 		var wf struct {
@@ -98,10 +99,10 @@ func TestSecurityReviewSkillHoldsNoRepoValue(t *testing.T) {
 	}
 
 	flat := ".satelle/skills/" + securitySkill + ".md"
-	if _, err := os.Stat(filepath.Join("..", flat)); !os.IsNotExist(err) {
+	if _, err := os.Stat(substratetest.Path(t, flat)); !os.IsNotExist(err) {
 		t.Errorf("the single-file skill %s is still present: %v", flat, err)
 	}
-	skills, err := workflow.LoadSkills("../.satelle/skills")
+	skills, err := workflow.LoadSkills(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,12 +149,18 @@ func TestSecurityReviewSkillHoldsNoRepoValue(t *testing.T) {
 	}
 
 	s := newSandbox(t)
-	named, err := gittest.Command(t, "..", "grep", "-l", "-F", "skills/"+securitySkill+".md").Output()
+	old := "skills/" + securitySkill + ".md"
+	named, err := gittest.Command(t, "..", "grep", "-l", "-F", old, "--", ".", ":(exclude).satelle").Output()
 	if ee, isExit := err.(*exec.ExitError); err != nil && (!isExit || ee.ExitCode() != 1) {
 		t.Fatalf("git grep: %v", err)
 	}
 	for _, f := range strings.Fields(string(named)) {
 		if !strings.HasPrefix(f, "docs/releases/") {
+			t.Errorf("%s names the removed single-file skill", f)
+		}
+	}
+	for _, f := range substratetest.Files(t) {
+		if b, err := os.ReadFile(substratetest.Path(t, f)); err == nil && strings.Contains(string(b), old) {
 			t.Errorf("%s names the removed single-file skill", f)
 		}
 	}
@@ -253,7 +260,7 @@ to = "done"
 }
 
 func TestSecurityReviewerPack(t *testing.T) {
-	packs, _, err := workflow.LoadPacks("../.satelle/skills")
+	packs, _, err := workflow.LoadPacks(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +271,7 @@ func TestSecurityReviewerPack(t *testing.T) {
 	if pk.Version != "1.0.0" || !slices.Equal(pk.Skills, []string{securitySkill}) {
 		t.Errorf("pack %s = version %q members %v, want 1.0.0 [%s]", securityEntry, pk.Version, pk.Skills, securitySkill)
 	}
-	skills, err := workflow.LoadSkills("../.satelle/skills")
+	skills, err := workflow.LoadSkills(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +282,11 @@ func TestSecurityReviewerPack(t *testing.T) {
 		t.Errorf("entry skill %s: ok=%v", securityEntry, ok)
 	}
 
-	check := exec.Command("sh", append([]string{"scripts/comments.sh", "check"}, securityPackFiles...)...)
+	packPaths := make([]string, 0, len(securityPackFiles))
+	for _, rel := range securityPackFiles {
+		packPaths = append(packPaths, substratetest.Path(t, rel))
+	}
+	check := exec.Command("sh", append([]string{"scripts/comments.sh", "check"}, packPaths...)...)
 	check.Dir = ".."
 	if out, err := check.CombinedOutput(); err != nil {
 		t.Errorf("the pack's files hold comments (%v):\n%s", err, out)
@@ -299,7 +310,7 @@ func TestSecurityReviewerPack(t *testing.T) {
 func securityPackTree(t *testing.T) map[string][]byte {
 	t.Helper()
 	out := map[string][]byte{}
-	root := filepath.Join("..", ".satelle", "skills")
+	root := filepath.Join(substratetest.Root(t), "skills")
 	for _, name := range []string{securityEntry, securitySkill} {
 		err := filepath.WalkDir(filepath.Join(root, name), func(p string, d os.DirEntry, err error) error {
 			if err != nil || !d.Type().IsRegular() {

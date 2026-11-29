@@ -24,11 +24,14 @@ import (
 	"github.com/bobmcallan/satelle/internal/remote/provider"
 	"github.com/bobmcallan/satelle/internal/remotechan"
 	"github.com/bobmcallan/satelle/internal/remotedef"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
-var integrationFile = filepath.Join("..", "..", ".satelle", "remotes", "integration", DefinitionFile)
+func integrationFile(t testing.TB) string {
+	return filepath.Join(substratetest.Root(t), "remotes", "integration", DefinitionFile)
+}
 
 func swapProviderLine(t *testing.T, def string) string {
 	t.Helper()
@@ -61,7 +64,7 @@ type spriteFixture struct {
 
 func newSpriteFixture(t *testing.T) spriteFixture {
 	t.Helper()
-	b, err := os.ReadFile(integrationFile)
+	b, err := os.ReadFile(integrationFile(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +191,7 @@ func TestGateOnTheFlySpriteIntegrationRemoteReachesTheSpriteStart(t *testing.T) 
 		if got.Remote != "integration" || got.Item != "sto_1" {
 			t.Fatalf("%s: started %q for %q", c.script, got.Remote, got.Item)
 		}
-		want, _, err := LoadLocal(filepath.Join("..", "..", ".satelle"), "integration")
+		want, _, err := LoadLocal(substratetest.Root(t), "integration")
 		if err != nil {
 			t.Fatal(err)
 		}

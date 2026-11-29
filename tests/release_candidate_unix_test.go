@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 type candidateSandbox struct {
@@ -141,7 +142,7 @@ func newCandidateSandboxWith(t *testing.T, red bool, base map[string]string) *ca
 
 	q := s.create("queue", "--title", "release")
 	writeReleaseQueue(t, s, q.ID, task.ID)
-	check, err := os.ReadFile("../.satelle/skills/satelle-release-run-check.md")
+	check, err := os.ReadFile(substratetest.Path(t, ".satelle/skills/satelle-release-run-check.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +244,7 @@ func (c *candidateSandbox) node(step string, args ...string) result {
 			delete(c.env, k)
 		}
 	}()
-	script, err := filepath.Abs("../" + releaseNodeScript)
+	script, err := filepath.Abs(substratetest.Path(c.t, releaseNodeScript))
 	if err != nil {
 		c.t.Fatal(err)
 	}

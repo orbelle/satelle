@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/hostapp/herdr"
 )
 
@@ -113,5 +114,6 @@ func refreshHerdr(out io.Writer) {
 func refreshMachine(out io.Writer) (failed int) {
 	failed = refreshAllHooks(out)
 	refreshHerdr(out)
+	failed += refreshAutoMode(out, hook.Harnesses)
 	return failed
 }

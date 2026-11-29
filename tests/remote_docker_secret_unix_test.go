@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 const secretName = "SATELLE_PROBE_SECRET"
@@ -53,14 +55,14 @@ func secretSandbox(t *testing.T, withFake bool, edit func(def string) string) *s
 		"skills/satelle-change-judged-check.md",
 		"remotes/docker-secret-probe/satelle.toml",
 	} {
-		b, err := os.ReadFile(filepath.Join("..", ".satelle", filepath.FromSlash(rel)))
+		b, err := os.ReadFile(filepath.Join(substratetest.Root(t), filepath.FromSlash(rel)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		s.write(".satelle/"+rel, string(b))
 	}
 	task := s.create("task", "--title", "Probe a docker-local secret", "--input-kind", "story", "--input-tag", "secret-probe").ID
-	def, err := os.ReadFile(filepath.Join("..", ".satelle", "remotes", "docker-secret-probe", "remote.toml"))
+	def, err := os.ReadFile(filepath.Join(substratetest.Root(t), "remotes", "docker-secret-probe", "remote.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}

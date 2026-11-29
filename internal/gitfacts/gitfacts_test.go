@@ -778,3 +778,31 @@ func TestUnpushed(t *testing.T) {
 		t.Errorf("an unpushed commit on a detached HEAD: Unpushed = %v, %v; want true", got, err)
 	}
 }
+
+func TestRefCommitExact(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q")
+	gittest.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "one")
+	head := gittest.Git(t, dir, "rev-parse", "HEAD")
+	r := Repo{Dir: dir}
+	if _, _, err := r.RefCommit("origin/main"); err == nil {
+		t.Error("a short name was accepted")
+	}
+	if oid, found, err := r.RefCommit("refs/remotes/origin/main"); err != nil || found || oid != "" {
+		t.Errorf("absent ref = %q, %v, %v", oid, found, err)
+	}
+	gittest.Git(t, dir, "branch", "origin/main")
+	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/refs/remotes/origin/main", "HEAD")
+	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main/sub", "HEAD")
+	if oid, found, err := r.RefCommit("refs/remotes/origin/main"); err != nil || found || oid != "" {
+		t.Errorf("lookalike refs resolved: %q, %v, %v", oid, found, err)
+	}
+	gittest.Git(t, dir, "update-ref", "-d", "refs/remotes/origin/main/sub")
+	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	if oid, found, err := r.RefCommit("refs/remotes/origin/main"); err != nil || !found || oid != head {
+		t.Errorf("exact ref = %q, %v, %v; want %s", oid, found, err, head)
+	}
+}

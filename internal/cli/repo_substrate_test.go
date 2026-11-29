@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/substrate"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -29,21 +30,12 @@ var (
 	reRepoFence       = regexp.MustCompile("``+[A-Za-z]*")
 )
 
-func repoTree() string { return filepath.Join("..", "..") }
-
 func repoSubstrateFiles(t *testing.T) []string {
 	t.Helper()
-	wfs, err := filepath.Glob(filepath.Join(repoTree(), ".satelle", "workflows", "*.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	wfs := substratetest.Glob(t, ".satelle/workflows/*.toml")
 	var out []string
 	for _, p := range wfs {
-		rel, err := filepath.Rel(repoTree(), p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, filepath.ToSlash(rel))
+		out = append(out, substratetest.Rel(t, p))
 	}
 	if len(out) == 0 {
 		t.Fatal("this repo has no workflow in .satelle/workflows")
@@ -52,19 +44,47 @@ func repoSubstrateFiles(t *testing.T) []string {
 	return append(out, repoSatelleReadme, repoSkillsReadme, repoTasksReadme)
 }
 
-func TestRepoWorkflowsAndReadmesNameWhatExists(t *testing.T) {
-	files := repoSubstrateFiles(t)
-	tree := substrateTree(NewRootCmd())
-	found, err := substrate.Check(filepath.Join(repoTree(), ".satelle"), tree)
+func repoCheckFindings(t *testing.T, tree substrate.Tree) []substrate.Finding {
+	t.Helper()
+	root := substratetest.Root(t)
+	found, err := substrate.Check(root, tree)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range found {
+	for i, f := range found {
+		found[i].File = substratetest.Named(t, f.File)
+	}
+	return found
+}
+
+func TestRepoFindingNamesMapToTheRepoPath(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "satelle")
+	probe := filepath.Join(root, "workflows", "zz-probe.toml")
+	if err := os.MkdirAll(filepath.Dir(probe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(probe, []byte("description = \"run `satelle zz-no-such-command`\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(substratetest.Env, root)
+	var names []string
+	for _, f := range repoCheckFindings(t, substrateTree(NewRootCmd())) {
+		names = append(names, f.File)
+	}
+	if !slices.Contains(names, ".satelle/workflows/zz-probe.toml") {
+		t.Errorf("findings under a root named satelle are named %v, want .satelle/workflows/zz-probe.toml among them", names)
+	}
+}
+
+func TestRepoWorkflowsAndReadmesNameWhatExists(t *testing.T) {
+	files := repoSubstrateFiles(t)
+	tree := substrateTree(NewRootCmd())
+	for _, f := range repoCheckFindings(t, tree) {
 		if slices.Contains(files, f.File) {
 			t.Errorf("%s: command, flag, topic or link: %s", f.File, f.String())
 		}
 	}
-	readme, err := os.ReadFile(filepath.Join(repoTree(), filepath.FromSlash(repoSatelleReadme)))
+	readme, err := os.ReadFile(substratetest.Path(t, repoSatelleReadme))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,11 +92,11 @@ func TestRepoWorkflowsAndReadmesNameWhatExists(t *testing.T) {
 		t.Errorf("%s: command, flag, topic or link: %s", repoSatelleReadme, f.String())
 	}
 	exists := func(rel string) bool {
-		_, err := os.Stat(filepath.Join(repoTree(), filepath.FromSlash(rel)))
+		_, err := os.Stat(substratetest.Path(t, rel))
 		return err == nil
 	}
 	for _, file := range files {
-		b, err := os.ReadFile(filepath.Join(repoTree(), filepath.FromSlash(file)))
+		b, err := os.ReadFile(substratetest.Path(t, file))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +133,7 @@ func TestRepoWorkflowsAndReadmesNameWhatExists(t *testing.T) {
 }
 
 func TestRepoSkillFrontmatterIsV1(t *testing.T) {
-	skills, err := workflow.LoadSkills(filepath.Join(repoTree(), ".satelle", "skills"))
+	skills, err := workflow.LoadSkills(filepath.Join(substratetest.Root(t), "skills"))
 	if err != nil {
 		t.Fatal(err)
 	}

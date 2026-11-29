@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestEpicClosesAfterTheReleaseRun(t *testing.T) {
@@ -22,7 +24,7 @@ func TestEpicClosesAfterTheReleaseRun(t *testing.T) {
 	const principle = ".satelle/principles/satelle-agent-goals.md"
 	const sendBackSentence = "Drive that child again to `approved`; a later release takes it."
 
-	b, err := os.ReadFile(filepath.Join("..", principle))
+	b, err := os.ReadFile(substratetest.Path(t, principle))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +54,7 @@ func TestEpicClosesAfterTheReleaseRun(t *testing.T) {
 	s.git("push", "-q", "origin", "HEAD:refs/heads/main")
 	s.must("init")
 
-	settings, err := os.ReadFile("../.satelle/satelle.toml")
+	settings, err := os.ReadFile(substratetest.Path(t, ".satelle/satelle.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +74,7 @@ kind = "task"
 `+queueRule+epicRule)
 	repoFile := func(rel string) string {
 		t.Helper()
-		b, err := os.ReadFile(filepath.Join("..", rel))
+		b, err := os.ReadFile(substratetest.Path(t, rel))
 		if err != nil {
 			t.Fatal(err)
 		}

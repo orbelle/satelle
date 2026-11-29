@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestSetupLinesReadsOnlySetupCommandsWithTheirLines(t *testing.T) {
@@ -52,10 +54,7 @@ func TestSetupLinesReadsDottedSetupKeys(t *testing.T) {
 }
 
 func TestSetupLinesAgreesWithParseOnTheRepoRemotes(t *testing.T) {
-	files, err := filepath.Glob("../../.satelle/remotes/*/remote.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := substratetest.Glob(t, ".satelle/remotes/*/remote.toml")
 	fixtures, _ := filepath.Glob("testdata/*.toml")
 	files = append(files, fixtures...)
 	if len(files) == 0 {

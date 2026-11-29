@@ -7,12 +7,14 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestRepoGatesNameReviewersAsAPanel(t *testing.T) {
-	files, err := filepath.Glob("../.satelle/workflows/*.toml")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no repo workflows: %v", err)
+	files := substratetest.Glob(t, ".satelle/workflows/*.toml")
+	if len(files) == 0 {
+		t.Fatal("no repo workflows")
 	}
 	panels := 0
 	for _, f := range files {

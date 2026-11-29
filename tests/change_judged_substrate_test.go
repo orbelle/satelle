@@ -9,15 +9,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func TestJudgeLessDoneMovesRunChangeJudgedFirst(t *testing.T) {
-	routes, err := workflow.Load(filepath.Join("..", ".satelle", "workflows"))
+	routes, err := workflow.Load(filepath.Join(substratetest.Root(t), "workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	skills, err := workflow.LoadSkills(filepath.Join("..", ".satelle", "skills"))
+	skills, err := workflow.LoadSkills(filepath.Join(substratetest.Root(t), "skills"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/gate"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -332,7 +333,7 @@ func TestJudgeDiffersReadsPartPanels(t *testing.T) {
 
 func TestJudgeDiffersCopiesMatch(t *testing.T) {
 	const name = "satelle-judge-differs-from-performer-check.md"
-	repo, err := os.ReadFile(filepath.Join("..", "..", ".satelle", "skills", name))
+	repo, err := os.ReadFile(filepath.Join(substratetest.Root(t), "skills", name))
 	if err != nil {
 		t.Fatal(err)
 	}

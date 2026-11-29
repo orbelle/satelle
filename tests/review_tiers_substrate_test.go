@@ -11,6 +11,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -23,13 +24,13 @@ func TestAnUntieredItemIsJudgedByTheHighTierPanel(t *testing.T) {
 	var cfg struct {
 		Review workflow.Review `toml:"review"`
 	}
-	if _, err := toml.DecodeFile(filepath.Join("..", ".satelle", "satelle.toml"), &cfg); err != nil {
+	if _, err := toml.DecodeFile(filepath.Join(substratetest.Root(t), "satelle.toml"), &cfg); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Review.TierTag != "risk" {
 		t.Fatalf("[review] tier_tag = %q, want risk", cfg.Review.TierTag)
 	}
-	routes, err := workflow.Load(filepath.Join("..", ".satelle", "workflows"))
+	routes, err := workflow.Load(filepath.Join(substratetest.Root(t), "workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +65,7 @@ func TestAnUntieredItemIsJudgedByTheHighTierPanel(t *testing.T) {
 }
 
 func TestRiskAssessRatesBeforeTheJudgesItPicks(t *testing.T) {
-	routes, err := workflow.Load(filepath.Join("..", ".satelle", "workflows"))
+	routes, err := workflow.Load(filepath.Join(substratetest.Root(t), "workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestRiskAssessRatesBeforeTheJudgesItPicks(t *testing.T) {
 
 func riskRecordScript(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", ".satelle", "skills", "satelle-risk-tier-record.md"))
+	b, err := os.ReadFile(filepath.Join(substratetest.Root(t), "skills", "satelle-risk-tier-record.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -155,6 +155,25 @@ the starter template and the repo owns and edits it; `satelle init --print
 `.satelle/auto-mode.md` is missing or not a regular file, the command fails
 without falling back to the starter template.
 
+`satelle agents install claude --session <session>`, `satelle agents refresh
+--session <session>` and so `satelle update --session <session>` apply the
+guidance: they collect the lines of every registered project's
+`.satelle/auto-mode.md` as committed on `refs/remotes/origin/main` (read from
+git's object store, never the working tree, the index, HEAD or another ref), in
+registry order with repeats dropped, and write them into `autoMode.environment`
+of `~/.claude/settings.json` after `"$defaults"`. That list is satelle's block:
+lines added there by hand are replaced, and every other setting and every other
+`autoMode` key is kept. A project whose working copy differs from its committed
+copy is named in a note, and its committed lines are applied. Each line added
+or removed is printed.
+
+The write refuses when `~/.claude` or `~/.claude/settings.json` is a symlink or
+not a regular directory or file, and when the settings file lies inside a git
+working tree; it goes through a temporary file renamed into place. Nothing is
+written when `~/.claude` is absent, when no project has committed lines (stale
+lines stay as they were), or when any project's committed copy cannot be read;
+the last makes the command exit non-zero.
+
 ## Adapters
 
 The adapter is chosen by the basename of the command's first word.

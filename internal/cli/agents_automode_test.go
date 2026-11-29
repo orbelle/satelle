@@ -1,15 +1,19 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/substrate"
@@ -311,4 +315,278 @@ func TestInitWritesAutoModeGuidance(t *testing.T) {
 	if !strings.Contains(stderr, "~/.claude/settings.json") {
 		t.Errorf("stderr = %q, want ~/.claude/settings.json", stderr)
 	}
+}
+
+const mixedSettings = `{"theme":"dark","permissions":{"allow":["Bash(ls)"]},"hooks":{"Stop":[]},"big":12345678901234567890,"autoMode":{"soft_deny":["keep me"],"environment":["$defaults","old"]}}`
+
+func userClaude(t *testing.T, seed string) string {
+	t.Helper()
+	home, err := filepath.EvalSymlinks(os.Getenv("HOME"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	path := filepath.Join(home, ".claude", "settings.json")
+	putFile(t, path, seed)
+	return path
+}
+
+func commitGuidance(t *testing.T, dir, body string) {
+	t.Helper()
+	rel := config.DefaultDataDir + "/" + kernel.AutoModeFile
+	putFile(t, filepath.Join(dir, filepath.FromSlash(rel)), body)
+	gittest.Git(t, dir, "add", "--", rel)
+	gittest.Git(t, dir, "commit", "-q", "-m", "guidance", "--", rel)
+	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+}
+
+func decodeNumbers(t *testing.T, b []byte) map[string]any {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil {
+		t.Fatalf("decode: %v\n%s", err, b)
+	}
+	return m
+}
+
+func userEnvironment(t *testing.T, path string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		AutoMode struct {
+			Environment []string `json:"environment"`
+		} `json:"autoMode"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatalf("decode %s: %v", path, err)
+	}
+	return doc.AutoMode.Environment
+}
+
+func assertOthersKept(t *testing.T, path, seed string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, got := decodeNumbers(t, []byte(seed)), decodeNumbers(t, b)
+	if len(got) != len(was) {
+		t.Errorf("top-level keys = %v, want %v", got, was)
+	}
+	for k, v := range was {
+		if k != "autoMode" && !reflect.DeepEqual(got[k], v) {
+			t.Errorf("%s = %#v, want %#v", k, got[k], v)
+		}
+	}
+	am, _ := got["autoMode"].(map[string]any)
+	if !reflect.DeepEqual(am["soft_deny"], []any{"keep me"}) {
+		t.Errorf("autoMode.soft_deny = %#v", am["soft_deny"])
+	}
+}
+
+func TestAgentsRefreshAppliesCommittedAutoMode(t *testing.T) {
+	isolate(t)
+	p1 := harnessProject(t, true)
+	p2 := harnessProject(t, true)
+	commitGuidance(t, p1, "A one <x> & y\nShared line.\n")
+	commitGuidance(t, p2, "Shared line.\nB two.\n")
+	guides := []fileState{
+		pin(t, filepath.Join(p1, config.DefaultDataDir, kernel.AutoModeFile)),
+		pin(t, filepath.Join(p2, config.DefaultDataDir, kernel.AutoModeFile)),
+	}
+	path := userClaude(t, mixedSettings)
+	out := must(t, "agents", "refresh")
+	want := []string{"$defaults", "A one <x> & y", "Shared line.", "B two."}
+	if got := userEnvironment(t, path); !slices.Equal(got, want) {
+		t.Errorf("environment = %q, want %q\n%s", got, want, out)
+	}
+	assertOthersKept(t, path, mixedSettings)
+	for _, w := range []string{"refreshed claude auto-mode guidance: " + path, `+ "A one <x> & y"`, `+ "B two."`, `- "old"`} {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+	for i, p := range []string{p1, p2} {
+		if !guides[i].unchanged(t, filepath.Join(p, config.DefaultDataDir, kernel.AutoModeFile)) {
+			t.Errorf("%s: auto-mode.md changed", p)
+		}
+		if b, err := os.ReadFile(filepath.Join(p, ".claude", "settings.json")); err == nil && strings.Contains(string(b), "autoMode") {
+			t.Errorf("%s: project settings got autoMode:\n%s", p, b)
+		}
+	}
+	state := pin(t, path)
+	out = must(t, "agents", "refresh")
+	if !strings.Contains(out, "claude auto-mode guidance is current: "+path) {
+		t.Errorf("second refresh:\n%s", out)
+	}
+	if !state.unchanged(t, path) {
+		t.Error("a current settings file was rewritten")
+	}
+}
+
+func TestAgentsInstallClaudeAppliesCommittedAutoMode(t *testing.T) {
+	isolate(t)
+	dir := harnessProject(t, true)
+	commitGuidance(t, dir, "A one.\nA two.\n")
+	path := userClaude(t, mixedSettings)
+	t.Chdir(dir)
+	out := must(t, "agents", "install", "claude")
+	if got, want := userEnvironment(t, path), []string{"$defaults", "A one.", "A two."}; !slices.Equal(got, want) {
+		t.Errorf("environment = %q, want %q\n%s", got, want, out)
+	}
+	assertOthersKept(t, path, mixedSettings)
+	if !strings.Contains(out, "refreshed claude auto-mode guidance:") {
+		t.Errorf("output:\n%s", out)
+	}
+	putFile(t, path, mixedSettings)
+	state := pin(t, path)
+	out = must(t, "agents", "install", "cursor")
+	if !state.unchanged(t, path) {
+		t.Errorf("agents install cursor wrote the user settings:\n%s", out)
+	}
+}
+
+func TestAgentsRefreshAppliesCommittedNotWorkingAutoMode(t *testing.T) {
+	for _, tc := range []string{"working tree", "index", "local commit"} {
+		t.Run(tc, func(t *testing.T) {
+			isolate(t)
+			dir := harnessProject(t, true)
+			commitGuidance(t, dir, "L one.\nL two.\n")
+			guide := filepath.Join(dir, config.DefaultDataDir, kernel.AutoModeFile)
+			putFile(t, guide, "L3 never applied.\n")
+			switch tc {
+			case "index":
+				gittest.Git(t, dir, "add", "-A")
+			case "local commit":
+				gittest.Git(t, dir, "add", "-A")
+				gittest.Git(t, dir, "commit", "-q", "-m", "local")
+			}
+			status := gittest.Git(t, dir, "status", "--porcelain")
+			head := gittest.Git(t, dir, "rev-parse", "HEAD")
+			path := userClaude(t, mixedSettings)
+			out := must(t, "agents", "refresh")
+			if got, want := userEnvironment(t, path), []string{"$defaults", "L one.", "L two."}; !slices.Equal(got, want) {
+				t.Errorf("environment = %q, want %q\n%s", got, want, out)
+			}
+			if !strings.Contains(out, "differs from its copy on refs/remotes/origin/main; the committed lines were applied") {
+				t.Errorf("output lacks the note:\n%s", out)
+			}
+			if b, _ := os.ReadFile(guide); string(b) != "L3 never applied.\n" {
+				t.Errorf("working copy = %q", b)
+			}
+			if got := gittest.Git(t, dir, "status", "--porcelain"); got != status {
+				t.Errorf("status %q -> %q", status, got)
+			}
+			if got := gittest.Git(t, dir, "rev-parse", "HEAD"); got != head {
+				t.Error("HEAD moved")
+			}
+		})
+	}
+}
+
+func TestAgentsRefreshAutoModeRefuses(t *testing.T) {
+	why := map[string]string{
+		"claude dir symlink":      "is a symlink or not a directory",
+		"settings symlink":        "is a symlink or not a regular file",
+		"home in git tree":        "lies inside a git working tree",
+		"guidance is a directory": "is not a regular file",
+	}
+	for _, tc := range []string{"claude dir symlink", "settings symlink", "home in git tree", "guidance is a directory"} {
+		t.Run(tc, func(t *testing.T) {
+			if runtime.GOOS == "windows" && strings.Contains(tc, "symlink") {
+				t.Skip("symlinks need privileges on windows")
+			}
+			isolate(t)
+			p1 := harnessProject(t, true)
+			commitGuidance(t, p1, "Good line.\n")
+			path := userClaude(t, mixedSettings)
+			target := path
+			switch tc {
+			case "claude dir symlink":
+				real := filepath.Join(t.TempDir(), "real")
+				if err := os.Rename(filepath.Dir(path), real); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(real, filepath.Dir(path)); err != nil {
+					t.Fatal(err)
+				}
+				target = filepath.Join(real, "settings.json")
+			case "settings symlink":
+				target = filepath.Join(t.TempDir(), "elsewhere.json")
+				putFile(t, target, mixedSettings)
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			case "home in git tree":
+				gittest.Git(t, os.Getenv("HOME"), "init", "-q")
+			case "guidance is a directory":
+				p2 := harnessProject(t, true)
+				guide := filepath.Join(p2, config.DefaultDataDir, kernel.AutoModeFile)
+				if err := os.Remove(guide); err != nil {
+					t.Fatal(err)
+				}
+				putFile(t, filepath.Join(guide, "inner.md"), "Bad line.\n")
+				gittest.Git(t, p2, "add", "-A")
+				gittest.Git(t, p2, "commit", "-q", "-m", "dir")
+				gittest.Git(t, p2, "update-ref", "refs/remotes/origin/main", "HEAD")
+			}
+			state := pin(t, target)
+			out, err := run(t, "", "agents", "refresh")
+			if err == nil || ExitCodeOf(err) != ExitError {
+				t.Errorf("agents refresh: %v, want a non-zero exit\n%s", err, out)
+			}
+			if !strings.Contains(out, why[tc]) {
+				t.Errorf("output lacks %q:\n%s", why[tc], out)
+			}
+			if !state.unchanged(t, target) {
+				t.Errorf("the settings were written:\n%s", out)
+			}
+			if tmps, _ := filepath.Glob(filepath.Join(filepath.Dir(target), ".settings.json.*")); len(tmps) != 0 {
+				t.Errorf("temp files left: %v", tmps)
+			}
+		})
+	}
+}
+
+func TestAgentsRefreshAutoModeExactRefOnly(t *testing.T) {
+	lookalike := func(t *testing.T) string {
+		t.Helper()
+		p1 := harnessProject(t, true)
+		putFile(t, filepath.Join(p1, config.DefaultDataDir, kernel.AutoModeFile), "X lookalike.\n")
+		gittest.Git(t, p1, "add", "-A")
+		gittest.Git(t, p1, "commit", "-q", "-m", "x")
+		gittest.Git(t, p1, "branch", "origin/main")
+		gittest.Git(t, p1, "update-ref", "refs/remotes/origin/refs/remotes/origin/main", "HEAD")
+		return p1
+	}
+	t.Run("with a second project", func(t *testing.T) {
+		isolate(t)
+		lookalike(t)
+		p2 := harnessProject(t, true)
+		commitGuidance(t, p2, "B one.\n")
+		path := userClaude(t, mixedSettings)
+		out := must(t, "agents", "refresh")
+		if got, want := userEnvironment(t, path), []string{"$defaults", "B one."}; !slices.Equal(got, want) {
+			t.Errorf("environment = %q, want %q\n%s", got, want, out)
+		}
+	})
+	t.Run("alone", func(t *testing.T) {
+		isolate(t)
+		lookalike(t)
+		path := userClaude(t, mixedSettings)
+		state := pin(t, path)
+		out := must(t, "agents", "refresh")
+		if !state.unchanged(t, path) {
+			t.Errorf("settings written from a lookalike ref:\n%s", out)
+		}
+	})
 }

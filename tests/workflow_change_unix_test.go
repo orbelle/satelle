@@ -10,15 +10,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func TestWorkflowChangeGateIsWiredOnWorkflowRoutes(t *testing.T) {
-	routes, err := workflow.Load("../.satelle/workflows")
+	routes, err := workflow.Load(substratetest.Path(t, ".satelle/workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	skills, err := workflow.LoadSkills("../.satelle/skills")
+	skills, err := workflow.LoadSkills(substratetest.Path(t, ".satelle/skills"))
 	if err != nil {
 		t.Fatal(err)
 	}

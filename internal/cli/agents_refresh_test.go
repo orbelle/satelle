@@ -372,11 +372,16 @@ func TestUpdateRefreshesHarnessFiles(t *testing.T) {
 		isolate(t)
 		dir := harnessProject(t, true)
 		staleHarness(t, dir, hook.Claude)
+		commitGuidance(t, dir, "Update applies this line.\n")
+		settings := userClaude(t, "{}")
 		fakeInstall(t, false)
 		releaseServer(t, "v"+buildinfo.Version, nil, nil, "")
 		out := must(t, "update", "--no-service")
 		if cmds := commandsOf(t, dir, hook.Claude); slices.Contains(cmds, "satelle reindex") || !current(cmds, hook.Claude) {
 			t.Errorf("after update: %q\n%s", cmds, out)
+		}
+		if got, want := userEnvironment(t, settings), []string{"$defaults", "Update applies this line."}; !slices.Equal(got, want) {
+			t.Errorf("after update: environment = %q, want %q\n%s", got, want, out)
 		}
 	})
 	for _, tc := range []struct{ name, env, flag string }{
