@@ -611,6 +611,22 @@ func TestRepoProvisionRefusesAttachOnlySeatAtCheckout(t *testing.T) {
 	}
 }
 
+func TestRepoProvisionCloneRefusesSplitSeat(t *testing.T) {
+	f := provisionFixture(t)
+	seatOnTarget(t, "r", "st-build")
+	elsewhere := filepath.Join(canonical(t.TempDir()), "absent", "r")
+	f.mapping(t, "r", elsewhere)
+	split := seatOnTargetAt(t, "r", "st-build", "s-2", "")
+	f.mapping(t, "r", f.path)
+	must(t, "story", "seat", split, "--session", "s-1")
+	res := f.provision(t, "r", "--session", "s-1")
+	res.mustFail(t, split, f.path, elsewhere)
+	absent(t, f.path)
+	if w := res.writes(); len(w) > 0 {
+		t.Errorf("a refused provision ran git writes: %+v", w)
+	}
+}
+
 func TestRepoProvisionRefusesSharedCheckout(t *testing.T) {
 	shared := func(t *testing.T) (*provFix, string) {
 		f := provisionFixture(t)

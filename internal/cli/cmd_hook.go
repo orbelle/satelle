@@ -405,13 +405,17 @@ func provisionTargets(k *kernel.Kernel, r repo, session, name, tree string, co r
 	}
 	scrubbed := r
 	scrubbed.gitEnv = config.TargetGitEnv(os.Environ())
+	missing := ""
+	if reporeg.CloneTarget(co) {
+		missing = checkoutProblem(k.Repos, name, checkoutOf(k.Repos, name, scrubbed.gitEnv))
+	}
 	var out []hook.Target
 	for _, t := range seatedTargets(k, scrubbed, session) {
 		if slices.Contains(t.Names, name) && t.Grant.AttachOnly {
 			return nil, fmt.Errorf("this session's seat on %s at local:%s is in state \"%s\", whose performer produces an attachment, not a change to the tree; no path of %s is written while that seat holds",
 				t.Item, t.Tree, t.Grant.State, name)
 		}
-		if slices.Contains(t.Names, name) && (t.Problem == "" || reporeg.CloneTarget(co)) {
+		if slices.Contains(t.Names, name) && (t.Problem == "" || t.Problem == missing) {
 			continue
 		}
 		out = append(out, t)
