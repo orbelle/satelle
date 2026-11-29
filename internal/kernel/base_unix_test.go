@@ -5,6 +5,7 @@ package kernel
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -339,6 +340,7 @@ performer = { agent = "planner", skill = "do" }
 edits = "attachments"
 [states.build]
 performer = { agent = "coder", skill = "do" }
+[states.held]
 [states.done]
 terminal = true
 [gates.touches]
@@ -350,6 +352,9 @@ to = "plan"
 from = ["plan"]
 to = "build"
 groups = [{ gates = ["touches"] }]
+[[transition]]
+from = ["plan"]
+to = "held"
 [[transition]]
 from = ["build"]
 to = "done"
@@ -438,6 +443,25 @@ func TestACodeFreeItemAtPlanIsJudgedFromItsMergeBase(t *testing.T) {
 			t.Fatalf("judged base = %s, want the recorded %s", d.Base, m0)
 		}
 	})
+	for _, state := range []string{"build", "held"} {
+		t.Run("at "+state+" with its commits inside the base branch: the recorded base and its paths", func(t *testing.T) {
+			dir, k, m0 := planRepo(t)
+			gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
+			it := itemAtPlan(t, k, dir, "")
+			if res, err := k.Transition(context.Background(), it.ID, state, "ada"); err != nil || !res.Moved {
+				t.Fatalf("to %s: %+v %v", state, res, err)
+			}
+			head := commitFile(t, dir, "feat.go", "package feat\n")
+			gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", head)
+			d, _, err := k.ItemChange(it.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Base != m0 || !slices.Contains(d.Paths, "feat.go") {
+				t.Fatalf("change = base %s paths %q; want the recorded %s with feat.go", d.Base, d.Paths, m0)
+			}
+		})
+	}
 }
 
 func TestACodeFreeStackedItemAtPlanIgnoresItsParentsNewPaths(t *testing.T) {

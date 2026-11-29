@@ -61,7 +61,7 @@ func (k *Kernel) judgedBase(git Git, it item.Item, events []ledger.Event) string
 	}
 	if mb == head {
 		w, err := k.workflowOf(it)
-		if err != nil || !beforeCode(w, it, events) {
+		if err != nil || !beforeCode(w, it) {
 			return recorded
 		}
 	}
@@ -71,20 +71,8 @@ func (k *Kernel) judgedBase(git Git, it item.Item, events []ledger.Event) string
 	return mb
 }
 
-func beforeCode(w *workflow.Workflow, it item.Item, events []ledger.Event) bool {
-	if scope := w.States[it.Status].EditScope(); scope != "" {
-		return scope == workflow.EditsAttachments
-	}
-	for i := len(events) - 1; i >= 0; i-- {
-		var m item.Move
-		if events[i].Kind != item.KindTransitioned || events[i].Decode(&m) != nil {
-			continue
-		}
-		if scope := w.States[m.To].EditScope(); scope != "" {
-			return scope == workflow.EditsAttachments
-		}
-	}
-	return false
+func beforeCode(w *workflow.Workflow, it item.Item) bool {
+	return w.States[it.Status].EditScope() == workflow.EditsAttachments
 }
 
 type StaleBaseError struct {
