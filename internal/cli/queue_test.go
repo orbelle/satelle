@@ -225,3 +225,43 @@ to = "done"
 		t.Fatalf("show --json %+v", shown)
 	}
 }
+
+func TestValidateReportsUnheldQueueIDs(t *testing.T) {
+	dir := isolate(t)
+	must(t, "init")
+	file := filepath.Join(dir, ".satelle", "queues", "release.toml")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("id = \"que_0000dead\"\ntitle = \"Release\"\n[trigger]\ntask = \"tas_0000beef\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := must(t, "validate")
+	for _, want := range []string{".satelle/queues/release.toml: id que_0000dead", ".satelle/queues/release.toml: trigger task tas_0000beef"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("validate does not name %q:\n%s", want, out)
+		}
+	}
+	var doc struct {
+		QueueWarnings []kernel.QueueWarning `json:"queue_warnings"`
+	}
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	want := []kernel.QueueWarning{
+		{File: ".satelle/queues/release.toml", Field: "id", ID: "que_0000dead"},
+		{File: ".satelle/queues/release.toml", Field: "trigger task", ID: "tas_0000beef"},
+	}
+	if len(doc.QueueWarnings) != len(want) || doc.QueueWarnings[0] != want[0] || doc.QueueWarnings[1] != want[1] {
+		t.Fatalf("queue_warnings %+v, want %+v", doc.QueueWarnings, want)
+	}
+
+	task := createID(t, "task", "create", "--title", "release")
+	if err := os.WriteFile(file, []byte("title = \"Release\"\n[trigger]\ntask = \""+task+"\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw := must(t, "validate", "--json")
+	if !strings.Contains(raw, `"queue_warnings": []`) {
+		t.Fatalf("a held task and a derived id are reported:\n%s", raw)
+	}
+}

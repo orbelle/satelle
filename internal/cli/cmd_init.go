@@ -223,20 +223,24 @@ func volatileFindings(dataDir string) ([]substrate.Finding, error) {
 	return found, nil
 }
 
-func tagWarnings(r repo, configValid bool) ([]kernel.TagWarning, error) {
+func ledgerWarnings(r repo, configValid bool) ([]kernel.TagWarning, []kernel.QueueWarning, error) {
 	if !configValid {
-		return []kernel.TagWarning{}, nil
+		return []kernel.TagWarning{}, []kernel.QueueWarning{}, nil
 	}
 	k, err := r.openWith("satelle validate")
 	if err != nil {
-		return []kernel.TagWarning{}, err
+		return []kernel.TagWarning{}, []kernel.QueueWarning{}, err
 	}
 	defer k.Close()
 	items, err := k.List(cache.Query{})
 	if err != nil {
-		return []kernel.TagWarning{}, err
+		return []kernel.TagWarning{}, []kernel.QueueWarning{}, err
 	}
-	return kernel.TagWarnings(items), nil
+	queues, err := k.QueueWarnings()
+	if err != nil {
+		return kernel.TagWarnings(items), []kernel.QueueWarning{}, err
+	}
+	return kernel.TagWarnings(items), queues, nil
 }
 
 func unknownKeyFindings(dataDir string) []workflow.UnknownKey {
@@ -309,6 +313,14 @@ conventional values (satelle help satelle) and whose value is none of them, as
 <item>: tag "<tag>": conventional values are <values> (under the tag_warnings
 key with --json). These are listed without failing the check.
 
+When the configuration is valid it also lists each queue file
+(queues/<name>.toml) whose id, or whose [trigger] task, names an item this
+repository's ledger does not hold, as <file>: id <id>: ... or
+<file>: trigger task <id>: ... (under the queue_warnings key with --json). A
+substrate copied from another repository shows up here. These are listed
+without failing the check, since a pinned id can still arrive with the next
+ledger pull.
+
 When the configuration is valid it also lists each skill in skills/
 (skills/<name>.md or skills/<name>/SKILL.md) that no workflow (a performer
 skill, a gate skill, trigger or after), doctor check, [hook] inject entry or
@@ -367,7 +379,7 @@ and the repository's stories are not refused.`,
 			if err != nil {
 				problems = append(problems, fmt.Errorf("%s: %w", substrate.VolatileField, err))
 			}
-			tagged, err := tagWarnings(r, len(problems) == 0)
+			tagged, unheld, err := ledgerWarnings(r, len(problems) == 0)
 			if err != nil {
 				problems = append(problems, fmt.Errorf("tag_warnings: %w", err))
 			}
@@ -382,7 +394,7 @@ and the repository's stories are not refused.`,
 					msgs = append(msgs, p.Error())
 				}
 				doc := map[string]any{"root": r.DataDir, "valid": valid, "problems": msgs, substrate.Field: drift,
-					substrate.VolatileField: volatile, "tag_warnings": tagged, "skill_warnings": unnamed, "unknown_keys": unknown}
+					substrate.VolatileField: volatile, "tag_warnings": tagged, "queue_warnings": unheld, "skill_warnings": unnamed, "unknown_keys": unknown}
 				if len(partWarns) > 0 {
 					lines := make([]string, len(partWarns))
 					for i, w := range partWarns {
@@ -419,6 +431,12 @@ and the repository's stories are not refused.`,
 				if len(tagged) > 0 {
 					fmt.Fprintf(cmd.OutOrStdout(), "tags outside their conventional values in %s (%d):\n", r.DataDir, len(tagged))
 					for _, w := range tagged {
+						fmt.Fprintln(cmd.OutOrStdout(), w.String())
+					}
+				}
+				if len(unheld) > 0 {
+					fmt.Fprintf(cmd.OutOrStdout(), "queue ids this repository's ledger does not hold in %s (%d):\n", r.DataDir, len(unheld))
+					for _, w := range unheld {
 						fmt.Fprintln(cmd.OutOrStdout(), w.String())
 					}
 				}

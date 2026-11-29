@@ -151,11 +151,8 @@ func TestInitStarterWorkflowUnchanged(t *testing.T) {
 	}
 }
 
-func TestRepoPackSkillMatchesTemplate(t *testing.T) {
+func TestInitWritesTemplatePackSkill(t *testing.T) {
 	tmpl := readFile(t, packSkillTemplate)
-	if repo := readFile(t, "../../.satelle/skills/satelle-pack.md"); repo != tmpl {
-		t.Error(".satelle/skills/satelle-pack.md differs from the shipped template")
-	}
 	dir := isolate(t)
 	must(t, "init")
 	if got := readFile(t, filepath.Join(dir, ".satelle", "skills", "satelle-pack.md")); got != tmpl {

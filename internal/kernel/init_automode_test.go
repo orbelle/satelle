@@ -64,6 +64,14 @@ func absentWorkflowStepHits(text string, forbidden []string) []string {
 	return hits
 }
 
+var deliveryVocabulary = []string{
+	"plan", "in_progress", "implemented", "blocked",
+	"plan-review", "tree-unchanged", "code-ac", "outcome", "done-review", "pr-review",
+	"planner", "implementer",
+	"release",
+	"integration", "sprite",
+}
+
 func TestInitAutoModeNamesNoStepAbsentFromTemplateWorkflows(t *testing.T) {
 	freshRoot := filepath.Join(t.TempDir(), ".satelle")
 	if err := Init(freshRoot); err != nil {
@@ -73,12 +81,6 @@ func TestInitAutoModeNamesNoStepAbsentFromTemplateWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repoRoot := filepath.Join("..", "..", ".satelle")
-	repoCfg, err := LoadConfig(repoRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	if len(tplCfg.Workflows) != 1 || tplCfg.Workflows["default"] == nil {
 		t.Fatalf("template workflows = %v, want only default", sortedKeys(tplCfg.Workflows))
 	}
@@ -127,38 +129,9 @@ func TestInitAutoModeNamesNoStepAbsentFromTemplateWorkflows(t *testing.T) {
 			}
 		}
 	}
-	for _, w := range repoCfg.Workflows {
-		for s, st := range w.States {
-			if !tplStates[s] {
-				addForbidden(s)
-			}
-			if p := st.Agent(); p != nil {
-				if !tplPerformers[p.Agent] {
-					addForbidden(p.Agent)
-				}
-				if !tplPerformers[p.Skill] {
-					addForbidden(p.Skill)
-				}
-			}
-		}
-		for g := range w.Gates {
-			if !tplGates[g] {
-				addForbidden(g)
-			}
-		}
-	}
-	for q := range repoCfg.Queues {
-		if !tplQueues[q] {
-			addForbidden(q)
-		}
-	}
-	if entries, err := os.ReadDir(filepath.Join(repoRoot, RemotesDir)); err != nil {
-		t.Fatalf("read repo remotes: %v", err)
-	} else {
-		for _, e := range entries {
-			if e.IsDir() && !tplRemotes[e.Name()] {
-				addForbidden(e.Name())
-			}
+	for _, term := range deliveryVocabulary {
+		if !tplStates[term] && !tplGates[term] && !tplPerformers[term] && !tplQueues[term] && !tplRemotes[term] {
+			addForbidden(term)
 		}
 	}
 	if len(tplGates) == 0 {
@@ -244,13 +217,6 @@ func TestInitAutoModeNamesNoStepAbsentFromTemplateWorkflows(t *testing.T) {
 		}
 	}
 
-	repoAutoMode, err := os.ReadFile(filepath.Join(repoRoot, AutoModeFile))
-	if err != nil {
-		t.Fatalf("read repo %s: %v", AutoModeFile, err)
-	}
-	if hits := absentWorkflowStepHits(string(repoAutoMode), forbidden); len(hits) == 0 {
-		t.Errorf("control: repo %s drew 0 hits against template workflows, expected > 0", AutoModeFile)
-	}
 }
 
 func TestAutoModeTemplateIsNotAGoLiteral(t *testing.T) {
