@@ -22,6 +22,8 @@ export function el() {
       if (k === "id") return (v) => { node.id = v; return p; };
       if (k === "bg") return () => { node.bg = true; return p; };
       if (k === "text_color") return (v) => { node.color = v; return p; };
+      if (k === "border_l") return (v) => { node.borderL = v; return p; };
+      if (k === "border_color") return (v) => { node.borderColor = v; return p; };
       if (k === "child") return (c) => { add(c); return p; };
       if (k === "children") return (cs) => { for (const c of cs ?? []) add(c); return p; };
       if (k === "when") return (c, f) => (c ? f(p) : p);
@@ -99,6 +101,8 @@ const snap = (view) => {
     stories: find(root, (n) => typeof n.id === "string" && n.id.startsWith("story-")).map((n) => ({ id: n.id, text: text(n) })),
     nested: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("children-"))
       .map((n) => [n.id, find(n, (k) => typeof k.id === "string" && k.id.startsWith("story-")).map((k) => k.id).join(",")])),
+    rails: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("children-"))
+      .map((n) => [n.id, { borderL: n.borderL ?? null, borderColor: n.borderColor ?? null }])),
     kids: find(root, (n) => typeof n.id === "string" && n.id.startsWith("kid-")).map((n) => ({ id: n.id, text: text(n) })),
     list: find(root, (n) => n.id === "satelle-list").map(text).join(""),
     chip: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-") && n.bg).map((n) => n.id).join(","),
@@ -202,14 +206,20 @@ type panelSnap struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
 	} `json:"kids"`
-	Nested map[string]string `json:"nested"`
-	List   string            `json:"list"`
-	Chip   string            `json:"chip"`
-	Filter string            `json:"filter"`
-	Clear  []string          `json:"clear"`
-	Store  map[string]string `json:"store"`
-	Steps  []panelStep       `json:"steps"`
-	Gates  []panelStep       `json:"gates"`
+	Nested map[string]string    `json:"nested"`
+	Rails  map[string]panelRail `json:"rails"`
+	List   string               `json:"list"`
+	Chip   string               `json:"chip"`
+	Filter string               `json:"filter"`
+	Clear  []string             `json:"clear"`
+	Store  map[string]string    `json:"store"`
+	Steps  []panelStep          `json:"steps"`
+	Gates  []panelStep          `json:"gates"`
+}
+
+type panelRail struct {
+	BorderL     *int    `json:"borderL"`
+	BorderColor *string `json:"borderColor"`
 }
 
 type panelStep struct {
@@ -592,6 +602,34 @@ func TestPanelListsChildrenUnderParentWithRepo(t *testing.T) {
 			if orphan := id == "sto_o"; orphan != strings.Contains(st.Text, "parent:sto_gone") || !orphan && strings.Contains(st.Text, "parent:") {
 				t.Errorf("%s: %s row = %q, want a parent:sto_gone chip on the orphan only", c.label, id, st.Text)
 			}
+		}
+	}
+}
+
+const railStories = `[{"id":"sto_e","title":"Epic","status":"plan","kind":"epic","updated_at":"2026-01-04T00:00:00Z"},` +
+	`{"id":"sto_c","title":"Child","status":"implement","parent":"sto_e","updated_at":"2026-01-03T00:00:00Z"},` +
+	`{"id":"sto_g","title":"Grandchild","status":"plan","parent":"sto_c","updated_at":"2026-01-02T00:00:00Z"},` +
+	`{"id":"sto_l","title":"Leaf","status":"plan","updated_at":"2026-01-01T00:00:00Z"}]`
+
+func TestPanelChildrenDrawThemeRail(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "all-mode", stories: railStories})
+	s := r.Snaps[len(r.Snaps)-1]
+	nested := map[string]string{"children-sto_e": "story-sto_c,story-sto_g", "children-sto_c": "story-sto_g"}
+	if len(s.Nested) != len(nested) {
+		t.Fatalf("nested = %v, want %v", s.Nested, nested)
+	}
+	for id, kids := range nested {
+		if s.Nested[id] != kids {
+			t.Errorf("nested[%s] = %q, want %q", id, s.Nested[id], kids)
+		}
+		rail, ok := s.Rails[id]
+		if !ok || rail.BorderL == nil || *rail.BorderL != 1 || rail.BorderColor == nil || *rail.BorderColor != "border" {
+			t.Errorf("%s rail = %+v, want border_l(1) in the theme's border colour", id, rail)
+		}
+	}
+	for _, id := range []string{"children-sto_g", "children-sto_l"} {
+		if _, ok := s.Rails[id]; ok {
+			t.Errorf("%s draws a rail, want none for a story with no children", id)
 		}
 	}
 }

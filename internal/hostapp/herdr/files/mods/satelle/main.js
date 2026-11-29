@@ -391,7 +391,7 @@ export default class Satelle extends View {
           })
           .child(this.copied === s.id ? "copied" : s.id)))
       .when(open, (e) => e.child(this.detail(s, t)))
-      .when(kids.length > 0, (e) => e.child(v_flex().id("children-" + s.id).pl(16).gap(2).children(kids)));
+      .when(kids.length > 0, (e) => e.child(v_flex().id("children-" + s.id).ml(7).pl(9).border_l(1).border_color(t.border).gap(2).children(kids)));
   }
 
   render(cx) {
