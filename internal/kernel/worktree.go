@@ -3,10 +3,8 @@ package kernel
 import (
 	"errors"
 	"path/filepath"
-	"strings"
 
 	"github.com/bobmcallan/satelle/internal/gitfacts"
-	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/reporeg"
@@ -144,46 +142,6 @@ func (k *Kernel) worktreeNamed(name string) (worktree, error) {
 	}
 	at.AttrSource = tree
 	return worktree{git: at, dir: top, target: name}, nil
-}
-
-var errTargetIsSelf = errors.New("self is the control repository, not a registered target checkout")
-
-func (k *Kernel) TargetRepo(name string) (gitfacts.Repo, error) {
-	if name == "" || name == reporeg.Self {
-		return gitfacts.Repo{}, errTargetIsSelf
-	}
-	wt, err := k.worktreeNamed(name)
-	if err != nil {
-		return gitfacts.Repo{}, err
-	}
-	r, ok := wt.git.(gitfacts.Repo)
-	if !ok || !r.Untrusted || r.AttrSource == "" {
-		return gitfacts.Repo{}, errors.New("target " + reporeg.Literal(name) + " has no untrusted git reader")
-	}
-	return r, nil
-}
-
-func (k *Kernel) absentCheckout(it item.Item, location string) (string, bool) {
-	name := it.Target()
-	if !strings.HasPrefix(location, LocationLocal) || name == "" || name == reporeg.Self || !k.RepoRegistered(name) {
-		return "", false
-	}
-	raw, mapped, ok := k.Repos.LocalPath(name)
-	if !mapped || !ok || reporeg.CheckOrigin(name, k.Repos.Tracked[name].URL) != nil {
-		return "", false
-	}
-	if !reporeg.CloneTarget(k.Repos.CheckoutOf(name, k.targetEnv)) {
-		return "", false
-	}
-	abs, err := filepath.Abs(raw)
-	if err != nil {
-		return "", false
-	}
-	dir := hook.CanonicalPath(abs)
-	if !reporeg.ShellSafePath(dir) {
-		return "", false
-	}
-	return dir, true
 }
 
 func (k *Kernel) worktreeFor(it item.Item) (worktree, error) {
