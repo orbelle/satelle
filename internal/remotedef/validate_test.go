@@ -53,7 +53,7 @@ func TestFullV1ValidatesClean(t *testing.T) {
 
 func TestEveryTestdataAndRepoDefinitionValidates(t *testing.T) {
 	paths, _ := filepath.Glob("testdata/*.toml")
-	repo, _ := filepath.Glob(substratetest.Path(t, ".satelle/remotes/*/remote.toml"))
+	repo := substratetest.Glob(t, ".satelle/remotes/*/remote.toml")
 	if !slices.Contains(repo, filepath.FromSlash(substratetest.Path(t, ".satelle/remotes/docker-probe/remote.toml"))) {
 		t.Fatalf("the repo's definitions %v miss docker-probe", repo)
 	}

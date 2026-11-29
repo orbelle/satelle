@@ -54,9 +54,9 @@ func securityRepoValuePatterns(t *testing.T) map[string]*regexp.Regexp {
 	for name := range agents.Agents {
 		out["the agent "+name] = regexp.MustCompile(regexp.QuoteMeta(name))
 	}
-	files, err := filepath.Glob(substratetest.Path(t, ".satelle/workflows/*.toml"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("workflows: %v %v", files, err)
+	files := substratetest.Glob(t, ".satelle/workflows/*.toml")
+	if len(files) == 0 {
+		t.Fatal("no workflows")
 	}
 	for _, f := range files {
 		var wf struct {

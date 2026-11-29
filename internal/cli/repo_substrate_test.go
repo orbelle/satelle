@@ -32,10 +32,7 @@ var (
 
 func repoSubstrateFiles(t *testing.T) []string {
 	t.Helper()
-	wfs, err := filepath.Glob(filepath.Join(substratetest.Root(t), "workflows", "*.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	wfs := substratetest.Glob(t, ".satelle/workflows/*.toml")
 	var out []string
 	for _, p := range wfs {
 		out = append(out, substratetest.Rel(t, p))

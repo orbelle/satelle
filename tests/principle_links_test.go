@@ -24,10 +24,7 @@ func TestPrincipleLinksResolve(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load principles: %v", err)
 	}
-	files, err := filepath.Glob(filepath.Join(dir, "*.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	files := substratetest.Glob(t, ".satelle/principles/*.md")
 	files = append([]string{filepath.Join(root, "constitution.md")}, files...)
 
 	seen := map[string]bool{}

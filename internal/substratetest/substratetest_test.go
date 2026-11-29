@@ -131,9 +131,12 @@ func TestFiles(t *testing.T) {
 	walked := filepath.Join(realTemp(t), "satelle")
 	write(t, filepath.Join(walked, "satelle.toml"), "x\n")
 	write(t, filepath.Join(walked, "skills", "a.md"), "a\n")
+	write(t, filepath.Join(walked, ".gitignore"), "runs/\nagents.local.toml\n")
+	write(t, filepath.Join(walked, "agents.local.toml"), "x\n")
+	write(t, filepath.Join(walked, "runs", "r", "attachments", "plan"), "x\n")
 	t.Setenv(Env, walked)
-	if got := Files(t); !slices.Equal(got, []string{".satelle/satelle.toml", ".satelle/skills/a.md"}) {
-		t.Errorf("Files of a plain directory = %v", got)
+	if got := Files(t); !slices.Equal(got, []string{".satelle/.gitignore", ".satelle/satelle.toml", ".satelle/skills/a.md"}) {
+		t.Errorf("Files of a directory outside a work tree = %v, want its ignored runs and local config excluded", got)
 	}
 
 	repo := realTemp(t)
@@ -152,6 +155,28 @@ func TestFiles(t *testing.T) {
 	}
 }
 
+func TestGlobKeepsTheRootLiteral(t *testing.T) {
+	base := realTemp(t)
+	root := filepath.Join(base, "sub[x]*?")
+	write(t, filepath.Join(root, "workflows", "a.toml"), "x\n")
+	write(t, filepath.Join(root, "workflows", "b.md"), "x\n")
+	write(t, filepath.Join(base, "subx", "workflows", "c.toml"), "x\n")
+	t.Setenv(Env, root)
+	if got := Glob(t, ".satelle/workflows/*.toml"); !slices.Equal(got, []string{filepath.Join(root, "workflows", "a.toml")}) {
+		t.Errorf("Glob under a root holding metacharacters = %v", got)
+	}
+	write(t, filepath.Join(root, "remotes", "p", "remote.toml"), "x\n")
+	if got := Glob(t, ".satelle/remotes/*/remote.toml"); !slices.Equal(got, []string{filepath.Join(root, "remotes", "p", "remote.toml")}) {
+		t.Errorf("Glob across a directory segment = %v", got)
+	}
+	for _, bad := range []string{"workflows/*.toml", ".satelle/../x/*", ".satelle/["} {
+		r := &recorder{TB: t}
+		if got := Glob(r, bad); got != nil || r.fatal == "" {
+			t.Errorf("Glob(%q) = %v, fatal %q, want a refusal", bad, got, r.fatal)
+		}
+	}
+}
+
 func TestAbsentSubstrateSkipsNamingTheEnv(t *testing.T) {
 	module := realTemp(t)
 	write(t, filepath.Join(module, "go.mod"), "module x\n")
@@ -160,6 +185,7 @@ func TestAbsentSubstrateSkipsNamingTheEnv(t *testing.T) {
 	for name, call := range map[string]func(testing.TB){
 		"Root":  func(tb testing.TB) { Root(tb) },
 		"Files": func(tb testing.TB) { Files(tb) },
+		"Glob":  func(tb testing.TB) { Glob(tb, ".satelle/workflows/*.toml") },
 		"Rel":   func(tb testing.TB) { Rel(tb, filepath.Join(module, "x")) },
 		"Path":  func(tb testing.TB) { Path(tb, ".satelle/skills/a.md") },
 	} {

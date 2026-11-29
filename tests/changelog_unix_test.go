@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bobmcallan/satelle/internal/shq"
 	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
@@ -191,13 +192,13 @@ func changelogBlock(t *testing.T, wt, ver string, ids ...string) string {
 	}
 	return `set -u
 root=$(mktemp -d) || exit 1
-mkdir -p "$root/in/changelog" && ln -s '` + wt + `' "$root/work" || exit 1
+mkdir -p "$root/in/changelog" && ln -s ` + shq.Quote(wt) + ` "$root/work" || exit 1
 : >"$root/in/notes-ids"
 for id in ` + strings.Join(ids, " ") + `; do
   satelle story attachment "$id" changelog >"$root/in/changelog/$id" 2>/dev/null || { echo "no changelog attachment on $id: stop the run" >&2; exit 1; }
   echo "$id" >>"$root/in/notes-ids"
 done
-SATELLE_RELEASE_ROOT="$root" bash '` + script + `' notes '` + ver + `'
+SATELLE_RELEASE_ROOT="$root" bash ` + shq.Quote(script) + ` notes ` + shq.Quote(ver) + `
 `
 }
 

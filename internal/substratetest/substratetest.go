@@ -3,7 +3,6 @@ package substratetest
 import (
 	"bytes"
 	"fmt"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -134,54 +133,71 @@ func Files(t testing.TB) []string {
 	if root == "" {
 		return nil
 	}
-	var rels []string
-	if out, err := gittest.Command(t, root, "rev-parse", "--is-inside-work-tree").Output(); err == nil && strings.TrimSpace(string(out)) == "true" {
-		out, err := gittest.Command(t, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ".").Output()
-		if err != nil {
-			t.Fatalf("git ls-files in %s: %v", root, err)
+	args := []string{"ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."}
+	if out, err := gittest.Command(t, root, "rev-parse", "--is-inside-work-tree").Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+		gitDir := filepath.Join(t.TempDir(), "git")
+		if out, err := gittest.Command(t, root, "init", "-q", "--bare", gitDir).CombinedOutput(); err != nil {
+			t.Fatalf("git init to list %s: %v\n%s", root, err, out)
 			return nil
 		}
-		for _, name := range bytes.Split(out, []byte{0}) {
-			if len(name) == 0 {
-				continue
-			}
-			rel := string(name)
-			if !filepath.IsLocal(filepath.FromSlash(rel)) {
-				t.Fatalf("git ls-files in %s listed %s, which is outside the substrate", root, rel)
-				return nil
-			}
-			if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
-				continue
-			}
-			rels = append(rels, rel)
-		}
-	} else {
-		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				return nil
-			}
-			if !d.Type().IsRegular() && d.Type()&fs.ModeSymlink == 0 {
-				return nil
-			}
-			r, err := filepath.Rel(root, p)
-			if err != nil {
-				return err
-			}
-			rels = append(rels, filepath.ToSlash(r))
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("walk %s: %v", root, err)
-			return nil
-		}
+		args = append([]string{"--git-dir=" + gitDir, "--work-tree=" + root}, args...)
 	}
-	names := make([]string, 0, len(rels))
-	for _, r := range rels {
-		names = append(names, dirName+"/"+r)
+	out, err := gittest.Command(t, root, args...).Output()
+	if err != nil {
+		t.Fatalf("git ls-files in %s: %v", root, err)
+		return nil
+	}
+	var names []string
+	for _, name := range bytes.Split(out, []byte{0}) {
+		if len(name) == 0 {
+			continue
+		}
+		rel := string(name)
+		if !filepath.IsLocal(filepath.FromSlash(rel)) {
+			t.Fatalf("git ls-files in %s listed %s, which is outside the substrate", root, rel)
+			return nil
+		}
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+			continue
+		}
+		names = append(names, dirName+"/"+rel)
 	}
 	sort.Strings(names)
 	return names
+}
+
+func Glob(t testing.TB, pattern string) []string {
+	t.Helper()
+	clean := path.Clean(filepath.ToSlash(pattern))
+	rest, ok := strings.CutPrefix(clean, dirName+"/")
+	if !ok || !filepath.IsLocal(filepath.FromSlash(rest)) {
+		t.Fatalf("%s is not a pattern inside the substrate", pattern)
+		return nil
+	}
+	root := Root(t)
+	if root == "" {
+		return nil
+	}
+	matches := []string{root}
+	for _, seg := range strings.Split(rest, "/") {
+		if _, err := path.Match(seg, ""); err != nil {
+			t.Fatalf("bad pattern %s: %v", pattern, err)
+			return nil
+		}
+		var next []string
+		for _, dir := range matches {
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				continue
+			}
+			for _, e := range entries {
+				if ok, _ := path.Match(seg, e.Name()); ok {
+					next = append(next, filepath.Join(dir, e.Name()))
+				}
+			}
+		}
+		matches = next
+	}
+	sort.Strings(matches)
+	return matches
 }

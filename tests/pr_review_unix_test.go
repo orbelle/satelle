@@ -1324,9 +1324,9 @@ func TestPRReviewWaitsAtReviewWithoutAReview(t *testing.T) {
 }
 
 func TestPRReviewGatesAreOnTheRoutes(t *testing.T) {
-	files, err := filepath.Glob(substratetest.Path(t, ".satelle/workflows/*.toml"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no workflows: %v", err)
+	files := substratetest.Glob(t, ".satelle/workflows/*.toml")
+	if len(files) == 0 {
+		t.Fatal("no workflows")
 	}
 	toReview := []string{"pr-pending", "integration-check", "pr-ready", "pr-review"}
 	routed := 0
