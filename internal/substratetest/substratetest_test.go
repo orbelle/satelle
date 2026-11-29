@@ -70,6 +70,23 @@ func TestResolve(t *testing.T) {
 			t.Errorf("%s: err %v, want one holding %q", c.name, err, c.err)
 		}
 	}
+	for _, c := range []string{"*", "?", "["} {
+		env := filepath.Join(set, "sub"+c+"x")
+		if err := os.Mkdir(env, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		dir, skip, err := resolve(env, module)
+		if dir != "" || skip != "" || err == nil || !strings.Contains(err.Error(), Env) || !strings.Contains(err.Error(), fmt.Sprintf("%q", c[0])) {
+			t.Errorf("glob character %s: dir %q skip %q err %v, want an error naming %s and the character", c, dir, skip, err, Env)
+		}
+		via := filepath.Join(realTemp(t), "plain")
+		if err := os.Symlink(env, via); err != nil {
+			t.Fatal(err)
+		}
+		if dir, _, err := resolve(via, module); dir != "" || err == nil || !strings.Contains(err.Error(), Env) || !strings.Contains(err.Error(), fmt.Sprintf("%q", c[0])) {
+			t.Errorf("glob character %s behind a symlink: dir %q err %v, want an error naming %s and the character", c, dir, err, Env)
+		}
+	}
 	if err := os.Mkdir(filepath.Join(module, ".satelle"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -165,13 +182,19 @@ func TestFiles(t *testing.T) {
 
 func TestGlobKeepsTheRootLiteral(t *testing.T) {
 	base := realTemp(t)
-	root := filepath.Join(base, "sub[x]*?")
+	meta := filepath.Join(base, "sub[x]*?")
+	write(t, filepath.Join(meta, "workflows", "a.toml"), "x\n")
+	t.Setenv(Env, meta)
+	if r := (&recorder{TB: t}); Glob(r, ".satelle/workflows/*.toml") != nil || !strings.Contains(r.fatal, Env) {
+		t.Errorf("Glob under a root holding glob characters: fatal %q, want a refusal naming %s", r.fatal, Env)
+	}
+	root := filepath.Join(base, "sub")
 	write(t, filepath.Join(root, "workflows", "a.toml"), "x\n")
 	write(t, filepath.Join(root, "workflows", "b.md"), "x\n")
 	write(t, filepath.Join(base, "subx", "workflows", "c.toml"), "x\n")
 	t.Setenv(Env, root)
 	if got := Glob(t, ".satelle/workflows/*.toml"); !slices.Equal(got, []string{filepath.Join(root, "workflows", "a.toml")}) {
-		t.Errorf("Glob under a root holding metacharacters = %v", got)
+		t.Errorf("Glob under the root = %v", got)
 	}
 	write(t, filepath.Join(root, "remotes", "p", "remote.toml"), "x\n")
 	if got := Glob(t, ".satelle/remotes/*/remote.toml"); !slices.Equal(got, []string{filepath.Join(root, "remotes", "p", "remote.toml")}) {

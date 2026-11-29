@@ -37,20 +37,43 @@ func ModuleRoot(t testing.TB) string {
 	}
 }
 
+const globMeta = "*?["
+
+func literal(p string) error {
+	if i := strings.IndexAny(p, globMeta); i >= 0 {
+		return fmt.Errorf("%s=%s holds the glob character %q: use a path without any of %s", Env, p, p[i], globMeta)
+	}
+	return nil
+}
+
+func resolved(p string) (string, error) {
+	dir, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", err
+	}
+	if err := literal(dir); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
 func resolve(env, module string) (dir, skip string, err error) {
 	if env != "" {
 		if !filepath.IsAbs(env) {
 			return "", "", fmt.Errorf("%s must be an absolute path, got %s", Env, env)
 		}
+		if err := literal(env); err != nil {
+			return "", "", err
+		}
 		if fi, serr := os.Stat(env); serr != nil || !fi.IsDir() {
 			return "", "", fmt.Errorf("%s=%s is not a directory", Env, env)
 		}
-		dir, err = filepath.EvalSymlinks(env)
+		dir, err = resolved(env)
 		return dir, "", err
 	}
 	def := filepath.Join(module, dirName)
 	if fi, serr := os.Stat(def); serr == nil && fi.IsDir() {
-		dir, err = filepath.EvalSymlinks(def)
+		dir, err = resolved(def)
 		return dir, "", err
 	}
 	return "", fmt.Sprintf("satelle's substrate is not at %s and %s is unset: set %s to the directory holding it", def, Env, Env), nil
