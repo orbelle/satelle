@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -21,6 +22,12 @@ const (
 
 	defaultBase = "main"
 )
+
+var urlUserinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]*@`)
+
+func withoutUserinfo(s string) string {
+	return urlUserinfo.ReplaceAllString(s, "${1}")
+}
 
 type ProvisionRequest struct {
 	Name     string
@@ -107,7 +114,7 @@ func provisionGit(dir string, pin bool, env []string, stdin []string, args ...st
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(errb.String()))
+		return fmt.Errorf("git %s: %w: %s", args[0], err, withoutUserinfo(strings.TrimSpace(errb.String())))
 	}
 	return nil
 }
@@ -366,8 +373,8 @@ func checkoutConfig(repo gitfacts.Repo, path, remote string) error {
 	}
 	var bad []string
 	for _, k := range keys {
-		if !inertConfigKey(k, remote) && !slices.Contains(bad, k) {
-			bad = append(bad, k)
+		if shown := withoutUserinfo(k); !inertConfigKey(k, remote) && !slices.Contains(bad, shown) {
+			bad = append(bad, shown)
 		}
 	}
 	if len(bad) > 0 {

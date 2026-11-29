@@ -14,6 +14,19 @@ import (
 	"github.com/bobmcallan/satelle/internal/gittest"
 )
 
+func TestWithoutUserinfo(t *testing.T) {
+	for in, want := range map[string]string{
+		"url.https://x-access-token:tok@github.com/.insteadof":         "url.https://github.com/.insteadof",
+		"fatal: unable to access 'https://u:p@example.test/o/r/': 403": "fatal: unable to access 'https://example.test/o/r/': 403",
+		"git@github.com:o/r.git":                                       "git@github.com:o/r.git",
+		"core.askpass":                                                 "core.askpass",
+	} {
+		if got := withoutUserinfo(in); got != want {
+			t.Errorf("withoutUserinfo(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSparsePatterns(t *testing.T) {
 	if got := SparsePatterns([]string{".satelle/", ".claude/"}); !slices.Equal(got, []string{"/*", "!/.satelle/", "!/.claude/"}) {
 		t.Errorf("SparsePatterns = %q", got)

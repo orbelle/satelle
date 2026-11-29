@@ -1074,6 +1074,9 @@ func TestRepoProvisionRefreshRefusesNonInertConfig(t *testing.T) {
 		c.want = strings.ToLower(section) + "." + rest[:i+1] + strings.ToLower(rest[i+1:])
 		cases[key] = c
 	}
+	cases["credentialed insteadOf"] = cfg{func(t *testing.T, f *provFix, _ string) {
+		gittest.Git(t, f.path, "config", "--local", "url.https://x-access-token:tok-secret-123@example.test/.insteadOf", provOrigin)
+	}, "url.https://example.test/.insteadof"}
 	cases["core.worktree"] = cfg{func(t *testing.T, f *provFix, _ string) {
 		gittest.Git(t, f.path, "config", "--local", "core.worktree", f.path)
 	}, "core.worktree"}
@@ -1095,7 +1098,7 @@ func TestRepoProvisionRefreshRefusesNonInertConfig(t *testing.T) {
 			f.push(t, map[string]string{"src/a": "a2\n"})
 			res := f.provision(t, "r", "--session", "s-1")
 			res.mustFail(t, c.want, "re-provision into a fresh path")
-			for _, v := range []string{script, "proxy.test", "never.cfg", "o/other"} {
+			for _, v := range []string{script, "proxy.test", "never.cfg", "o/other", "tok-secret-123", "x-access-token"} {
 				if strings.Contains(res.err.Error(), v) {
 					t.Errorf("the refusal shows a value: %v", res.err)
 				}
