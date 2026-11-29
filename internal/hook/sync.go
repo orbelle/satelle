@@ -16,12 +16,14 @@ type SyncDest struct {
 }
 
 const (
-	syncRemote      = "origin"
-	syncBranch      = "main"
-	syncMergeRef    = "refs/heads/main"
-	syncTrackingRef = "refs/remotes/origin/main"
-	syncMergeName   = "origin/main"
-	syncRemoteWait  = 15 * time.Second
+	syncMergeName  = "origin/main"
+	syncRemoteWait = 15 * time.Second
+)
+
+var (
+	syncRemote, syncBranch, _ = strings.Cut(syncMergeName, "/")
+	syncMergeRef              = "refs/heads/" + syncBranch
+	syncTrackingRef           = "refs/remotes/" + syncMergeName
 )
 
 func gitSyncForm(values []string) (string, bool) {
