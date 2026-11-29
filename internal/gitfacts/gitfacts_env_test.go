@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -449,4 +450,150 @@ func TestUntrustedRepoSkipsSubmoduleWorkTree(t *testing.T) {
 		}
 		noSpawn(t, marks, trace)
 	})
+}
+
+func credentialRepo(t *testing.T, global string, local ...[2]string) Repo {
+	t.Helper()
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(global), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q")
+	for _, kv := range local {
+		gittest.Git(t, dir, "config", "--add", kv[0], kv[1])
+	}
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=")
+	})
+	env = append(env, "HOME="+home, "XDG_CONFIG_HOME="+t.TempDir(), "GIT_CONFIG_SYSTEM="+os.DevNull)
+	return Repo{Dir: dir, Env: env, Untrusted: true}
+}
+
+func TestCheckCredentialConfigHelpers(t *testing.T) {
+	inc := filepath.Join(t.TempDir(), "inc")
+	if err := os.WriteFile(inc, []byte("[credential]\n\thelper = c\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	global := "[credential]\n\thelper = a\n[credential \"https://dev.azure.com\"]\n\thelper = b\n[credential \"https://x\"]\n\tuseHttpPath = true\n[include]\n\tpath = " + inc + "\n"
+	r := credentialRepo(t, global, [2]string{"credential.helper", "evil"})
+	helpers, steering, err := r.CheckCredentialConfig()
+	want := [][2]string{{"credential.helper", "a"}, {"credential.https://dev.azure.com.helper", "b"}, {"credential.helper", "c"}}
+	if err != nil || !slices.Equal(helpers, want) || len(steering) != 0 {
+		t.Fatalf("CheckCredentialConfig = %q, %q, %v; want %q and no steering", helpers, steering, err, want)
+	}
+}
+
+func TestCheckCredentialConfigSteering(t *testing.T) {
+	shape := regexp.MustCompile(`^[a-z0-9-]+(\.\*)?\.[a-z0-9-]+$`)
+	inc := filepath.Join(t.TempDir(), "inc")
+	if err := os.WriteFile(inc, []byte("[http]\n\tsslVerify = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		key, value, want string
+	}{
+		{"http.https://user:token@h.sslVerify", "false", "http.*.sslverify"},
+		{"http.extraHeader", "X: y", "http.extraheader"},
+		{"url.http://.insteadOf", "https://", "url.*.insteadof"},
+		{"url.http::http://h/.pushInsteadOf", "https://h/", "url.*.pushinsteadof"},
+		{"url.https://other/.insteadOf", "https://h/", "url.*.insteadof"},
+		{"remote.origin.proxy", "http://p", "remote.*.proxy"},
+		{"remote.origin.proxyAuthMethod", "basic", "remote.*.proxyauthmethod"},
+		{"remote.origin.vcs", "testgit", "remote.*.vcs"},
+		{"remote.up.url", "http::http://h/r", "remote.*.url"},
+		{"remote.up.url", "https::http://h/r", "remote.*.url"},
+		{"remote.up.pushurl", "HTTP://h/r", "remote.*.pushurl"},
+		{"remote.up.url", "ext::sh -c x", "remote.*.url"},
+		{"core.gitProxy", "x", "core.gitproxy"},
+		{"credential.https://h.username", "x", "credential.*.username"},
+		{"include.path", inc, "include.path,http.sslverify"},
+		{"includeIf.onbranch:never.path", inc, "includeif.*.path"},
+	} {
+		t.Run(c.key+"="+c.value, func(t *testing.T) {
+			_, steering, err := credentialRepo(t, "", [2]string{c.key, c.value}).CheckCredentialConfig()
+			if err != nil || strings.Join(steering, ",") != c.want {
+				t.Fatalf("steering = %q, %v; want %q", steering, err, c.want)
+			}
+			joined := strings.Join(steering, ",")
+			for _, name := range steering {
+				if !shape.MatchString(name) {
+					t.Errorf("steering name %q carries more than a section and variable", name)
+				}
+			}
+			for _, leak := range []string{"user:", "@", "token", "h/", "://"} {
+				if strings.Contains(joined, leak) {
+					t.Errorf("steering %q carries %q", joined, leak)
+				}
+			}
+		})
+	}
+	benign := [][2]string{{"remote.origin.url", "https://h/r"}, {"user.name", "x"}, {"credential.helper", "evil"}, {"credential.https://h.helper", "evil2"}, {"core.askPass", "/x"}}
+	if _, steering, err := credentialRepo(t, "", benign...).CheckCredentialConfig(); err != nil || len(steering) != 0 {
+		t.Fatalf("benign local keys gave steering %q, %v", steering, err)
+	}
+	if _, steering, err := credentialRepo(t, "").CheckCredentialConfig(); err != nil || len(steering) != 0 {
+		t.Fatalf("an empty local config gave steering %q, %v", steering, err)
+	}
+}
+
+func TestRedactedKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"http.https://u:p@h/x.sslverify": "http.*.sslverify",
+		"core.gitproxy":                  "core.gitproxy",
+		"remote.a.b.url":                 "remote.*.url",
+	} {
+		if got := RedactedKey(in); got != want {
+			t.Errorf("RedactedKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func configIndex(env []string, key string) (int, string) {
+	for _, kv := range env {
+		name, val, _ := strings.Cut(kv, "=")
+		if n, ok := strings.CutPrefix(name, "GIT_CONFIG_KEY_"); ok && val == key {
+			i, _ := strconv.Atoi(n)
+			for _, v := range env {
+				if value, ok := strings.CutPrefix(v, "GIT_CONFIG_VALUE_"+n+"="); ok {
+					return i, value
+				}
+			}
+			return i, ""
+		}
+	}
+	return -1, ""
+}
+
+func TestUntrustedTreeEnvReaddsHelpersAfterReset(t *testing.T) {
+	env := UntrustedTreeEnv([][2]string{{"credential.https://h.helper", "x"}})
+	reset, rv := configIndex(env, "credential.helper")
+	readd, av := configIndex(env, "credential.https://h.helper")
+	if reset < 0 || readd < 0 || reset >= readd || rv != "" || av != "x" {
+		t.Fatalf("reset at %d (%q), re-add at %d (%q) in %q", reset, rv, readd, av, env)
+	}
+	if i, v := configIndex(env, "core.askPass"); i < 0 || v != "" {
+		t.Fatalf("core.askPass at %d = %q in %q", i, v, env)
+	}
+	if env[0] != "GIT_CONFIG_COUNT="+strconv.Itoa((len(env)-1)/2) {
+		t.Fatalf("count %q for %d pairs", env[0], (len(env)-1)/2)
+	}
+}
+
+func TestUntrustedTreeEnvWithoutHelpers(t *testing.T) {
+	want := []string{
+		"GIT_CONFIG_COUNT=9",
+		"GIT_CONFIG_KEY_0=core.fsmonitor", "GIT_CONFIG_VALUE_0=false",
+		"GIT_CONFIG_KEY_1=credential.helper", "GIT_CONFIG_VALUE_1=",
+		"GIT_CONFIG_KEY_2=core.attributesFile", "GIT_CONFIG_VALUE_2=",
+		"GIT_CONFIG_KEY_3=diff.submodule", "GIT_CONFIG_VALUE_3=short",
+		"GIT_CONFIG_KEY_4=submodule.recurse", "GIT_CONFIG_VALUE_4=false",
+		"GIT_CONFIG_KEY_5=status.submoduleSummary", "GIT_CONFIG_VALUE_5=false",
+		"GIT_CONFIG_KEY_6=core.sshCommand", "GIT_CONFIG_VALUE_6=ssh",
+		"GIT_CONFIG_KEY_7=core.hooksPath", "GIT_CONFIG_VALUE_7=" + os.DevNull,
+		"GIT_CONFIG_KEY_8=core.askPass", "GIT_CONFIG_VALUE_8=",
+	}
+	if got := UntrustedTreeEnv(nil); !slices.Equal(got, want) {
+		t.Fatalf("UntrustedTreeEnv(nil) = %q, want %q", got, want)
+	}
 }
