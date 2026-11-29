@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/substrate"
 	"github.com/bobmcallan/satelle/internal/substratetest"
@@ -189,15 +190,12 @@ func TestRepoVolatileBaselineRuns(t *testing.T) {
 			}
 		}
 	}
-	found, err := cfg.VolatileFindings()
-	if err != nil {
-		t.Fatal(err)
-	}
+	found := repoVolatileFindings(t, cfg.Volatile)
 	for _, f := range found {
 		if strings.HasPrefix(f.File, ".satelle/runs/") || strings.Contains("/"+f.File, "/testdata/") {
 			t.Errorf("excluded file scanned: %s", f)
 		}
-		b, err := os.ReadFile(filepath.Join(filepath.Dir(cfg.Root), filepath.FromSlash(f.File)))
+		b, err := os.ReadFile(substratetest.Path(t, f.File))
 		if err != nil {
 			t.Errorf("%s: %v", f, err)
 			continue
@@ -271,11 +269,71 @@ func TestRepoHasNoVolatileLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found, err := cfg.VolatileFindings()
+	for _, f := range repoVolatileFindings(t, cfg.Volatile) {
+		t.Errorf("volatile line: %s", f.String())
+	}
+}
+
+func repoVolatileFindings(t *testing.T, r substrate.VolatileRules) []substrate.Finding {
+	t.Helper()
+	mapped := r
+	mapped.Paths = repoPatterns(t, r.Paths)
+	mapped.Exclude = repoPatterns(t, r.Exclude)
+	mapped.Upstream = nil
+	for _, u := range r.Upstream {
+		u.Files = repoPatterns(t, u.Files)
+		mapped.Upstream = append(mapped.Upstream, u)
+	}
+	found, err := substrate.Volatile(substratetest.Root(t), mapped)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range found {
-		t.Errorf("volatile line: %s", f.String())
+	for i, f := range found {
+		found[i].File = substratetest.Named(t, f.File)
+	}
+	return found
+}
+
+func repoPatterns(t *testing.T, globs []string) []string {
+	t.Helper()
+	var out []string
+	for _, g := range globs {
+		out = append(out, substratetest.Pattern(t, g))
+	}
+	return out
+}
+
+func TestRepoVolatileScanReadsTheSubstrate(t *testing.T) {
+	cfg, err := kernel.LoadConfig(substratetest.Root(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	every := cfg.Volatile
+	every.Exempt, every.Dated = "", ""
+	every.Patterns = []substrate.VolatilePattern{{Name: "any", Match: `\S`}}
+	scanned := map[string]bool{}
+	for _, f := range repoVolatileFindings(t, every) {
+		scanned[f.File] = true
+	}
+	var want []string
+	for _, name := range substratetest.Files(t) {
+		fi, err := os.Lstat(substratetest.Path(t, name))
+		if err != nil || !fi.Mode().IsRegular() || !gate.MatchAny(cfg.Volatile.Paths, []string{name}) || gate.MatchAny(cfg.Volatile.Exclude, []string{name}) {
+			continue
+		}
+		want = append(want, name)
+	}
+	if len(want) == 0 {
+		t.Fatalf("no substrate file matches the volatile paths %v", cfg.Volatile.Paths)
+	}
+	for _, name := range want {
+		if !scanned[name] {
+			t.Errorf("the volatile scan did not read %s", name)
+		}
+	}
+	for name := range scanned {
+		if !slices.Contains(want, name) {
+			t.Errorf("the volatile scan read %s, outside the volatile paths", name)
+		}
 	}
 }

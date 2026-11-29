@@ -112,6 +112,27 @@ func Rel(t testing.TB, p string) string {
 	return ""
 }
 
+func Named(t testing.TB, name string) string {
+	t.Helper()
+	root := Root(t)
+	if root == "" {
+		return ""
+	}
+	return Rel(t, filepath.Join(filepath.Dir(root), filepath.FromSlash(name)))
+}
+
+func Pattern(t testing.TB, glob string) string {
+	t.Helper()
+	if glob != dirName && !strings.HasPrefix(glob, dirName+"/") {
+		return glob
+	}
+	root := Root(t)
+	if root == "" {
+		return ""
+	}
+	return filepath.Base(root) + strings.TrimPrefix(glob, dirName)
+}
+
 func under(root, p string) (string, bool) {
 	abs, err := filepath.Abs(p)
 	if err != nil {

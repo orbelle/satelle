@@ -114,6 +114,14 @@ func TestPathAndRel(t *testing.T) {
 	if got := Rel(t, filepath.Join(root, "skills", "a.md")); got != ".satelle/skills/a.md" {
 		t.Errorf("Rel = %q, want .satelle/skills/a.md", got)
 	}
+	if got := Named(t, "satelle/skills/a.md"); got != ".satelle/skills/a.md" {
+		t.Errorf("Named = %q, want .satelle/skills/a.md", got)
+	}
+	for glob, want := range map[string]string{".satelle/**/*.md": "satelle/**/*.md", ".satelle": "satelle", "**/testdata/**": "**/testdata/**", ".satellex/*": ".satellex/*"} {
+		if got := Pattern(t, glob); got != want {
+			t.Errorf("Pattern(%q) = %q, want %q", glob, got, want)
+		}
+	}
 	r := &recorder{TB: t}
 	Rel(r, filepath.Join(realTemp(t), "elsewhere.md"))
 	if !strings.Contains(r.fatal, "is not under the substrate root") {

@@ -52,7 +52,7 @@ func repoCheckFindings(t *testing.T, tree substrate.Tree) []substrate.Finding {
 		t.Fatal(err)
 	}
 	for i, f := range found {
-		found[i].File = substratetest.Rel(t, filepath.Join(filepath.Dir(root), filepath.FromSlash(f.File)))
+		found[i].File = substratetest.Named(t, f.File)
 	}
 	return found
 }
