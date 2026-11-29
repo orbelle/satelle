@@ -358,14 +358,137 @@ func backtickSpans(s string) []string {
 }
 
 func shellTokens(s string, stripComments bool) []string {
+	return tokenTexts(shellTokenize(s, stripComments, &shellState{}), true)
+}
+
+type shellToken struct {
+	Text     string
+	Pattern  bool
+	parens   int
+	backtick bool
+}
+
+type casePhase int
+
+const (
+	caseHead casePhase = iota
+	casePattern
+	caseBody
+)
+
+type caseFrame struct {
+	parens   int
+	phase    casePhase
+	patStart int
+	head     int
+}
+
+type shellState struct {
+	parens   int
+	backtick bool
+	cases    []caseFrame
+}
+
+var shellCommandWords = map[string]bool{"do": true, "then": true, "else": true, "elif": true, "if": true, "while": true, "until": true, "{": true, "!": true}
+
+func tokenTexts(toks []shellToken, all bool) []string {
 	var out []string
-	var cur strings.Builder
-	var stack []byte
-	flush := func() {
-		if cur.Len() > 0 {
-			out = append(out, cur.String())
-			cur.Reset()
+	for _, t := range toks {
+		if all || !t.Pattern {
+			out = append(out, t.Text)
 		}
+	}
+	return out
+}
+
+func shellTokenize(s string, stripComments bool, st *shellState) []shellToken {
+	var out []shellToken
+	var cur strings.Builder
+	curQuoted := false
+	cmdPos := true
+	stack := make([]byte, st.parens)
+	for i := range stack {
+		stack[i] = '('
+	}
+	for i := range st.cases {
+		if st.cases[i].phase == casePattern {
+			st.cases[i].patStart = 0
+		}
+	}
+	depth := func() int {
+		n := 0
+		for _, b := range stack {
+			if b == '(' {
+				n++
+			}
+		}
+		return n
+	}
+	frame := func() *caseFrame {
+		if len(st.cases) == 0 {
+			return nil
+		}
+		return &st.cases[len(st.cases)-1]
+	}
+	word := func(tok shellToken, quoted, atCmd bool) {
+		cmdPos = false
+		f := frame()
+		atFrame := f != nil && f.parens == tok.parens
+		if quoted {
+			if atFrame && f.phase == caseHead {
+				f.head++
+			}
+			return
+		}
+		switch {
+		case atFrame && f.phase == caseHead:
+			if tok.Text == "in" && f.head > 0 {
+				f.phase, f.patStart = casePattern, len(out)
+			} else {
+				f.head++
+			}
+		case tok.Text == "esac" && atFrame && (atCmd || (f.phase == casePattern && len(out)-1 == f.patStart)):
+			st.cases = st.cases[:len(st.cases)-1]
+		case tok.Text == "case" && atCmd && !(atFrame && f.phase == casePattern):
+			st.cases = append(st.cases, caseFrame{parens: tok.parens, phase: caseHead})
+		default:
+			cmdPos = atCmd && shellCommandWords[tok.Text]
+		}
+	}
+	flush := func() {
+		if cur.Len() == 0 {
+			return
+		}
+		tok := shellToken{Text: cur.String(), parens: depth(), backtick: st.backtick}
+		quoted, atCmd := curQuoted, cmdPos
+		out = append(out, tok)
+		cur.Reset()
+		curQuoted = false
+		word(tok, quoted, atCmd)
+	}
+	closePattern := func() bool {
+		f := frame()
+		if f == nil || f.phase != casePattern || f.parens != depth() {
+			return false
+		}
+		for j := f.patStart; j < len(out); j++ {
+			t := &out[j]
+			if t.parens == f.parens && !t.backtick && !strings.Contains(t.Text, "`") && !strings.Contains(t.Text, "$(") {
+				t.Pattern = true
+			}
+		}
+		f.phase = caseBody
+		return true
+	}
+	endLine := func() {
+		st.parens = depth()
+		kept := st.cases[:0]
+		for _, f := range st.cases {
+			if f.parens <= st.parens {
+				kept = append(kept, f)
+			}
+		}
+		st.cases = kept
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -384,35 +507,66 @@ func shellTokens(s string, stripComments bool) []string {
 			switch {
 			case c == '"':
 				stack = stack[:len(stack)-1]
+				curQuoted = true
 			case c == '\\' && i+1 < len(s):
 				i++
 				cur.WriteByte(s[i])
+				curQuoted = true
 			case c == '$' && i+1 < len(s) && s[i+1] == '(':
 				flush()
 				stack = append(stack, '(')
+				cmdPos = true
 				i++
 			default:
 				cur.WriteByte(c)
+				curQuoted = true
 			}
 		default:
 			switch {
 			case stripComments && c == '#' && cur.Len() == 0:
+				endLine()
 				return out
-			case c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ';' || c == '|' || c == '&' || c == '`':
+			case c == ';':
 				flush()
+				n := 0
+				switch {
+				case strings.HasPrefix(s[i+1:], ";&"):
+					n = 2
+				case strings.HasPrefix(s[i+1:], ";"), strings.HasPrefix(s[i+1:], "&"):
+					n = 1
+				}
+				i += n
+				if f := frame(); n > 0 && f != nil && f.parens == depth() && f.phase != caseHead {
+					f.phase, f.patStart = casePattern, len(out)
+				}
+				cmdPos = true
+			case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+				flush()
+			case c == '|' || c == '&':
+				flush()
+				cmdPos = true
+			case c == '`':
+				flush()
+				st.backtick = !st.backtick
+				cmdPos = true
 			case c == '(':
 				flush()
 				stack = append(stack, '(')
+				cmdPos = true
 			case c == ')':
 				flush()
-				if top == '(' {
+				if closePattern() {
+					cmdPos = true
+				} else if top == '(' {
 					stack = stack[:len(stack)-1]
 				}
 			case c == '\'' || c == '"':
 				stack = append(stack, c)
+				curQuoted = true
 			case c == '\\' && i+1 < len(s):
 				i++
 				cur.WriteByte(s[i])
+				curQuoted = true
 			case c == '<':
 				if cur.Len() > 0 && hasClosingAngle(s[i+1:]) {
 					cur.WriteByte(c)
@@ -431,6 +585,7 @@ func shellTokens(s string, stripComments bool) []string {
 		}
 	}
 	flush()
+	endLine()
 	return out
 }
 
@@ -626,7 +781,9 @@ type ShellLine struct {
 	Words []string
 }
 
-func ShellWords(s string) []string { return shellTokens(s, true) }
+func ShellWords(s string) []string {
+	return tokenTexts(shellTokenize(s, true, &shellState{}), false)
+}
 
 func ShellBlockLines(text string) []ShellLine {
 	var out []ShellLine
@@ -676,6 +833,7 @@ type heredoc struct {
 
 type heredocScanner struct {
 	pending []heredoc
+	st      shellState
 }
 
 func (s *heredocScanner) next(line string) ([]string, bool) {
@@ -692,10 +850,10 @@ func (s *heredocScanner) next(line string) ([]string, bool) {
 		if h.quoted {
 			return nil, false
 		}
-		return ShellWords(line), true
+		return shellTokens(line, true), true
 	}
 	s.pending = heredocsOpened(line)
-	return ShellWords(line), true
+	return tokenTexts(shellTokenize(line, true, &s.st), false), true
 }
 
 func heredocsOpened(line string) []heredoc {
