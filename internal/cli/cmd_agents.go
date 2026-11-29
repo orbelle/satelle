@@ -78,11 +78,8 @@ stderr, without writing any file.`,
 				if err := installHooks(out, r.Tree, args, staleHook(substrateTree(NewRootCmd()))); err != nil {
 					return err
 				}
-				if !slices.Contains(args, hook.Claude) {
-					return nil
-				}
-				if failed := refreshAutoMode(out); failed > 0 {
-					return &exitError{code: ExitError, msg: fmt.Sprintf("agents install: claude auto-mode guidance not refreshed (%d failure(s))", failed)}
+				if failed := refreshAutoMode(out, args); failed > 0 {
+					return &exitError{code: ExitError, msg: fmt.Sprintf("agents install: auto-mode guidance not refreshed (%d failure(s))", failed)}
 				}
 				return nil
 			},
@@ -341,7 +338,11 @@ func refreshAllHooks(out io.Writer) (failed int) {
 	return failed
 }
 
-func refreshAutoMode(out io.Writer) (failed int) {
+func refreshAutoMode(out io.Writer, harnesses []string) (failed int) {
+	harnesses = hook.AutoModeHarnesses(harnesses)
+	if len(harnesses) == 0 {
+		return 0
+	}
 	repos, err := registeredRepos()
 	if err != nil {
 		fmt.Fprintf(out, "auto-mode guidance: cannot read the registered projects: %v\n", err)
@@ -375,24 +376,33 @@ func refreshAutoMode(out io.Writer) (failed int) {
 		}
 	}
 	if failed > 0 {
-		fmt.Fprintf(out, "claude auto-mode guidance: not refreshed; %d project(s) unread\n", failed)
+		fmt.Fprintf(out, "auto-mode guidance: not refreshed; %d project(s) unread\n", failed)
 		return failed
 	}
 	if len(lines) == 0 {
 		return 0
 	}
-	res, err := hook.InstallAutoMode(hook.Claude, lines)
+	for _, h := range harnesses {
+		failed += installAutoMode(out, h, lines, projects)
+	}
+	return failed
+}
+
+func installAutoMode(out io.Writer, harness string, lines []string, projects int) (failed int) {
+	res, err := hook.InstallAutoMode(harness, lines)
 	switch {
+	case errors.Is(err, hook.ErrAutoModeUnavailable):
+		return 0
 	case err != nil:
 		fmt.Fprintf(out, "%v\n", err)
 		return 1
-	case res.NoClaude:
+	case res.NoSettingsDir:
 		return 0
 	case !res.Changed:
-		fmt.Fprintf(out, "claude auto-mode guidance is current: %s\n", res.Path)
+		fmt.Fprintf(out, "%s auto-mode guidance is current: %s\n", harness, res.Path)
 		return 0
 	}
-	fmt.Fprintf(out, "refreshed claude auto-mode guidance: %s (%d line(s) from %d project(s))\n", res.Path, len(lines), projects)
+	fmt.Fprintf(out, "refreshed %s auto-mode guidance: %s (%d line(s) from %d project(s))\n", harness, res.Path, len(lines), projects)
 	for _, l := range res.Added {
 		fmt.Fprintf(out, "  + %s\n", strconv.Quote(l))
 	}

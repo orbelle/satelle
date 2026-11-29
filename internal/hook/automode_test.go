@@ -153,7 +153,7 @@ func TestInstallAutoModeWrites(t *testing.T) {
 	dir := filepath.Join(home, ".claude")
 	path := filepath.Join(dir, "settings.json")
 	res, err := InstallAutoMode(Claude, []string{"a"})
-	if err != nil || !res.NoClaude || res.Changed {
+	if err != nil || !res.NoSettingsDir || res.Changed {
 		t.Fatalf("absent ~/.claude: %+v %v", res, err)
 	}
 	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
@@ -202,5 +202,8 @@ func TestInstallAutoModeWrites(t *testing.T) {
 	}
 	if _, err := InstallAutoMode(Cursor, []string{"x"}); !errors.Is(err, ErrAutoModeUnavailable) {
 		t.Errorf("cursor: %v", err)
+	}
+	if got := AutoModeHarnesses(Harnesses); !slices.Equal(got, []string{Claude}) {
+		t.Errorf("AutoModeHarnesses = %v, want [%s]", got, Claude)
 	}
 }

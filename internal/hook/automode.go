@@ -1,12 +1,10 @@
 package hook
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/bobmcallan/satelle/internal/gitfacts"
@@ -43,11 +41,11 @@ func FormatAutoMode(harness string, guidance []byte) ([]byte, error) {
 }
 
 type InstallResult struct {
-	Path     string
-	Changed  bool
-	NoClaude bool
-	Added    []string
-	Removed  []string
+	Path          string
+	Changed       bool
+	NoSettingsDir bool
+	Added         []string
+	Removed       []string
 }
 
 func InstallAutoMode(harness string, lines []string) (InstallResult, error) {
@@ -76,7 +74,7 @@ func InstallAutoMode(harness string, lines []string) (InstallResult, error) {
 	dinfo, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		res.NoClaude = true
+		res.NoSettingsDir = true
 		return res, nil
 	case err != nil:
 		return res, err
@@ -105,41 +103,25 @@ func InstallAutoMode(harness string, lines []string) (InstallResult, error) {
 			return res, err
 		}
 	}
-	body, changed, err := a.MergeAutoMode(prev, lines)
+	m, err := a.MergeAutoMode(prev, lines)
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", path, err)
 	}
-	if !changed {
+	if !m.Changed {
 		return res, nil
 	}
-	oldLines := settingsEnvironment(prev)
-	newLines := settingsEnvironment(body)
-	res.Added = missingFrom(newLines, oldLines)
-	res.Removed = missingFrom(oldLines, newLines)
-	if err := replaceFile(path, body, mode); err != nil {
+	if err := replaceFile(path, m.Body, mode); err != nil {
 		return res, err
 	}
-	res.Changed = true
+	res.Changed, res.Added, res.Removed = true, m.Added, m.Removed
 	return res, nil
 }
 
-func settingsEnvironment(settings []byte) []string {
-	var doc struct {
-		AutoMode struct {
-			Environment []string `json:"environment"`
-		} `json:"autoMode"`
-	}
-	if json.Unmarshal(settings, &doc) != nil {
-		return nil
-	}
-	return slices.DeleteFunc(doc.AutoMode.Environment, func(s string) bool { return s == "$defaults" })
-}
-
-func missingFrom(lines, other []string) []string {
+func AutoModeHarnesses(names []string) []string {
 	var out []string
-	for _, l := range lines {
-		if !slices.Contains(other, l) {
-			out = append(out, l)
+	for _, h := range names {
+		if _, err := AutoModeDisplay(h); err == nil {
+			out = append(out, h)
 		}
 	}
 	return out

@@ -64,7 +64,14 @@ type HookAdapter interface {
 	Installed(raw []byte) bool
 	AutoModeDisplay() (string, error)
 	FormatAutoMode(guidance []byte) ([]byte, error)
-	MergeAutoMode(prev []byte, lines []string) (body []byte, changed bool, err error)
+	MergeAutoMode(prev []byte, lines []string) (AutoModeMerge, error)
+}
+
+type AutoModeMerge struct {
+	Body    []byte
+	Changed bool
+	Added   []string
+	Removed []string
 }
 
 func Command(verb, harness string) string {
