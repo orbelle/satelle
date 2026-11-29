@@ -170,29 +170,42 @@ func packInstallCmd() *cobra.Command {
 	return cmd
 }
 
-func treeEditCheck(verb string, prospective bool) (repo, func(string) error, func(), error) {
+func editGate(prospective bool) (repo, *kernel.Kernel, hook.Gate, string, func(), error) {
 	r, err := findRepo("")
 	if err != nil {
-		return repo{}, nil, nil, err
+		return repo{}, nil, hook.Gate{}, "", nil, err
 	}
 	session := sessionFromEnv()
 	g := hook.Gate{Root: r.Tree, TempRoots: []string{}}
-	closeFn := func() {}
 	if prospective && len(kernel.Validate(r.DataDir)) > 0 {
 		st, err := kernel.LoadSettings(r.DataDir)
 		if err != nil {
-			return repo{}, nil, nil, err
+			return repo{}, nil, hook.Gate{}, "", nil, err
 		}
 		g.Locked = st.Gate.LockedPaths
 		g.Grant = func(tree string) hook.Grant { return seatGrantUnconfigured(r, session, tree) }
-	} else {
-		k, err := r.open()
-		if err != nil {
-			return repo{}, nil, nil, err
-		}
-		closeFn = func() { k.Close() }
-		g.Locked = k.Settings.Gate.LockedPaths
-		g.Grant = func(tree string) hook.Grant { return grantAt(k, session, tree) }
+		return r, nil, g, session, func() {}, nil
+	}
+	k, err := r.open()
+	if err != nil {
+		return repo{}, nil, hook.Gate{}, "", nil, err
+	}
+	g.Locked = k.Settings.Gate.LockedPaths
+	g.Grant = func(tree string) hook.Grant { return grantAt(k, session, tree) }
+	return r, k, g, session, func() { k.Close() }, nil
+}
+
+func gateRefusal(v hook.Verdict, session string) error {
+	if session == "" {
+		return errors.New(v.Reason + " (no session id: pass --session or set SATELLE_SESSION)")
+	}
+	return errors.New(v.Reason)
+}
+
+func treeEditCheck(verb string, prospective bool) (repo, func(string) error, func(), error) {
+	r, _, g, session, closeFn, err := editGate(prospective)
+	if err != nil {
+		return repo{}, nil, nil, err
 	}
 	check := func(p string) error {
 		c, err := resolveInTree(verb, r.Tree, p)
@@ -200,14 +213,64 @@ func treeEditCheck(verb string, prospective bool) (repo, func(string) error, fun
 			return err
 		}
 		if v := g.Edit(c); !v.Allow {
-			if session == "" {
-				return errors.New(v.Reason + " (no session id: pass --session or set SATELLE_SESSION)")
-			}
-			return errors.New(v.Reason)
+			return gateRefusal(v, session)
 		}
 		return nil
 	}
 	return r, check, closeFn, nil
+}
+
+func provisionGate(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree string, co reporeg.Checkout) (hook.Gate, error) {
+	const verb = "repo provision"
+	if session == "" {
+		return g, errors.New(verb + " needs a seat (no session id: pass --session or set SATELLE_SESSION)")
+	}
+	gr, id, err := targetGrant(k, r, session, name)
+	if err != nil {
+		return g, fmt.Errorf("%s: %w", verb, err)
+	}
+	switch {
+	case gr.AttachOnly:
+		return g, fmt.Errorf("%s: %s blocked. This session's seat at local:%s is on %s in state \"%s\", whose performer produces an attachment, not a change to the tree; "+
+			"no path of a target checkout is written from that seat.", verb, name, r.Tree, id, gr.State)
+	case !gr.Tree:
+		return g, fmt.Errorf("%s: %s is written only from a seat at local:%s on an item that targets repo %s in a state whose performer may change the tree; "+
+			"satelle story create --repo %s --session %s, then seat it", verb, name, r.Tree, name, name, session)
+	}
+	targets, err := provisionTargets(k, r, session, name, tree, co)
+	if err != nil {
+		return g, fmt.Errorf("%s: %w", verb, err)
+	}
+	g.Targets = func() []hook.Target { return targets }
+	g.SameRepo = func(a, b string) bool {
+		same, err := provisionSameRepo(a, b)
+		return err == nil && same
+	}
+	return g, nil
+}
+
+func targetEditCheck(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree string, co reporeg.Checkout) (func(rel string) error, error) {
+	g, err := provisionGate(r, k, g, session, name, tree, co)
+	if err != nil {
+		return nil, err
+	}
+	judge := func(rel string) error {
+		p := tree
+		if rel != "" {
+			p = tree + "/" + rel
+		}
+		if provisionJudgeHook != nil {
+			provisionJudgeHook(p)
+		}
+		if v := g.Edit(p); !v.Allow {
+			return gateRefusal(v, session)
+		}
+		return nil
+	}
+	if err := judge(""); err != nil {
+		return nil, err
+	}
+	return judge, nil
 }
 
 func packTarget(verb string, prospective bool) (string, pack.Names, func(string) error, func(), error) {

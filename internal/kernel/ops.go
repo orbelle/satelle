@@ -460,7 +460,16 @@ func (k *Kernel) Seat(id, session, location, baseRef, actor string) (item.Seat, 
 	}
 	wt, err := k.worktreeFor(it)
 	if err != nil {
-		return item.Seat{}, err
+		dir, absent := k.absentCheckout(it, location)
+		if !absent {
+			return item.Seat{}, err
+		}
+		if baseRef != "" {
+			return item.Seat{}, fmt.Errorf("item %s targets repo %s, whose checkout %s does not exist yet; seat it without --base, then satelle repo provision %s",
+				it.ID, reporeg.Literal(it.Target()), reporeg.PathLiteral(dir), reporeg.Literal(it.Target()))
+		}
+		s.Checkout = dir
+		return k.bindSeat(id, s, actor)
 	}
 	if baseRef != "" {
 		base, err := k.seatBase(wt, baseRef)
