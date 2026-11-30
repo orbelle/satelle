@@ -243,10 +243,6 @@ workflow has moved or judged keeps that route, its drift tag swapped for
 of its keys: carried when the fix item lists it, resolved when step 3's
 report lists it under `No longer found` and the re-check holds. It leaves a
 gate.run on the item's ledger, accept or reject. No item is cancelled.
-When `SATELLE_DRIFT_REPO` names a repository, the review runs for that
-repository: the fix item is created with `--repo` set to it, and the drift
-workflow above is `<repo>/drift`; unset, the fix item targets this repository
-on `drift`.
 
 The report attached after step 4 adds the sections the run's done move checks
 (the `drift-closures` gate, `.satelle/skills/satelle-drift-closures-check.md`):
