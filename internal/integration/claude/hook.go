@@ -64,6 +64,13 @@ func (Hook) StopBlock(reason string) []byte { return common.DecisionBlock(reason
 
 func (Hook) AutoModeDisplay() (string, error) { return autoModeFile, nil }
 
+func (Hook) AutoModeSource() (common.AutoModeSource, error) {
+	return common.AutoModeSource{
+		File:    "auto-mode.md",
+		Missing: "print the starter file with `satelle init --print .satelle/auto-mode.md --session <session>`",
+	}, nil
+}
+
 func (Hook) ParseAutoMode(body []byte) (common.AutoModeRules, error) {
 	return common.AutoModeRules{Lines: common.AutoModeLines(body)}, nil
 }

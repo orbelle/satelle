@@ -33,6 +33,15 @@ func AutoModeDisplay(harness string) (string, error) {
 }
 
 type AutoModeRules = common.AutoModeRules
+type AutoModeSource = common.AutoModeSource
+
+func AutoModeSourceOf(harness string) (AutoModeSource, error) {
+	a, err := autoModeAdapter(harness)
+	if err != nil {
+		return AutoModeSource{}, err
+	}
+	return a.AutoModeSource()
+}
 
 func ParseAutoMode(harness string, body []byte) (AutoModeRules, error) {
 	a, err := autoModeAdapter(harness)

@@ -122,6 +122,10 @@ func TestAutoModeOtherHarnessesUnavailable(t *testing.T) {
 		if err != nil && !strings.Contains(err.Error(), h) {
 			t.Errorf("AutoModeDisplay(%q) error %q does not name harness", h, err.Error())
 		}
+		src, err := AutoModeSourceOf(h)
+		if !errors.Is(err, ErrAutoModeUnavailable) || src != (AutoModeSource{}) {
+			t.Errorf("AutoModeSourceOf(%q) = (%+v, %v), want ErrAutoModeUnavailable", h, src, err)
+		}
 		out, err := FormatAutoMode(h, AutoModeRules{Lines: []string{"guidance"}})
 		if !errors.Is(err, ErrAutoModeUnavailable) || len(out) != 0 {
 			t.Errorf("FormatAutoMode(%q) = (%q, %v), want ErrAutoModeUnavailable", h, out, err)
@@ -136,6 +140,7 @@ func TestAutoModeOtherHarnessesUnavailable(t *testing.T) {
 		err  error
 	}{
 		{"AutoModeDisplay", func() error { _, err := AutoModeDisplay("unknown-tool"); return err }()},
+		{"AutoModeSourceOf", func() error { _, err := AutoModeSourceOf("unknown-tool"); return err }()},
 		{"FormatAutoMode", func() error { _, err := FormatAutoMode("unknown-tool", AutoModeRules{}); return err }()},
 	} {
 		if call.err == nil {
@@ -217,6 +222,12 @@ func TestInstallAutoModeWrites(t *testing.T) {
 	}
 	if display, err := AutoModeDisplay(Agy); err != nil || display != "~/.gemini/antigravity-cli/settings.json" {
 		t.Errorf("AutoModeDisplay(%q) = (%q, %v), want ~/.gemini/antigravity-cli/settings.json", Agy, display, err)
+	}
+	if src, err := AutoModeSourceOf(Claude); err != nil || src.File != "auto-mode.md" || src.Parts {
+		t.Errorf("AutoModeSourceOf(%q) = (%+v, %v)", Claude, src, err)
+	}
+	if src, err := AutoModeSourceOf(Agy); err != nil || src.File != "agy-permissions.json" || !src.Parts {
+		t.Errorf("AutoModeSourceOf(%q) = (%+v, %v)", Agy, src, err)
 	}
 }
 

@@ -108,6 +108,10 @@ func (Hook) Installed(raw []byte) bool { return common.NamesAnyVerb(raw, Name) }
 
 func (Hook) AutoModeDisplay() (string, error) { return "", common.AutoModeUnavailable(Name) }
 
+func (Hook) AutoModeSource() (common.AutoModeSource, error) {
+	return common.AutoModeSource{}, common.AutoModeUnavailable(Name)
+}
+
 func (Hook) ParseAutoMode([]byte) (common.AutoModeRules, error) {
 	return common.AutoModeRules{}, common.AutoModeUnavailable(Name)
 }

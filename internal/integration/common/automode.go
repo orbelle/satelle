@@ -6,6 +6,12 @@ import (
 	"slices"
 )
 
+type AutoModeSource struct {
+	File    string
+	Parts   bool
+	Missing string
+}
+
 type AutoModeRules struct {
 	Lines []string
 	Allow []string

@@ -16,6 +16,7 @@ import (
 
 const (
 	settingsDisplay = "~/.gemini/antigravity-cli/settings.json"
+	permissionsFile = "agy-permissions.json"
 	hooksKey        = "hooks"
 	permissionsKey  = "permissions"
 	allowKey        = "allow"
@@ -24,6 +25,14 @@ const (
 )
 
 func (Hook) AutoModeDisplay() (string, error) { return settingsDisplay, nil }
+
+func (Hook) AutoModeSource() (common.AutoModeSource, error) {
+	return common.AutoModeSource{
+		File:    permissionsFile,
+		Parts:   true,
+		Missing: "satelle init does not write it; create it holding a JSON object with string arrays allow and deny",
+	}, nil
+}
 
 func (Hook) ParseAutoMode(body []byte) (common.AutoModeRules, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))

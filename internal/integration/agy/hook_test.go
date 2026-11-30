@@ -125,6 +125,9 @@ func TestAgyAnswers(t *testing.T) {
 	if display, err := h.AutoModeDisplay(); err != nil || display != "~/.gemini/antigravity-cli/settings.json" {
 		t.Errorf("auto-mode display = %q, %v", display, err)
 	}
+	if src, err := h.AutoModeSource(); err != nil || src.File != "agy-permissions.json" || !src.Parts {
+		t.Errorf("auto-mode source = %+v, %v", src, err)
+	}
 }
 
 func fixture(t *testing.T, name string, edit func(map[string]any)) []byte {

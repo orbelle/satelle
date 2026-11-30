@@ -119,7 +119,7 @@ install' put it, and adds it nowhere else.`,
 	})
 	cmd.AddCommand(&cobra.Command{
 		Use:       "auto-mode <harness>",
-		Short:     "Print a harness's auto-mode guidance block from " + config.DefaultDataDir + "/" + kernel.AutoModeFile + " (claude) or " + config.DefaultDataDir + "/" + kernel.AgyPermissionsFile + " (agy)",
+		Short:     "Print a harness's auto-mode guidance block from its " + config.DefaultDataDir + " source file",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: hook.Harnesses,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -150,33 +150,7 @@ install' put it, and adds it nowhere else.`,
 	return cmd
 }
 
-type autoModeSource struct {
-	File    string
-	Parts   bool
-	Missing string
-}
-
-var autoModeSources = map[string]autoModeSource{
-	hook.Claude: {
-		File:    kernel.AutoModeFile,
-		Missing: "print the starter file with `satelle init --print " + config.DefaultDataDir + "/" + kernel.AutoModeFile + " --session <session>`",
-	},
-	hook.Agy: {
-		File:    kernel.AgyPermissionsFile,
-		Parts:   true,
-		Missing: "satelle init does not write it; create it holding a JSON object with string arrays allow and deny",
-	},
-}
-
-func (s autoModeSource) rel() string { return config.DefaultDataDir + "/" + s.File }
-
-func autoModeSourceOf(harness string) (autoModeSource, error) {
-	src, ok := autoModeSources[harness]
-	if !ok {
-		return src, fmt.Errorf("%s: no auto-mode input file is defined", harness)
-	}
-	return src, nil
-}
+func autoModeRel(src hook.AutoModeSource) string { return config.DefaultDataDir + "/" + src.File }
 
 func parseAutoModeCopies(harness string, rules *hook.AutoModeRules, parts []kernel.PartCopy) error {
 	for _, p := range parts {
@@ -190,15 +164,16 @@ func parseAutoModeCopies(harness string, rules *hook.AutoModeRules, parts []kern
 }
 
 func workingAutoMode(r repo, harness string) (hook.AutoModeRules, error) {
-	src, err := autoModeSourceOf(harness)
+	src, err := hook.AutoModeSourceOf(harness)
 	if err != nil {
 		return hook.AutoModeRules{}, err
 	}
-	body, err := readRegularFile(filepath.Join(r.DataDir, src.File), src.rel(), src.Missing)
+	rel := autoModeRel(src)
+	body, err := readRegularFile(filepath.Join(r.DataDir, src.File), rel, src.Missing)
 	if err != nil {
 		return hook.AutoModeRules{}, err
 	}
-	copies := []kernel.PartCopy{{Rel: src.rel(), Body: body}}
+	copies := []kernel.PartCopy{{Rel: rel, Body: body}}
 	if src.Parts {
 		parts, err := kernel.PartFiles(r.DataDir, src.File)
 		if err != nil {
@@ -210,12 +185,13 @@ func workingAutoMode(r repo, harness string) (hook.AutoModeRules, error) {
 	return rules, parseAutoModeCopies(harness, &rules, copies)
 }
 
-func committedAutoMode(r repo, harness string, src autoModeSource, ref string) (rules hook.AutoModeRules, body []byte, found bool, err error) {
-	body, found, err = kernel.CommittedFile(r.Tree, ref, src.rel())
+func committedAutoMode(r repo, harness string, src hook.AutoModeSource, ref string) (rules hook.AutoModeRules, body []byte, found bool, err error) {
+	rel := autoModeRel(src)
+	body, found, err = kernel.CommittedFile(r.Tree, ref, rel)
 	if err != nil || !found {
 		return rules, nil, false, err
 	}
-	copies := []kernel.PartCopy{{Rel: src.rel(), Body: body}}
+	copies := []kernel.PartCopy{{Rel: rel, Body: body}}
 	if src.Parts {
 		parts, err := kernel.CommittedPartFiles(r.Tree, ref, src.File)
 		if err != nil {
@@ -448,12 +424,13 @@ func refreshAutoMode(out io.Writer, harnesses []string) (failed int) {
 }
 
 func refreshHarnessAutoMode(out io.Writer, harness string, repos []repo) (failed int) {
-	src, err := autoModeSourceOf(harness)
+	src, err := hook.AutoModeSourceOf(harness)
 	if err != nil {
 		fmt.Fprintf(out, "%v\n", err)
 		return 1
 	}
 	ref := "refs/remotes/" + kernel.DefaultBaseBranch
+	rel := autoModeRel(src)
 	var rules hook.AutoModeRules
 	projects := 0
 	for _, r := range repos {
@@ -471,8 +448,8 @@ func refreshHarnessAutoMode(out io.Writer, harness string, repos []repo) (failed
 		}
 		projects++
 		rules.Merge(pr)
-		if work, err := readRegularFile(filepath.Join(r.DataDir, src.File), src.rel(), src.Missing); err != nil || !bytes.Equal(work, body) {
-			fmt.Fprintf(out, "note: %s differs from its copy on %s; the committed lines were applied\n", filepath.Join(r.Tree, filepath.FromSlash(src.rel())), ref)
+		if work, err := readRegularFile(filepath.Join(r.DataDir, src.File), rel, src.Missing); err != nil || !bytes.Equal(work, body) {
+			fmt.Fprintf(out, "note: %s differs from its copy on %s; the committed lines were applied\n", filepath.Join(r.Tree, filepath.FromSlash(rel)), ref)
 		}
 	}
 	if failed > 0 {

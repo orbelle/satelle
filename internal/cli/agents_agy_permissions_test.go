@@ -17,16 +17,17 @@ import (
 )
 
 const (
-	agyRoot     = `{"allow":["command(go test *)","read_file(*)"],"deny":["read_url(*)"]}`
-	agyWeb      = `{"allow":["command(npm test && npm run lint > out)","read_file(*)"],"deny":[]}`
-	agyGhost    = `{"allow":["command(ghost)"]}`
-	agyRegistry = "[repos.web]\norigin = \"https://github.com/o/web\"\n"
-	agySeed     = `{"agentMode":"x","enableTerminalSandbox":true,"toolPermission":"ask","model":"m","trustedWorkspaces":["/w"],"big":12345678901234567890,"permissions":{"allow":["command(custom)"],"deny":["download_url(*)"],"ask":["mcp(*)"]}}`
+	agyPermissionsFile = "agy-permissions.json"
+	agyRoot            = `{"allow":["command(go test *)","read_file(*)"],"deny":["read_url(*)"]}`
+	agyWeb             = `{"allow":["command(npm test && npm run lint > out)","read_file(*)"],"deny":[]}`
+	agyGhost           = `{"allow":["command(ghost)"]}`
+	agyRegistry        = "[repos.web]\norigin = \"https://github.com/o/web\"\n"
+	agySeed            = `{"agentMode":"x","enableTerminalSandbox":true,"toolPermission":"ask","model":"m","trustedWorkspaces":["/w"],"big":12345678901234567890,"permissions":{"allow":["command(custom)"],"deny":["download_url(*)"],"ask":["mcp(*)"]}}`
 )
 
 var (
-	agyRootRel = config.DefaultDataDir + "/" + kernel.AgyPermissionsFile
-	agyWebRel  = config.DefaultDataDir + "/" + kernel.PartsDir + "/web/" + kernel.AgyPermissionsFile
+	agyRootRel = config.DefaultDataDir + "/" + agyPermissionsFile
+	agyWebRel  = config.DefaultDataDir + "/" + kernel.PartsDir + "/web/" + agyPermissionsFile
 	agyRegRel  = config.DefaultDataDir + "/" + reporeg.TrackedFile
 )
 
@@ -120,7 +121,7 @@ func TestAgentsAutoModeAgyPrintsWithoutWriting(t *testing.T) {
 	putFile(t, filepath.Join(dir, filepath.FromSlash(agyRootRel)), agyRoot)
 	putFile(t, filepath.Join(dir, filepath.FromSlash(agyRegRel)), agyRegistry)
 	putFile(t, filepath.Join(dir, filepath.FromSlash(agyWebRel)), agyWeb)
-	putFile(t, filepath.Join(dir, config.DefaultDataDir, kernel.PartsDir, "ghost", kernel.AgyPermissionsFile), agyGhost)
+	putFile(t, filepath.Join(dir, config.DefaultDataDir, kernel.PartsDir, "ghost", agyPermissionsFile), agyGhost)
 	settings := userAgy(t, agySeed)
 	state := pin(t, settings)
 	_, agentsErr := os.Stat(filepath.Join(dir, ".agents"))
@@ -179,7 +180,7 @@ func TestAgentsRefreshMergesAgyPermissions(t *testing.T) {
 	p1 := harnessProject(t, true)
 	harnessProject(t, true)
 	commitAgy(t, p1)
-	putFile(t, filepath.Join(p1, config.DefaultDataDir, kernel.PartsDir, "ghost", kernel.AgyPermissionsFile), agyGhost)
+	putFile(t, filepath.Join(p1, config.DefaultDataDir, kernel.PartsDir, "ghost", agyPermissionsFile), agyGhost)
 	putFile(t, filepath.Join(p1, filepath.FromSlash(agyRootRel)), `{"allow":["command(go test *)","read_file(*)","command(working only)"],"deny":["read_url(*)"]}`)
 	path := userAgy(t, agySeed)
 

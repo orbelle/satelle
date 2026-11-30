@@ -206,28 +206,27 @@ func (o DoctorOpen) Selection() item.Selection {
 }
 
 const (
-	SettingsFile       = "satelle.toml"
-	PacksFile          = "packs.toml"
-	PackMergeDir       = "pack-merge"
-	DoctorFile         = "doctor.toml"
-	VolatileFile       = "volatile.toml"
-	UIFile             = "ui.toml"
-	HarnessFile        = "harness.toml"
-	AgentsFile         = "agents.toml"
-	AgentsLocalFile    = "agents.local.toml"
-	ReposFile          = reporeg.TrackedFile
-	ReposLocalFile     = reporeg.LocalFile
-	SessionFile        = "session.md"
-	AutoModeFile       = "auto-mode.md"
-	AgyPermissionsFile = "agy-permissions.json"
-	WorkflowsDir       = "workflows"
-	PartsDir           = "repos"
-	SkillsDir          = "skills"
-	PrinciplesDir      = "principles"
-	ConstitutionFile   = "constitution.md"
-	QueuesDir          = "queues"
-	RemotesDir         = "remotes"
-	RemoteFile         = "remote.toml"
+	SettingsFile     = "satelle.toml"
+	PacksFile        = "packs.toml"
+	PackMergeDir     = "pack-merge"
+	DoctorFile       = "doctor.toml"
+	VolatileFile     = "volatile.toml"
+	UIFile           = "ui.toml"
+	HarnessFile      = "harness.toml"
+	AgentsFile       = "agents.toml"
+	AgentsLocalFile  = "agents.local.toml"
+	ReposFile        = reporeg.TrackedFile
+	ReposLocalFile   = reporeg.LocalFile
+	SessionFile      = "session.md"
+	AutoModeFile     = "auto-mode.md"
+	WorkflowsDir     = "workflows"
+	PartsDir         = "repos"
+	SkillsDir        = "skills"
+	PrinciplesDir    = "principles"
+	ConstitutionFile = "constitution.md"
+	QueuesDir        = "queues"
+	RemotesDir       = "remotes"
+	RemoteFile       = "remote.toml"
 )
 
 func LoadAgents(root string) (agent.Catalog, []agent.Override, error) {
