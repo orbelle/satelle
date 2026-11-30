@@ -29,6 +29,9 @@ func substrateReportCmd() *cobra.Command {
 		Long: `Print, without writing anything:
 - each skill and principle, shared and in parts, with its size in bytes
   (a directory skill counts every file in its directory);
+- each part skill or principle with the same name as a shared one, marked
+  identical (removable) or drifted with the lines added and removed against
+  the shared copy;
 - every workflow and, for each gate, the files satelle gives its judge or
   check (the gate skill, its trigger skill, constitution.md for a judge),
   resolved part first then shared, with their total;
@@ -95,6 +98,9 @@ func buildSubstrateReport(v targetView, cfg *kernel.Config) (substrateReport, er
 	rep := substrateReport{Skills: []kernel.SubstrateFile{}, Principles: []kernel.SubstrateFile{}, Workflows: []workflowLoad{}}
 	sizes, err := cfg.SubstrateSizes()
 	if err != nil {
+		return rep, err
+	}
+	if err := cfg.SubstrateShadows(sizes); err != nil {
 		return rep, err
 	}
 	for _, s := range sizes {
@@ -176,10 +182,22 @@ func printSubstrateFiles(w io.Writer, title string, files []kernel.SubstrateFile
 		if f.Dir {
 			line += fmt.Sprintf(" (%d files)", f.Files)
 		}
+		line += shadowSuffix(f.Shadow)
 		fmt.Fprintln(w, line)
 		total += f.Bytes
 	}
 	fmt.Fprintf(w, "  total %d bytes in %d %s\n", total, len(files), title)
+}
+
+func shadowSuffix(s *kernel.SubstrateShadow) string {
+	switch {
+	case s == nil:
+		return ""
+	case s.Mark == kernel.ShadowIdentical:
+		return fmt.Sprintf(" identical to %s (removable)", s.Shared)
+	default:
+		return fmt.Sprintf(" drifted from %s (+%d -%d lines)", s.Shared, s.Added, s.Removed)
+	}
 }
 
 func printSubstrateReport(w io.Writer, rep substrateReport) {
