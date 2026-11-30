@@ -712,6 +712,99 @@ func TestCarryIsBoundToTheTier(t *testing.T) {
 	}
 }
 
+func tierRun(snapshot []string, reload func() ([]string, error)) (Run, *fakeDispatcher, *int) {
+	gates := map[string]workflow.Gate{"rate": {Skill: "judge", Agent: "y1"}, "code": {Skill: "judge", Agent: "y2"}}
+	r, d := setup([]workflow.Group{{Mode: workflow.Sequential, Gates: []string{"rate", "code"}}}, gates)
+	r.Review = workflow.Review{TierTag: "k", Panels: map[string]map[string][]string{"code": {"t1": {"y1"}, "t2": {"y2"}}}}
+	r.Item.Tags = snapshot
+	calls := new(int)
+	if reload != nil {
+		r.Tags = func() ([]string, error) { *calls++; return reload() }
+	}
+	return r, d, calls
+}
+
+func tags(t ...string) func() ([]string, error) {
+	return func() ([]string, error) { return t, nil }
+}
+
+func TestALaterGateReadsTheTierAnEarlierGateRecorded(t *testing.T) {
+	r, d, calls := tierRun([]string{"keep:me"}, tags("keep:me", "k:t1"))
+	rs, pass := r.Execute(context.Background())
+	if !pass || results(rs) != "rate=accept code=accept" {
+		t.Fatalf("%v %s", pass, results(rs))
+	}
+	if rs[0].Tier != "" || rs[1].Tier != "t1" || strings.Join(d.calls, ",") != "y1,y1" || *calls != 1 {
+		t.Fatalf("rate tier %q code tier %q calls %v reloads %d, want code on t1 judged by y1 after one reload", rs[0].Tier, rs[1].Tier, d.calls, *calls)
+	}
+}
+
+func TestAReloadedTierNeverLightensReview(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		reload func() ([]string, error)
+		tier   string
+		judge  string
+		refuse bool
+		warn   bool
+	}{
+		{"high recorded", tags("k:t2"), "t2", "y2", false, false},
+		{"reload fails", func() ([]string, error) { return nil, errors.New("ledger gone") }, "", "y2", false, true},
+		{"two tiers", tags("k:t1", "k:t2"), "", "", true, false},
+		{"nothing recorded", tags("other:x"), "", "y2", false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, d, _ := tierRun([]string{"k:t1"}, c.reload)
+			rs, pass := r.Execute(context.Background())
+			if len(rs) != 2 || rs[0].Gate != "rate" || d.calls[0] != "y1" {
+				t.Fatalf("rate: %s calls %v", results(rs), d.calls)
+			}
+			code, codeCalls := rs[1], d.calls[1:]
+			if c.refuse {
+				if pass || !Refuses(code.Result) || len(codeCalls) != 0 {
+					t.Fatalf("two tiers: pass %v %+v calls %v", pass, code, codeCalls)
+				}
+				return
+			}
+			if !pass || code.Tier != c.tier || strings.Join(codeCalls, ",") != c.judge {
+				t.Fatalf("pass %v tier %q calls %v, want tier %q judged by %s", pass, code.Tier, codeCalls, c.tier, c.judge)
+			}
+			if got := strings.Contains(code.Warning, "could not re-read the item's k tag") && strings.Contains(code.Warning, "ledger gone"); got != c.warn {
+				t.Fatalf("warning %q, want a re-read warning: %v", code.Warning, c.warn)
+			}
+		})
+	}
+}
+
+func TestUnchangedTagsLeaveLaterGatesAlone(t *testing.T) {
+	snapshot := []string{"k:t1", "target:x"}
+	base, bd, _ := tierRun(snapshot, nil)
+	want, _ := base.Execute(context.Background())
+	r, d, _ := tierRun(snapshot, tags(snapshot...))
+	rs, pass := r.Execute(context.Background())
+	if !pass || len(rs) != len(want) || strings.Join(d.calls, ",") != strings.Join(bd.calls, ",") {
+		t.Fatalf("same tags: %s calls %v, want %s calls %v", results(rs), d.calls, results(want), bd.calls)
+	}
+	for i := range rs {
+		if rs[i].Gate != want[i].Gate || rs[i].Result != want[i].Result || rs[i].Tier != want[i].Tier || rs[i].Warning != want[i].Warning {
+			t.Errorf("gate %d: %+v, want %+v", i, rs[i], want[i])
+		}
+	}
+	r, d, _ = tierRun(snapshot, tags("k:t1", "target:y", "other:z"))
+	rs, _ = r.Execute(context.Background())
+	if rs[1].Tier != "t1" || !strings.Contains(d.prompts["y1"], "target:x") || strings.Contains(d.prompts["y1"], "other:z") || strings.Contains(d.prompts["y1"], "target:y") {
+		t.Fatalf("non-tier tags moved: tier %q prompt %q", rs[1].Tier, d.prompts["y1"])
+	}
+	gates := map[string]workflow.Gate{"code": {Skill: "judge", Agent: "y2"}}
+	one, _ := setup([]workflow.Group{{Mode: workflow.Sequential, Gates: []string{"code"}}}, gates)
+	one.Review = workflow.Review{TierTag: "k"}
+	reloads := 0
+	one.Tags = func() ([]string, error) { reloads++; return nil, nil }
+	if _, pass := one.Execute(context.Background()); !pass || reloads != 0 {
+		t.Fatalf("a single-gate transition re-read the tags %d times", reloads)
+	}
+}
+
 func sameSet(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

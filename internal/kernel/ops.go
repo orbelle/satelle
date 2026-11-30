@@ -341,6 +341,10 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 	defer done()
 	rec := &recorder{k: k, id: id, actor: actor, key: gate.TransitionKey(it.Status, to), at: item.NewID("att")}
 	run.Started, run.Finished = rec.start, rec.finish
+	run.Tags = func() ([]string, error) {
+		cur, err := k.Get(id)
+		return cur.Tags, err
+	}
 	results, pass := run.Execute(ctx)
 	res.Gates = results
 	if err := rec.failed(); err != nil {

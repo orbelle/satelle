@@ -6,9 +6,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/item"
 )
@@ -85,6 +87,85 @@ func TestReviewTierRecordedOnGateRun(t *testing.T) {
 	}
 	if len(judges) != 2 || !judges["r1"] || !judges["r2"] {
 		t.Errorf("dispatched judges %v, want r1 and r2", judges)
+	}
+}
+
+func TestATierRecordedMidTransitionPicksTheLaterPanel(t *testing.T) {
+	root := reviewRoot(t, reviewTable)
+	flow := filepath.Join(root, "workflows", "flow.toml")
+	body := strings.Replace(readFile(t, flow), `groups = [{ gates = ["review"] }]`, `groups = [{ mode = "sequential", gates = ["rate", "review"] }]`, 1)
+	write(t, flow, body+"[gates.rate]\nskill = \"review\"\nagent = \"rater\"\n")
+	f, err := os.OpenFile(filepath.Join(root, "agents.toml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("[agents.rater]\ncommand = \"claude\"\nmodel = \"m3\"\ntools = [\"Read\", \"Grep\", \"Glob\"]\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	k, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { k.Close() })
+	for _, c := range []struct {
+		tier, binding string
+		judges        []string
+	}{
+		{"low", "r1", []string{"r1"}},
+		{"high", "r1,r2", []string{"r1", "r2"}},
+	} {
+		t.Run(c.tier, func(t *testing.T) {
+			d := &fakeDispatcher{answers: map[string]string{"doer": "did it", "rater": accept, "r1": accept, "r2": accept}}
+			k.Dispatcher = d
+			ctx := context.Background()
+			it, err := k.Create(item.Fields{Kind: ptr("thing"), Title: ptr("t")}, "me")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := k.Transition(ctx, it.ID, "work", "me"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := k.Perform(ctx, it.ID, "me"); err != nil {
+				t.Fatal(err)
+			}
+			d.onDispatch = func(_ agent.Role, req agent.Request) {
+				if req.Binding.Name == "rater" {
+					if _, err := k.Update(it.ID, item.Fields{Tags: &[]string{"risk:" + c.tier}}, "me"); err != nil {
+						t.Errorf("record the tier: %v", err)
+					}
+				}
+			}
+			if res, err := k.Transition(ctx, it.ID, "closed", "me"); err != nil || !res.Moved {
+				t.Fatalf("close: %v %+v", err, res)
+			}
+			ev, err := k.Ledger.Read(it.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var review gate.Result
+			for _, e := range ev {
+				var res gate.Result
+				if e.Kind == gate.KindRun && e.Decode(&res) == nil && res.Gate == "review" {
+					review = res
+				}
+			}
+			if review.Tier != c.tier || review.Binding != c.binding {
+				t.Errorf("review gate.run %+v, want tier %s judged by %s", review, c.tier, c.binding)
+			}
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			var judges []string
+			for _, r := range d.reqs {
+				if n := r.Binding.Name; n != "doer" && n != "rater" && !slices.Contains(judges, n) {
+					judges = append(judges, n)
+				}
+			}
+			slices.Sort(judges)
+			if !slices.Equal(judges, c.judges) {
+				t.Errorf("review judges %v, want %v", judges, c.judges)
+			}
+		})
 	}
 }
 

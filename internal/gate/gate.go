@@ -174,6 +174,7 @@ type Run struct {
 	Started      func(seq int, gate string) error
 	Finished     func(seq int, res Result)
 	Guard        func() error
+	Tags         func() ([]string, error)
 	Staged       *Staged
 
 	skipWarning string
@@ -212,6 +213,10 @@ func (r Run) Execute(ctx context.Context) ([]Result, bool) {
 			out := make([]Result, len(g.Gates))
 			launched := make([]bool, len(g.Gates))
 			stopped := false
+			warn := ""
+			if seq > 0 {
+				warn = r.refreshTier()
+			}
 			var wg sync.WaitGroup
 			for i, name := range g.Gates {
 				seq++
@@ -221,11 +226,12 @@ func (r Run) Execute(ctx context.Context) ([]Result, bool) {
 				}
 				launched[i] = true
 				wg.Add(1)
-				go func(i, seq int, name string) {
+				go func(i, seq int, name, warn string) {
 					defer wg.Done()
-					out[i] = r.one(ctx, name)
+					out[i] = r.warned(r.one(ctx, name), warn)
 					r.finished(seq, out[i])
-				}(i, seq, name)
+				}(i, seq, name, warn)
+				warn = ""
 			}
 			wg.Wait()
 			for i := range out {
@@ -238,11 +244,15 @@ func (r Run) Execute(ctx context.Context) ([]Result, bool) {
 			}
 		} else {
 			for _, name := range g.Gates {
+				warn := ""
+				if seq > 0 {
+					warn = r.refreshTier()
+				}
 				seq++
 				if err := r.started(seq, name); err != nil {
 					return append(all, res...), false
 				}
-				out := r.one(ctx, name)
+				out := r.warned(r.one(ctx, name), warn)
 				r.finished(seq, out)
 				res = append(res, out)
 				if Refuses(out.Result) {
@@ -258,6 +268,42 @@ func (r Run) Execute(ctx context.Context) ([]Result, bool) {
 		}
 	}
 	return all, true
+}
+
+func (r *Run) refreshTier() string {
+	if r.Tags == nil || r.Review.TierTag == "" {
+		return ""
+	}
+	isTier := func(t string) bool {
+		k, _, ok := item.TagKV(t)
+		return ok && k == r.Review.TierTag
+	}
+	cur, err := r.Tags()
+	tags := make([]string, 0, len(r.Item.Tags))
+	for _, t := range r.Item.Tags {
+		if !isTier(t) {
+			tags = append(tags, t)
+		}
+	}
+	if err == nil {
+		for _, t := range cur {
+			if isTier(t) {
+				tags = append(tags, t)
+			}
+		}
+	}
+	r.Item.Tags = tags
+	if err != nil {
+		return fmt.Sprintf("could not re-read the item's %s tag before this gate (%v); the workflow's own judges run", r.Review.TierTag, err)
+	}
+	return ""
+}
+
+func (r Run) warned(res Result, warn string) Result {
+	if warn != "" {
+		res.Warning = joinNotes(res.Warning, r.clean(warn))
+	}
+	return res
 }
 
 func (r Run) Gate(ctx context.Context, name string) Result {

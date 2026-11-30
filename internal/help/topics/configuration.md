@@ -126,7 +126,11 @@ its `commands` key.
 
   `[review]` picks a gate's reviewers from the item's tier. The tier is the
   value of the item's tag whose key is `tier_tag`, set by whatever the repo
-  uses to assess it; satelle only reads it. A gate named under
+  uses to assess it; satelle only reads it. It reads the tier again before
+  each gate after the first one in a transition, so a tier an earlier gate's
+  after check records picks the panel of the later gates in the same move. If
+  that read fails, the later gates run the workflow's own judges, and the
+  gate.run carries a warning. A gate named under
   `[review.panels]` dispatches the panel listed for the item's tier, with its
   own skill, combine (`all` when it has only an agent), carry and after list,
   and its gate.run records the tier. An item with no tier tag, a tier with no
