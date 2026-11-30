@@ -139,7 +139,7 @@ func doctorChecks(in *doctorInput) []doctorCheck {
 		doctorCheck{checkHarnessName, checkHarness},
 	)
 	if !in.sessionStart {
-		checks = append(checks, doctorCheck{substrate.RelativeField, checkRelativeReads}, doctorCheck{checkContextName, checkContext})
+		checks = append(checks, doctorCheck{substrate.RelativeField, checkRelativeReads}, doctorCheck{checkContextName, checkContext}, doctorCheck{checkSubstrateBudgetName, checkSubstrateBudget})
 	}
 	checks = append(checks,
 		doctorCheck{"sync", checkSync},
