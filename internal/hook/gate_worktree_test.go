@@ -1,0 +1,278 @@
+package hook
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/bobmcallan/satelle/internal/gittest"
+)
+
+type freshCall struct {
+	id, tree string
+	self     bool
+}
+
+type freshStub struct{ calls []freshCall }
+
+func (s *freshStub) fresh(id string, self bool, tree string) string {
+	s.calls = append(s.calls, freshCall{id, tree, self})
+	if id == "sto_ffffffff" {
+		return "no item sto_ffffffff in this repository"
+	}
+	return ""
+}
+
+func worktreeGate(f syncFixture, checkouts ...string) (Gate, *freshStub) {
+	stub := &freshStub{}
+	g := seatlessGate(f.main)
+	g.Checkouts = func() []string { return checkouts }
+	g.FreshItem = stub.fresh
+	return g, stub
+}
+
+func scratchDir(t *testing.T) string {
+	t.Helper()
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tree := gitRootOf(d); tree != "" {
+		t.Skipf("the temp dir %s is inside the git working tree %s", d, tree)
+	}
+	return d
+}
+
+func wantAbsent(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		if _, err := os.Lstat(p); err == nil {
+			t.Errorf("%s exists, want it not created", p)
+		}
+	}
+}
+
+func runGit(t *testing.T, cwd, cmd string) {
+	t.Helper()
+	gittest.Git(t, cwd, strings.Fields(cmd)[1:]...)
+}
+
+func TestGateWorktreeAddAllowed(t *testing.T) {
+	f := newSyncFixture(t)
+	other := newSyncFixture(t)
+	s := scratchDir(t)
+	g, stub := worktreeGate(f, other.main)
+	origin := gittest.Git(t, f.main, "rev-parse", "origin/main")
+
+	plain := "git worktree add -b sto_1 " + s + "/wt1 origin/main"
+	wantAllowed(t, g, plain, f.main)
+	runGit(t, f.main, plain)
+	withC := "git -C " + f.main + " worktree add -b sto_2 " + s + "/wt2 origin/main"
+	wantAllowed(t, g, withC, s)
+	runGit(t, s, withC)
+	for _, wt := range []string{"wt1", "wt2"} {
+		if head := headOf(t, filepath.Join(s, wt)); head != origin {
+			t.Errorf("%s at %s, want origin/main %s", wt, head, origin)
+		}
+	}
+	for _, c := range stub.calls {
+		if !c.self || c.tree != f.main {
+			t.Errorf("FreshItem saw %+v, want self at %s", c, f.main)
+		}
+	}
+	if len(stub.calls) != 2 {
+		t.Fatalf("FreshItem called %d times, want 2", len(stub.calls))
+	}
+
+	stub.calls = nil
+	reg := "git -C " + other.main + " worktree add -b sto_3 " + s + "/wt3 origin/main"
+	wantAllowed(t, g, reg, f.main)
+	if len(stub.calls) != 1 || stub.calls[0].self || stub.calls[0].tree != other.main {
+		t.Errorf("FreshItem saw %+v, want one call, not self, at %s", stub.calls, other.main)
+	}
+}
+
+func TestGateWorktreeOtherForms(t *testing.T) {
+	f := newSyncFixture(t)
+	s := scratchDir(t)
+	g, _ := worktreeGate(f)
+	gittest.Git(t, f.main, "branch", "sto_9")
+	if err := os.Mkdir(filepath.Join(s, "exists"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := strings.NewReplacer("<s>", s, "<main>", f.main)
+	for _, row := range []struct{ rest, want string }{
+		{"add -b sto_1 <s>/a origin/feature", "the base is origin/feature, not origin/main"},
+		{"add -b sto_1 <s>/a", "not origin/main"},
+		{"add -b sto_ffffffff <s>/a origin/main", "no item sto_ffffffff"},
+		{"add -b sto_9 <s>/a origin/main", "branch sto_9 already exists"},
+		{"add -b sto_1 <s>/exists origin/main", "already exists"},
+		{"add -b sto_1 <main>/newdir origin/main", "is inside the control repository"},
+		{"add --force -b sto_1 <s>/a origin/main", "--force is not allowed"},
+		{"add -f -b sto_1 <s>/a origin/main", "-f is not allowed"},
+		{"add --detach <s>/a origin/main", "--detach is not allowed"},
+		{"add --no-checkout -b sto_1 <s>/a origin/main", "--no-checkout is not allowed"},
+		{"add --orphan sto_1 <s>/a", "--orphan is not allowed"},
+		{"add -B sto_1 <s>/a origin/main", "-B resets an existing branch"},
+		{"add <s>/a origin/main", "no new branch: pass -b <id>"},
+		{"remove x", "git worktree remove is not allowed without a seat"},
+		{"prune", "git worktree prune is not allowed without a seat"},
+		{"list", "git worktree list is not allowed without a seat"},
+		{"move a b", "git worktree move is not allowed without a seat"},
+		{"lock x", "git worktree lock is not allowed without a seat"},
+	} {
+		rest := r.Replace(row.rest)
+		wantRefused(t, g, "git worktree "+rest, f.main, row.want, "satelle help edit-gate")
+		wantRefused(t, g, "git -C "+f.main+" worktree "+rest, s, row.want, "satelle help edit-gate")
+	}
+	wantRefused(t, g, "git -c k=v worktree add -b sto_1 "+s+"/a origin/main", f.main, "git options other than -C")
+	wantRefused(t, g, "git -c k=v -C "+f.main+" worktree add -b sto_1 "+s+"/a origin/main", s, "git options other than -C")
+	if v := g.Bash("cd "+f.main+" && git worktree add -b sto_1 "+s+"/a origin/main", s); v.Allow || v.Reason != CdWriteDenied {
+		t.Errorf("cd line: %+v, want the cd rule", v)
+	}
+	wantRefused(t, g, `git worktree add -b sto_1 "$P" origin/main`, f.main, "fail-closed rule")
+	wantAbsent(t, filepath.Join(s, "a"), filepath.Join(f.main, "newdir"))
+}
+
+func TestGateWorktreeStrictLiterals(t *testing.T) {
+	f := newSyncFixture(t)
+	s := scratchDir(t)
+	g, stub := worktreeGate(f)
+	if err := os.Mkdir(filepath.Join(f.main, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := strings.NewReplacer("<s>", s, "<main>", f.main)
+	for _, row := range []struct {
+		cmd, want string
+		absent    []string
+	}{
+		{`git -C <main> worktree add -b sto_11 " <s>/ws" origin/main`, "contains whitespace", []string{"<s>/ws", "<main>/ <s>/ws"}},
+		{`git -C <main> worktree add -b sto_11 "<s>/ws " origin/main`, "contains whitespace", []string{"<s>/ws"}},
+		{"git -C <main> worktree add -b sto_11 '<s>/w\ts' origin/main", "contains whitespace", []string{"<s>/w\ts"}},
+		{`git -C "<main> " worktree add -b sto_11 <s>/ws origin/main`, "contains whitespace", []string{"<s>/ws"}},
+		{"git -C <main>/sub/.. worktree add -b sto_12 <s>/wt12 origin/main", "has a .. component", []string{"<s>/wt12"}},
+		{"git -C <main> worktree add -b sto_13 <s>/x/. origin/main", "names no new directory", []string{"<s>/x"}},
+		{"git -C <main> worktree add -b sto_13 <s>/x/.. origin/main", "has a .. component", []string{"<s>/x"}},
+		{"git -C <main> worktree add -b sto_13 / origin/main", "names no new directory", nil},
+		{"git -C <main> worktree add -b Foo <s>/wf origin/main", "Foo is not an item id", []string{"<s>/wf"}},
+		{"git -C <main> worktree add -b sto_xyz <s>/wf origin/main", "sto_xyz is not an item id", []string{"<s>/wf"}},
+		{"git -C <main> worktree add -b sto_ <s>/wf origin/main", "sto_ is not an item id", []string{"<s>/wf"}},
+		{"git -C <main> worktree add -b -x <s>/wf origin/main", "-x is not an item id", []string{"<s>/wf"}},
+	} {
+		cmd := r.Replace(row.cmd)
+		stub.calls = nil
+		wantRefused(t, g, cmd, s, row.want)
+		if len(stub.calls) != 0 {
+			t.Errorf("%q: FreshItem was asked %+v, want it not asked", cmd, stub.calls)
+		}
+		for _, a := range row.absent {
+			wantAbsent(t, r.Replace(a))
+		}
+	}
+}
+
+func TestGateWorktreeNewPathContained(t *testing.T) {
+	f := newSyncFixture(t)
+	other := newSyncFixture(t)
+	third := newSyncFixture(t)
+	s := scratchDir(t)
+	g, _ := worktreeGate(f, other.main, third.main)
+	mk := func(p string) {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk(filepath.Join(f.main, "sub"))
+	lw := filepath.Join(f.base, "lw")
+	gittest.Git(t, f.main, "worktree", "add", "-q", "-b", "lwb", lw)
+	mk(filepath.Join(lw, "sub"))
+	unrel := filepath.Join(f.base, "unrel")
+	gittest.Git(t, f.base, "init", "-q", unrel)
+	mk(filepath.Join(unrel, "sub"))
+	for _, l := range [][2]string{
+		{filepath.Join(f.main, "sub"), filepath.Join(s, "link")},
+		{filepath.Join(lw, "sub"), filepath.Join(s, "lwlink")},
+		{filepath.Join(unrel, "sub"), filepath.Join(s, "ln")},
+	} {
+		if err := os.Symlink(l[0], l[1]); err != nil {
+			t.Skip("symlinks unavailable:", err)
+		}
+	}
+	r := strings.NewReplacer("<main>", f.main, "<other>", other.main, "<third>", third.main, "<base>", f.base, "<s>", s, "<mainname>", filepath.Base(f.main))
+	for _, row := range []struct {
+		cmd, cwd, want string
+		absent         []string
+	}{
+		{"git -C <other> worktree add -b sto_4 <main>/newdir origin/main", "<s>", "is inside the control repository", []string{"<main>/newdir"}},
+		{"git -C <other> worktree add -b sto_5 <third>/newdir origin/main", "<s>", "is inside the registered checkout " + third.main, []string{"<third>/newdir"}},
+		{"git -C <main> worktree add -b sto_6 <base>/lw/new origin/main", "<s>", "is inside the git working tree " + lw, []string{"<base>/lw/new"}},
+		{"git -C <main> worktree add -b sto_7 <base>/unrel/x/wt origin/main", "<s>", "is inside the git working tree " + unrel, []string{"<base>/unrel/x"}},
+		{"git -C <main> worktree add -b sto_8 <s>/ln/wt origin/main", "<s>", "is inside the git working tree " + unrel, []string{"<base>/unrel/sub/wt"}},
+		{"git -C <main> worktree add -b sto_a <s>/link/../newdir origin/main", "<s>", "has a .. component", []string{"<main>/newdir", "<s>/newdir"}},
+		{"git -C <main> worktree add -b sto_b <s>/lwlink/../newdir origin/main", "<s>", "has a .. component", []string{"<base>/lw/newdir", "<s>/newdir"}},
+		{"git -C <main> worktree add -b sto_c <s>/link/newdir origin/main", "<s>", "is inside the control repository", []string{"<main>/sub/newdir"}},
+		{"git -C <main> worktree add -b sto_d <s>/lwlink/newdir origin/main", "<s>", "is inside the git working tree " + lw, []string{"<base>/lw/sub/newdir"}},
+		{"git worktree add -b sto_10 ../<mainname>/sub/wt origin/main", "<main>", "has a .. component", []string{"<main>/sub/wt"}},
+	} {
+		wantRefused(t, g, r.Replace(row.cmd), r.Replace(row.cwd), row.want)
+		for _, a := range row.absent {
+			wantAbsent(t, r.Replace(a))
+		}
+	}
+	for _, c := range []string{
+		"git -C <main> worktree add -b sto_e <base>/fresh origin/main",
+		"git -C <main> worktree add -b sto_f <s>/fresh origin/main",
+		"git -C <other> worktree add -b sto_e <s>/fresh2 origin/main",
+	} {
+		wantAllowed(t, g, r.Replace(c), s)
+	}
+}
+
+func TestGateWorktreeSeatedUnchanged(t *testing.T) {
+	f := newSyncFixture(t)
+	s := scratchDir(t)
+	held, _ := worktreeGate(f)
+	held.NoSeats = func() bool { return false }
+	unknown := held
+	unknown.NoSeats = nil
+	for _, g := range []Gate{held, unknown} {
+		wantRefusedAsToday(t, g, "git -C "+f.main+" worktree add -b sto_1 "+s+"/wt origin/main", s, f.main)
+		wantAllowed(t, g, "git worktree add --force -b x "+s+"/wt2 HEAD", f.main)
+		wantAllowed(t, g, "git worktree list", f.main)
+
+		tree := g
+		tree.Grant = func(string) Grant { return Grant{Tree: true} }
+		wantAllowed(t, tree, "git -C "+f.main+" worktree add --force -B x "+s+"/wt3 HEAD", s)
+
+		attach := g
+		attach.Grant = func(string) Grant { return Grant{AttachOnly: true, Item: "sto_1", State: "plan"} }
+		if v := attach.Bash("git -C "+f.main+" worktree add -b sto_1 "+s+"/wt origin/main", s); v.Allow || !v.AttachOnly {
+			t.Errorf("attachments-only seat: %+v, want an attachments-only refusal", v)
+		}
+	}
+}
+
+func TestPathFormsMatchesJudgePath(t *testing.T) {
+	root := newRepo(t)
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "sub"), filepath.Join(d, "sublink")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	forms := pathForms(filepath.Join(d, "sublink") + "/../x")
+	for _, want := range []string{filepath.Join(d, "x"), filepath.Join(root, "x")} {
+		found := false
+		for _, p := range forms {
+			found = found || p == want
+		}
+		if !found {
+			t.Errorf("pathForms = %v, want it to hold %s", forms, want)
+		}
+	}
+}

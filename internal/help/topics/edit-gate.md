@@ -94,7 +94,7 @@ Always and never:
   not match `.satelle/repos.toml` refuses every edit until the `repos` check of
   `satelle doctor --session <session>` is clear. With no seat on such an item
   the fence is as before. Shell writes (redirects, cp, mv, `git -C`) follow the
-  same rule.
+  same rule, except the worktree allowance below.
 - `satelle repo provision <name> --session <session>` is satelle's one write in a registered
   checkout: it clones a missing checkout, or fetches and resets an idle one,
   with the `[repo] provision_exclude` sparse pattern. It is judged by the same
@@ -144,6 +144,25 @@ Always and never:
   form is read only on a plain line with `-C` as its only git global, each
   `-C` path a literal (no `$`, `~`, backslash or backtick, quoted or not),
   and the cd rule still applies. Any other form or state is judged as before.
+- Creating an item's worktree without a seat. A session that holds no seat at
+  all may run `git worktree add -b <id> <path> origin/main`, with or without
+  `-C <checkout>`, in this repository's main checkout or in the registered
+  checkout of the item's repository (not a linked worktree), when the item
+  `<id>` is at its workflow's start state with no session seated on it, there
+  is no branch `<id>`, `origin/main` names `refs/remotes/origin/main`, `-C`,
+  `<id>` and `<path>` are single literal words with no whitespace and no `..`
+  component (no `$`, `~`, backslash or backtick), `<id>` is an item id, and
+  `<path>` does not exist and lies outside the control repository, every
+  registered checkout and every git working tree, judged after following
+  symlinks. Every other `git worktree` form there is refused naming the
+  reason: another base or branch name, an existing branch or path, `-B`,
+  `--force`, `--detach`, `--no-checkout`, `--orphan`, any other option, and
+  any other subcommand (`list`, `remove`, `prune`, `move`, `lock`). Any seat
+  the session holds turns this off and the rules for a seated session apply.
+  The order is:
+  1. `git -C <checkout> fetch origin main` (the sync allowance above);
+  2. `git worktree add -b <id> <path> origin/main`;
+  3. `satelle story seat <id> --location local:<path> --base origin/main --session <session>`.
 - A seat on an item in an operator state (`performer = { operator = "<type>" }`)
   allows no edits, and the operator's record verb (`satelle <kind> record`) is
   refused for every session. The verb is refused as a command word behind any

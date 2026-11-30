@@ -24,6 +24,8 @@ type Gate struct {
 	Push      func(branch string) Verdict
 	Targets   func() []Target
 	NoSeats   func() bool
+	Checkouts func() []string
+	FreshItem func(id string, self bool, tree string) string
 }
 
 type Target struct {
@@ -68,7 +70,7 @@ func (g Gate) Edit(target string) Verdict {
 	return g.judgePath(JoinLiteral(g.Root, target), false)
 }
 
-func (g Gate) judgePath(raw string, inline bool) Verdict {
+func pathForms(raw string) []string {
 	lex := filepath.Clean(raw)
 	forms := []string{lex}
 	for _, p := range []string{EntryPath(raw), CanonicalPath(raw), EntryPath(lex), CanonicalPath(lex)} {
@@ -76,6 +78,11 @@ func (g Gate) judgePath(raw string, inline bool) Verdict {
 			forms = append(forms, p)
 		}
 	}
+	return forms
+}
+
+func (g Gate) judgePath(raw string, inline bool) Verdict {
+	forms := pathForms(raw)
 	for i, p := range forms {
 		v := g.judge(p, inline)
 		if v.Allow {
@@ -140,6 +147,11 @@ func (g Gate) Bash(command, cwd string) Verdict {
 	}
 	for _, s := range t.Syncs {
 		if v := g.syncVerdict(s); !v.Allow {
+			return v
+		}
+	}
+	for _, w := range t.Worktrees {
+		if v := g.worktreeVerdict(w); !v.Allow {
 			return v
 		}
 	}

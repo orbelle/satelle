@@ -160,6 +160,8 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 		seats, err := k.Cache.Seats(session, "")
 		return err == nil && len(seats) == 0
 	}
+	g.Checkouts = sync.OnceValue(func() []string { return registeredCheckouts(k, r) })
+	g.FreshItem = func(id string, self bool, tree string) string { return freshItemReason(k, r, id, self, tree) }
 	g.Push = func(branch string) hook.Verdict {
 		return pushVerdict(session, branch, k.Cache.Item,
 			func() ([]item.Seat, error) { return k.Cache.Seats(session, "") },
@@ -170,6 +172,52 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 		v.Reason += " (no session id: the harness sent none and SATELLE_SESSION is unset)"
 	}
 	return writeVerdict(cmd, harness, v)
+}
+
+func registeredCheckouts(k *kernel.Kernel, r repo) []string {
+	var out []string
+	for _, name := range k.Repos.Targets() {
+		if co := checkoutOf(k.Repos, name, r.gitEnv); co.state == repoOK {
+			out = append(out, canonical(co.path))
+		}
+	}
+	return out
+}
+
+func freshItemReason(k *kernel.Kernel, r repo, id string, self bool, tree string) string {
+	it, ok, err := k.Cache.Item(id)
+	switch {
+	case err != nil:
+		return "the items cannot be read: " + err.Error()
+	case !ok:
+		return "no item " + id + " in this repository"
+	}
+	target := it.Target()
+	switch {
+	case self && target != reporeg.Self:
+		return "item " + id + " targets repo " + target + "; create its worktree in that repository's registered checkout"
+	case !self && target == reporeg.Self:
+		return "item " + id + " targets this repository, whose checkout is not " + tree
+	case !self:
+		if co := checkoutOf(k.Repos, target, r.gitEnv); co.state != repoOK || canonical(co.path) != tree {
+			return "item " + id + " targets " + target + ", whose checkout is not " + tree
+		}
+	}
+	w, ok := k.Workflows[it.Workflow]
+	if !ok || w == nil {
+		return "item " + id + "'s workflow " + it.Workflow + " cannot be read"
+	}
+	if start := w.StartState(); it.Status != start {
+		return fmt.Sprintf("item %s is in state %q, past its workflow's start state %q", id, it.Status, start)
+	}
+	seats, err := k.Cache.Seats("", id)
+	if err != nil {
+		return "the seats on " + id + " cannot be read: " + err.Error()
+	}
+	if len(seats) > 0 {
+		return "session " + seats[0].Session + " is seated on " + id
+	}
+	return ""
 }
 
 func judgeHook(g hook.Gate, in hook.Input) hook.Verdict {

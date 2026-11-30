@@ -497,3 +497,41 @@ func TestRemotesTopicDocumentsAPlainImage(t *testing.T) {
 		}
 	}
 }
+
+func TestEditGateTopicDocumentsWorktreeAllowance(t *testing.T) {
+	gate, ok := Get("edit-gate")
+	if !ok {
+		t.Fatal("no edit-gate topic")
+	}
+	body := strings.Join(strings.Fields(gate.Body), " ")
+	i := strings.Index(body, "Creating an item's worktree without a seat")
+	if i < 0 {
+		t.Fatal("edit-gate lacks the worktree allowance")
+	}
+	bullet := body[i:]
+	k := strings.Index(bullet, "The order is:")
+	if k < 0 {
+		t.Fatal("worktree allowance does not give its order")
+	}
+	order := bullet[k:]
+	last := -1
+	for _, step := range []string{
+		"fetch origin main",
+		"git worktree add -b <id> <path> origin/main",
+		"satelle story seat <id> --location local:<path> --base origin/main",
+	} {
+		j := strings.Index(order, step)
+		if j < 0 {
+			t.Fatalf("worktree allowance's order lacks %q", step)
+		}
+		if j <= last {
+			t.Errorf("worktree allowance names %q out of order", step)
+		}
+		last = j
+	}
+	for _, want := range []string{"start state", "no seat", "git working tree", "whitespace", "`..`"} {
+		if !strings.Contains(bullet, want) {
+			t.Errorf("worktree allowance lacks %q", want)
+		}
+	}
+}

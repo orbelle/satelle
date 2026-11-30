@@ -21,6 +21,7 @@ type BashTargets struct {
 	Unreadable     string
 	Pushes         []PushDest
 	Syncs          []SyncDest
+	Worktrees      []WorktreeDest
 }
 
 func ScanBash(command, cwd, root string, isFile func(string) bool) BashTargets {
@@ -49,7 +50,7 @@ func ScanBash(command, cwd, root string, isFile func(string) bool) BashTargets {
 	gitWrites := false
 	if why == "" {
 		var dirs []string
-		dirs, t.Syncs, gitWrites = plainGitDirs(segs, base)
+		dirs, t.Syncs, t.Worktrees, gitWrites = plainGitDirs(segs, base)
 		for _, d := range dirs {
 			add(&t.Paths, &t.Raw, d)
 		}
@@ -98,7 +99,7 @@ func scanBash(command, cwd, root string, isFile func(string) bool, st *scanState
 		}
 		if flags, ok := dirFlagTable[cmd]; ok {
 			args := commandArgWords(commandTokens(sg.Tokens, sg.Idx))
-			if cmd != "git" || !(gitReadOnlyInvocation(args) || depth == 0 && isGitSyncForm(args)) {
+			if cmd != "git" || !(gitReadOnlyInvocation(args) || depth == 0 && (isGitSyncForm(args) || isGitWorktree(args))) {
 				for i := 1; i < len(args); i++ {
 					for _, f := range flags {
 						if args[i] == f && i+1 < len(args) {
@@ -297,9 +298,10 @@ func plainCommand(words []plainWord) string {
 	return ""
 }
 
-func plainGitDirs(segs []plainSegment, base string) ([]string, []SyncDest, bool) {
+func plainGitDirs(segs []plainSegment, base string) ([]string, []SyncDest, []WorktreeDest, bool) {
 	var dirs []string
 	var syncs []SyncDest
+	var worktrees []WorktreeDest
 	writes := false
 	for _, s := range segs {
 		values := make([]string, len(s.Words))
@@ -321,11 +323,15 @@ func plainGitDirs(segs []plainSegment, base string) ([]string, []SyncDest, bool)
 			syncs = append(syncs, SyncDest{Dir: d, Sub: sub})
 			continue
 		}
+		if isGitWorktree(values) {
+			worktrees = append(worktrees, WorktreeDest{Dir: d, Moved: moved, Values: values})
+			continue
+		}
 		if moved {
 			dirs = append(dirs, d)
 		}
 	}
-	return dirs, syncs, writes
+	return dirs, syncs, worktrees, writes
 }
 
 func holdsCdWord(command string) bool {

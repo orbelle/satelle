@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -695,5 +696,24 @@ func TestScanBashSyncForms(t *testing.T) {
 	}
 	if got := ScanBash("cd /m && git -C /m pull --ff-only", "/w", "", noFile); !got.CdWrite {
 		t.Errorf("cd line with a sync form: CdWrite false, want the cd rule to hold")
+	}
+}
+
+func TestScanBashGitWorktree(t *testing.T) {
+	noFile := func(string) bool { return false }
+	got := ScanBash("git -C /x worktree add -b sto_1 /y origin/main", "/w", "/w", noFile)
+	if len(got.Paths) != 0 {
+		t.Errorf("worktree line put %v in Paths, want none", got.Paths)
+	}
+	if want := []WorktreeDest{{Dir: "/x", Moved: true, Values: []string{"git", "-C", "/x", "worktree", "add", "-b", "sto_1", "/y", "origin/main"}}}; !reflect.DeepEqual(got.Worktrees, want) {
+		t.Errorf("Worktrees = %+v, want %+v", got.Worktrees, want)
+	}
+	plain := ScanBash("git worktree list", "/w", "/w", noFile)
+	if len(plain.Worktrees) != 1 || plain.Worktrees[0].Dir != "/w" || plain.Worktrees[0].Moved {
+		t.Errorf("plain worktree line: Worktrees = %+v, want one at /w not moved", plain.Worktrees)
+	}
+	nested := ScanBash("bash -c 'git -C /x worktree add -b sto_1 /y origin/main'", "/w", "/w", noFile)
+	if !slices.Contains(nested.Paths, "/x") {
+		t.Errorf("nested worktree line: Paths = %v, want /x judged as today", nested.Paths)
 	}
 }
