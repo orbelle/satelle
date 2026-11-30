@@ -741,6 +741,7 @@ func renderSession(r repo, k *sessionSource, harness string, inject bool) (text,
 		b.WriteString(framingLines(r, k))
 	}
 	b.WriteString(sessionLine(session))
+	b.WriteString(contextEnvLines(k.Settings.Hook.ContextEnv, os.LookupEnv, config.WithheldNames(os.Environ())))
 	if session != "" {
 		seats := k.Seats(session)
 		printSeats(&b, seats)

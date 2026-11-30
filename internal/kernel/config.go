@@ -89,8 +89,19 @@ type GateSettings struct {
 }
 
 type HookSettings struct {
-	Inject  []string `toml:"inject"`
-	Refresh *bool    `toml:"refresh"`
+	Inject     []string `toml:"inject"`
+	Refresh    *bool    `toml:"refresh"`
+	ContextEnv []string `toml:"context_env"`
+}
+
+func (h HookSettings) problems() []error {
+	var errs []error
+	for _, n := range h.ContextEnv {
+		if err := config.ContextEnvProblem(n); err != nil {
+			errs = append(errs, fmt.Errorf("%s [hook] context_env: %w", config.ConfigName, err))
+		}
+	}
+	return errs
 }
 
 func (h HookSettings) Refreshes() bool { return h.Refresh == nil || *h.Refresh }
@@ -330,6 +341,7 @@ func loadSettings(root string) (Settings, []workflow.UnknownKey, error) {
 		}
 	}
 	errs = append(errs, st.Dispatch.problems()...)
+	errs = append(errs, st.Hook.problems()...)
 	errs = append(errs, st.Repo.problems()...)
 	if len(errs) > 0 {
 		return st, nil, errors.Join(errs...)

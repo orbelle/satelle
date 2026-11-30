@@ -3,6 +3,7 @@ package kernel
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/workflow"
@@ -42,5 +43,28 @@ func TestLoadSettingsReadsHookRefresh(t *testing.T) {
 	want := []workflow.UnknownKey{{File: ".satelle/satelle.toml", Table: "hook", Key: "refreshh", Value: "false"}}
 	if !slices.Equal(c.UnknownKeys, want) {
 		t.Errorf("UnknownKeys = %+v, want %+v", c.UnknownKeys, want)
+	}
+}
+
+func TestLoadSettingsReadsHookContextEnv(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, SettingsFile), "[hook]\ncontext_env = [\"HC_TERMINAL_ID\"]\n")
+	st, err := LoadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(st.Hook.ContextEnv, []string{"HC_TERMINAL_ID"}) {
+		t.Errorf("ContextEnv = %v", st.Hook.ContextEnv)
+	}
+	for _, name := range []string{
+		"GIT_DIR", "git_askpass", "Git_Dir", "git_config_value_0", "SATELLE_SESSION", "satelle_session",
+		"API_TOKEN", "MY_SECRET", "DB_PASSWORD", "SSH_KEY", "APIKEY", "KEY_ID", "bad name", "1X",
+	} {
+		root := t.TempDir()
+		write(t, filepath.Join(root, SettingsFile), "[hook]\ncontext_env = [\""+name+"\"]\n")
+		_, err := LoadSettings(root)
+		if err == nil || !strings.Contains(err.Error(), "[hook] context_env") || !strings.Contains(err.Error(), name) {
+			t.Errorf("%q: LoadSettings error %v", name, err)
+		}
 	}
 }

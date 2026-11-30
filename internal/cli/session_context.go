@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
@@ -24,6 +25,46 @@ type sessionSource struct {
 	InjectNote   string
 	Invalid      error
 	NoDoctor     bool
+}
+
+const contextEnvMax = 128
+
+func contextEnvLines(names []string, lookup func(string) (string, bool), withheld []string) string {
+	var b strings.Builder
+	var seen []string
+	folded := func(list []string, n string) bool {
+		return slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, n) })
+	}
+	for _, n := range names {
+		if folded(seen, n) {
+			continue
+		}
+		seen = append(seen, n)
+		v, ok := lookup(n)
+		if !ok || v == "" {
+			continue
+		}
+		if folded(withheld, n) || config.ContextEnvProblem(n) != nil || len(v) > contextEnvMax || !contextEnvValueOK(v) || config.URLCredential(v) {
+			v = "(withheld)"
+		}
+		fmt.Fprintf(&b, "env %s: %s\n", n, v)
+	}
+	return b.String()
+}
+
+func contextEnvValueOK(v string) bool {
+	if v == "" {
+		return false
+	}
+	for _, c := range []byte(v) {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.IndexByte("._:/@-", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (k *sessionSource) injectFiles() []string {

@@ -535,3 +535,12 @@ func TestEditGateTopicDocumentsWorktreeAllowance(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigurationDocumentsContextEnv(t *testing.T) {
+	c, _ := Get("configuration")
+	for _, want := range []string{"context_env", "env NAME: value", "(withheld)", "before its last"} {
+		if !strings.Contains(c.Body, want) {
+			t.Errorf("the configuration topic lacks %q", want)
+		}
+	}
+}
