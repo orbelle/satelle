@@ -237,6 +237,18 @@ func helpSection(t *testing.T, topic, heading string) string {
 	return rest
 }
 
+func TestConfigurationDocumentsSubstrateBudgets(t *testing.T) {
+	sec := helpSection(t, "configuration", "## Substrate budgets")
+	for _, want := range []string{"skill_bytes", "principle_bytes", "gate_bytes", "session_start_bytes", "[[substrate.exception]]", "context_limit_bytes", "satelle substrate report", "removable", "substrate-budget"} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("Substrate budgets lacks %q", want)
+		}
+	}
+	if !strings.Contains(helpSection(t, "configuration", "## harness.toml"), "session_start_bytes") {
+		t.Errorf("harness.toml does not say how session_start_bytes stands beside context_limit_bytes")
+	}
+}
+
 func TestConventionalTagsDocumented(t *testing.T) {
 	tags := helpSection(t, "satelle", "## Conventional tags")
 	for _, want := range []string{"`priority:high`", "`priority:medium`", "`priority:low`", "Optional", "`surface:", "`reporter:", "`source:", "satelle validate"} {

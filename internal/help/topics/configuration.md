@@ -2,7 +2,7 @@
 
 Everything satelle runs lives in `.satelle/`, in git, owned by you. Process-control
 files and tables (`workflows/*.toml`, `queues/*.toml`, `agents.toml`,
-`agents.local.toml`, `repos.toml`, `repos.local.toml`, and `satelle.toml`'s `[workflows]`, `[gate]` and `[review]`
+`agents.local.toml`, `repos.toml`, `repos.local.toml`, and `satelle.toml`'s `[workflows]`, `[gate]`, `[review]` and `[substrate]`
 tables, as well as any top-level key or table `satelle.toml` does not read) are
 decoded strictly and refuse an unknown key. Lenient files (`doctor.toml`,
 `ui.toml`, `init.toml`, `volatile.toml`, `harness.toml`,
@@ -75,6 +75,15 @@ its `commands` key.
       [repo]
       provision_exclude = []      # literal paths `satelle repo provision` leaves out of a target checkout (".satelle/", ".claude/"); none: a full checkout
       branch_prefixes = []        # prefixes the seatless worktree add accepts before an item id ("feature/"); none: -b <id> only
+
+      [substrate]                 # optional budgets, see Substrate budgets below; a key left out is not enforced
+      skill_bytes = <bytes>       # most bytes per skill (a directory skill: all its files)
+      principle_bytes = <bytes>   # most bytes per principle
+      gate_bytes = <bytes>        # most bytes one gate loads
+      session_start_bytes = <bytes>   # most bytes session start prints, per harness in use
+      [[substrate.exception]]     # a file or load already over its limit; it may only shrink
+      subject = "<subject>"
+      bytes = <bytes>
 
       [items]
       prefix = { story = "sty" }  # id prefix per kind (default: its first three letters)
@@ -281,6 +290,55 @@ its `commands` key.
 - `harness.toml` — optional: each harness's session-start limit, over which
   `satelle hook context` lists the `[hook] inject` files instead of printing
   them (below).
+
+## Substrate budgets
+
+`satelle.toml`'s `[substrate]` table sets byte budgets on the substrate's
+size. satelle compiles in no number: each key is the repo's own, and a key
+left out is not enforced. With no key set, nothing is measured and
+`satelle validate --session <session>` and `satelle doctor --session <session>`
+behave as without the table.
+
+- `skill_bytes`: the most bytes of one skill, a directory skill counting every
+  file in its directory; subject: its path, as `.satelle/skills/<name>.md`,
+  `.satelle/skills/<name>` or `.satelle/repos/<repo>/skills/<name>.md`.
+- `principle_bytes`: the most bytes of one principle; subject: its path.
+- `gate_bytes`: the most bytes one gate loads (its skill, its trigger skill
+  and, for a judge, the constitution); subject: `gate <workflow> <gate>`.
+- `session_start_bytes`: the most bytes session start prints for each harness
+  in use; subject: `session-start <harness>`.
+
+Every size is the one `satelle substrate report --session <session>` prints. The
+budgets are read from the control repository's `satelle.toml` and cover the
+parts' skills, principles and workflows too; a part's own `satelle.toml` has
+no `[substrate]`.
+
+A `[[substrate.exception]]` entry (`subject`, `bytes`) records a file or load
+already over its limit. It is accepted at or below its recorded bytes and
+refused above them, so an exception may only shrink. An entry whose subject is
+now within its limit, whose kind has no budget, or that names nothing measured
+is reported as removable. satelle never edits the entry: a story trims the file
+or lowers or removes the entry.
+
+`satelle validate --session <session>` refuses each subject over its limit with
+no exception, and each above its exception, as `<subject>: <kind> is <n> bytes,
+over its limit of <limit> bytes ([substrate] <key>)`, and lists removable
+exceptions without failing; with `--json` every finding is under
+`substrate_budget`, with its verdict (`over`, `above_exception`, `excepted`,
+`removable`). A budget finding fails the check but never stops the kernel
+opening; a limit that is not a positive number, an exception with no subject
+or no positive `bytes`, a subject listed twice and an unknown key in the table
+are configuration problems. `satelle doctor --session <session>` reports a
+`substrate-budget` issue for each refused subject, and a note for each one
+over its limit that its exception holds and for each removable exception.
+
+`session_start_bytes` stands beside `.satelle/harness.toml`'s
+`[<harness>] context_limit_bytes` (below) without changing it.
+`context_limit_bytes` is a per-harness switch: over it, session start prints
+the `[hook] inject` files as an index, and doctor's `context` check judges it.
+`session_start_bytes` is a ceiling on the bytes session start prints in
+whichever form that switch chose, enforced by validate and reported by doctor.
+Each is set on its own.
 
 ## pack.toml
 
@@ -533,6 +591,10 @@ the index is over its limit, naming the limit and the index size; notes a
 harness in use whose context with every file inline is over its limit and
 whose index fits, naming the limit and the inline size; and notes a harness
 in use with no table as unbudgeted, with its size. It is its own file for the reason `doctor.toml` is.
+
+`satelle.toml`'s `[substrate] session_start_bytes` is a separate ceiling on the
+bytes session start prints, in whichever form this limit chose; it does not
+change this limit, and this limit does not change it (see Substrate budgets).
 
 ## init.toml
 
