@@ -3,6 +3,13 @@ set -uo pipefail
 
 bin=${SATELLE_BIN:-satelle}
 
+drift_wf=drift
+repo_args=()
+case ${SATELLE_DRIFT_REPO:-} in
+  '' | self) ;;
+  *) drift_wf=$SATELLE_DRIFT_REPO/drift; repo_args=(--repo "$SATELLE_DRIFT_REPO") ;;
+esac
+
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 
@@ -91,11 +98,11 @@ if [ "${1:-}" = --close ]; then
   refused=0
   : > "$tmp/close"
   while IFS=$'\t' read -r id wf <&3; do
-    if [ "$wf" = drift ]; then
+    if [ "$wf" = "$drift_wf" ]; then
       printf '%s\n' "$id" >> "$tmp/close"
       continue
     fi
-    "$bin" story set "$id" --reselect drift > /dev/null 2> "$tmp/err"
+    "$bin" story set "$id" --reselect "$drift_wf" > /dev/null 2> "$tmp/err"
     code=$?
     if [ "$code" -eq 0 ]; then
       printf '%s\n' "$id" >> "$tmp/close"
@@ -166,7 +173,7 @@ if [ "$nfix" -eq 1 ]; then
   exit 0
 fi
 criterion='Every drift-key under ## Findings is fixed: a later drift run lists it under No longer found and re-checks it (drift-check no longer prints a substrate key; the drift-constitution judge states RESOLVED for a constitution key), or a later fix item carries it; drift-warning lines never hold this item open'
-id=$("$bin" story create --title "Drift fix: v$ver" --tag drift --tag drift-fix --tag "release:v$ver" --category chore \
+id=$("$bin" story create --title "Drift fix: v$ver" --tag drift --tag drift-fix --tag "release:v$ver" --category chore ${repo_args[@]+"${repo_args[@]}"} \
   --criteria "$criterion" --body - --json < "$tmp/body" | jq -r '.id // empty')
 [ -n "$id" ] || { echo "drift-fix: creating the fix item for v$ver failed" >&2; exit 2; }
 printf '%s\tnew\t%s findings\t%s warnings\n' "$id" "$nf" "$nw"

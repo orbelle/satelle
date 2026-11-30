@@ -85,8 +85,8 @@ func TestDriftFixOneItemPerRelease(t *testing.T) {
 			t.Errorf("fix item tags %v lack %s", it.Tags, tag)
 		}
 	}
-	if it.Category != "chore" || it.Workflow != "drift" || it.Parent != "" || it.Title != "Drift fix: v9.9.9" {
-		t.Errorf("fix item: category %q, workflow %q, parent %q, title %q", it.Category, it.Workflow, it.Parent, it.Title)
+	if it.Category != "chore" || it.Workflow != "drift" || it.Target() != "self" || it.Parent != "" || it.Title != "Drift fix: v9.9.9" {
+		t.Errorf("fix item: category %q, workflow %q, repo %q, parent %q, title %q", it.Category, it.Workflow, it.Target(), it.Parent, it.Title)
 	}
 	if len(it.Criteria) != 1 || !strings.Contains(it.Criteria[0], "drift-warning lines never hold this item open") {
 		t.Errorf("fix item criteria %q", it.Criteria)
@@ -306,5 +306,108 @@ to = "done"
 	}
 	if r := d.driftFix("", "--close", fix); r.code != 0 || strings.TrimSpace(r.out) != "" {
 		t.Fatalf("rerun --close: exit %d %q, want nothing to close", r.code, r.out)
+	}
+}
+
+const partDriftWorkflow = `name = "drift"
+[states.backlog]
+start = true
+[states.done]
+terminal = true
+[[transition]]
+from = ["backlog"]
+to = "done"
+`
+
+const partOtherWorkflow = `name = "other"
+[states.backlog]
+start = true
+[states.work]
+[states.done]
+terminal = true
+[[transition]]
+from = ["backlog"]
+to = "work"
+[[transition]]
+from = ["backlog", "work"]
+to = "done"
+`
+
+func (d *driftSandbox) driftFixFor(repo, stdin string, args ...string) result {
+	d.t.Helper()
+	d.env["SATELLE_DRIFT_REPO"] = repo
+	defer delete(d.env, "SATELLE_DRIFT_REPO")
+	return d.driftFix(stdin, args...)
+}
+
+func TestDriftFixTargetsTheReviewedRepo(t *testing.T) {
+	t.Parallel()
+	d := newDriftStorySandbox(t)
+	d.write(".satelle/repos.toml", "[repos.x]\norigin = \"https://github.com/o/x\"\n")
+	d.write(".satelle/repos/x/satelle.toml", "[[workflows.rule]]\nworkflow = \"drift\"\ntag = \"drift\"\n\n[[workflows.rule]]\nworkflow = \"other\"\ntag = \"parked\"\n")
+	d.write(".satelle/repos/x/workflows/drift.toml", partDriftWorkflow)
+	d.write(".satelle/repos/x/workflows/other.toml", partOtherWorkflow)
+	d.must("validate")
+	d.git("add", "-A")
+	d.git("commit", "-q", "-m", "part x")
+
+	r := d.driftFixFor("x", driftFindings, "9.9.9")
+	if r.code != 0 {
+		t.Fatalf("SATELLE_DRIFT_REPO=x drift-fix.sh 9.9.9: exit %d\n%s%s", r.code, r.out, r.err)
+	}
+	fx := parseFixed(t, r.out)
+	if fx.what != "new" {
+		t.Fatalf("first run = %+v, want new", fx)
+	}
+	it := d.get(fx.id)
+	if it.Workflow != "x/drift" || it.Target() != "x" || it.Category != "chore" {
+		t.Errorf("fix item: workflow %q, repo %q, category %q; want x/drift, x, chore", it.Workflow, it.Target(), it.Category)
+	}
+	for _, tag := range []string{"drift", "drift-fix", "release:v9.9.9"} {
+		if !slices.Contains(it.Tags, tag) {
+			t.Errorf("fix item tags %v lack %s", it.Tags, tag)
+		}
+	}
+
+	onDrift := d.create("story", "--title", "Drift: on x", "--repo", "x", "--tag", "drift", "--body", "drift-key: skill:.satelle/skills/u.md:u\n", "--criteria", "the finding is fixed").ID
+	parked := d.create("story", "--title", "Drift: parked", "--repo", "x", "--tag", "parked", "--body", "drift-key: link:.satelle/skills/m.md:gone\n", "--criteria", "the finding is fixed").ID
+	moved := d.create("story", "--title", "Drift: moved", "--repo", "x", "--tag", "parked", "--body", "drift-key: link:.satelle/skills/n.md:gone\n", "--criteria", "the finding is fixed").ID
+	d.must("story", "set", moved, "--status", "work")
+	for id, wf := range map[string]string{onDrift: "x/drift", parked: "x/other", moved: "x/other"} {
+		if got := d.get(id).Workflow; got != wf {
+			t.Fatalf("%s is on %s, want %s", id, got, wf)
+		}
+	}
+	d.must("story", "set", parked, "--add-tag", "drift")
+	d.must("story", "set", moved, "--add-tag", "drift")
+
+	closed := d.driftFixFor("x", "", "--close", fx.id)
+	if closed.code != 0 {
+		t.Fatalf("SATELLE_DRIFT_REPO=x --close: exit %d\n%s%s", closed.code, closed.out, closed.err)
+	}
+	out := map[string]string{}
+	for _, l := range strings.Split(strings.TrimSpace(closed.out), "\n") {
+		id, what, _ := strings.Cut(l, "\t")
+		out[id] = what
+	}
+	for _, id := range []string{onDrift, parked} {
+		if !strings.HasPrefix(out[id], "closed") {
+			t.Errorf("%s: --close printed %q, want closed", id, out[id])
+		}
+		if it := d.get(id); it.Workflow != "x/drift" || it.Status != "done" || !slices.Contains(it.Tags, "drift-carried-by:"+fx.id) {
+			t.Errorf("%s is at %s/%s with tags %v; want x/drift/done tagged drift-carried-by:%s", id, it.Workflow, it.Status, it.Tags, fx.id)
+		}
+	}
+	if moves := d.ledger(onDrift, "item.transitioned"); len(moves) != 1 {
+		t.Errorf("%s, already on x/drift, has %d transitions, want only its move to done and no reselect placement", onDrift, len(moves))
+	}
+	if !strings.HasPrefix(out[moved], "carried\ton x/other/work") {
+		t.Errorf("%s: --close printed %q, want carried on x/other/work", moved, out[moved])
+	}
+	if it := d.get(moved); it.Workflow != "x/other" || it.Status != "work" || slices.Contains(it.Tags, "drift") || !slices.Contains(it.Tags, "drift-carried-by:"+fx.id) {
+		t.Errorf("the moved story is at %s/%s with tags %v; want x/other/work, no drift tag, drift-carried-by:%s", it.Workflow, it.Status, it.Tags, fx.id)
+	}
+	if its := d.openDrift(); len(its) != 1 || its[0].ID != fx.id {
+		t.Fatalf("open drift items after --close: %d, want only the fix item %s", len(its), fx.id)
 	}
 }
