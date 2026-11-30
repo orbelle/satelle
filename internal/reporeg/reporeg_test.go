@@ -344,3 +344,16 @@ func TestShellSafePath(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeTracked(t *testing.T) {
+	m, err := DecodeTracked([]byte("[repos.web]\norigin = \"https://github.com/o/web\"\ntier = \"protected\"\n"))
+	if err != nil || len(m) != 1 || m["web"].URL != "https://github.com/o/web" || m["web"].Tier != TierProtected {
+		t.Fatalf("DecodeTracked = %+v %v", m, err)
+	}
+	if _, err := DecodeTracked([]byte("[repos.web]\norigin = \"x\"\nbogus = 1\n")); err == nil || !strings.Contains(err.Error(), `unknown key "repos"."web"."bogus"`) {
+		t.Errorf("unknown key: %v", err)
+	}
+	if _, err := DecodeTracked([]byte("[repos.web]\norigin = \n")); err == nil || !strings.Contains(err.Error(), "not valid TOML at line 2") {
+		t.Errorf("bad TOML: %v", err)
+	}
+}

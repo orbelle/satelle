@@ -72,7 +72,7 @@ func TestParseEnvelope(t *testing.T) {
 func TestMergeAutoModeClaude(t *testing.T) {
 	prev := []byte(`{"theme":"dark","permissions":{"allow":["Bash(ls)"]},"hooks":{"Stop":[]},"big":12345678901234567890,"autoMode":{"soft_deny":["keep me"],"environment":["$defaults","old"]}}`)
 	lines := []string{"Run satelle --session <session> && check > out", "Second line."}
-	m, err := Hook{}.MergeAutoMode(prev, lines)
+	m, err := Hook{}.MergeAutoMode(prev, common.AutoModeRules{Lines: lines})
 	if err != nil || !m.Changed {
 		t.Fatalf("MergeAutoMode = %v, %v", m.Changed, err)
 	}
@@ -118,10 +118,10 @@ func TestMergeAutoModeClaude(t *testing.T) {
 	if want := append([]string{"$defaults"}, lines...); !slices.Equal(env, want) {
 		t.Errorf("environment = %q, want %q", env, want)
 	}
-	if again, err := (Hook{}).MergeAutoMode(body, lines); err != nil || again.Changed || string(again.Body) != string(body) {
+	if again, err := (Hook{}).MergeAutoMode(body, common.AutoModeRules{Lines: lines}); err != nil || again.Changed || string(again.Body) != string(body) {
 		t.Errorf("second merge = %v, %v", again.Changed, err)
 	}
-	f, err := Hook{}.MergeAutoMode(nil, []string{"x"})
+	f, err := Hook{}.MergeAutoMode(nil, common.AutoModeRules{Lines: []string{"x"}})
 	if err != nil || !f.Changed || !slices.Equal(f.Added, []string{"x"}) || len(f.Removed) != 0 {
 		t.Fatalf("empty prev: %+v, %v", f, err)
 	}
@@ -129,7 +129,7 @@ func TestMergeAutoModeClaude(t *testing.T) {
 	if m := decode(fresh); len(m) != 1 || len(m["autoMode"].(map[string]any)) != 1 {
 		t.Errorf("empty prev gave %s", fresh)
 	}
-	r, err := Hook{}.MergeAutoMode(body, []string{"Second line."})
+	r, err := Hook{}.MergeAutoMode(body, common.AutoModeRules{Lines: []string{"Second line."}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestMergeAutoModeClaude(t *testing.T) {
 		t.Errorf("old lines left behind:\n%s", reordered)
 	}
 	for _, bad := range []string{`not json`, `[1,2]`, `{"autoMode":"string"}`, `null`} {
-		if _, err := (Hook{}).MergeAutoMode([]byte(bad), lines); err == nil {
+		if _, err := (Hook{}).MergeAutoMode([]byte(bad), common.AutoModeRules{Lines: lines}); err == nil {
 			t.Errorf("MergeAutoMode(%s): no error", bad)
 		}
 	}

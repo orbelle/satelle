@@ -24,17 +24,18 @@ import (
 )
 
 type Settings struct {
-	Workflows workflow.Rules   `toml:"workflows"`
-	Gate      GateSettings     `toml:"gate"`
-	Hook      HookSettings     `toml:"hook"`
-	Items     ItemSettings     `toml:"items"`
-	Service   ServiceSettings  `toml:"service"`
-	Sync      SyncSettings     `toml:"sync"`
-	Ledger    LedgerSettings   `toml:"ledger"`
-	Review    workflow.Review  `toml:"review"`
-	Models    ModelSettings    `toml:"models"`
-	Dispatch  DispatchSettings `toml:"dispatch"`
-	Repo      RepoSettings     `toml:"repo"`
+	Workflows workflow.Rules    `toml:"workflows"`
+	Gate      GateSettings      `toml:"gate"`
+	Hook      HookSettings      `toml:"hook"`
+	Items     ItemSettings      `toml:"items"`
+	Service   ServiceSettings   `toml:"service"`
+	Sync      SyncSettings      `toml:"sync"`
+	Ledger    LedgerSettings    `toml:"ledger"`
+	Review    workflow.Review   `toml:"review"`
+	Models    ModelSettings     `toml:"models"`
+	Dispatch  DispatchSettings  `toml:"dispatch"`
+	Repo      RepoSettings      `toml:"repo"`
+	Substrate SubstrateSettings `toml:"substrate"`
 }
 
 type RepoSettings struct {
@@ -343,6 +344,7 @@ func loadSettings(root string) (Settings, []workflow.UnknownKey, error) {
 	errs = append(errs, st.Dispatch.problems()...)
 	errs = append(errs, st.Hook.problems()...)
 	errs = append(errs, st.Repo.problems()...)
+	errs = append(errs, st.Substrate.problems()...)
 	if len(errs) > 0 {
 		return st, nil, errors.Join(errs...)
 	}

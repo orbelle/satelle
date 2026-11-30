@@ -243,13 +243,17 @@ func decode(dataDir, file string, v any) (bool, error) {
 	if err != nil {
 		return true, fmt.Errorf("%s: %w", file, err)
 	}
+	return true, decodeBytes(file, data, v)
+}
+
+func decodeBytes(file string, data []byte, v any) error {
 	md, err := toml.Decode(string(data), v)
 	if err != nil {
 		var pe toml.ParseError
 		if errors.As(err, &pe) && pe.Position.Line > 0 {
-			return true, fmt.Errorf("%s: not valid TOML at line %d", file, pe.Position.Line)
+			return fmt.Errorf("%s: not valid TOML at line %d", file, pe.Position.Line)
 		}
-		return true, fmt.Errorf("%s: not valid TOML or a value of the wrong type", file)
+		return fmt.Errorf("%s: not valid TOML or a value of the wrong type", file)
 	}
 	if un := md.Undecoded(); len(un) > 0 {
 		keys := make([]string, len(un))
@@ -260,9 +264,19 @@ func decode(dataDir, file string, v any) (bool, error) {
 			}
 			keys[i] = strings.Join(parts, ".")
 		}
-		return true, fmt.Errorf("%s: unknown key %s", file, strings.Join(keys, ", "))
+		return fmt.Errorf("%s: unknown key %s", file, strings.Join(keys, ", "))
 	}
-	return true, nil
+	return nil
+}
+
+func DecodeTracked(data []byte) (map[string]Entry, error) {
+	var tracked struct {
+		Repos map[string]Entry `toml:"repos"`
+	}
+	if err := decodeBytes(TrackedFile, data, &tracked); err != nil {
+		return nil, err
+	}
+	return tracked.Repos, nil
 }
 
 func ReadRegular(path string) ([]byte, error) {

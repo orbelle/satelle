@@ -292,14 +292,6 @@ func TestAgyPromptRemindsOncePerTurn(t *testing.T) {
 	}
 }
 
-func TestAgyAutoModeUnavailable(t *testing.T) {
-	isolate(t)
-	must(t, "init")
-	if out, err := run(t, "", "agents", "auto-mode", "agy"); err == nil || !strings.Contains(err.Error()+out, "agy: auto-mode guidance is unavailable") {
-		t.Errorf("auto-mode agy: %v\n%s", err, out)
-	}
-}
-
 func TestHarnessesInUseAgy(t *testing.T) {
 	tree := t.TempDir()
 	if got := harnessesInUse(tree, agent.Catalog{"r": {Name: "r", Command: "agy"}}); !slices.Equal(got, []string{hook.Agy}) {

@@ -63,8 +63,10 @@ type HookAdapter interface {
 	Commands(path string) ([]string, error)
 	Installed(raw []byte) bool
 	AutoModeDisplay() (string, error)
-	FormatAutoMode(guidance []byte) ([]byte, error)
-	MergeAutoMode(prev []byte, lines []string) (AutoModeMerge, error)
+	AutoModeSource() (AutoModeSource, error)
+	ParseAutoMode(body []byte) (AutoModeRules, error)
+	FormatAutoMode(r AutoModeRules) ([]byte, error)
+	MergeAutoMode(prev []byte, r AutoModeRules) (AutoModeMerge, error)
 }
 
 type AutoModeMerge struct {

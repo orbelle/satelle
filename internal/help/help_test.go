@@ -237,6 +237,18 @@ func helpSection(t *testing.T, topic, heading string) string {
 	return rest
 }
 
+func TestConfigurationDocumentsSubstrateBudgets(t *testing.T) {
+	sec := helpSection(t, "configuration", "## Substrate budgets")
+	for _, want := range []string{"skill_bytes", "principle_bytes", "gate_bytes", "session_start_bytes", "[[substrate.exception]]", "context_limit_bytes", "satelle substrate report", "removable", "substrate-budget"} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("Substrate budgets lacks %q", want)
+		}
+	}
+	if !strings.Contains(helpSection(t, "configuration", "## harness.toml"), "session_start_bytes") {
+		t.Errorf("harness.toml does not say how session_start_bytes stands beside context_limit_bytes")
+	}
+}
+
 func TestConventionalTagsDocumented(t *testing.T) {
 	tags := helpSection(t, "satelle", "## Conventional tags")
 	for _, want := range []string{"`priority:high`", "`priority:medium`", "`priority:low`", "Optional", "`surface:", "`reporter:", "`source:", "satelle validate"} {
@@ -396,7 +408,7 @@ func TestAgentsTopicDocumentsAutoMode(t *testing.T) {
 		"~/.claude/settings.json",
 		`"$defaults"`,
 		"unavailable",
-		"`pi`, `grok`, `cursor`, `agy`",
+		"`pi`, `grok`, `cursor`:",
 		"agents refresh",
 		"agents install claude",
 		"autoMode.environment",
@@ -413,6 +425,28 @@ func TestAgentsTopicDocumentsAutoMode(t *testing.T) {
 	for _, want := range []string{"`auto-mode.md`", "satelle agents auto-mode <harness> --session <session>"} {
 		if !strings.Contains(cfg.Body, want) {
 			t.Errorf("configuration topic lacks %q", want)
+		}
+	}
+}
+
+func TestAgyPermissionsDocumented(t *testing.T) {
+	common := []string{
+		"agy-permissions.json",
+		"permissions.allow",
+		"permissions.deny",
+		"~/.gemini/antigravity-cli/settings.json",
+		"repos.toml",
+		".satelle/repos/<part>/agy-permissions.json",
+	}
+	for topic, extra := range map[string][]string{"agents": {"agents install agy", "unsandboxed(...)", "top-level `hooks` key"}, "configuration": nil} {
+		tp, ok := Get(topic)
+		if !ok {
+			t.Fatalf("no %s topic", topic)
+		}
+		for _, want := range append(append([]string{}, common...), extra...) {
+			if !strings.Contains(tp.Body, want) {
+				t.Errorf("%s topic lacks %q", topic, want)
+			}
 		}
 	}
 }
