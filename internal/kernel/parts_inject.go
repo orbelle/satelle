@@ -97,22 +97,30 @@ func (r RuleFiles) file(rel string) (ruleFile, bool) {
 }
 
 func (k *Kernel) InjectFor(it item.Item) ([]InjectFile, error) {
-	if err := k.Resolver().Refusal(it); err != nil {
+	return partInjectFor(k.Resolver(), k.PartInject, k.PartRuleFiles, k.SubstrateDir(), it)
+}
+
+func (c *Config) InjectFor(it item.Item) ([]InjectFile, error) {
+	return partInjectFor(c.Resolver(), c.PartInject(), c.PartRuleFiles(), substrateDir(c.Root), it)
+}
+
+func partInjectFor(res Resolver, inject map[string][]string, partRules map[string]RuleFiles, substrate string, it item.Item) ([]InjectFile, error) {
+	if err := res.Refusal(it); err != nil {
 		return nil, err
 	}
 	t := it.Target()
-	rels, ok := k.PartInject[t]
+	rels, ok := inject[t]
 	if t == reporeg.Self || !ok {
 		return nil, nil
 	}
-	rf := k.PartRuleFiles[t]
+	rf := partRules[t]
 	out := make([]InjectFile, len(rels))
 	for i, rel := range rels {
 		f, ok := rf.file(rel)
 		if !ok {
 			return nil, fmt.Errorf("inject file %s has no committed copy", reporeg.Literal(rel))
 		}
-		out[i] = InjectFile{Path: filepath.Join(k.SubstrateDir(), filepath.FromSlash(rel)), Body: f.Body}
+		out[i] = InjectFile{Path: filepath.Join(substrate, filepath.FromSlash(rel)), Body: f.Body}
 	}
 	return out, nil
 }
