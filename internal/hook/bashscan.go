@@ -324,7 +324,7 @@ func plainGitDirs(segs []plainSegment, base string) ([]string, []SyncDest, []Wor
 			continue
 		}
 		if isGitWorktree(values) {
-			worktrees = append(worktrees, WorktreeDest{Dir: d, Moved: moved, Values: values})
+			worktrees = append(worktrees, WorktreeDest{Dir: d, Moved: moved, Alone: len(segs) == 1, Values: values})
 			continue
 		}
 		if moved {

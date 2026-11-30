@@ -276,3 +276,29 @@ func TestPathFormsMatchesJudgePath(t *testing.T) {
 		}
 	}
 }
+
+func TestGateWorktreeAloneOnLine(t *testing.T) {
+	f := newSyncFixture(t)
+	s := scratchDir(t)
+	g, stub := worktreeGate(f)
+	if err := os.MkdirAll(filepath.Join(f.main, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	add := "git -C " + f.main + " worktree add -b sto_1 " + s + "/wt origin/main"
+	const alone = "run git worktree add on a line of its own"
+	for _, cmd := range []string{
+		"ln -s " + f.main + "/sub " + s + "/lnk && git -C " + f.main + " worktree add -b sto_1 " + s + "/lnk/child origin/main",
+		add + " && git -C " + s + "/wt config core.hooksPath " + s + "/hooks",
+		add + " && git -C " + s + "/wt commit --allow-empty -m x",
+		add + " ; git -C " + f.main + " status",
+		add + " || git -C " + f.main + " status",
+		add + " | cat",
+	} {
+		wantRefused(t, g, cmd, f.main, alone, "satelle help edit-gate")
+	}
+	if len(stub.calls) != 0 {
+		t.Errorf("FreshItem called %d times for chained lines, want none", len(stub.calls))
+	}
+	wantAbsent(t, s+"/lnk", s+"/wt", f.main+"/sub/child")
+	wantAllowed(t, g, add, f.main)
+}

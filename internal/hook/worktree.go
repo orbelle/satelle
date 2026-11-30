@@ -17,6 +17,7 @@ import (
 type WorktreeDest struct {
 	Dir    string
 	Moved  bool
+	Alone  bool
 	Values []string
 }
 
@@ -202,6 +203,9 @@ func (g Gate) checkouts() []string {
 }
 
 func (g Gate) worktreeFailure(w WorktreeDest, tree string, self bool) string {
+	if !w.Alone {
+		return "the line holds other commands beside git worktree add, which the gate would judge against the tree as it is before the line runs; run git worktree add on a line of its own"
+	}
 	id, path, why := gitWorktreeForm(w.Values)
 	if why != "" {
 		return why

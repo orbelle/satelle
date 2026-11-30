@@ -154,8 +154,11 @@ Always and never:
   component (no `$`, `~`, backslash or backtick), `<id>` is an item id, and
   `<path>` does not exist and lies outside the control repository, every
   registered checkout and every git working tree, judged after following
-  symlinks. Every other `git worktree` form there is refused naming the
-  reason: another base or branch name, an existing branch or path, `-B`,
+  symlinks. The command must be the only one on its line, since the gate
+  judges a line against the tree as it is before the line runs. Every other
+  `git worktree` form there is refused naming the reason: a line that holds
+  other commands beside it, another base or branch name, an existing branch
+  or path, `-B`,
   `--force`, `--detach`, `--no-checkout`, `--orphan`, any other option, and
   any other subcommand (`list`, `remove`, `prune`, `move`, `lock`). Any seat
   the session holds turns this off and the rules for a seated session apply.

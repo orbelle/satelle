@@ -705,12 +705,16 @@ func TestScanBashGitWorktree(t *testing.T) {
 	if len(got.Paths) != 0 {
 		t.Errorf("worktree line put %v in Paths, want none", got.Paths)
 	}
-	if want := []WorktreeDest{{Dir: "/x", Moved: true, Values: []string{"git", "-C", "/x", "worktree", "add", "-b", "sto_1", "/y", "origin/main"}}}; !reflect.DeepEqual(got.Worktrees, want) {
+	if want := []WorktreeDest{{Dir: "/x", Moved: true, Alone: true, Values: []string{"git", "-C", "/x", "worktree", "add", "-b", "sto_1", "/y", "origin/main"}}}; !reflect.DeepEqual(got.Worktrees, want) {
 		t.Errorf("Worktrees = %+v, want %+v", got.Worktrees, want)
 	}
 	plain := ScanBash("git worktree list", "/w", "/w", noFile)
 	if len(plain.Worktrees) != 1 || plain.Worktrees[0].Dir != "/w" || plain.Worktrees[0].Moved {
 		t.Errorf("plain worktree line: Worktrees = %+v, want one at /w not moved", plain.Worktrees)
+	}
+	chained := ScanBash("git -C /x worktree add -b sto_1 /y origin/main && git -C /y status", "/w", "/w", noFile)
+	if len(chained.Worktrees) != 1 || chained.Worktrees[0].Alone {
+		t.Errorf("chained worktree line: Worktrees = %+v, want one not alone", chained.Worktrees)
 	}
 	nested := ScanBash("bash -c 'git -C /x worktree add -b sto_1 /y origin/main'", "/w", "/w", noFile)
 	if !slices.Contains(nested.Paths, "/x") {
