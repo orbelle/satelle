@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 )
 
@@ -54,8 +55,14 @@ func ledgerSeats(in *doctorInput, session string) []seatView {
 	if err != nil {
 		return nil
 	}
+	seats, _ := boundSeats(items, in.cfg.Resolver(), session)
+	return seats
+}
+
+func boundSeats(items []readItem, res kernel.Resolver, session string) ([]seatView, []item.Item) {
 	type bound struct {
 		view seatView
+		it   item.Item
 		at   string
 	}
 	var seats []bound
@@ -64,9 +71,10 @@ func ledgerSeats(in *doctorInput, session string) []seatView {
 			if s.Session != session {
 				continue
 			}
-			edits, _ := editScope(in.cfg.Resolver(), ri.it)
+			edits, _ := editScope(res, ri.it)
 			seats = append(seats, bound{
 				view: seatView{Item: ri.it.ID, Title: ri.it.Title, Status: ri.it.Status, Location: s.Location, Performing: edits != "", Edits: edits},
+				it:   ri.it,
 				at:   s.BoundAt.UTC().Format(time.RFC3339Nano),
 			})
 		}
@@ -78,8 +86,10 @@ func ledgerSeats(in *doctorInput, session string) []seatView {
 		return seats[i].view.Item < seats[j].view.Item
 	})
 	var out []seatView
+	var its []item.Item
 	for _, s := range seats {
 		out = append(out, s.view)
+		its = append(its, s.it)
 	}
-	return out
+	return out, its
 }

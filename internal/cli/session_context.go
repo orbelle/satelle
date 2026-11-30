@@ -117,11 +117,15 @@ func seatedInject(k *kernel.Kernel, r repo, session string) (files []string, bod
 			items = append(items, it)
 		}
 	}
+	return seatedInjectOf(items, k.InjectFor, r)
+}
+
+func seatedInjectOf(items []item.Item, injectFor func(item.Item) ([]kernel.InjectFile, error), r repo) (files []string, bodies map[string]string, note string) {
 	var targets []string
 	var owner string
 	var part []kernel.InjectFile
 	for _, it := range items {
-		f, err := k.InjectFor(it)
+		f, err := injectFor(it)
 		if err != nil {
 			return []string{}, nil, noInjectNote(reporeg.Literal(err.Error()))
 		}
@@ -146,6 +150,14 @@ func seatedInject(k *kernel.Kernel, r repo, session string) (files []string, bod
 		bodies[files[i]] = string(f.Body)
 	}
 	return files, bodies, partInjectNote(r.DataDir, owner)
+}
+
+func sessionStartText(v targetView, src *sessionSource, harness string, inject bool) (text, notice string, idx *indexedContext) {
+	text, notice, idx = renderSession(v.control, src, harness, inject)
+	if v.mapped() {
+		text = targetLine(v) + text
+	}
+	return text, notice, idx
 }
 
 type indexedContext struct {
