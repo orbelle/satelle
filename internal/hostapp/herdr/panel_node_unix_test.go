@@ -60,11 +60,11 @@ const panelHerdr = `import { execFile } from "node:child_process";
 export const spaces = () => globalThis.__spaces ?? [];
 export const panes = () => [];
 export const focused = () => null;
-export const props = () => ({ folder: process.env.PANEL_FOLDER, story: process.env.PANEL_STORY || undefined });
+export const props = () => ({ folder: process.env.PANEL_FOLDER, story: process.env.PANEL_STORY || undefined, watch: process.env.PANEL_WATCH || undefined });
 export const checking = () => false;
 export const theme = () => new Proxy({}, { get: (_, k) => k });
-export const run = () => {};
-export const watchFolder = () => new Promise(() => {});
+export const run = (cmd, args) => { (globalThis.__runs ??= []).push({ cmd, id: args?.id }); };
+export const watchFolder = (dir) => { (globalThis.__watched ??= []).push(dir); return Promise.reject(new Error("stub: no folder watch")); };
 export function exec(cmd, args, opts) {
   return new Promise((resolve) => {
     execFile(cmd, args, { cwd: opts?.cwd }, (err, stdout, stderr) => {
@@ -163,6 +163,8 @@ try {
   const view = new Satelle();
   view.init({}, cx);
   await settle();
+  out.runs = globalThis.__runs ?? [];
+  if (process.env.PANEL_WATCH) throw "watcher";
   out.snaps.push(snap(view));
   if (process.env.NEXT_VERSION) {
     fs.writeFileSync(process.env.FAKE_VERSION_FILE, process.env.NEXT_VERSION + "\n");
@@ -175,8 +177,9 @@ try {
   await scenarios[process.env.SCENARIO]?.(view);
   if (storeFile) fs.writeFileSync(storeFile, JSON.stringify(store));
 } catch (e) {
-  out.threw = true; out.error = String(e && e.stack || e);
+  if (e !== "watcher") { out.threw = true; out.error = String(e && e.stack || e); }
 }
+out.watched = globalThis.__watched ?? [];
 console.log(JSON.stringify(out));
 `
 
@@ -191,6 +194,9 @@ story)
   for a in "$@"; do if [ "$a" = --parent ]; then cat "$FAKE_CHILDREN"; exit 0; fi; done
   cat "$FAKE_STORIES"; exit 0 ;;
 ledger) cat "$FAKE_LEDGER"; exit 0 ;;
+runtime)
+  if [ "$2" = path ]; then echo "$FAKE_RUNTIME"; exit "${FAKE_RUNTIME_CODE:-0}"; fi
+  exit 1 ;;
 *) exit 1 ;;
 esac
 `
@@ -237,6 +243,13 @@ type panelRun struct {
 	Threw     bool        `json:"threw"`
 	Error     string      `json:"error"`
 	SameView  bool        `json:"sameView"`
+	Runs      []panelCall `json:"runs"`
+	Watched   []string    `json:"watched"`
+}
+
+type panelCall struct {
+	Cmd string `json:"cmd"`
+	ID  string `json:"id"`
 }
 
 type panelCase struct {
@@ -253,6 +266,9 @@ type panelCase struct {
 	ledger      string
 	children    string
 	checking    string
+	watch       string
+	runtime     string
+	runtimeCode string
 }
 
 const panelChecking = "export const checking = () => false;\n"
@@ -333,7 +349,8 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 	cmd.Env = []string{"PATH=" + path, "HOME=" + dir, "PANEL_FOLDER=" + folder,
 		"FAKE_VERSION_FILE=" + versionFile, "FAKE_VERSION_CODE=" + code, "FAKE_STORIES=" + storiesFile, "NEXT_VERSION=" + c.next,
 		"SCENARIO=" + c.scenario, "STORE_FILE=" + c.storeFile, "STORE_SEED=" + c.seed,
-		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile, "FAKE_CHILDREN=" + childrenFile}
+		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile, "FAKE_CHILDREN=" + childrenFile,
+		"PANEL_WATCH=" + c.watch, "FAKE_RUNTIME=" + c.runtime, "FAKE_RUNTIME_CODE=" + orDefault(c.runtimeCode, "0")}
 	stdout, err := cmd.Output()
 	if err != nil {
 		var stderr []byte
@@ -758,4 +775,40 @@ func TestPanelGateRowShowsRejectedRuns(t *testing.T) {
 			t.Errorf("gate %s row = %+v, want no rejected-run count", name, g)
 		}
 	}
+}
+
+const controlStories = `[{"id":"sto_ctl","title":"Control story","status":"plan","updated_at":"2026-01-01T00:00:00Z"}]`
+
+func TestPanelWatcherShowsForMappedTarget(t *testing.T) {
+	const runtime = "/home/u/.satelle/ctl-key"
+	shows := func(r panelRun) int {
+		n := 0
+		for _, c := range r.Runs {
+			if c.Cmd == "layout.show" {
+				n++
+			}
+		}
+		return n
+	}
+	t.Run("runtime path succeeds", func(t *testing.T) {
+		r := runPanel(t, panelCase{watch: "w1", runtime: runtime})
+		if len(r.Runs) != 1 || r.Runs[0] != (panelCall{Cmd: "layout.show", ID: "w1"}) {
+			t.Errorf("watcher runs = %+v, want one layout.show for w1", r.Runs)
+		}
+	})
+	t.Run("runtime path fails", func(t *testing.T) {
+		r := runPanel(t, panelCase{watch: "w1", runtimeCode: "1"})
+		if n := shows(r); n != 0 {
+			t.Errorf("watcher runs = %+v, want no layout.show in an ungoverned folder", r.Runs)
+		}
+	})
+	t.Run("panel lists the control stories", func(t *testing.T) {
+		r := runPanel(t, panelCase{runtime: runtime, stories: controlStories})
+		if got := storyIDs(r.Snaps[0]); got != "sto_ctl" {
+			t.Errorf("stories = %q, want the control's sto_ctl", got)
+		}
+		if len(r.Watched) == 0 || r.Watched[0] != runtime+"/ledger" {
+			t.Errorf("watched = %q, want the control's ledger %s/ledger", r.Watched, runtime)
+		}
+	})
 }
