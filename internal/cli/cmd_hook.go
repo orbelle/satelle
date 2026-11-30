@@ -690,7 +690,7 @@ func sessionContext(in hook.Input, harness string, inject bool) (text, notice st
 			src.Inject, src.InjectBodies, src.InjectNote = seatedInject(k, r, src.Session)
 		}
 	}
-	text, notice, _ = renderSession(r, src, harness, inject)
+	text, notice, _ = sessionStartText(v, src, harness, inject)
 	return text, notice, true
 }
 
@@ -713,8 +713,8 @@ func mappedSessionContext(v targetView, in hook.Input, harness string, inject bo
 	if inject {
 		src.Inject, src.InjectBodies, src.InjectNote = seatedInject(k, r, src.Session)
 	}
-	text, notice, _ = renderSession(r, src, harness, inject)
-	return targetLine(v) + text, notice, true
+	text, notice, _ = sessionStartText(v, src, harness, inject)
+	return text, notice, true
 }
 
 func sessionLine(session string) string {
