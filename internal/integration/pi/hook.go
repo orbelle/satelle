@@ -70,8 +70,14 @@ func (Hook) Installed(raw []byte) bool { return owned(raw) }
 
 func (Hook) AutoModeDisplay() (string, error) { return "", common.AutoModeUnavailable(Name) }
 
-func (Hook) FormatAutoMode([]byte) ([]byte, error) { return nil, common.AutoModeUnavailable(Name) }
+func (Hook) ParseAutoMode([]byte) (common.AutoModeRules, error) {
+	return common.AutoModeRules{}, common.AutoModeUnavailable(Name)
+}
 
-func (Hook) MergeAutoMode([]byte, []string) (common.AutoModeMerge, error) {
+func (Hook) FormatAutoMode(common.AutoModeRules) ([]byte, error) {
+	return nil, common.AutoModeUnavailable(Name)
+}
+
+func (Hook) MergeAutoMode([]byte, common.AutoModeRules) (common.AutoModeMerge, error) {
 	return common.AutoModeMerge{}, common.AutoModeUnavailable(Name)
 }

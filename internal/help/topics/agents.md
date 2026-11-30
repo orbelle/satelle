@@ -143,42 +143,78 @@ command this binary lacks, or an older set), with `satelle agents install
 ## Auto-mode guidance
 
 `satelle agents auto-mode <harness> --session <session>` reads the repo's own
-`.satelle/auto-mode.md` (plain prose, one entry per non-empty line), prints the
-harness's auto-mode configuration block to stdout, and names where it belongs on
-stderr. It is print-only and writes no file.
+auto-mode input from the working tree, prints the harness's auto-mode
+configuration block to stdout, and names where it belongs on stderr. It is
+print-only and writes no file.
 
-- `claude`: prints a JSON `autoMode` block whose `environment` list starts with
-  `"$defaults"` followed by each non-empty line of `.satelle/auto-mode.md`, and
-  names `~/.claude/settings.json` on stderr. Claude Code reads `autoMode` only
-  from `~/.claude/settings.json`, managed settings or `--settings`, never from a
+- `claude`: reads `.satelle/auto-mode.md` (plain prose, one entry per non-empty
+  line), prints a JSON `autoMode` block whose `environment` list starts with
+  `"$defaults"` followed by each non-empty line, and names
+  `~/.claude/settings.json` on stderr. Claude Code reads `autoMode` only from
+  `~/.claude/settings.json`, managed settings or `--settings`, never from a
   project's `.claude/settings.json`.
-- `pi`, `grok`, `cursor`, `agy`: reports that auto-mode guidance is unavailable for
+- `agy`: reads `.satelle/agy-permissions.json`, a JSON object with optional
+  string arrays `allow` and `deny` of agy permission rules, plus
+  `.satelle/repos/<part>/agy-permissions.json` for each part registered in
+  `.satelle/repos.toml` (a directory under `.satelle/repos/` that repos.toml
+  does not register is ignored), and prints only
+  `{"permissions":{"allow":[...],"deny":[...]}}`, naming
+  `~/.gemini/antigravity-cli/settings.json` on stderr. For example:
+
+      {"allow": ["command(go test *)", "read_file(*)"], "deny": ["read_url(*)"]}
+
+  Each rule is `<action>(<arguments>)` with an agy action (`read_file`,
+  `write_file`, `command`, `mcp`, `read_url`, `execute_url`, `download_url`);
+  `unsandboxed(...)` rules, a top-level `hooks` key and any other key are
+  refused. Repeats are dropped.
+- `pi`, `grok`, `cursor`: reports that auto-mode guidance is unavailable for
   that harness and writes nothing.
 
 A first `satelle init --session <session>` writes `.satelle/auto-mode.md` from
 the starter template and the repo owns and edits it; `satelle init --print
-.satelle/auto-mode.md --session <session>` prints the starter file. If
-`.satelle/auto-mode.md` is missing or not a regular file, the command fails
-without falling back to the starter template.
+.satelle/auto-mode.md --session <session>` prints the starter file. `satelle
+init --session <session>` does not write `.satelle/agy-permissions.json`: the
+repo creates it. If the
+harness's input file is missing or not a regular file, the command fails
+without falling back to any template.
 
-`satelle agents install claude --session <session>`, `satelle agents refresh
---session <session>` and so `satelle update --session <session>` apply the
-guidance: they collect the lines of every registered project's
-`.satelle/auto-mode.md` as committed on `refs/remotes/origin/main` (read from
-git's object store, never the working tree, the index, HEAD or another ref), in
-registry order with repeats dropped, and write them into `autoMode.environment`
-of `~/.claude/settings.json` after `"$defaults"`. That list is satelle's block:
-lines added there by hand are replaced, and every other setting and every other
-`autoMode` key is kept. A project whose working copy differs from its committed
-copy is named in a note, and its committed lines are applied. Each line added
-or removed is printed.
+`satelle agents install claude --session <session>`, `satelle agents install
+agy --session <session>`, `satelle agents refresh --session <session>` and so
+`satelle update --session <session>` apply the guidance from every registered
+project's copy as committed on `refs/remotes/origin/main` (read from git's
+object store, never the working tree, the index, HEAD or another ref). A
+project with no committed copy of the harness's root file is skipped. A project
+whose working copy differs from its committed copy is named in a note, and its
+committed copy is applied. Each entry added or removed is printed.
 
-The write refuses when `~/.claude` or `~/.claude/settings.json` is a symlink or
-not a regular directory or file, and when the settings file lies inside a git
-working tree; it goes through a temporary file renamed into place. Nothing is
-written when `~/.claude` is absent, when no project has committed lines (stale
-lines stay as they were), or when any project's committed copy cannot be read;
-the last makes the command exit non-zero.
+- `claude`: the lines of every project's `.satelle/auto-mode.md`, in registry
+  order with repeats dropped, are written into `autoMode.environment` of
+  `~/.claude/settings.json` after `"$defaults"`. That list is satelle's block:
+  lines added there by hand are replaced, and every other setting and every
+  other `autoMode` key is kept.
+- `agy`: the rules of every project's `.satelle/agy-permissions.json` and of
+  each `.satelle/repos/<part>/agy-permissions.json` whose part the committed
+  `.satelle/repos.toml` registers are merged, with repeats dropped, into
+  `permissions.allow` and `permissions.deny` of
+  `~/.gemini/antigravity-cli/settings.json`. New rules are added after the
+  entries already there; existing custom entries are kept and nothing is
+  removed (a rule deleted from the committed input stays until removed by
+  hand). Every other key, such as `agentMode`, `enableTerminalSandbox`,
+  `toolPermission`, `model` and other `permissions` keys,
+  is kept.
+
+The write refuses when any directory between `~` and the settings file (such as
+`~/.claude`, `~/.gemini` or `~/.gemini/antigravity-cli`) is a symlink or not a
+directory, when the settings file is a symlink or not a regular file, when it
+lies inside a git working tree, when it does not decode as a JSON object, and
+for agy when the settings or any committed input hold a top-level `hooks` key
+(satelle's agy dispatch refuses user settings with hooks) or an
+`unsandboxed(...)` rule. It goes through a temporary file renamed into place
+and is skipped when the file is already current. Nothing is written when the
+settings directory is absent, when no project has committed rules (stale
+entries stay as they were), or when any project's committed input cannot be
+read or parsed; the last makes the command exit non-zero, and it blocks only
+that harness's write.
 
 ## Adapters
 

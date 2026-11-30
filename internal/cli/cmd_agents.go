@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -45,13 +44,32 @@ configuration directory (.claude, .cursor, .grok, .pi, .agents) the repo has. It
 a file git tracks, a pi extension that is not satelle's, and every file of a
 repo whose .satelle/satelle.toml sets [hook] refresh = false, and names each.
 satelle update runs it after replacing the binaries.
-agents install claude and agents refresh, and so satelle update, also write
-satelle's autoMode.environment in ~/.claude/settings.json from each registered
-project's .satelle/auto-mode.md as committed on refs/remotes/origin/main, and
-keep every other setting.
+Auto-mode guidance, per harness (agents install <harness> and agents refresh,
+and so satelle update, apply it from each registered project's copy as
+committed on refs/remotes/origin/main; a project with no committed copy is
+skipped, and nothing is written when no project has one):
+  claude: satelle's autoMode.environment in ~/.claude/settings.json, from
+    .satelle/auto-mode.md (satelle init writes a starter); every other
+    setting is kept.
+  agy: permissions.allow and permissions.deny in
+    ~/.gemini/antigravity-cli/settings.json, from .satelle/agy-permissions.json
+    (satelle init does not write it), a JSON object with string arrays allow
+    and deny of agy rules such as "command(go test *)" or "read_file(*)",
+    plus .satelle/repos/<part>/agy-permissions.json for each part registered
+    in .satelle/repos.toml (other directories under .satelle/repos/ are
+    ignored). The rules of every project and part are merged with repeats
+    dropped and added after the entries already there; existing custom
+    entries and every other key (agentMode, enableTerminalSandbox,
+    toolPermission, model, ...) are kept and nothing is removed. A top-level hooks key, in the input or the settings, and
+    unsandboxed(...) rules are refused.
+The settings file is written by temp file and rename, and not at all when it
+is current; it is refused when it or any directory between ~ and it is a
+symlink, when it lies inside a git working tree, or when it does not decode.
 agents auto-mode <harness> prints a harness's auto-mode configuration block
-built from .satelle/auto-mode.md to stdout and names where it belongs on
-stderr, without writing any file.`,
+built from its working-tree file (.satelle/auto-mode.md for claude;
+.satelle/agy-permissions.json and registered parts' copies for agy, printed as
+{"permissions":{"allow":[...],"deny":[...]}}) to stdout and names where it
+belongs on stderr, without writing any file.`,
 	}
 	for _, verb := range []string{"install", "remove"} {
 		cmd.AddCommand(&cobra.Command{
@@ -101,7 +119,7 @@ install' put it, and adds it nowhere else.`,
 	})
 	cmd.AddCommand(&cobra.Command{
 		Use:       "auto-mode <harness>",
-		Short:     "Print a harness's auto-mode guidance block from " + config.DefaultDataDir + "/" + kernel.AutoModeFile,
+		Short:     "Print a harness's auto-mode guidance block from " + config.DefaultDataDir + "/" + kernel.AutoModeFile + " (claude) or " + config.DefaultDataDir + "/" + kernel.AgyPermissionsFile + " (agy)",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: hook.Harnesses,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -114,11 +132,11 @@ install' put it, and adds it nowhere else.`,
 			if err != nil {
 				return err
 			}
-			guidance, err := readRegularFile(filepath.Join(r.DataDir, kernel.AutoModeFile))
+			rules, err := workingAutoMode(r, harness)
 			if err != nil {
 				return err
 			}
-			out, err := hook.FormatAutoMode(harness, guidance)
+			out, err := hook.FormatAutoMode(harness, rules)
 			if err != nil {
 				return err
 			}
@@ -132,12 +150,87 @@ install' put it, and adds it nowhere else.`,
 	return cmd
 }
 
-func readRegularFile(path string) ([]byte, error) {
+type autoModeSource struct {
+	File    string
+	Parts   bool
+	Missing string
+}
+
+var autoModeSources = map[string]autoModeSource{
+	hook.Claude: {
+		File:    kernel.AutoModeFile,
+		Missing: "print the starter file with `satelle init --print " + config.DefaultDataDir + "/" + kernel.AutoModeFile + " --session <session>`",
+	},
+	hook.Agy: {
+		File:    kernel.AgyPermissionsFile,
+		Parts:   true,
+		Missing: "satelle init does not write it; create it holding a JSON object with string arrays allow and deny",
+	},
+}
+
+func (s autoModeSource) rel() string { return config.DefaultDataDir + "/" + s.File }
+
+func autoModeSourceOf(harness string) (autoModeSource, error) {
+	src, ok := autoModeSources[harness]
+	if !ok {
+		return src, fmt.Errorf("%s: no auto-mode input file is defined", harness)
+	}
+	return src, nil
+}
+
+func parseAutoModeCopies(harness string, rules *hook.AutoModeRules, parts []kernel.PartCopy) error {
+	for _, p := range parts {
+		pr, err := hook.ParseAutoMode(harness, p.Body)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p.Rel, err)
+		}
+		rules.Merge(pr)
+	}
+	return nil
+}
+
+func workingAutoMode(r repo, harness string) (hook.AutoModeRules, error) {
+	src, err := autoModeSourceOf(harness)
+	if err != nil {
+		return hook.AutoModeRules{}, err
+	}
+	body, err := readRegularFile(filepath.Join(r.DataDir, src.File), src.rel(), src.Missing)
+	if err != nil {
+		return hook.AutoModeRules{}, err
+	}
+	copies := []kernel.PartCopy{{Rel: src.rel(), Body: body}}
+	if src.Parts {
+		parts, err := kernel.PartFiles(r.DataDir, src.File)
+		if err != nil {
+			return hook.AutoModeRules{}, err
+		}
+		copies = append(copies, parts...)
+	}
+	var rules hook.AutoModeRules
+	return rules, parseAutoModeCopies(harness, &rules, copies)
+}
+
+func committedAutoMode(r repo, harness string, src autoModeSource, ref string) (rules hook.AutoModeRules, body []byte, found bool, err error) {
+	body, found, err = kernel.CommittedFile(r.Tree, ref, src.rel())
+	if err != nil || !found {
+		return rules, nil, false, err
+	}
+	copies := []kernel.PartCopy{{Rel: src.rel(), Body: body}}
+	if src.Parts {
+		parts, err := kernel.CommittedPartFiles(r.Tree, ref, src.File)
+		if err != nil {
+			return rules, nil, false, err
+		}
+		copies = append(copies, parts...)
+	}
+	return rules, body, true, parseAutoModeCopies(harness, &rules, copies)
+}
+
+func readRegularFile(path, rel, missing string) ([]byte, error) {
 	linfo, err := os.Lstat(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			rel := filepath.ToSlash(filepath.Join(config.DefaultDataDir, kernel.AutoModeFile))
-			return nil, fmt.Errorf("%s is missing; print the starter file with `satelle init --print %s --session <session>`", rel, rel)
+			return nil, fmt.Errorf("%s is missing; %s", rel, missing)
 		}
 		return nil, err
 	}
@@ -348,17 +441,28 @@ func refreshAutoMode(out io.Writer, harnesses []string) (failed int) {
 		fmt.Fprintf(out, "auto-mode guidance: cannot read the registered projects: %v\n", err)
 		return 1
 	}
+	for _, h := range harnesses {
+		failed += refreshHarnessAutoMode(out, h, repos)
+	}
+	return failed
+}
+
+func refreshHarnessAutoMode(out io.Writer, harness string, repos []repo) (failed int) {
+	src, err := autoModeSourceOf(harness)
+	if err != nil {
+		fmt.Fprintf(out, "%v\n", err)
+		return 1
+	}
 	ref := "refs/remotes/" + kernel.DefaultBaseBranch
-	rel := config.DefaultDataDir + "/" + kernel.AutoModeFile
-	var lines []string
+	var rules hook.AutoModeRules
 	projects := 0
 	for _, r := range repos {
 		if len(kernel.LegacyMarkers(r.DataDir)) > 0 {
 			continue
 		}
-		body, found, err := kernel.CommittedFile(r.Tree, ref, rel)
+		pr, body, found, err := committedAutoMode(r, harness, src, ref)
 		if err != nil {
-			fmt.Fprintf(out, "%s: auto-mode guidance not read from %s: %v\n", r.Tree, ref, err)
+			fmt.Fprintf(out, "%s: %s auto-mode input not read from %s: %v\n", r.Tree, harness, ref, err)
 			failed++
 			continue
 		}
@@ -366,30 +470,23 @@ func refreshAutoMode(out io.Writer, harnesses []string) (failed int) {
 			continue
 		}
 		projects++
-		for _, l := range hook.AutoModeLines(body) {
-			if !slices.Contains(lines, l) {
-				lines = append(lines, l)
-			}
-		}
-		if work, err := readRegularFile(filepath.Join(r.DataDir, kernel.AutoModeFile)); err != nil || !bytes.Equal(work, body) {
-			fmt.Fprintf(out, "note: %s differs from its copy on %s; the committed lines were applied\n", filepath.Join(r.Tree, filepath.FromSlash(rel)), ref)
+		rules.Merge(pr)
+		if work, err := readRegularFile(filepath.Join(r.DataDir, src.File), src.rel(), src.Missing); err != nil || !bytes.Equal(work, body) {
+			fmt.Fprintf(out, "note: %s differs from its copy on %s; the committed lines were applied\n", filepath.Join(r.Tree, filepath.FromSlash(src.rel())), ref)
 		}
 	}
 	if failed > 0 {
-		fmt.Fprintf(out, "auto-mode guidance: not refreshed; %d project(s) unread\n", failed)
+		fmt.Fprintf(out, "%s auto-mode guidance: not refreshed; %d project(s) unread\n", harness, failed)
 		return failed
 	}
-	if len(lines) == 0 {
+	if rules.Empty() {
 		return 0
 	}
-	for _, h := range harnesses {
-		failed += installAutoMode(out, h, lines, projects)
-	}
-	return failed
+	return installAutoMode(out, harness, rules, projects)
 }
 
-func installAutoMode(out io.Writer, harness string, lines []string, projects int) (failed int) {
-	res, err := hook.InstallAutoMode(harness, lines)
+func installAutoMode(out io.Writer, harness string, rules hook.AutoModeRules, projects int) (failed int) {
+	res, err := hook.InstallAutoMode(harness, rules)
 	switch {
 	case errors.Is(err, hook.ErrAutoModeUnavailable):
 		return 0
@@ -402,7 +499,7 @@ func installAutoMode(out io.Writer, harness string, lines []string, projects int
 		fmt.Fprintf(out, "%s auto-mode guidance is current: %s\n", harness, res.Path)
 		return 0
 	}
-	fmt.Fprintf(out, "refreshed %s auto-mode guidance: %s (%d line(s) from %d project(s))\n", harness, res.Path, len(lines), projects)
+	fmt.Fprintf(out, "refreshed %s auto-mode guidance: %s (%d entries from %d project(s))\n", harness, res.Path, rules.Count(), projects)
 	for _, l := range res.Added {
 		fmt.Fprintf(out, "  + %s\n", strconv.Quote(l))
 	}

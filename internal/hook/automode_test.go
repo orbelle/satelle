@@ -36,7 +36,11 @@ func TestFormatAutoModeClaude(t *testing.T) {
 	}
 
 	raw := []byte("\nFirst rule.\r\n\n  Run satelle --session <session> && check > out  \r\n")
-	out, err := FormatAutoMode(Claude, raw)
+	rules, err := ParseAutoMode(Claude, raw)
+	if err != nil {
+		t.Fatalf("ParseAutoMode(%q): %v", Claude, err)
+	}
+	out, err := FormatAutoMode(Claude, rules)
 	if err != nil {
 		t.Fatalf("FormatAutoMode(%q): %v", Claude, err)
 	}
@@ -88,7 +92,11 @@ func TestFormatAutoModeClaude(t *testing.T) {
 		t.Errorf("environment = %#v, want %#v", decoded.AutoMode.Environment, wantEnv)
 	}
 
-	emptyOut, err := FormatAutoMode(Claude, []byte(" \r\n\t\n"))
+	emptyRules, err := ParseAutoMode(Claude, []byte(" \r\n\t\n"))
+	if err != nil {
+		t.Fatalf("ParseAutoMode empty: %v", err)
+	}
+	emptyOut, err := FormatAutoMode(Claude, emptyRules)
 	if err != nil {
 		t.Fatalf("FormatAutoMode empty: %v", err)
 	}
@@ -106,7 +114,7 @@ func TestFormatAutoModeClaude(t *testing.T) {
 }
 
 func TestAutoModeOtherHarnessesUnavailable(t *testing.T) {
-	for _, h := range []string{Pi, Grok, Cursor, Agy} {
+	for _, h := range []string{Pi, Grok, Cursor} {
 		display, err := AutoModeDisplay(h)
 		if !errors.Is(err, ErrAutoModeUnavailable) || display != "" {
 			t.Errorf("AutoModeDisplay(%q) = (%q, %v), want ErrAutoModeUnavailable", h, display, err)
@@ -114,7 +122,7 @@ func TestAutoModeOtherHarnessesUnavailable(t *testing.T) {
 		if err != nil && !strings.Contains(err.Error(), h) {
 			t.Errorf("AutoModeDisplay(%q) error %q does not name harness", h, err.Error())
 		}
-		out, err := FormatAutoMode(h, []byte("guidance\n"))
+		out, err := FormatAutoMode(h, AutoModeRules{Lines: []string{"guidance"}})
 		if !errors.Is(err, ErrAutoModeUnavailable) || len(out) != 0 {
 			t.Errorf("FormatAutoMode(%q) = (%q, %v), want ErrAutoModeUnavailable", h, out, err)
 		}
@@ -128,7 +136,7 @@ func TestAutoModeOtherHarnessesUnavailable(t *testing.T) {
 		err  error
 	}{
 		{"AutoModeDisplay", func() error { _, err := AutoModeDisplay("unknown-tool"); return err }()},
-		{"FormatAutoMode", func() error { _, err := FormatAutoMode("unknown-tool", nil); return err }()},
+		{"FormatAutoMode", func() error { _, err := FormatAutoMode("unknown-tool", AutoModeRules{}); return err }()},
 	} {
 		if call.err == nil {
 			t.Errorf("%s(unknown-tool): got nil error", call.name)
@@ -152,7 +160,7 @@ func TestInstallAutoModeWrites(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	dir := filepath.Join(home, ".claude")
 	path := filepath.Join(dir, "settings.json")
-	res, err := InstallAutoMode(Claude, []string{"a"})
+	res, err := InstallAutoMode(Claude, AutoModeRules{Lines: []string{"a"}})
 	if err != nil || !res.NoSettingsDir || res.Changed {
 		t.Fatalf("absent ~/.claude: %+v %v", res, err)
 	}
@@ -162,7 +170,7 @@ func TestInstallAutoModeWrites(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	res, err = InstallAutoMode(Claude, []string{"a", "b"})
+	res, err = InstallAutoMode(Claude, AutoModeRules{Lines: []string{"a", "b"}})
 	if err != nil || !res.Changed || res.Path != path || !slices.Equal(res.Added, []string{"a", "b"}) || len(res.Removed) != 0 {
 		t.Fatalf("absent settings: %+v %v", res, err)
 	}
@@ -181,29 +189,142 @@ func TestInstallAutoModeWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res, err = InstallAutoMode(Claude, []string{"b", "c"})
+	res, err = InstallAutoMode(Claude, AutoModeRules{Lines: []string{"b", "c"}})
 	if err != nil || !res.Changed || !slices.Equal(res.Added, []string{"c"}) || !slices.Equal(res.Removed, []string{"a"}) {
 		t.Fatalf("update: %+v %v", res, err)
 	}
 	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600 kept", st.Mode().Perm())
 	}
-	if res, err := InstallAutoMode(Claude, []string{"b", "c"}); err != nil || res.Changed {
+	if res, err := InstallAutoMode(Claude, AutoModeRules{Lines: []string{"b", "c"}}); err != nil || res.Changed {
 		t.Errorf("current: %+v %v", res, err)
 	}
 	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InstallAutoMode(Claude, []string{"x"}); err == nil || !strings.Contains(err.Error(), path) {
+	if _, err := InstallAutoMode(Claude, AutoModeRules{Lines: []string{"x"}}); err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("invalid JSON: %v", err)
 	}
 	if b, _ := os.ReadFile(path); string(b) != "not json" {
 		t.Errorf("invalid settings rewritten: %q", b)
 	}
-	if _, err := InstallAutoMode(Cursor, []string{"x"}); !errors.Is(err, ErrAutoModeUnavailable) {
+	if _, err := InstallAutoMode(Cursor, AutoModeRules{Lines: []string{"x"}}); !errors.Is(err, ErrAutoModeUnavailable) {
 		t.Errorf("cursor: %v", err)
 	}
-	if got := AutoModeHarnesses(Harnesses); !slices.Equal(got, []string{Claude}) {
-		t.Errorf("AutoModeHarnesses = %v, want [%s]", got, Claude)
+	want := slices.DeleteFunc(slices.Clone(Harnesses), func(h string) bool { return h != Claude && h != Agy })
+	if got := AutoModeHarnesses(Harnesses); !slices.Equal(got, want) || len(want) != 2 {
+		t.Errorf("AutoModeHarnesses = %v, want %v", got, want)
 	}
+	if display, err := AutoModeDisplay(Agy); err != nil || display != "~/.gemini/antigravity-cli/settings.json" {
+		t.Errorf("AutoModeDisplay(%q) = (%q, %v), want ~/.gemini/antigravity-cli/settings.json", Agy, display, err)
+	}
+}
+
+func TestInstallAutoModeRefusesSymlinkedAncestor(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	setup := func(t *testing.T) (home, outsideDir, outsideSettings string) {
+		t.Helper()
+		var err error
+		if home, err = filepath.EvalSymlinks(t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		outside, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(outside, "repo", ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		outsideDir = filepath.Join(outside, "repo", "sub")
+		if err := os.MkdirAll(filepath.Join(outsideDir, "antigravity-cli"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		outsideSettings = filepath.Join(outsideDir, "antigravity-cli", "settings.json")
+		if err := os.WriteFile(outsideSettings, []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return home, outsideDir, outsideSettings
+	}
+	rules := AutoModeRules{Allow: []string{"command(go test *)"}}
+	untouched := func(t *testing.T, path string, before os.FileInfo) {
+		t.Helper()
+		after, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(path); string(b) != "{}" || !after.ModTime().Equal(before.ModTime()) {
+			t.Errorf("%s was written: %q", path, b)
+		}
+		if tmps, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".settings.json.*")); len(tmps) != 0 {
+			t.Errorf("temp files left: %v", tmps)
+		}
+	}
+
+	t.Run("gemini symlink", func(t *testing.T) {
+		home, outsideDir, outsideSettings := setup(t)
+		before, _ := os.Stat(outsideSettings)
+		link := filepath.Join(home, ".gemini")
+		if err := os.Symlink(outsideDir, link); err != nil {
+			t.Fatal(err)
+		}
+		_, err := InstallAutoMode(Agy, rules)
+		if err == nil || !strings.Contains(err.Error(), link+" is a symlink or not a directory") {
+			t.Fatalf("err = %v, want %s named as a symlink", err, link)
+		}
+		untouched(t, outsideSettings, before)
+	})
+	t.Run("gemini regular file", func(t *testing.T) {
+		home, _, _ := setup(t)
+		link := filepath.Join(home, ".gemini")
+		if err := os.WriteFile(link, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := InstallAutoMode(Agy, rules); err == nil || !strings.Contains(err.Error(), "is a symlink or not a directory") {
+			t.Fatalf("err = %v", err)
+		}
+		if entries, _ := os.ReadDir(home); len(entries) != 1 {
+			t.Errorf("home holds %v", entries)
+		}
+	})
+	t.Run("gemini absent", func(t *testing.T) {
+		home, _, _ := setup(t)
+		res, err := InstallAutoMode(Agy, rules)
+		if err != nil || !res.NoSettingsDir || res.Changed {
+			t.Fatalf("%+v %v", res, err)
+		}
+		if entries, _ := os.ReadDir(home); len(entries) != 0 {
+			t.Errorf("home holds %v", entries)
+		}
+	})
+	t.Run("antigravity-cli absent", func(t *testing.T) {
+		home, _, _ := setup(t)
+		if err := os.Mkdir(filepath.Join(home, ".gemini"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		res, err := InstallAutoMode(Agy, rules)
+		if err != nil || !res.NoSettingsDir || res.Changed {
+			t.Fatalf("%+v %v", res, err)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(home, ".gemini")); len(entries) != 0 {
+			t.Errorf("~/.gemini holds %v", entries)
+		}
+	})
+	t.Run("real directories", func(t *testing.T) {
+		home, _, _ := setup(t)
+		dir := filepath.Join(home, ".gemini", "antigravity-cli")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		res, err := InstallAutoMode(Agy, rules)
+		if err != nil || !res.Changed || res.Path != filepath.Join(dir, "settings.json") {
+			t.Fatalf("%+v %v", res, err)
+		}
+		if b, _ := os.ReadFile(res.Path); !strings.Contains(string(b), "command(go test *)") {
+			t.Errorf("settings = %s", b)
+		}
+	})
 }

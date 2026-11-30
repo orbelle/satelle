@@ -396,7 +396,7 @@ func TestAgentsTopicDocumentsAutoMode(t *testing.T) {
 		"~/.claude/settings.json",
 		`"$defaults"`,
 		"unavailable",
-		"`pi`, `grok`, `cursor`, `agy`",
+		"`pi`, `grok`, `cursor`:",
 		"agents refresh",
 		"agents install claude",
 		"autoMode.environment",
@@ -413,6 +413,28 @@ func TestAgentsTopicDocumentsAutoMode(t *testing.T) {
 	for _, want := range []string{"`auto-mode.md`", "satelle agents auto-mode <harness> --session <session>"} {
 		if !strings.Contains(cfg.Body, want) {
 			t.Errorf("configuration topic lacks %q", want)
+		}
+	}
+}
+
+func TestAgyPermissionsDocumented(t *testing.T) {
+	common := []string{
+		"agy-permissions.json",
+		"permissions.allow",
+		"permissions.deny",
+		"~/.gemini/antigravity-cli/settings.json",
+		"repos.toml",
+		".satelle/repos/<part>/agy-permissions.json",
+	}
+	for topic, extra := range map[string][]string{"agents": {"agents install agy", "unsandboxed(...)", "top-level `hooks` key"}, "configuration": nil} {
+		tp, ok := Get(topic)
+		if !ok {
+			t.Fatalf("no %s topic", topic)
+		}
+		for _, want := range append(append([]string{}, common...), extra...) {
+			if !strings.Contains(tp.Body, want) {
+				t.Errorf("%s topic lacks %q", topic, want)
+			}
 		}
 	}
 }

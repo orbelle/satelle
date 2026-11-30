@@ -32,12 +32,22 @@ func AutoModeDisplay(harness string) (string, error) {
 	return a.AutoModeDisplay()
 }
 
-func FormatAutoMode(harness string, guidance []byte) ([]byte, error) {
+type AutoModeRules = common.AutoModeRules
+
+func ParseAutoMode(harness string, body []byte) (AutoModeRules, error) {
+	a, err := autoModeAdapter(harness)
+	if err != nil {
+		return AutoModeRules{}, err
+	}
+	return a.ParseAutoMode(body)
+}
+
+func FormatAutoMode(harness string, r AutoModeRules) ([]byte, error) {
 	a, err := autoModeAdapter(harness)
 	if err != nil {
 		return nil, err
 	}
-	return a.FormatAutoMode(guidance)
+	return a.FormatAutoMode(r)
 }
 
 type InstallResult struct {
@@ -48,7 +58,7 @@ type InstallResult struct {
 	Removed       []string
 }
 
-func InstallAutoMode(harness string, lines []string) (InstallResult, error) {
+func InstallAutoMode(harness string, r AutoModeRules) (InstallResult, error) {
 	a, err := autoModeAdapter(harness)
 	if err != nil {
 		return InstallResult{}, err
@@ -71,15 +81,9 @@ func InstallAutoMode(harness string, lines []string) (InstallResult, error) {
 	path := filepath.Join(home, filepath.FromSlash(rel))
 	dir := filepath.Dir(path)
 	res := InstallResult{Path: path}
-	dinfo, err := os.Lstat(dir)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		res.NoSettingsDir = true
-		return res, nil
-	case err != nil:
+	if missing, err := realDirsBelow(home, filepath.Dir(rel)); err != nil || missing {
+		res.NoSettingsDir = missing
 		return res, err
-	case !dinfo.IsDir():
-		return res, fmt.Errorf("%s is a symlink or not a directory; satelle writes auto-mode guidance only to a real ~/%s", dir, filepath.ToSlash(filepath.Dir(rel)))
 	}
 	in, err := gitfacts.InWorkTree(dir)
 	if err != nil {
@@ -103,7 +107,7 @@ func InstallAutoMode(harness string, lines []string) (InstallResult, error) {
 			return res, err
 		}
 	}
-	m, err := a.MergeAutoMode(prev, lines)
+	m, err := a.MergeAutoMode(prev, r)
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", path, err)
 	}
@@ -115,6 +119,23 @@ func InstallAutoMode(harness string, lines []string) (InstallResult, error) {
 	}
 	res.Changed, res.Added, res.Removed = true, m.Added, m.Removed
 	return res, nil
+}
+
+func realDirsBelow(home, relDir string) (missing bool, err error) {
+	prefix := home
+	for _, part := range strings.Split(filepath.ToSlash(relDir), "/") {
+		prefix = filepath.Join(prefix, part)
+		info, err := os.Lstat(prefix)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return true, nil
+		case err != nil:
+			return false, err
+		case !info.IsDir():
+			return false, fmt.Errorf("%s is a symlink or not a directory; satelle writes auto-mode guidance only below real directories under ~ (~/%s)", prefix, filepath.ToSlash(relDir))
+		}
+	}
+	return false, nil
 }
 
 func AutoModeHarnesses(names []string) []string {
