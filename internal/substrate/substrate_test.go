@@ -253,3 +253,24 @@ func TestCheckDirectorySkillsAndScripts(t *testing.T) {
 		t.Fatalf("findings:\n got %q\nwant %q", lines(got), want)
 	}
 }
+
+func TestLinks(t *testing.T) {
+	text := "See [[prose]] and [[two]].\n" +
+		"A `[[spanned]]` link.\n" +
+		"```\n[[fenced]]\n```\n" +
+		"    [[indented]]\n" +
+		"- [[listed]]\n"
+	want := []string{"prose", "two", "listed"}
+	if got := Links(text); !reflect.DeepEqual(got, want) {
+		t.Errorf("Links = %q, want %q", got, want)
+	}
+	var checked []string
+	for _, f := range CheckText("f.md", "md", text, fixtureTree(), map[string]bool{}) {
+		if f.Kind == KindLink {
+			checked = append(checked, f.Subject)
+		}
+	}
+	if !reflect.DeepEqual(checked, want) {
+		t.Errorf("CheckText reads links %q, Links reads %q", checked, want)
+	}
+}

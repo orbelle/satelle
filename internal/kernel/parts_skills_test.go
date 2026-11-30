@@ -151,3 +151,27 @@ func TestPartSource(t *testing.T) {
 		}
 	}
 }
+
+func TestPrincipleOfMatchesRuleFilesFor(t *testing.T) {
+	c := &Config{
+		RuleFiles: RuleFiles{Principles: map[string]ruleFile{"pa": {Path: "principles/pa.md", Body: []byte("shared pa")}}},
+		Parts: map[string]*Part{"x": {Name: "x", RuleFiles: RuleFiles{Principles: map[string]ruleFile{
+			"pa": {Path: "repos/x/principles/pa.md", Body: []byte("x pa")},
+			"pb": {Path: "repos/x/principles/pb.md", Body: []byte("x pb")},
+		}}}},
+	}
+	parts := map[string]RuleFiles{"x": c.Parts["x"].RuleFiles}
+	for _, target := range []string{"", "x"} {
+		served := ruleFilesFor(c.RuleFiles, parts, target)
+		for _, n := range []string{"pa", "pb"} {
+			f, ok := c.principleOf(target, n)
+			w, wok := served.Principles[n]
+			if ok != wok || f.Path != w.Path {
+				t.Errorf("principleOf(%q, %q) = %q %v, ruleFilesFor serves %q %v", target, n, f.Path, ok, w.Path, wok)
+			}
+		}
+	}
+	if _, ok := c.principleOf("x", "missing"); ok {
+		t.Error("principleOf found a missing principle")
+	}
+}

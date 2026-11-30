@@ -110,6 +110,16 @@ func (c *Config) skillOf(part, name string) (workflow.Skill, bool) {
 	return s, ok
 }
 
+func (c *Config) principleOf(part, name string) (ruleFile, bool) {
+	if p := c.Parts[part]; part != "" && p != nil {
+		if f, ok := p.RuleFiles.Principles[name]; ok {
+			return f, true
+		}
+	}
+	f, ok := c.RuleFiles.Principles[name]
+	return f, ok
+}
+
 func (c *Config) PartSkills() map[string]map[string]workflow.Skill {
 	var out map[string]map[string]workflow.Skill
 	for x, p := range c.Parts {

@@ -210,15 +210,18 @@ func TestSubstrateReportJSONAndWritesNothing(t *testing.T) {
 		t.Errorf("git status changed: %q -> %q", status, got)
 	}
 
-	var files, gates, harnesses []string
+	var files, unref, gates, harnesses []string
 	section := ""
 	for _, line := range strings.Split(text, "\n") {
 		switch {
-		case line == "skills" || line == "principles" || line == "workflows" || line == "session start":
+		case line == "skills" || line == "principles" || line == "unreferenced" || line == "workflows" || line == "session start":
 			section = line
 		case (section == "skills" || section == "principles") && textSkillLine.MatchString(line):
 			m := textSkillLine.FindStringSubmatch(line)
 			files = append(files, section+" "+m[2]+" "+m[1])
+		case section == "unreferenced" && textSkillLine.MatchString(line):
+			m := textSkillLine.FindStringSubmatch(line)
+			unref = append(unref, m[2]+" "+m[1])
 		case section == "workflows" && textGateLine.MatchString(line):
 			m := textGateLine.FindStringSubmatch(line)
 			gates = append(gates, m[1]+" "+m[2]+" "+m[3])
@@ -227,7 +230,10 @@ func TestSubstrateReportJSONAndWritesNothing(t *testing.T) {
 			harnesses = append(harnesses, m[1]+" "+m[2])
 		}
 	}
-	var jFiles, jGates, jHarnesses []string
+	var jFiles, jUnref, jGates, jHarnesses []string
+	for _, f := range rep.Unreferenced {
+		jUnref = append(jUnref, f.Path+" "+strconv.FormatInt(f.Bytes, 10))
+	}
 	for _, f := range rep.Skills {
 		jFiles = append(jFiles, "skills "+f.Path+" "+strconv.FormatInt(f.Bytes, 10))
 	}
@@ -244,6 +250,9 @@ func TestSubstrateReportJSONAndWritesNothing(t *testing.T) {
 	}
 	if !reflect.DeepEqual(files, jFiles) || len(files) == 0 {
 		t.Errorf("skills and principles:\ntext %v\njson %v", files, jFiles)
+	}
+	if !reflect.DeepEqual(unref, jUnref) || !slices.Contains(unref, ".satelle/skills/dsk "+strconv.FormatInt(fileSize(t, filepath.Join(dir, ".satelle", "skills", "dsk", "SKILL.md"))+fileSize(t, filepath.Join(dir, ".satelle", "skills", "dsk", "x.txt")), 10)) {
+		t.Errorf("unreferenced:\ntext %v\njson %v", unref, jUnref)
 	}
 	if !reflect.DeepEqual(gates, jGates) || len(gates) == 0 {
 		t.Errorf("gates:\ntext %v\njson %v", gates, jGates)
@@ -310,6 +319,80 @@ func TestSubstrateReportMarksShadows(t *testing.T) {
 	}
 	if !reflect.DeepEqual(tMarks, jMarks) || len(tMarks) < len(want) {
 		t.Errorf("marks:\ntext %v\njson %v", tMarks, jMarks)
+	}
+}
+
+func unreferencedSection(t *testing.T, text string) string {
+	t.Helper()
+	start := strings.Index(text, "\nunreferenced\n")
+	end := strings.Index(text, "\nworkflows\n")
+	if start < 0 || end < start {
+		t.Fatalf("report has no unreferenced section before workflows:\n%s", text)
+	}
+	return text[start:end]
+}
+
+func strayFixture(t *testing.T) string {
+	t.Helper()
+	dir := injectFix(t, true)
+	sat := filepath.Join(dir, ".satelle")
+	writeFile(t, filepath.Join(sat, "skills", "stray.md"), "---\nname: stray\n---\nSee [[stray-child]].\n")
+	writeFile(t, filepath.Join(sat, "skills", "stray-child.md"), "---\nname: stray-child\n---\nchild\n")
+	writeFile(t, filepath.Join(sat, "principles", "stray-p.md"), "---\nname: stray-p\n---\nstray principle\n")
+	commitSatelle(t, dir)
+	must(t, "validate")
+	return dir
+}
+
+func TestSubstrateReportUnreferenced(t *testing.T) {
+	dir := strayFixture(t)
+	sat := filepath.Join(dir, ".satelle")
+	sec := unreferencedSection(t, must(t, "substrate", "report"))
+	for _, w := range []string{
+		fmt.Sprintf("  %d  .satelle/skills/stray.md (shared) skill\n", fileSize(t, filepath.Join(sat, "skills", "stray.md"))),
+		fmt.Sprintf("  %d  .satelle/skills/stray-child.md (shared) skill\n", fileSize(t, filepath.Join(sat, "skills", "stray-child.md"))),
+		fmt.Sprintf("  %d  .satelle/principles/stray-p.md (shared) principle\n", fileSize(t, filepath.Join(sat, "principles", "stray-p.md"))),
+	} {
+		if !strings.Contains(sec, w) {
+			t.Errorf("unreferenced section lacks %q:\n%s", w, sec)
+		}
+	}
+	for _, used := range []string{".satelle/principles/shared-a.md", ".satelle/skills/has-ok.md", ".satelle/repos/x/principles/p.md"} {
+		if strings.Contains(sec, used) {
+			t.Errorf("unreferenced section lists %s, which is referenced:\n%s", used, sec)
+		}
+	}
+}
+
+func TestSubstrateReportUnreferencedJSON(t *testing.T) {
+	strayFixture(t)
+	rep := substrateJSON(t)
+	got := map[string]kernel.SubstrateFile{}
+	for _, f := range rep.Unreferenced {
+		got[f.Name] = f
+	}
+	for _, n := range []string{"stray", "stray-child"} {
+		f, ok := got[n]
+		if !ok || f.Kind != kernel.SubstrateSkill || f.Path != ".satelle/skills/"+n+".md" || f.Bytes <= 0 {
+			t.Errorf("unreferenced %s: %+v (listed %v)", n, f, ok)
+		}
+	}
+	if f, ok := got["stray-p"]; !ok || f.Kind != kernel.SubstratePrinciple {
+		t.Errorf("unreferenced stray-p: %+v (listed %v)", f, ok)
+	}
+	for _, used := range []string{"shared-a", "has-ok", "p"} {
+		if _, ok := got[used]; ok {
+			t.Errorf("--json lists %s as unreferenced", used)
+		}
+	}
+}
+
+func TestSubstrateReportUnreferencedEmptyIsAList(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	out := must(t, "substrate", "report", "--json")
+	if !regexp.MustCompile(`"unreferenced":\s*\[\]`).MatchString(out) {
+		t.Errorf("a fresh init's --json does not carry an empty unreferenced list:\n%s", out)
 	}
 }
 

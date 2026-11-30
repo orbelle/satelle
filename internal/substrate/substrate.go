@@ -214,6 +214,30 @@ func (c *checker) spans(s string) {
 	}
 }
 
+func lineLinks(line string) []string {
+	var out []string
+	for _, m := range reLink.FindAllString(reSpanAny.ReplaceAllString(line, ""), -1) {
+		out = append(out, m[2:len(m)-2])
+	}
+	return out
+}
+
+func Links(text string) []string {
+	var out []string
+	fence := false
+	for _, line := range strings.Split(text, "\n") {
+		if reFence.MatchString(line) {
+			fence = !fence
+			continue
+		}
+		if fence || (reIndented.MatchString(line) && !reListItem.MatchString(line)) {
+			continue
+		}
+		out = append(out, lineLinks(line)...)
+	}
+	return out
+}
+
 func CheckText(file, ext, text string, tree Tree, links map[string]bool) []Finding {
 	c := &checker{file: file, tree: tree, links: links}
 	fence := false
@@ -238,8 +262,7 @@ func CheckText(file, ext, text string, tree Tree, links map[string]bool) []Findi
 				continue
 			}
 			c.spans(line)
-			for _, m := range reLink.FindAllString(reSpanAny.ReplaceAllString(line, ""), -1) {
-				name := m[2 : len(m)-2]
+			for _, name := range lineLinks(line) {
 				if !links[name] {
 					c.miss(KindLink, name, "no .satelle/principles/"+name+".md, .satelle/skills/"+name+".md or .satelle/skills/"+name+"/"+workflow.SkillFile)
 				}

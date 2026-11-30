@@ -32,6 +32,11 @@ func substrateReportCmd() *cobra.Command {
 - each part skill or principle with the same name as a shared one, marked
   identical (removable) or drifted with the lines added and removed against
   the shared copy;
+- each skill and principle that no workflow gate, performer, queue
+  trigger's workflow, doctor check, [hook] inject entry, pack or shipped
+  file reaches, directly or through a skill or principle that names it by
+  path or [[link]]; a shared workflow's names count for each part's
+  override of that name;
 - every workflow and, for each gate, the files satelle gives its judge or
   check (the gate skill, its trigger skill, constitution.md for a judge),
   resolved part first then shared, with their total;
@@ -70,6 +75,7 @@ func substrateReportCmd() *cobra.Command {
 type substrateReport struct {
 	Skills       []kernel.SubstrateFile `json:"skills"`
 	Principles   []kernel.SubstrateFile `json:"principles"`
+	Unreferenced []kernel.SubstrateFile `json:"unreferenced"`
 	Workflows    []workflowLoad         `json:"workflows"`
 	SessionStart sessionStartLoad       `json:"session_start"`
 }
@@ -95,7 +101,7 @@ type harnessLoad struct {
 }
 
 func buildSubstrateReport(v targetView, cfg *kernel.Config) (substrateReport, error) {
-	rep := substrateReport{Skills: []kernel.SubstrateFile{}, Principles: []kernel.SubstrateFile{}, Workflows: []workflowLoad{}}
+	rep := substrateReport{Skills: []kernel.SubstrateFile{}, Principles: []kernel.SubstrateFile{}, Unreferenced: []kernel.SubstrateFile{}, Workflows: []workflowLoad{}}
 	sizes, err := cfg.SubstrateSizes()
 	if err != nil {
 		return rep, err
@@ -103,6 +109,7 @@ func buildSubstrateReport(v targetView, cfg *kernel.Config) (substrateReport, er
 	if err := cfg.SubstrateShadows(sizes); err != nil {
 		return rep, err
 	}
+	rep.Unreferenced = cfg.UnreferencedSubstrate(sizes)
 	for _, s := range sizes {
 		if s.Kind == kernel.SubstrateSkill {
 			rep.Skills = append(rep.Skills, s)
@@ -189,6 +196,16 @@ func printSubstrateFiles(w io.Writer, title string, files []kernel.SubstrateFile
 	fmt.Fprintf(w, "  total %d bytes in %d %s\n", total, len(files), title)
 }
 
+func printUnreferenced(w io.Writer, files []kernel.SubstrateFile) {
+	fmt.Fprintln(w, "unreferenced")
+	var total int64
+	for _, f := range files {
+		fmt.Fprintf(w, "  %d  %s (%s) %s\n", f.Bytes, f.Path, scopeLabel(f.Part), f.Kind)
+		total += f.Bytes
+	}
+	fmt.Fprintf(w, "  total %d bytes in %d unreferenced\n", total, len(files))
+}
+
 func shadowSuffix(s *kernel.SubstrateShadow) string {
 	switch {
 	case s == nil:
@@ -204,6 +221,8 @@ func printSubstrateReport(w io.Writer, rep substrateReport) {
 	printSubstrateFiles(w, "skills", rep.Skills)
 	fmt.Fprintln(w)
 	printSubstrateFiles(w, "principles", rep.Principles)
+	fmt.Fprintln(w)
+	printUnreferenced(w, rep.Unreferenced)
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "workflows")
 	for _, wl := range rep.Workflows {
