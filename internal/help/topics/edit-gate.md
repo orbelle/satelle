@@ -141,8 +141,9 @@ Always and never:
   first, and an unreachable origin refuses the merge. Any seat the session
   holds, in any state and an operator state included, turns this off, and so
   do an invalid configuration, a missing session id and unreadable seats. The
-  form is read only on a plain line with `-C` as its only git global, and the
-  cd rule still applies. Any other form or state is judged as before.
+  form is read only on a plain line with `-C` as its only git global, each
+  `-C` path a literal (no `$`, `~`, backslash or backtick, quoted or not),
+  and the cd rule still applies. Any other form or state is judged as before.
 - A seat on an item in an operator state (`performer = { operator = "<type>" }`)
   allows no edits, and the operator's record verb (`satelle <kind> record`) is
   refused for every session. The verb is refused as a command word behind any

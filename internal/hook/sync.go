@@ -36,11 +36,17 @@ func gitSyncForm(values []string) (string, bool) {
 		return "", false
 	}
 	for i := 0; i < len(globals); i++ {
+		var dir string
 		switch w := globals[i]; {
-		case w == "-C" && i+1 < len(globals) && globals[i+1] != "":
+		case w == "-C" && i+1 < len(globals):
 			i++
+			dir = globals[i]
 		case strings.HasPrefix(w, "-C") && len(w) > 2:
+			dir = w[2:]
 		default:
+			return "", false
+		}
+		if !literalSyncDir(dir) {
 			return "", false
 		}
 	}
@@ -118,6 +124,10 @@ func (g Gate) syncFailure(dir, sub string) string {
 		return "origin/main is not the commit origin's main holds (or origin could not be read); run git -C " + dir + " fetch origin main first"
 	}
 	return ""
+}
+
+func literalSyncDir(dir string) bool {
+	return dir != "" && !strings.HasPrefix(dir, "~") && !strings.ContainsAny(dir, "$\\`")
 }
 
 func isGitSyncForm(values []string) bool {

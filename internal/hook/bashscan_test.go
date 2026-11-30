@@ -682,6 +682,17 @@ func TestScanBashSyncForms(t *testing.T) {
 			t.Errorf("%q: paths %v syncs %v unreadable %q, want %v %v and a plain line", c.cmd, got.Paths, got.Syncs, got.Unreadable, c.paths, c.syncs)
 		}
 	}
+	for _, cmd := range []string{
+		"git -C '$HOME' pull --ff-only",
+		"git -C '~/m' pull --ff-only",
+		"git -C '~' fetch origin main",
+		"git -C /m/'$X' merge --ff-only origin/main",
+		"git -C '/m' -C '${X}' pull --ff-only",
+	} {
+		if got := ScanBash(cmd, "/w", "", noFile); len(got.Syncs) != 0 || len(got.Paths) == 0 {
+			t.Errorf("%q: syncs %v paths %v, want no sync and the -C dir judged as a write path", cmd, got.Syncs, got.Paths)
+		}
+	}
 	if got := ScanBash("cd /m && git -C /m pull --ff-only", "/w", "", noFile); !got.CdWrite {
 		t.Errorf("cd line with a sync form: CdWrite false, want the cd rule to hold")
 	}
