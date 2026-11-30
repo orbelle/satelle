@@ -162,8 +162,9 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 	}
 	g.Checkouts = sync.OnceValue(func() []string { return registeredCheckouts(k, r) })
 	g.FreshItem = func(id string, self bool, tree string) string { return freshItemReason(k, r, id, self, tree) }
+	g.BranchPrefixes = k.Settings.Repo.BranchPrefixes
 	g.Push = func(branch string) hook.Verdict {
-		return pushVerdict(session, branch, k.Cache.Item,
+		return pushVerdict(session, branch, k.Settings.Repo.BranchPrefixes, k.Cache.Item,
 			func() ([]item.Seat, error) { return k.Cache.Seats(session, "") },
 			func(it item.Item) (string, error) { return editScope(k.Resolver(), it) })
 	}
@@ -537,14 +538,24 @@ func seatGrantUnconfigured(r repo, session, tree string) hook.Grant {
 	return g
 }
 
-func pushVerdict(session, branch string, lookup func(string) (item.Item, bool, error), seats func() ([]item.Seat, error), scope func(item.Item) (string, error)) hook.Verdict {
+func pushVerdict(session, branch string, prefixes []string, lookup func(string) (item.Item, bool, error), seats func() ([]item.Seat, error), scope func(item.Item) (string, error)) hook.Verdict {
 	blocked := "satelle: git push to " + branch + " blocked"
 	it, ok, err := lookup(branch)
 	if err != nil {
 		return hook.Verdict{Reason: blocked + ": the items cannot be read to tell whether it is an item's branch: " + err.Error()}
 	}
 	if !ok || it.ID != branch {
-		return hook.Verdict{Allow: true}
+		id, pok := hook.PrefixedItem(branch, prefixes)
+		if !pok {
+			return hook.Verdict{Allow: true}
+		}
+		it, ok, err = lookup(id)
+		if err != nil {
+			return hook.Verdict{Reason: blocked + ": the items cannot be read to tell whether it is an item's branch: " + err.Error()}
+		}
+		if !ok || it.ID != id {
+			return hook.Verdict{Allow: true}
+		}
 	}
 	refuse := fmt.Sprintf("%s. %s is the branch of item %s (%q), and this session holds no seat on %s in a state whose performer may change the tree. "+
 		"A session pushes only to the branch of an item it is seated on to edit: push your own item's branch, or seat on %s in such a state "+
@@ -578,7 +589,8 @@ func pushVerdictUnconfigured(r repo, session, branch string) hook.Verdict {
 	}
 	defer ch.Close()
 	dir := filepath.Join(r.DataDir, kernel.WorkflowsDir)
-	return pushVerdict(session, branch, ch.Item,
+	st, _ := kernel.LoadSettings(r.DataDir)
+	return pushVerdict(session, branch, st.Repo.BranchPrefixes, ch.Item,
 		func() ([]item.Seat, error) { return ch.Seats(session, "") },
 		func(it item.Item) (string, error) { return workflow.StateEditScope(dir, it.Workflow, it.Status) })
 }

@@ -14,18 +14,19 @@ import (
 )
 
 type Gate struct {
-	Root      string
-	Exempt    []string
-	Locked    []string
-	Grant     func(tree string) Grant
-	TempRoots []string
-	SameRepo  func(root, tree string) bool
-	IsFile    func(string) bool
-	Push      func(branch string) Verdict
-	Targets   func() []Target
-	NoSeats   func() bool
-	Checkouts func() []string
-	FreshItem func(id string, self bool, tree string) string
+	Root           string
+	Exempt         []string
+	Locked         []string
+	Grant          func(tree string) Grant
+	TempRoots      []string
+	SameRepo       func(root, tree string) bool
+	IsFile         func(string) bool
+	Push           func(branch string) Verdict
+	Targets        func() []Target
+	NoSeats        func() bool
+	Checkouts      func() []string
+	FreshItem      func(id string, self bool, tree string) string
+	BranchPrefixes []string
 }
 
 type Target struct {

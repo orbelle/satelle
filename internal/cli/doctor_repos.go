@@ -10,6 +10,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/gitfacts"
+	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/hosted"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/reporeg"
@@ -116,12 +117,25 @@ func partIssues(in *doctorInput) []doctorIssue {
 	return out
 }
 
+func branchPrefixIssues(in *doctorInput) []doctorIssue {
+	var out []doctorIssue
+	for _, p := range in.cfg.Settings.Repo.BranchPrefixes {
+		if problem := hook.BranchPrefixProblem(p); problem != "" {
+			out = append(out, doctorIssue{Check: checkReposName,
+				Problem: "[repo] branch_prefixes: " + show(p) + " is not a safe ref fragment: " + problem,
+				Fix:     "edit .satelle/satelle.toml [repo] branch_prefixes: each prefix is letters, digits and . _ + @ - in non-empty segments, with no .., no leading - and a trailing /"})
+		}
+	}
+	return out
+}
+
 func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) {
 	if in.cfg == nil {
 		return nil, nil
 	}
 	out := unregisteredTargets(in)
 	out = append(out, partIssues(in)...)
+	out = append(out, branchPrefixIssues(in)...)
 	if !reporeg.Exists(in.r.DataDir) {
 		return out, nil
 	}

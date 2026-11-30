@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/substratetest"
+	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func pushFixture(t *testing.T) (dir, a, b string) {
@@ -85,6 +88,98 @@ func TestEditGateAllowsPushToOwnItemsBranch(t *testing.T) {
 		if deny, why := hookGate(t, dir, "s-1", "Bash", "", c); deny {
 			t.Errorf("%q: refused: %s", c, why)
 		}
+	}
+}
+
+func withBranchPrefixes(t *testing.T, dir, list string) {
+	t.Helper()
+	p := filepath.Join(dir, ".satelle", "satelle.toml")
+	body, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, append(body, []byte("\n[repo]\nbranch_prefixes = "+list+"\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEditGateRefusesPushToAnotherItemsPrefixedBranch(t *testing.T) {
+	dir, _, b := pushFixture(t)
+	if deny, why := hookGate(t, dir, "s-1", "Bash", "", "git push origin HEAD:feature/"+b); deny {
+		t.Errorf("with no branch_prefixes, feature/%s is not an item branch: refused: %s", b, why)
+	}
+	withBranchPrefixes(t, dir, `["feature/"]`)
+	for _, c := range []string{
+		"git push origin HEAD:feature/" + b,
+		"git push origin HEAD:refs/heads/feature/" + b,
+		"git push origin --delete feature/" + b,
+	} {
+		if deny, why := hookGate(t, dir, "s-1", "Bash", "", c); !deny || !strings.Contains(why, "item "+b) {
+			t.Errorf("%q: deny %v, reason %q; want a refusal naming %s", c, deny, why, b)
+		}
+	}
+	if deny, why := hookGate(t, dir, "s-1", "Bash", "", "git push origin HEAD:"+b); !deny || !strings.Contains(why, b) {
+		t.Errorf("the bare branch %s: deny %v, %q", b, deny, why)
+	}
+	if deny, why := hookGate(t, dir, "s-1", "Bash", "", "git push origin HEAD:feature/topic"); deny {
+		t.Errorf("feature/topic names no item: refused: %s", why)
+	}
+}
+
+func TestEditGateAllowsPushToOwnItemsPrefixedBranch(t *testing.T) {
+	dir, a, _ := pushFixture(t)
+	withBranchPrefixes(t, dir, `["feature/"]`)
+	for _, c := range []string{
+		"git push -u origin HEAD:feature/" + a,
+		"git push origin HEAD:refs/heads/feature/" + a,
+		"git push origin HEAD:" + a,
+	} {
+		if deny, why := hookGate(t, dir, "s-1", "Bash", "", c); deny {
+			t.Errorf("%q: refused: %s", c, why)
+		}
+	}
+}
+
+func TestPushVerdictPrefixesNeverUnguardAnItem(t *testing.T) {
+	queue := item.Item{ID: "que_build", Title: "build queue"}
+	lookup := func(id string) (item.Item, bool, error) {
+		if id == queue.ID {
+			return queue, true, nil
+		}
+		return item.Item{}, false, nil
+	}
+	seats := func() ([]item.Seat, error) { return nil, nil }
+	scope := func(item.Item) (string, error) { return workflow.EditsTree, nil }
+	for _, row := range []struct {
+		branch   string
+		prefixes []string
+		allowed  bool
+	}{
+		{"que_build", nil, false},
+		{"que_build", []string{"que", "que_", "q"}, false},
+		{"que_build", []string{"feature/"}, false},
+		{"feature/que_build", []string{"feature/"}, false},
+		{"feature/que_build", []string{"feature"}, true},
+		{"topic/x", nil, true},
+		{"topic/x", []string{"que", "que_", "q"}, true},
+		{"topic/x", []string{"feature/", "topic/"}, true},
+	} {
+		v := pushVerdict("s-1", row.branch, row.prefixes, lookup, seats, scope)
+		if v.Allow != row.allowed {
+			t.Errorf("%q with %q: allowed %v (%s), want %v", row.branch, row.prefixes, v.Allow, v.Reason, row.allowed)
+		}
+		if !v.Allow && !strings.Contains(v.Reason, "item que_build") {
+			t.Errorf("%q with %q: reason %q, want it to name que_build", row.branch, row.prefixes, v.Reason)
+		}
+	}
+	broken := func(id string) (item.Item, bool, error) {
+		if id == "sto_1" {
+			return item.Item{}, false, errors.New("unreadable")
+		}
+		return item.Item{}, false, nil
+	}
+	if v := pushVerdict("s-1", "feature/sto_1", []string{"feature/"}, broken, seats, scope); v.Allow || !strings.Contains(v.Reason, "cannot be read") {
+		t.Errorf("an unreadable lookup of the stripped id: %+v, want refused", v)
 	}
 }
 

@@ -93,6 +93,53 @@ func TestGateWorktreeAddAllowed(t *testing.T) {
 	}
 }
 
+func TestGateWorktreeAddBranchPrefix(t *testing.T) {
+	f := newSyncFixture(t)
+	s := scratchDir(t)
+	g, stub := worktreeGate(f)
+	g.BranchPrefixes = []string{"feature/", "hotfix/", "bad-"}
+	origin := gittest.Git(t, f.main, "rev-parse", "origin/main")
+
+	add := "git worktree add -b feature/sto_1 " + s + "/wt1 origin/main"
+	wantAllowed(t, g, add, f.main)
+	runGit(t, f.main, add)
+	if head := gittest.Git(t, f.main, "rev-parse", "refs/heads/feature/sto_1"); head != origin {
+		t.Errorf("feature/sto_1 at %s, want origin/main %s", head, origin)
+	}
+	wantAllowed(t, g, "git -C "+f.main+" worktree add -b hotfix/sto_2 "+s+"/wt2 origin/main", s)
+	wantAllowed(t, g, "git worktree add -b sto_3 "+s+"/wt3 origin/main", f.main)
+	var ids []string
+	for _, c := range stub.calls {
+		ids = append(ids, c.id)
+	}
+	if strings.Join(ids, " ") != "sto_1 sto_2 sto_3" {
+		t.Errorf("FreshItem saw ids %q, want the bare item ids sto_1 sto_2 sto_3", ids)
+	}
+
+	gittest.Git(t, f.main, "branch", "feature/sto_9")
+	for _, row := range []struct{ branch, want string }{
+		{"bugfix/sto_4", "bugfix/sto_4 is neither an item id nor a configured [repo] branch_prefixes prefix"},
+		{"feature/sto_4x", "feature/sto_4x is the configured prefix feature/ followed by sto_4x, not an item id"},
+		{"feature/sto_4/x", "not an item id"},
+		{"hotfix/", "followed by , not an item id"},
+		{"bad-sto_4", "branch prefix bad- in [repo] branch_prefixes is not a safe ref fragment"},
+		{"feature/sto_9", "branch feature/sto_9 already exists"},
+	} {
+		stub.calls = nil
+		cmd := "git worktree add -b " + row.branch + " " + s + "/r origin/main"
+		wantRefused(t, g, cmd, f.main, row.want, "-b <prefix><id> for a prefix in [repo] branch_prefixes", "satelle help edit-gate")
+		if len(stub.calls) != 0 {
+			t.Errorf("%q: FreshItem was asked %+v, want it not asked", cmd, stub.calls)
+		}
+	}
+	wantAbsent(t, filepath.Join(s, "r"))
+
+	none, _ := worktreeGate(f)
+	wantRefused(t, none, "git worktree add -b feature/sto_5 "+s+"/r origin/main", f.main, "feature/sto_5 is not an item id (<prefix>_<hex>)")
+	wantAllowed(t, none, "git worktree add -b sto_5 "+s+"/r origin/main", f.main)
+	wantAbsent(t, filepath.Join(s, "r"))
+}
+
 func TestGateWorktreeOtherForms(t *testing.T) {
 	f := newSyncFixture(t)
 	s := scratchDir(t)

@@ -162,9 +162,23 @@ Always and never:
   `--force`, `--detach`, `--no-checkout`, `--orphan`, any other option, and
   any other subcommand (`list`, `remove`, `prune`, `move`, `lock`). Any seat
   the session holds turns this off and the rules for a seated session apply.
+  The branch may also be `<prefix><id>` for a prefix listed in
+  `.satelle/satelle.toml` `[repo] branch_prefixes` (for example
+  `["feature/", "hotfix/"]`), so the branch meets a forge's branch-name
+  policy from its first commit: `git worktree add -b <prefix><id> <path>
+  origin/main`, under every other condition above. The list lives only in
+  the control repository's tracked configuration, so a change to it goes
+  through a story and its gates. A prefix must be a safe ref fragment: letters,
+  digits and `. _ / + @ -`, non-empty segments, no `..`, no whitespace, no
+  segment starting with `.`, no leading `-`, and ending in `/`; a branch
+  under an unsafe prefix is refused and `satelle doctor --session <session>`
+  reports the prefix. With no prefixes configured only `-b <id>` is allowed.
+  A prefix that is not configured, or a configured prefix followed by
+  anything other than exactly the item id, is refused naming the reason. A
+  push to `<prefix><id>` is guarded as a push to `<id>`.
   The order is:
   1. `git -C <checkout> fetch origin main` (the sync allowance above);
-  2. `git worktree add -b <id> <path> origin/main`;
+  2. `git worktree add -b <id> <path> origin/main` (or `-b <prefix><id>`);
   3. `satelle story seat <id> --location local:<path> --base origin/main --session <session>`.
 - A seat on an item in an operator state (`performer = { operator = "<type>" }`)
   allows no edits, and the operator's record verb (`satelle <kind> record`) is

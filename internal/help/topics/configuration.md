@@ -73,6 +73,7 @@ its `commands` key.
 
       [repo]
       provision_exclude = []      # literal paths `satelle repo provision` leaves out of a target checkout (".satelle/", ".claude/"); none: a full checkout
+      branch_prefixes = []        # prefixes the seatless worktree add accepts before an item id ("feature/"); none: -b <id> only
 
       [items]
       prefix = { story = "sty" }  # id prefix per kind (default: its first three letters)
@@ -104,6 +105,11 @@ its `commands` key.
   and sparse checkout write, `user.name`, `user.email`, `remote.origin.url`,
   `remote.origin.fetch`, and `branch.<name>.remote` and `.merge`. Remove the
   key, or re-provision into a fresh path.
+
+  `[repo] branch_prefixes` lists the prefixes a session with no seat may put
+  before an item id in `git worktree add -b <prefix><id> <path> origin/main`.
+  An unsafe prefix still loads; the edit gate refuses a branch under it and
+  `satelle doctor --session <session>` reports it. See `satelle help edit-gate --session <session>`.
 
   `[review]` picks a gate's reviewers from the item's tier. The tier is the
   value of the item's tag whose key is `tier_tag`, set by whatever the repo

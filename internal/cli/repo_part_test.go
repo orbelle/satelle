@@ -388,7 +388,7 @@ func TestPartRefusalLinkedWorktree(t *testing.T) {
 	if itemTerminal(it, k.Resolver()) {
 		t.Error("an unresolved part's story counted as terminal")
 	}
-	verdict := pushVerdict("s-1", infra, k.Cache.Item,
+	verdict := pushVerdict("s-1", infra, nil, k.Cache.Item,
 		func() ([]item.Seat, error) { return k.Cache.Seats("s-1", "") },
 		func(it item.Item) (string, error) { return editScope(k.Resolver(), it) })
 	if verdict.Allow || !strings.Contains(verdict.Reason, "does not resolve") {

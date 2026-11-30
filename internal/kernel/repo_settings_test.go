@@ -32,6 +32,27 @@ func TestRepoProvisionExcludeLoads(t *testing.T) {
 	}
 }
 
+func TestRepoBranchPrefixesLoad(t *testing.T) {
+	st, err := loadRepoSettings(t, "[repo]\nbranch_prefixes = [\"feature/\", \"hotfix/\"]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"feature/", "hotfix/"}; !slices.Equal(st.Repo.BranchPrefixes, want) {
+		t.Errorf("branch_prefixes = %q, want %q", st.Repo.BranchPrefixes, want)
+	}
+	st, err = loadRepoSettings(t, "[repo]\nbranch_prefixes = [\"feat\", \"a b/\"]\n")
+	if err != nil {
+		t.Errorf("an unsafe prefix failed the load: %v; doctor and the gate report it instead", err)
+	}
+	if want := []string{"feat", "a b/"}; !slices.Equal(st.Repo.BranchPrefixes, want) {
+		t.Errorf("branch_prefixes = %q, want %q", st.Repo.BranchPrefixes, want)
+	}
+	st, err = loadRepoSettings(t, "")
+	if err != nil || len(st.Repo.BranchPrefixes) != 0 {
+		t.Errorf("absent [repo]: %q %v, want no prefixes", st.Repo.BranchPrefixes, err)
+	}
+}
+
 func TestRepoProvisionExcludeRefusesNonLiteralEntries(t *testing.T) {
 	for _, bad := range []string{"/x", "!x", "-x", "#x", "a/../b", "./a", "a//b", "a*", "a b", ""} {
 		_, err := loadRepoSettings(t, "[repo]\nprovision_exclude = [\"ok/\", "+strconv.Quote(bad)+"]\n")

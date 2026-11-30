@@ -39,6 +39,7 @@ type Settings struct {
 
 type RepoSettings struct {
 	ProvisionExclude []string `toml:"provision_exclude"`
+	BranchPrefixes   []string `toml:"branch_prefixes"`
 }
 
 func (r RepoSettings) problems() []error {
