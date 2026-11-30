@@ -551,9 +551,24 @@ func TestEditGateTopicDocumentsWorktreeAllowance(t *testing.T) {
 		}
 		last = j
 	}
-	for _, want := range []string{"start state", "no seat", "git working tree", "whitespace", "`..`", "`[repo] branch_prefixes`", "-b <prefix><id>", "safe ref fragment", "satelle doctor", "only `-b <id>` is allowed"} {
+	for _, want := range []string{"start state", "no seat", "git working tree", "whitespace", "`..`", "`[repo] branch_prefixes`", "-b <prefix><id>", "safe ref fragment", "satelle doctor", "only `-b <id>` is allowed",
+		"past its workflow's start state", "worktree add <path> <item branch>", "live seat", "still exists as a git work tree", "cannot confirm", "terminal", "gone seats",
+		"`--force`", "`--detach`", "`-B`"} {
 		if !strings.Contains(bullet, want) {
 			t.Errorf("worktree allowance lacks %q", want)
+		}
+	}
+}
+
+func TestConfigurationDocumentsRecreatePrefixes(t *testing.T) {
+	c, ok := Get("configuration")
+	if !ok {
+		t.Fatal("no configuration topic")
+	}
+	body := strings.Join(strings.Fields(c.Body), " ")
+	for _, want := range []string{"git worktree add <path> <prefix><id>", "recreate", "only `<id>` is accepted"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the configuration topic lacks %q", want)
 		}
 	}
 }

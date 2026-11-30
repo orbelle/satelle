@@ -25,13 +25,14 @@ const (
 )
 
 type SubstrateFile struct {
-	Kind  string `json:"kind"`
-	Name  string `json:"name"`
-	Part  string `json:"part,omitempty"`
-	Path  string `json:"path"`
-	Dir   bool   `json:"dir,omitempty"`
-	Files int    `json:"files"`
-	Bytes int64  `json:"bytes"`
+	Kind   string           `json:"kind"`
+	Name   string           `json:"name"`
+	Part   string           `json:"part,omitempty"`
+	Path   string           `json:"path"`
+	Dir    bool             `json:"dir,omitempty"`
+	Files  int              `json:"files"`
+	Bytes  int64            `json:"bytes"`
+	Shadow *SubstrateShadow `json:"shadow,omitempty"`
 }
 
 type GateFile struct {
