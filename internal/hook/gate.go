@@ -25,7 +25,7 @@ type Gate struct {
 	Targets        func() []Target
 	NoSeats        func() bool
 	Checkouts      func() []string
-	FreshItem      func(id string, self bool, tree string) string
+	WorktreeItem   func(WorktreeAdd) string
 	BranchPrefixes []string
 }
 

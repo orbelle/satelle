@@ -95,3 +95,17 @@ func TestPrefixedItem(t *testing.T) {
 		}
 	}
 }
+
+func TestItemBranches(t *testing.T) {
+	for _, row := range []struct {
+		prefixes []string
+		want     string
+	}{
+		{nil, "sto_1"},
+		{[]string{"feature/", "hotfix/", "feature/", "bad-"}, "sto_1 feature/sto_1 hotfix/sto_1"},
+	} {
+		if got := strings.Join(ItemBranches("sto_1", row.prefixes), " "); got != row.want {
+			t.Errorf("ItemBranches(%v) = %q, want %q", row.prefixes, got, row.want)
+		}
+	}
+}

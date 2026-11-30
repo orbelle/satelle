@@ -161,7 +161,7 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 		return err == nil && len(seats) == 0
 	}
 	g.Checkouts = sync.OnceValue(func() []string { return registeredCheckouts(k, r) })
-	g.FreshItem = func(id string, self bool, tree string) string { return freshItemReason(k, r, id, self, tree) }
+	g.WorktreeItem = func(q hook.WorktreeAdd) string { return worktreeItemReason(k, r, q) }
 	g.BranchPrefixes = k.Settings.Repo.BranchPrefixes
 	g.Push = func(branch string) hook.Verdict {
 		return pushVerdict(session, branch, k.Settings.Repo.BranchPrefixes, k.Cache.Item,
@@ -185,7 +185,8 @@ func registeredCheckouts(k *kernel.Kernel, r repo) []string {
 	return out
 }
 
-func freshItemReason(k *kernel.Kernel, r repo, id string, self bool, tree string) string {
+func worktreeItemReason(k *kernel.Kernel, r repo, q hook.WorktreeAdd) string {
+	id, self, tree := q.ID, q.Self, q.Tree
 	it, ok, err := k.Cache.Item(id)
 	switch {
 	case err != nil:
@@ -208,15 +209,43 @@ func freshItemReason(k *kernel.Kernel, r repo, id string, self bool, tree string
 	if !ok || w == nil {
 		return "item " + id + "'s workflow " + it.Workflow + " cannot be read"
 	}
-	if start := w.StartState(); it.Status != start {
-		return fmt.Sprintf("item %s is in state %q, past its workflow's start state %q", id, it.Status, start)
-	}
 	seats, err := k.Cache.Seats("", id)
 	if err != nil {
 		return "the seats on " + id + " cannot be read: " + err.Error()
 	}
-	if len(seats) > 0 {
-		return "session " + seats[0].Session + " is seated on " + id
+	if start := w.StartState(); it.Status == start {
+		if q.Existing {
+			return fmt.Sprintf("item %s is at its workflow's start state %q; create its worktree with git worktree add -b %s <path> origin/main", id, start, q.Branch)
+		}
+		if len(seats) > 0 {
+			return "session " + seats[0].Session + " is seated on " + id
+		}
+		return ""
+	}
+	if w.IsTerminal(it.Status) {
+		return fmt.Sprintf("item %s is in terminal state %q", id, it.Status)
+	}
+	home := config.GlobalDir()
+	here, _ := config.ReadMachineID(home)
+	for _, s := range seats {
+		if st, ev := seatlife.StandingOf(home, here, s); st != seatlife.Gone {
+			return fmt.Sprintf("session %s holds a live seat on %s (%s: %s)", s.Session, id, st, ev)
+		}
+	}
+	for _, s := range seats {
+		p, ok := strings.CutPrefix(s.Location, kernel.LocationLocal)
+		if !ok {
+			continue
+		}
+		switch present, err := recordedWorkTree(p); {
+		case err != nil:
+			return fmt.Sprintf("the seat of session %s on %s records local:%s, which satelle cannot confirm is gone (%v); remove %s, or seat at it if it is the item's worktree", s.Session, id, p, err, p)
+		case present:
+			return fmt.Sprintf("the seat of session %s on %s records local:%s, which still exists as a git work tree; seat at it with satelle story seat %s --location local:%s", s.Session, id, p, id, p)
+		}
+	}
+	if q.ItemBranch != "" {
+		return "item branch " + q.ItemBranch + " already exists in " + tree + "; recreate the worktree on it with git worktree add <path> " + q.ItemBranch
 	}
 	return ""
 }

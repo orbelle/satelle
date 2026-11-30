@@ -10,15 +10,17 @@ import (
 )
 
 type freshCall struct {
-	id, tree string
-	self     bool
+	id, tree   string
+	self       bool
+	existing   bool
+	itemBranch string
 }
 
 type freshStub struct{ calls []freshCall }
 
-func (s *freshStub) fresh(id string, self bool, tree string) string {
-	s.calls = append(s.calls, freshCall{id, tree, self})
-	if id == "sto_ffffffff" {
+func (s *freshStub) fresh(q WorktreeAdd) string {
+	s.calls = append(s.calls, freshCall{q.ID, q.Tree, q.Self, q.Existing, q.ItemBranch})
+	if q.ID == "sto_ffffffff" {
 		return "no item sto_ffffffff in this repository"
 	}
 	return ""
@@ -28,7 +30,7 @@ func worktreeGate(f syncFixture, checkouts ...string) (Gate, *freshStub) {
 	stub := &freshStub{}
 	g := seatlessGate(f.main)
 	g.Checkouts = func() []string { return checkouts }
-	g.FreshItem = stub.fresh
+	g.WorktreeItem = stub.fresh
 	return g, stub
 }
 
@@ -162,7 +164,15 @@ func TestGateWorktreeOtherForms(t *testing.T) {
 		{"add --no-checkout -b sto_1 <s>/a origin/main", "--no-checkout is not allowed"},
 		{"add --orphan sto_1 <s>/a", "--orphan is not allowed"},
 		{"add -B sto_1 <s>/a origin/main", "-B resets an existing branch"},
-		{"add <s>/a origin/main", "no new branch: pass -b <id>"},
+		{"add <s>/a origin/main", "origin/main is not an item id"},
+		{"add --force <s>/a sto_9", "--force is not allowed"},
+		{"add --detach <s>/a sto_9", "--detach is not allowed"},
+		{"add -B sto_9 <s>/a", "-B resets an existing branch"},
+		{"add <s>/a sto_8", "branch sto_8 does not exist"},
+		{"add <s>/a", "no branch: pass -b"},
+		{"add <s>/a sto_9 extra", "the argument extra is not allowed"},
+		{"add <s>/exists sto_9", "already exists"},
+		{"add <main>/newdir sto_9", "is inside the control repository"},
 		{"remove x", "git worktree remove is not allowed without a seat"},
 		{"prune", "git worktree prune is not allowed without a seat"},
 		{"list", "git worktree list is not allowed without a seat"},
@@ -348,4 +358,86 @@ func TestGateWorktreeAloneOnLine(t *testing.T) {
 	}
 	wantAbsent(t, s+"/lnk", s+"/wt", f.main+"/sub/child")
 	wantAllowed(t, g, add, f.main)
+}
+
+func TestGateWorktreeRecreateExistingBranch(t *testing.T) {
+	f := newSyncFixture(t)
+	s := scratchDir(t)
+	g, stub := worktreeGate(f)
+	gittest.Git(t, f.main, "branch", "sto_1")
+	gittest.Git(t, f.main, "branch", "sto_5")
+	tip := gittest.Git(t, f.main, "rev-parse", "refs/heads/sto_1")
+
+	add := "git worktree add " + s + "/wt sto_1"
+	wantAllowed(t, g, add, f.main)
+	runGit(t, f.main, add)
+	if head := headOf(t, filepath.Join(s, "wt")); head != tip {
+		t.Errorf("wt at %s, want sto_1 %s", head, tip)
+	}
+	if b := gittest.Git(t, filepath.Join(s, "wt"), "symbolic-ref", "--short", "HEAD"); b != "sto_1" {
+		t.Errorf("wt on branch %q, want sto_1", b)
+	}
+	if len(stub.calls) != 1 || stub.calls[0] != (freshCall{id: "sto_1", tree: f.main, self: true, existing: true}) {
+		t.Errorf("WorktreeItem saw %+v, want one existing-branch call for sto_1 at %s", stub.calls, f.main)
+	}
+
+	stub.calls = nil
+	wantAllowed(t, g, "git -C "+f.main+" worktree add "+s+"/wt2 sto_5", s)
+	if len(stub.calls) != 1 || !stub.calls[0].existing || stub.calls[0].id != "sto_5" {
+		t.Errorf("WorktreeItem saw %+v, want one existing-branch call for sto_5", stub.calls)
+	}
+
+	pre, prestub := worktreeGate(f)
+	pre.BranchPrefixes = []string{"feature/"}
+	gittest.Git(t, f.main, "branch", "feature/sto_2")
+	wantAllowed(t, pre, "git worktree add "+s+"/wt3 feature/sto_2", f.main)
+	if len(prestub.calls) != 1 || prestub.calls[0].id != "sto_2" || !prestub.calls[0].existing {
+		t.Errorf("WorktreeItem saw %+v, want the bare id sto_2", prestub.calls)
+	}
+
+	if err := os.Mkdir(filepath.Join(s, "exists"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stub.calls = nil
+	for _, row := range []struct{ cmd, want string }{
+		{"git worktree add " + f.main + "/newdir sto_5", "is inside the control repository"},
+		{"git worktree add " + s + "/exists sto_5", "already exists"},
+		{`git worktree add "$P" sto_5`, "fail-closed rule"},
+		{"git worktree add " + s + "/wt4 sto_5 && git -C " + f.main + " status", "run git worktree add on a line of its own"},
+	} {
+		wantRefused(t, g, row.cmd, f.main, row.want)
+	}
+	if len(stub.calls) != 0 {
+		t.Errorf("WorktreeItem asked %+v for refused paths, want none", stub.calls)
+	}
+	wantAbsent(t, filepath.Join(f.main, "newdir"), filepath.Join(s, "wt4"))
+}
+
+func TestGateWorktreeRecreateNewBranch(t *testing.T) {
+	f := newSyncFixture(t)
+	s := scratchDir(t)
+	g, stub := worktreeGate(f)
+	g.BranchPrefixes = []string{"feature/"}
+	origin := gittest.Git(t, f.main, "rev-parse", "origin/main")
+
+	add := "git worktree add -b sto_1 " + s + "/wt origin/main"
+	wantAllowed(t, g, add, f.main)
+	runGit(t, f.main, add)
+	if head := gittest.Git(t, f.main, "rev-parse", "refs/heads/sto_1"); head != origin {
+		t.Errorf("sto_1 at %s, want origin/main %s", head, origin)
+	}
+	wantAllowed(t, g, "git -C "+f.main+" worktree add -b sto_2 "+s+"/wt2 origin/main", s)
+	wantAllowed(t, g, "git worktree add -b feature/sto_3 "+s+"/wt3 origin/main", f.main)
+	for _, c := range stub.calls {
+		if c.existing || c.itemBranch != "" {
+			t.Errorf("WorktreeItem saw %+v, want a new-branch call with no item branch", c)
+		}
+	}
+
+	gittest.Git(t, f.main, "branch", "feature/sto_4")
+	stub.calls = nil
+	wantAllowed(t, g, "git worktree add -b sto_4 "+s+"/wt4 origin/main", f.main)
+	if len(stub.calls) != 1 || stub.calls[0].itemBranch != "feature/sto_4" {
+		t.Errorf("WorktreeItem saw %+v, want ItemBranch feature/sto_4", stub.calls)
+	}
 }
