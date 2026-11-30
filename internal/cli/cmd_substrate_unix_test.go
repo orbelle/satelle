@@ -256,6 +256,65 @@ func TestSubstrateReportJSONAndWritesNothing(t *testing.T) {
 	}
 }
 
+func TestSubstrateReportMarksShadows(t *testing.T) {
+	dir := partFixture(t)
+	sat := filepath.Join(dir, ".satelle")
+	writeFile(t, filepath.Join(sat, "skills", "dup.md"), "same body\n")
+	writeFile(t, filepath.Join(sat, "repos", "x", "skills", "dup.md"), "same body\n")
+	writeFile(t, filepath.Join(sat, "skills", "drift.md"), "one\ntwo\nthree\n")
+	writeFile(t, filepath.Join(sat, "repos", "x", "skills", "drift.md"), "one\nTWO\nthree\nfour\n")
+	writeFile(t, filepath.Join(sat, "principles", "pa.md"), "---\nname: pa\n---\nshared\n")
+	writeFile(t, filepath.Join(sat, "repos", "x", "principles", "pa.md"), "---\nname: pa\n---\npart\n")
+	commitSatelle(t, dir)
+	must(t, "validate")
+
+	text := must(t, "substrate", "report")
+	for _, w := range []string{
+		fmt.Sprintf("  %d  .satelle/repos/x/skills/dup.md (part x) identical to .satelle/skills/dup.md (removable)\n", len("same body\n")),
+		fmt.Sprintf("  %d  .satelle/repos/x/skills/drift.md (part x) drifted from .satelle/skills/drift.md (+2 -1 lines)\n", len("one\nTWO\nthree\nfour\n")),
+		".satelle/repos/x/principles/pa.md (part x) drifted from .satelle/principles/pa.md (+1 -1 lines)\n",
+		"  10  .satelle/skills/dup.md (shared)\n",
+	} {
+		if !strings.Contains(text, w) {
+			t.Errorf("report lacks %q:\n%s", w, text)
+		}
+	}
+
+	rep := substrateJSON(t)
+	want := map[string]kernel.SubstrateShadow{
+		".satelle/repos/x/skills/dup.md":    {Mark: kernel.ShadowIdentical, Shared: ".satelle/skills/dup.md"},
+		".satelle/repos/x/skills/drift.md":  {Mark: kernel.ShadowDrifted, Shared: ".satelle/skills/drift.md", Added: 2, Removed: 1},
+		".satelle/repos/x/principles/pa.md": {Mark: kernel.ShadowDrifted, Shared: ".satelle/principles/pa.md", Added: 1, Removed: 1},
+	}
+	var jMarks []string
+	for _, f := range append(slices.Clone(rep.Skills), rep.Principles...) {
+		if f.Part == "" && f.Shadow != nil {
+			t.Errorf("shared %s is marked: %+v", f.Path, *f.Shadow)
+		}
+		if w, ok := want[f.Path]; ok && (f.Shadow == nil || *f.Shadow != w) {
+			t.Errorf("%s: shadow %+v, want %+v", f.Path, f.Shadow, w)
+		}
+		if f.Shadow != nil {
+			jMarks = append(jMarks, fmt.Sprintf("%s %s %s +%d -%d", f.Path, f.Shadow.Mark, f.Shadow.Shared, f.Shadow.Added, f.Shadow.Removed))
+		}
+	}
+	var tMarks []string
+	for _, line := range strings.Split(text, "\n") {
+		if m := textShadowLine.FindStringSubmatch(line); m != nil {
+			added, removed := "0", "0"
+			if m[3] == kernel.ShadowDrifted {
+				added, removed = m[5], m[6]
+			}
+			tMarks = append(tMarks, fmt.Sprintf("%s %s %s +%s -%s", m[1], m[3], m[4], added, removed))
+		}
+	}
+	if !reflect.DeepEqual(tMarks, jMarks) || len(tMarks) < len(want) {
+		t.Errorf("marks:\ntext %v\njson %v", tMarks, jMarks)
+	}
+}
+
+var textShadowLine = regexp.MustCompile(`^  \d+  (\S+) \((part \S+)\)(?: \(\d+ files\))? (identical|drifted) (?:to|from) (\S+)(?: \(removable\)| \(\+(\d+) -(\d+) lines\))$`)
+
 func TestHelpListsSubstrate(t *testing.T) {
 	isolate(t)
 	if out := must(t, "help"); !regexp.MustCompile(`(?m)^  substrate\s+Measure the substrate`).MatchString(out) {
