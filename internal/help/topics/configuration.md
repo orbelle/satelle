@@ -199,7 +199,8 @@ its `commands` key.
   control repository itself), session context comes from the control
   repository, read-only, and `satelle doctor --session <session>` notes the mapping.
   `satelle <kind> list --session <session>`, `get`, `attachments` and `attachment` there read the
-  control repository's ledger, read-only. Every other command that opens the
+  control repository's ledger, read-only, and `satelle runtime path --session <session>` there
+  prints the control repository's runtime dir. Every other command that opens the
   ledger is refused there, naming `satelle -C <control checkout> <command>`,
   and any other command still finds no `.satelle`: run it from the control
   repository (`satelle -C <control checkout> <command>`).

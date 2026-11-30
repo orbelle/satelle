@@ -288,6 +288,40 @@ func TestMappedTargetReadsControlLedger(t *testing.T) {
 	}
 }
 
+func TestRuntimePathMappedTarget(t *testing.T) {
+	f := mappedTarget(t)
+	want := statusAt(t, f.ctl).Runtime
+	if want == "" {
+		t.Fatal("status reports no runtime at the control")
+	}
+	if got := strings.TrimSpace(must(t, "-C", f.ctl, "runtime", "path")); got != want {
+		t.Errorf("runtime path at the control = %q, want %q", got, want)
+	}
+	for _, dir := range []string{f.target, f.wt} {
+		before := cleanTree(t, dir)
+		if got := strings.TrimSpace(must(t, "-C", dir, "runtime", "path")); got != want {
+			t.Errorf("runtime path at %s = %q, want the control's %q", dir, got, want)
+		}
+		if _, err := os.Stat(filepath.Join(dir, config.DefaultDataDir)); err == nil {
+			t.Errorf("runtime path at %s made a .satelle there", dir)
+		}
+		if now := cleanTree(t, dir); now != before {
+			t.Errorf("runtime path changed the checkout %s:\nbefore\n%s\nafter\n%s", dir, before, now)
+		}
+	}
+
+	gittest.Git(t, f.target, "remote", "set-url", "origin", "https://github.com/o/other")
+	if out, err := run(t, "", "-C", f.target, "runtime", "path"); err == nil || !strings.Contains(err.Error(), errNotInitialised.Error()) {
+		t.Errorf("runtime path at a checkout whose origin mismatches: %v\n%s", err, out)
+	}
+	gittest.Git(t, f.target, "remote", "set-url", "origin", appOrigin)
+
+	unmapped := checkoutWith(t, "https://github.com/o/unmapped")
+	if out, err := run(t, "", "-C", unmapped, "runtime", "path"); err == nil || !strings.Contains(err.Error(), errNotInitialised.Error()) {
+		t.Errorf("runtime path at a checkout no control maps: %v\n%s", err, out)
+	}
+}
+
 func TestMappedTargetWritesNameControl(t *testing.T) {
 	f := mappedTarget(t)
 	id := createID(t, "story", "create", "--title", "write target", "--workflow", "planned")

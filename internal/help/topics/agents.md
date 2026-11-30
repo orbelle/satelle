@@ -378,10 +378,12 @@ file is not locked against agent edits by default; a repo that wants that sets
 herdr-app (herdr.dev) is a desktop app for terminals and coding agents.
 satelle ships a stories panel for it, with a `satelle` layout that places the
 panel beside the focused pane and shows it only while the focused folder is a
-satelle repo. The panel is read-only: it runs satelle's `story list`,
-`story route`, `ledger list`, `runtime path` and `version` commands in the
-focused pane's folder and shows the stories, their criteria and description,
-and each workflow step with its gates' results and reviewers. Its footer
+satelle repo, or a checkout a control repository maps (or a linked worktree of
+it), where it lists the control repository's stories. The panel is read-only:
+it runs satelle's `story list`, `story route`, `ledger list`, `runtime path`
+and `version` commands in the focused pane's folder and shows the stories,
+their criteria and description, and each workflow step with its gates'
+results and reviewers. Its footer
 shows the satelle version that its `version` command prints on that machine,
 re-read on each refresh, or "unknown" when it cannot be read.
 

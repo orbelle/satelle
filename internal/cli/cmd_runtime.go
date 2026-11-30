@@ -50,13 +50,13 @@ func runtimeCmd() *cobra.Command {
 ledger. Its configuration stays under <repo>/.satelle.`,
 	}
 	cmd.AddCommand(&cobra.Command{
-		Use: "path", Short: "Print this repo's runtime dir", Args: cobra.NoArgs,
+		Use: "path", Short: "Print this repo's runtime dir (the control repository's in a mapped target checkout)", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			r, err := findRepo("")
+			v, err := resolveTarget("", true)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), r.Runtime)
+			fmt.Fprintln(cmd.OutOrStdout(), v.control.Runtime)
 			return nil
 		},
 	}, &cobra.Command{

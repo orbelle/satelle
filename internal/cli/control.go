@@ -170,6 +170,6 @@ func (r repo) control() string {
 func targetLine(v targetView) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "satelle: this work tree (%s) is target %s of the control repository %s; ", show(v.Tree), show(v.Target), show(v.control.Tree))
-	fmt.Fprintf(&b, "here satelle reads status, session context, doctor and %s only, and gates no edit: run every other satelle command from the control repository (satelle -C %s <command>).\n", targetReads, show(v.control.Tree))
+	fmt.Fprintf(&b, "here satelle reads status, session context, doctor, runtime path and %s only, and gates no edit: run every other satelle command from the control repository (satelle -C %s <command>).\n", targetReads, show(v.control.Tree))
 	return b.String()
 }
