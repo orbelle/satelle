@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -91,5 +92,44 @@ func TestProvisionGitEnv(t *testing.T) {
 	withheld := append(slices.Clone(in), NodeWithholdEnv+"=SSH_AUTH_SOCK")
 	if got := ProvisionGitEnv(withheld); slices.Contains(got, "SSH_AUTH_SOCK=/run/agent") {
 		t.Errorf("ProvisionGitEnv kept a withheld SSH_AUTH_SOCK: %q", got)
+	}
+}
+
+func TestContextEnvProblem(t *testing.T) {
+	for _, ok := range []string{"HC_TERMINAL_ID", "TERM_PANE"} {
+		if err := ContextEnvProblem(ok); err != nil {
+			t.Errorf("%s refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		"GIT_DIR", "git_askpass", "Git_Dir", "git_config_value_0", "SATELLE_SESSION", "satelle_session",
+		"API_TOKEN", "MY_SECRET", "DB_PASSWORD", "SSH_KEY", "APIKEY", "KEY_ID", "bad name", "1X",
+	} {
+		if ContextEnvProblem(bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestURLCredential(t *testing.T) {
+	yes := []string{
+		"http://user:password@host:8080", "postgres://user:password@db/app", "https://ghp0token@github.com",
+		"user:pass@host", "a.b_c:d/e@f-1", "//ghp_exampletoken@github.com/org/repo", "//user@host",
+	}
+	no := []string{"t33", "t33@host", "host:8080", "https://host/path", "a.b_c@d/e:f-1"}
+	for _, v := range yes {
+		if !URLCredential(v) {
+			t.Errorf("URLCredential(%q) = false, want true", v)
+		}
+	}
+	for _, v := range no {
+		if URLCredential(v) {
+			t.Errorf("URLCredential(%q) = true, want false", v)
+		}
+	}
+	for _, v := range append(yes, no...) {
+		if u, err := url.Parse(v); err == nil && u.User != nil && !URLCredential(v) {
+			t.Errorf("url.Parse(%q) has userinfo but URLCredential is false", v)
+		}
 	}
 }

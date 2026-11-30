@@ -61,6 +61,7 @@ its `commands` key.
       [hook]
       inject = [".satelle/skills/satelle-workflow-standard.md"]   # files the session needs once, printed at session start
       refresh = true              # false: update and the sync pass leave the harness hook files
+      context_env = []            # environment variable names whose values the session-start and prompt context print as env NAME: value; no credential, GIT_* or SATELLE_* name
 
       [review]                    # optional: a gate's reviewers by the item's tier
       tier_tag = "risk"           # the tag key whose value is the item's tier (risk:low)
@@ -91,6 +92,18 @@ its `commands` key.
   `satelle update --session <session>` and the sync pass run (see `satelle help agents --session <session>`).
   `[hook]` is a lenient advisory table, so unknown keys inside it are ignored
   and reported by `satelle validate --session <session>` and `satelle doctor --session <session>`.
+
+  `[hook] context_env` names environment variables the session-start and prompt
+  context print, so the agent learns where it runs without satelle knowing the
+  tool: with `context_env = ["MUX_PANE_ID"]` and the variable set, both hooks
+  print `env NAME: value` for each named variable that is set and non-empty, in
+  list order; an unset or empty one is skipped. The line reads
+  `env NAME: (withheld)` when the value is longer than 128 characters, has any
+  character other than letters, digits and `. _ : / @ -`, or looks like a URL
+  with credentials (a `:` or `/` anywhere before its last `@`).
+  `satelle validate --session <session>` refuses a name with a GIT_ or SATELLE_
+  prefix in any letter case, or one containing TOKEN, SECRET, KEY, PASSWORD,
+  CREDENTIAL or AUTH. A part's `satelle.toml` cannot set the key.
 
   `[repo] provision_exclude` lists the paths `satelle repo provision <name> --session <session>`
   leaves out of a registered target's checkout, through a non-cone sparse

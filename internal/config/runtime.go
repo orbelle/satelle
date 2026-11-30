@@ -275,6 +275,24 @@ func TargetEnvProblem(name string) error {
 	return nil
 }
 
+func ContextEnvProblem(name string) error {
+	u := strings.ToUpper(name)
+	switch {
+	case !envNamePattern.MatchString(name):
+		return fmt.Errorf("%q is not a plain environment variable name", name)
+	case secretName(name) || strings.Contains(u, "KEY"):
+		return fmt.Errorf("%s looks like a credential; the context hooks never print one", name)
+	case strings.HasPrefix(u, "GIT_") || strings.HasPrefix(u, "SATELLE_"):
+		return fmt.Errorf("%s is a git or satelle variable; the context hooks never print one", name)
+	}
+	return nil
+}
+
+func URLCredential(value string) bool {
+	at := strings.LastIndex(value, "@")
+	return at >= 0 && strings.ContainsAny(value[:at], ":/")
+}
+
 func proxySecrets(value string) ([]string, bool) {
 	if !strings.Contains(value, "@") {
 		return nil, true
