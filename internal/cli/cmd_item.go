@@ -906,7 +906,11 @@ item's branch does not widen the diff.
 For an item that targets a registered repository, --location local:<a linked
 worktree of its checkout> seats the item at that worktree: its gates, its diff
 and its edits then use the worktree, not the checkout, and its base is the
-worktree's HEAD. One worktree holds one item's seats.`,
+worktree's HEAD. One worktree holds one item's seats.
+
+Binding releases other sessions' seats on the item that satelle classes gone
+and whose recorded worktree no longer exists, and reports a gone seat whose
+recorded location it cannot confirm is gone, which it keeps.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, r, err := openKernel()
@@ -934,6 +938,16 @@ worktree's HEAD. One worktree holds one item's seats.`,
 				fmt.Fprintf(cmd.OutOrStdout(), " (base %s)", short(s.Base))
 			}
 			fmt.Fprintln(cmd.OutOrStdout())
+			released, kept, err := releaseVacatedSeats(k, s.Item, s.Session, actor())
+			for _, v := range released {
+				fmt.Fprintf(cmd.OutOrStdout(), "released the gone seat of session %s on %s: its worktree %s no longer exists\n", v.session, s.Item, v.path)
+			}
+			for _, v := range kept {
+				fmt.Fprintf(cmd.OutOrStdout(), "kept the gone seat of session %s on %s: satelle cannot confirm local:%s is gone (%v)\n", v.session, s.Item, v.path, v.err)
+			}
+			if err != nil {
+				return fmt.Errorf("seated %s on %s, but %w", s.Session, s.Item, err)
+			}
 			return nil
 		},
 	}

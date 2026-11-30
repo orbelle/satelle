@@ -28,10 +28,22 @@ func isGitWorktree(values []string) bool {
 	return ok && sub == "worktree"
 }
 
-func gitWorktreeForm(values []string) (branch, path, why string) {
+type WorktreeAdd struct {
+	ID, Branch, Tree string
+	Self, Existing   bool
+	ItemBranch       string
+}
+
+type worktreeAdd struct {
+	branch, path string
+	existing     bool
+}
+
+func gitWorktreeForm(values []string) (worktreeAdd, string) {
+	var add worktreeAdd
 	sub, _, args, ok := gitInvocationArgs(values)
 	if !ok || sub != "worktree" || values[len(values)-len(args)-1] != sub {
-		return "", "", "the line is not git worktree"
+		return add, "the line is not git worktree"
 	}
 	var dirs []string
 	globals := values[1 : len(values)-len(args)-1]
@@ -43,14 +55,14 @@ func gitWorktreeForm(values []string) (branch, path, why string) {
 		case strings.HasPrefix(w, "-C") && len(w) > 2:
 			dirs = append(dirs, w[2:])
 		default:
-			return "", "", "git options other than -C are not allowed"
+			return add, "git options other than -C are not allowed"
 		}
 	}
 	if len(args) == 0 {
-		return "", "", "git worktree with no subcommand is not allowed without a seat"
+		return add, "git worktree with no subcommand is not allowed without a seat"
 	}
 	if args[0] != "add" {
-		return "", "", "git worktree " + args[0] + " is not allowed without a seat"
+		return add, "git worktree " + args[0] + " is not allowed without a seat"
 	}
 	var pos []string
 	hasBranch := false
@@ -61,51 +73,51 @@ func gitWorktreeForm(values []string) (branch, path, why string) {
 		case a == "-b" && !hasBranch && i+1 < len(rest):
 			hasBranch = true
 			i++
-			branch = rest[i]
+			add.branch = rest[i]
 		case a == "-B" || strings.HasPrefix(a, "-B"):
-			return "", "", "-B resets an existing branch; use -b <id>"
+			return add, "-B resets an existing branch; use -b <id>"
 		case strings.HasPrefix(a, "-"):
-			return "", "", a + " is not allowed"
+			return add, a + " is not allowed"
 		default:
 			pos = append(pos, a)
 		}
 	}
-	if !hasBranch {
-		return "", "", "no new branch: pass -b <id>"
-	}
 	switch {
-	case len(pos) == 0:
-		return "", "", "no <path> is given"
-	case len(pos) == 1:
-		return "", "", "the base is none, not " + syncMergeName
-	case pos[1] != syncMergeName:
-		return "", "", "the base is " + pos[1] + ", not " + syncMergeName
+	case hasBranch && len(pos) == 0:
+		return add, "no <path> is given"
+	case hasBranch && len(pos) == 1:
+		return add, "the base is none, not " + syncMergeName
+	case hasBranch && pos[1] != syncMergeName:
+		return add, "the base is " + pos[1] + ", not " + syncMergeName
 	case len(pos) > 2:
-		return "", "", "the argument " + pos[2] + " is not allowed"
+		return add, "the argument " + pos[2] + " is not allowed"
+	case !hasBranch && len(pos) != 2:
+		return add, "no branch: pass -b <branch> <path> " + syncMergeName + ", or <path> <item branch> to recreate an item's worktree on its existing branch"
+	case !hasBranch:
+		add.branch, add.existing = pos[1], true
 	}
-	path = pos[0]
+	add.path = pos[0]
 	for _, d := range dirs {
 		if why := literalWorktreePath(d); why != "" {
-			return "", "", why
+			return add, why
 		}
 	}
-	if why := literalWorktreeWord(branch); why != "" {
-		return "", "", why
+	if why := literalWorktreeWord(add.branch); why != "" {
+		return add, why
 	}
-	if why := literalWorktreePath(path); why != "" {
-		return "", "", why
+	if why := literalWorktreePath(add.path); why != "" {
+		return add, why
 	}
-	parts := strings.Split(path, "/")
 	last := ""
-	for _, p := range parts {
+	for _, p := range strings.Split(add.path, "/") {
 		if p != "" {
 			last = p
 		}
 	}
 	if last == "" || last == "." {
-		return "", "", path + " names no new directory"
+		return add, add.path + " names no new directory"
 	}
-	return branch, path, ""
+	return add, ""
 }
 
 func literalWorktreeWord(v string) string {
@@ -165,10 +177,12 @@ func (g Gate) worktreeVerdict(w WorktreeDest) Verdict {
 	return Verdict{Path: tree, Reason: fmt.Sprintf("satelle: git worktree at %s blocked: %s. "+
 		"A session that holds no seat may run only git [-C <checkout>] worktree add -b <id> <path> origin/main (or -b <prefix><id> for a prefix in [repo] branch_prefixes), "+
 		"in this repository's main checkout or the registered checkout of the item's repository, "+
-		"for an item at its workflow's start state that no session is seated on, with no branch <id>, "+
-		"-C, <id> and <path> single literal words with no whitespace and no .. component, "+
+		"for an item at its workflow's start state that no session is seated on, with no branch <id>; "+
+		"or, for an item past its start state and not terminal, with no live seat and no seat whose recorded local:<dir> still exists (or cannot be confirmed gone) as a git work tree, "+
+		"git [-C <checkout>] worktree add <path> <item branch> on its existing item branch, or worktree add -b <item branch> <path> origin/main when no item branch exists, never with --force, --detach or -B; "+
+		"-C, the branch and <path> single literal words with no whitespace and no .. component, "+
 		"and <path> not existing and outside the control repository, every registered checkout and every git working tree after following symlinks; "+
-		"then satelle story seat <id> --location local:<path> --base origin/main --session <session>. "+
+		"then satelle story seat <id> --location local:<path> --session <session> (with --base origin/main for a new branch). "+
 		"See satelle help edit-gate --session <session>.", tree, why)}
 }
 
@@ -203,10 +217,11 @@ func (g Gate) worktreeFailure(w WorktreeDest, tree string, self bool) string {
 	if !w.Alone {
 		return "the line holds other commands beside git worktree add, which the gate would judge against the tree as it is before the line runs; run git worktree add on a line of its own"
 	}
-	branch, path, why := gitWorktreeForm(w.Values)
+	add, why := gitWorktreeForm(w.Values)
 	if why != "" {
 		return why
 	}
+	branch, path := add.branch, add.path
 	id, why := BranchItem(branch, g.BranchPrefixes)
 	if why != "" {
 		return why
@@ -252,18 +267,40 @@ func (g Gate) worktreeFailure(w WorktreeDest, tree string, self bool) string {
 		}
 	}
 	r := gitfacts.Repo{Dir: tree}
-	if _, found, err := r.RefCommit("refs/heads/" + branch); err != nil {
+	_, found, err := r.RefCommit("refs/heads/" + branch)
+	if err != nil {
 		return "the branches of " + tree + " cannot be read: " + err.Error()
-	} else if found {
-		return "branch " + branch + " already exists"
 	}
-	c, err := r.Resolve(syncMergeName)
-	tracked, ok, terr := r.RefCommit(syncTrackingRef)
-	if err != nil || terr != nil || !ok || tracked != c {
-		return syncMergeName + " does not name " + syncTrackingRef + "; run git -C " + tree + " fetch origin main first"
+	q := WorktreeAdd{ID: id, Branch: branch, Tree: tree, Self: self, Existing: add.existing}
+	if add.existing {
+		if !found {
+			return "branch " + branch + " does not exist in " + tree + "; to start it from " + syncMergeName + " pass -b " + branch + " <path> " + syncMergeName
+		}
+	} else {
+		if found {
+			return "branch " + branch + " already exists"
+		}
+		c, err := r.Resolve(syncMergeName)
+		tracked, ok, terr := r.RefCommit(syncTrackingRef)
+		if err != nil || terr != nil || !ok || tracked != c {
+			return syncMergeName + " does not name " + syncTrackingRef + "; run git -C " + tree + " fetch origin main first"
+		}
+		for _, b := range ItemBranches(id, g.BranchPrefixes) {
+			if b == branch {
+				continue
+			}
+			_, ok, err := r.RefCommit("refs/heads/" + b)
+			if err != nil {
+				return "the branches of " + tree + " cannot be read: " + err.Error()
+			}
+			if ok {
+				q.ItemBranch = b
+				break
+			}
+		}
 	}
-	if g.FreshItem == nil {
+	if g.WorktreeItem == nil {
 		return "the item cannot be read"
 	}
-	return g.FreshItem(id, self, tree)
+	return g.WorktreeItem(q)
 }
