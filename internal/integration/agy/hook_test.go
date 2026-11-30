@@ -122,8 +122,11 @@ func TestAgyAnswers(t *testing.T) {
 			t.Errorf("got %s, want %s", c.got, c.want)
 		}
 	}
-	if _, err := h.AutoModeDisplay(); err == nil || !strings.Contains(err.Error(), "agy: auto-mode guidance is unavailable") {
-		t.Errorf("auto-mode: %v", err)
+	if display, err := h.AutoModeDisplay(); err != nil || display != "~/.gemini/antigravity-cli/settings.json" {
+		t.Errorf("auto-mode display = %q, %v", display, err)
+	}
+	if src, err := h.AutoModeSource(); err != nil || src.File != "agy-permissions.json" || !src.Parts {
+		t.Errorf("auto-mode source = %+v, %v", src, err)
 	}
 }
 

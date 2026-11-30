@@ -64,32 +64,33 @@ func (Hook) StopBlock(reason string) []byte { return common.DecisionBlock(reason
 
 func (Hook) AutoModeDisplay() (string, error) { return autoModeFile, nil }
 
-func (Hook) FormatAutoMode(guidance []byte) ([]byte, error) {
+func (Hook) AutoModeSource() (common.AutoModeSource, error) {
+	return common.AutoModeSource{
+		File:    "auto-mode.md",
+		Missing: "print the starter file with `satelle init --print .satelle/auto-mode.md --session <session>`",
+	}, nil
+}
+
+func (Hook) ParseAutoMode(body []byte) (common.AutoModeRules, error) {
+	return common.AutoModeRules{Lines: common.AutoModeLines(body)}, nil
+}
+
+func (Hook) FormatAutoMode(r common.AutoModeRules) ([]byte, error) {
 	type block struct {
 		Environment []string `json:"environment"`
 	}
 	type doc struct {
 		AutoMode block `json:"autoMode"`
 	}
-	return encodeSettings(doc{AutoMode: block{Environment: environment(common.AutoModeLines(guidance))}})
+	return common.EncodeSettings(doc{AutoMode: block{Environment: environment(r.Lines)}})
 }
 
 func environment(lines []string) []string {
 	return append([]string{autoModeSeed}, lines...)
 }
 
-func encodeSettings(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetIndent("", "  ")
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func (Hook) MergeAutoMode(prev []byte, lines []string) (common.AutoModeMerge, error) {
+func (Hook) MergeAutoMode(prev []byte, r common.AutoModeRules) (common.AutoModeMerge, error) {
+	lines := r.Lines
 	top := map[string]json.RawMessage{}
 	if len(bytes.TrimSpace(prev)) > 0 {
 		if err := json.Unmarshal(prev, &top); err != nil {
@@ -110,17 +111,17 @@ func (Hook) MergeAutoMode(prev []byte, lines []string) (common.AutoModeMerge, er
 	if raw, ok := am["environment"]; ok && json.Unmarshal(raw, &have) == nil && slices.Equal(have, want) {
 		return common.AutoModeMerge{Body: prev}, nil
 	}
-	env, err := encodeSettings(want)
+	env, err := common.EncodeSettings(want)
 	if err != nil {
 		return common.AutoModeMerge{}, err
 	}
 	am["environment"] = bytes.TrimSpace(env)
-	block, err := encodeSettings(am)
+	block, err := common.EncodeSettings(am)
 	if err != nil {
 		return common.AutoModeMerge{}, err
 	}
 	top["autoMode"] = bytes.TrimSpace(block)
-	body, err := encodeSettings(top)
+	body, err := common.EncodeSettings(top)
 	if err != nil {
 		return common.AutoModeMerge{}, err
 	}

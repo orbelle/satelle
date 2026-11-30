@@ -183,6 +183,17 @@ its `commands` key.
   `origin/main` to `~/.claude/settings.json` (see `satelle help agents --session <session>`). A
   first `satelle init --session <session>` writes the starter copy and the repo
   edits it.
+- `agy-permissions.json` — optional, and not written by `satelle init
+  --session <session>`: a JSON object with string arrays `allow` and `deny` of agy permission rules (such
+  as `command(go test *)` or `read_file(*)`; never `unsandboxed(...)` and never
+  a `hooks` key). `satelle agents auto-mode agy --session <session>` prints it
+  as `{"permissions":{"allow":[...],"deny":[...]}}`; `satelle agents install
+  agy --session <session>` and `satelle agents refresh --session <session>`
+  merge the copy committed on `origin/main` into `permissions.allow` and
+  `permissions.deny` of `~/.gemini/antigravity-cli/settings.json`, keeping every
+  other key and existing entry. `.satelle/repos/<part>/agy-permissions.json`
+  is read too, only for parts registered in `repos.toml` (see `satelle help
+  agents --session <session>`).
 - `agents.toml` — the agents catalog (see `satelle help workflows --session <session>`).
 - `agents.local.toml` — this machine's overrides of agents.toml, field by field; ignored by git (see `satelle help agents --session <session>`).
 - `repos.toml` — optional: the target repositories this control repository
@@ -199,7 +210,9 @@ its `commands` key.
   (`standard` or `protected`; none is `standard`). `self`, the control
   repository itself, is always a target and is never declared; with no
   `repos.toml` it is the only one. A name is lower-case letters, digits, `.`,
-  `_` and `-`. Written by `satelle repo add --session <session>`, listed by
+  `_` and `-`. A registered part's `.satelle/repos/<part>/agy-permissions.json`
+  adds to the repo's agy permissions; a directory under `.satelle/repos/` that
+  repos.toml does not register is ignored. Written by `satelle repo add --session <session>`, listed by
   `satelle repo list --session <session>`. In a repo bound to a satelle.dev
   project, `satelle doctor --session <session>` reports each registered
   repository the project is not bound to; with `--no-probe`, at session start,
