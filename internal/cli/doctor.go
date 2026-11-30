@@ -300,14 +300,26 @@ func quotaNotes(runtime string, cat agent.Catalog, now time.Time) []string {
 		if !ok || b.Fallback == "" || !now.Before(e.Until) {
 			continue
 		}
-		why := "quota"
-		if e.Cause == judgequota.CauseCapacity {
-			why = "capacity"
-		}
 		notes = append(notes, fmt.Sprintf("agents: %s is skipped for %s until %s (refused %s); its gates go to fallback %s until then, and satelle tries %s again after",
-			e.Binding, why, e.Until.UTC().Format(time.RFC3339), e.RefusedAt.UTC().Format(time.RFC3339), b.Fallback, e.Binding))
+			e.Binding, skipCause(e), e.Until.UTC().Format(time.RFC3339), e.RefusedAt.UTC().Format(time.RFC3339), b.Fallback, e.Binding))
 	}
 	return notes
+}
+
+func skipCause(e judgequota.Entry) string {
+	if e.Cause == judgequota.CauseCapacity {
+		return "capacity"
+	}
+	return "quota"
+}
+
+func clearNote(r usedBinding, e judgequota.Entry) string {
+	note := fmt.Sprintf("agents: %s answered its probe, so doctor cleared its %s skip (until %s, refused %s) from judge-quota.json; its gates go to %s again",
+		r.name, skipCause(e), e.Until.UTC().Format(time.RFC3339), e.RefusedAt.UTC().Format(time.RFC3339), r.name)
+	if r.b.Fallback != "" {
+		note += " instead of fallback " + r.b.Fallback
+	}
+	return note
 }
 
 type usedBinding struct {
@@ -393,6 +405,7 @@ func checkBindings(ctx context.Context, in *doctorInput) ([]doctorIssue, []strin
 		}()
 	}
 	wg.Wait()
+	book := judgequota.Book{Path: judgequota.Path(in.r.Runtime)}
 	for i, r := range resolved {
 		if errs[i] != nil && shellOK[i] {
 			via := ""
@@ -411,6 +424,9 @@ func checkBindings(ctx context.Context, in *doctorInput) ([]doctorIssue, []strin
 				Fix:     fmt.Sprintf("run %s once by hand on this machine to sign it in or see why it fails, or set agents.%s.command in .satelle/%s; then satelle doctor", r.bin, r.name, kernel.AgentsLocalFile),
 				Resolve: resolveAgentSetup})
 			continue
+		}
+		if e, ok := book.ClearActive(r.name); ok {
+			notes = append(notes, clearNote(r, e))
 		}
 		notes = append(notes, fmt.Sprintf("agents: %s ok (%s, answered in %s)", r.name, r.b.Command, took[i].Round(100*time.Millisecond)))
 	}

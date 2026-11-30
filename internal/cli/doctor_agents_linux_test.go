@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bobmcallan/satelle/internal/gittest"
+	"github.com/bobmcallan/satelle/internal/judgequota"
 )
 
 const (
@@ -357,4 +358,181 @@ func TestSessionStartWarnsAboutAMissingBindingWithoutProbing(t *testing.T) {
 	if len(lines) != 1 || !strings.Contains(lines[0], "probe-coder ("+missingAgent+")") || !strings.Contains(lines[0], "probe-judge ("+missingTwo+")") {
 		t.Fatalf("two missing bindings, want one agents line naming both: %q\n%s", lines, block)
 	}
+}
+
+const (
+	quotaRefusal    = "Individual quota reached for model x. Resets in 1h"
+	capacityRefusal = "503 Service Unavailable: No capacity available for model x"
+)
+
+func writeFallbackWorkflow(t *testing.T, dir, judge string) {
+	t.Helper()
+	writeProbeWorkflow(t, dir, answeringAgent(t), judge)
+	agents := filepath.Join(dir, ".satelle", "agents.toml")
+	writeFile(t, agents, fileText(t, agents)+"fallback = \"probe-fallback\"\n\n[agents.probe-fallback]\ncommand = \""+answeringAgent(t)+"\"\ntools = [\"Read\", \"Grep\", \"Glob\"]\n")
+	commitAll(t, dir, "probe fallback")
+}
+
+func seedSkip(t *testing.T, refusal string, at time.Time) (string, judgequota.Entry) {
+	t.Helper()
+	r, err := findRepo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := judgequota.Book{Path: judgequota.Path(r.Runtime), Now: func() time.Time { return at }}.Refused("probe-judge", refusal)
+	if !ok {
+		t.Fatalf("refusal %q not recorded", refusal)
+	}
+	return r.Runtime, e
+}
+
+func notesWith(notes []string, s string) []string {
+	var out []string
+	for _, n := range notes {
+		if strings.Contains(n, s) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func TestDoctorClearsASkippedJudgeThatAnswers(t *testing.T) {
+	for _, tc := range []struct{ why, refusal string }{{"quota", quotaRefusal}, {"capacity", capacityRefusal}} {
+		t.Run(tc.why, func(t *testing.T) {
+			f := newDoctorFixture(t)
+			writeFallbackWorkflow(t, f.dir, answeringAgent(t))
+			runtime, e := seedSkip(t, tc.refusal, time.Now())
+			path := judgequota.Path(runtime)
+			out, err := run(t, "", "doctor", "--json")
+			if err != nil {
+				t.Fatalf("doctor: %v\n%s", err, out)
+			}
+			var rep doctorReport
+			if err := json.Unmarshal([]byte(out), &rep); err != nil {
+				t.Fatalf("doctor --json: %v\n%s", err, out)
+			}
+			cleared := notesWith(rep.Notes, "agents: probe-judge answered its probe, so doctor cleared its "+tc.why+" skip")
+			if len(cleared) != 1 {
+				t.Fatalf("cleared notes %q in %v", cleared, rep.Notes)
+			}
+			for _, w := range []string{"until " + e.Until.UTC().Format(time.RFC3339), "judge-quota.json", "instead of fallback probe-fallback"} {
+				if !strings.Contains(cleared[0], w) {
+					t.Errorf("note %q lacks %q", cleared[0], w)
+				}
+			}
+			if n := notesWith(rep.Notes, "probe-judge is skipped for"); len(n) > 0 {
+				t.Errorf("skip note still printed: %q", n)
+			}
+			if es := judgequota.Load(path); len(es) != 0 {
+				t.Errorf("entries left: %+v", es)
+			}
+			if _, skipped := (judgequota.Book{Path: path}).Until("probe-judge"); skipped {
+				t.Error("the next gate still sends probe-judge to its fallback")
+			}
+		})
+	}
+}
+
+func TestDoctorLeavesTheSkipOfAJudgeThatDoesNotAnswer(t *testing.T) {
+	for _, tc := range []struct{ name, why, refusal, judge, issue string }{
+		{"refuses for quota", "quota", quotaRefusal, "echo '" + quotaRefusal + "' >&2\nexit 1\n", "does not answer a probe"},
+		{"refuses for capacity", "capacity", capacityRefusal, "echo '" + capacityRefusal + "' >&2\nexit 1\n", "does not answer a probe"},
+		{"fails dispatched auth", "quota", quotaRefusal, "[ -n \"$PROBE_SIGNIN\" ] || { echo 'Authentication required' >&2; exit 1; }\ncat >/dev/null\necho '{\"result\":\"ok\"}'\n", "cannot sign in when dispatched"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("PROBE_SIGNIN", "signed-in-value")
+			f := newDoctorFixture(t)
+			writeFallbackWorkflow(t, f.dir, fakeAgent(t, tc.judge))
+			runtime, _ := seedSkip(t, tc.refusal, time.Now())
+			before := digest(t, runtime)
+			rep, text, err := doctorJSON(t)
+			if ExitCodeOf(err) != 1 {
+				t.Fatalf("exit %d, want 1 (%v)\n%s", ExitCodeOf(err), err, text)
+			}
+			if d := sameDigest(before, digest(t, runtime)); len(d) > 0 {
+				t.Errorf("doctor changed the runtime dir: %v", d)
+			}
+			if !slices.ContainsFunc(agentIssues(rep), func(is doctorIssue) bool {
+				return strings.Contains(is.Problem, "binding probe-judge ") && strings.Contains(is.Problem, tc.issue)
+			}) {
+				t.Errorf("no agents issue %q for probe-judge in %+v", tc.issue, rep.Issues)
+			}
+			if n := notesWith(rep.Notes, "agents: probe-judge is skipped for "+tc.why+" until"); len(n) != 1 {
+				t.Errorf("skip notes %q in %v", n, rep.Notes)
+			}
+			if n := notesWith(rep.Notes, "cleared"); len(n) > 0 {
+				t.Errorf("cleared note printed: %q", n)
+			}
+		})
+	}
+}
+
+func TestDoctorWithoutProbingLeavesTheSkip(t *testing.T) {
+	f := newDoctorFixture(t)
+	marker := filepath.Join(t.TempDir(), "probed")
+	writeFallbackWorkflow(t, f.dir, fakeAgent(t, "touch "+marker+"\ncat >/dev/null\necho '{\"result\":\"ok\"}'\n"))
+	runtime, _ := seedSkip(t, quotaRefusal, time.Now())
+	before := digest(t, runtime)
+
+	out, err := run(t, "", "doctor", "--no-probe")
+	if err != nil {
+		t.Fatalf("doctor --no-probe: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "agents: probe-judge is skipped for quota until") {
+		t.Errorf("no skip note:\n%s", out)
+	}
+	if strings.Contains(out, "cleared") {
+		t.Errorf("--no-probe printed a cleared note:\n%s", out)
+	}
+	if d := sameDigest(before, digest(t, runtime)); len(d) > 0 {
+		t.Errorf("--no-probe changed the runtime dir: %v", d)
+	}
+
+	sessionDoctor(f.dir, "claude")
+	if d := sameDigest(before, digest(t, runtime)); len(d) > 0 {
+		t.Errorf("session start changed the runtime dir: %v", d)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Errorf("a doctor run without probing started the judge")
+	}
+}
+
+func TestDoctorWritesNoQuotaFileForAnUnskippedJudge(t *testing.T) {
+	t.Run("no entry", func(t *testing.T) {
+		f := newDoctorFixture(t)
+		writeFallbackWorkflow(t, f.dir, answeringAgent(t))
+		r, err := findRepo("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep, text, err := doctorJSON(t)
+		if err != nil {
+			t.Fatalf("doctor: %v\n%s", err, text)
+		}
+		if _, err := os.Stat(judgequota.Path(r.Runtime)); !os.IsNotExist(err) {
+			t.Errorf("doctor wrote %s: %v", judgequota.Path(r.Runtime), err)
+		}
+		if n := notesWith(rep.Notes, "cleared"); len(n) > 0 {
+			t.Errorf("cleared note printed: %q", n)
+		}
+	})
+	t.Run("expired entry", func(t *testing.T) {
+		f := newDoctorFixture(t)
+		writeFallbackWorkflow(t, f.dir, answeringAgent(t))
+		runtime, e := seedSkip(t, quotaRefusal, time.Now().Add(-2*time.Hour))
+		if !e.Until.Before(time.Now()) {
+			t.Fatalf("seeded entry is active: %+v", e)
+		}
+		before := digest(t, runtime)
+		rep, text, err := doctorJSON(t)
+		if err != nil {
+			t.Fatalf("doctor: %v\n%s", err, text)
+		}
+		if d := sameDigest(before, digest(t, runtime)); len(d) > 0 {
+			t.Errorf("doctor changed the runtime dir: %v", d)
+		}
+		if n := notesWith(rep.Notes, "cleared"); len(n) > 0 {
+			t.Errorf("cleared note printed: %q", n)
+		}
+	})
 }

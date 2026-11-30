@@ -127,6 +127,20 @@ func (b Book) Answered(binding string) {
 	_ = write(b.Path, f)
 }
 
+func (b Book) ClearActive(binding string) (Entry, bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	f := read(b.Path)
+	e, ok := f.Bindings[binding]
+	if !ok || !b.now().Before(e.Until) {
+		return Entry{}, false
+	}
+	delete(f.Bindings, binding)
+	_ = write(b.Path, f)
+	e.Binding = binding
+	return e, true
+}
+
 func Load(path string) []Entry {
 	mu.Lock()
 	defer mu.Unlock()

@@ -57,7 +57,10 @@ time satelle tries the judge again; an answer clears the memory, and another
 quota refusal sets a new reset time. A judge with no fallback is not
 remembered, nor is a refusal that is neither a quota refusal with a reset time
 nor a capacity refusal (below). `satelle doctor --session <session>` names each
-judge skipped for quota, its fallback and the reset time.
+judge skipped for quota, its fallback and the reset time. A doctor run whose
+probe that judge answers clears its entry from this repo's `judge-quota.json`
+and says so, so the judge's gates return to it before the reset time;
+`--no-probe`, session start and a failed probe leave the entry.
 
 When a judge with a fallback is refused for capacity (`No capacity available`,
 as agy reports a 503) and the refusal states no reset time, satelle records it
@@ -69,7 +72,10 @@ records the skip as `capacity_until` on its `fallback_from`. After the cooldown
 satelle tries the judge again; an answer clears the entry, and another capacity
 refusal starts a new cooldown. A refusal that states a quota reset time follows
 the quota rule instead. `satelle doctor --session <session>` names each judge
-skipped for capacity, its fallback and the time the cooldown ends.
+skipped for capacity, its fallback and the time the cooldown ends. A doctor run
+whose probe that judge answers clears its entry from this repo's
+`judge-quota.json` and says so, so the judge's gates return to it before the
+cooldown ends; `--no-probe`, session start and a failed probe leave the entry.
 
 A registered part X may bind its own agents in `.satelle/repos/X/agents.toml`,
 in the same form. X's workflows (those loaded from `repos/X/workflows/`)

@@ -15,7 +15,9 @@ func doctorCmd() *cobra.Command {
 		Long: `doctor reports what is wrong with this repo and this machine's satelle, each
 issue with the command that fixes it. Without --resolve it changes nothing: no
 file, ledger, runtime or git state is written, and it never contacts the
-ledger store. Its agents check starts each agent binding a workflow uses once,
+ledger store, except one runtime-cache clear: when a judge with an active quota
+or capacity skip in this repo's runtime judge-quota.json answers the agents
+probe, doctor removes that entry and notes that it did. Its agents check starts each agent binding a workflow uses once,
 in a temporary directory doctor removes (--no-probe does not).
 
 Its checks:
@@ -53,7 +55,11 @@ Its checks:
              A binding missing or not answering is an issue naming the states
              and gates that use it (install it, sign it in, or set its command
              in .satelle/agents.local.toml); one that answers is an ok note.
-             --no-probe and session start resolve without probing. Each active
+             One that answers with an active quota or capacity skip entry in
+             this repo's runtime judge-quota.json has that entry cleared, and a
+             cleared note instead of the skip note, so its gates go to it
+             again. --no-probe and session start resolve without probing and
+             leave judge-quota.json alone, as a failed probe does. Each active
              override in .satelle/agents.local.toml is a note, naming the
              agent and each field as tracked -> effective; the local file not
              covered by an ignore rule, or tracked by git, is an issue (add agents.local.toml to .satelle/.gitignore, or

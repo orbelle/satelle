@@ -1,6 +1,8 @@
 package judgequota
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -110,5 +112,78 @@ func TestRefusedCapacity(t *testing.T) {
 	}
 	if len(Load(neither.Path)) != 0 {
 		t.Fatal("neither refusal wrote an entry")
+	}
+}
+
+func TestClearActive(t *testing.T) {
+	path := Path(t.TempDir())
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	b := Book{Path: path, Now: func() time.Time { return now }}
+	quota, ok := b.Refused("agy", "Individual quota reached. Resets in 1h")
+	if !ok {
+		t.Fatal("quota not recorded")
+	}
+	capacity, ok := b.Refused("agy-cap", "503 Service Unavailable: No capacity available for model x")
+	if !ok {
+		t.Fatal("capacity not recorded")
+	}
+	if _, ok := b.Refused("other", "Individual quota reached. Resets in 2h"); !ok {
+		t.Fatal("other not recorded")
+	}
+	got, ok := b.ClearActive("agy")
+	if !ok || got.Binding != "agy" || !got.Until.Equal(quota.Until) || got.Cause != "" {
+		t.Fatalf("quota clear %+v %v", got, ok)
+	}
+	if _, ok := b.Until("agy"); ok {
+		t.Fatal("cleared quota entry still skips")
+	}
+	got, ok = b.ClearActive("agy-cap")
+	if !ok || got.Cause != CauseCapacity || !got.Until.Equal(capacity.Until) {
+		t.Fatalf("capacity clear %+v %v", got, ok)
+	}
+	if _, ok := b.Until("agy-cap"); ok {
+		t.Fatal("cleared capacity entry still skips")
+	}
+	if es := Load(path); len(es) != 1 || es[0].Binding != "other" {
+		t.Fatalf("another binding's entry did not survive: %+v", es)
+	}
+}
+
+func TestClearActiveWritesNothingWithoutAnActiveEntry(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "missing")
+	b := Book{Path: filepath.Join(dir, FileName)}
+	if _, ok := b.ClearActive("agy"); ok {
+		t.Fatal("cleared an absent entry")
+	}
+	for _, p := range []string{b.Path, dir} {
+		if _, err := os.Stat(p); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s exists after clearing nothing: %v", p, err)
+		}
+	}
+
+	path := Path(t.TempDir())
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	b = Book{Path: path, Now: func() time.Time { return now }}
+	e, ok := b.Refused("agy", "Individual quota reached. Resets in 1h")
+	if !ok {
+		t.Fatal("not recorded")
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = e.Until
+	if _, ok := b.ClearActive("agy"); ok {
+		t.Fatal("cleared an expired entry")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatalf("file changed:\n%s\n->\n%s", before, after)
+	}
+	if es := Load(path); len(es) != 1 || es[0].Binding != "agy" {
+		t.Fatalf("expired entry not kept: %+v", es)
 	}
 }
