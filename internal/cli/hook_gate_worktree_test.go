@@ -112,7 +112,11 @@ func TestHookGateWorktreeAddStaleItem(t *testing.T) {
 
 	id := createID(t, "story", "create", "--title", "t", "--workflow", "planned")
 	must(t, "story", "set", id, "--status", "st-plan")
-	wantGate(t, f.ctl, "Bash", "", add(id), false, "past its workflow's start state", id, "satelle help edit-gate")
+	wantGate(t, f.ctl, "Bash", "", add(id), true)
+	for _, s := range []string{"st-build", "st-done"} {
+		must(t, "story", "set", id, "--status", s)
+	}
+	wantGate(t, f.ctl, "Bash", "", add(id), false, "item "+id+" is in terminal state", "satelle help edit-gate")
 
 	id2 := createID(t, "story", "create", "--title", "t", "--workflow", "planned")
 	must(t, "story", "seat", id2, "--session", "s-2")

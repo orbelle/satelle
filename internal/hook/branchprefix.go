@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -74,4 +75,17 @@ func PrefixedItem(branch string, prefixes []string) (string, bool) {
 		return "", false
 	}
 	return strings.TrimPrefix(branch, p), true
+}
+
+func ItemBranches(id string, prefixes []string) []string {
+	out := []string{id}
+	for _, p := range prefixes {
+		if BranchPrefixProblem(p) != "" {
+			continue
+		}
+		if b := p + id; !slices.Contains(out, b) {
+			out = append(out, b)
+		}
+	}
+	return out
 }

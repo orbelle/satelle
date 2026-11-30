@@ -180,6 +180,32 @@ Always and never:
   1. `git -C <checkout> fetch origin main` (the sync allowance above);
   2. `git worktree add -b <id> <path> origin/main` (or `-b <prefix><id>`);
   3. `satelle story seat <id> --location local:<path> --base origin/main --session <session>`.
+
+  Recreating a missing worktree of an item past its start state. When an
+  item has moved past its workflow's start state but its worktree is gone, a
+  session that holds no seat may recreate it in the same checkout, under the
+  same path, literal-word, checkout and line-alone rules:
+  `git [-C <checkout>] worktree add <path> <item branch>` on the item's
+  existing branch, or `git [-C <checkout>] worktree add -b <item branch>
+  <path> origin/main` when no item branch exists. The item branch is `<id>`,
+  or `<prefix><id>` for a prefix in `[repo] branch_prefixes`. Both forms need
+  the item not to be in a terminal state, no live seat on it (a seat whose
+  session `satelle doctor --session <session>` classes here, elsewhere or
+  unverified is live; only gone is not), and no seat whose recorded `local:<dir>` still exists as
+  a git work tree, read with git's environment variables cleared. A recorded
+  location satelle cannot confirm is gone, such as a leftover directory with
+  a broken `.git`, also refuses, naming it, until it is removed. An item with
+  no seat at all qualifies. The gate refuses, naming the reason, `--force`,
+  `--detach`, `-B`, a branch that is not an item branch, `-b` naming a branch
+  that exists, `-b` while another item branch of the item exists, and the
+  existing-branch form naming a branch that does not exist. The order is
+  fetch, add, then `satelle story seat <id> --location local:<path> --session
+  <session>`. Binding a seat releases other sessions' gone seats on the item
+  whose recorded worktree no longer exists, so the recreated worktree is the
+  item's one live checkout; it keeps, and reports, a gone seat whose recorded
+  location it cannot confirm is gone. Edits in the recreated worktree then
+  follow the item's current state, so a state with `edits = "attachments"`
+  still refuses every path there.
 - A seat on an item in an operator state (`performer = { operator = "<type>" }`)
   allows no edits, and the operator's record verb (`satelle <kind> record`) is
   refused for every session. The verb is refused as a command word behind any

@@ -74,7 +74,7 @@ its `commands` key.
 
       [repo]
       provision_exclude = []      # literal paths `satelle repo provision` leaves out of a target checkout (".satelle/", ".claude/"); none: a full checkout
-      branch_prefixes = []        # prefixes the seatless worktree add accepts before an item id ("feature/"); none: -b <id> only
+      branch_prefixes = []        # prefixes the seatless worktree add and recreate accept before an item id ("feature/"); none: <id> only
 
       [substrate]                 # optional budgets, see Substrate budgets below; a key left out is not enforced
       skill_bytes = <bytes>       # most bytes per skill (a directory skill: all its files)
@@ -130,6 +130,10 @@ its `commands` key.
 
   `[repo] branch_prefixes` lists the prefixes a session with no seat may put
   before an item id in `git worktree add -b <prefix><id> <path> origin/main`.
+  The prefixes also apply to the forms that recreate the missing worktree of
+  an item past its start state, the existing-branch form `git worktree add
+  <path> <prefix><id>` included. With none configured, only `<id>` is
+  accepted, in every form.
   An unsafe prefix still loads; the edit gate refuses a branch under it and
   `satelle doctor --session <session>` reports it. See `satelle help edit-gate --session <session>`.
 
