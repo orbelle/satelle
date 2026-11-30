@@ -360,18 +360,7 @@ part check runs in the target repository's worktree, so such a path reads that
 tree. Only the literal text of the check block is read: a path built at run
 time, a word that does not start with .satelle/ or ./.satelle/, and the
 scripts the block calls are not. These are listed without failing the check,
-and the repository's stories are not refused.
-
-When the configuration is valid and satelle.toml sets a [substrate] budget
-(skill_bytes, principle_bytes, gate_bytes, session_start_bytes), it measures
-the substrate as satelle substrate report does and refuses each skill,
-principle, gate load or session-start load over its limit that no
-[[substrate.exception]] holds, and each one above its exception's recorded
-bytes, as <subject>: <kind> is <n> bytes, ... (failing the check, never
-stopping the kernel opening). An exception for a subject now within its limit,
-whose kind has no budget, or that names nothing measured is listed as
-removable without failing the check. Every finding is under the
-substrate_budget key with --json. With no budget set nothing is measured.`,
+and the repository's stories are not refused.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r, err := findRepo("")
@@ -398,18 +387,7 @@ substrate_budget key with --json. With no budget set nothing is measured.`,
 			unknown := unknownKeyFindings(r.DataDir)
 			partWarns, partProblems, checkReads := partFindings(r.DataDir)
 			problems = append(problems, kernel.RemoteDefinitionProblems(r.DataDir)...)
-			var budget []kernel.BudgetFinding
-			if len(problems) == 0 {
-				cfg, err := kernel.LoadConfig(r.DataDir)
-				if err == nil {
-					budget, err = substrateBudget(r, cfg)
-				}
-				if err != nil {
-					problems = append(problems, fmt.Errorf("substrate_budget: %w", err))
-				}
-			}
-			overBudget := refusedBudget(budget)
-			valid := len(problems) == 0 && len(drift) == 0 && len(overBudget) == 0
+			valid := len(problems) == 0 && len(drift) == 0
 			if *asJSON {
 				msgs := []string{}
 				for _, p := range problems {
@@ -429,9 +407,6 @@ substrate_budget key with --json. With no budget set nothing is measured.`,
 				}
 				if len(checkReads) > 0 {
 					doc["part_check_reads"] = checkReads
-				}
-				if len(budget) > 0 {
-					doc["substrate_budget"] = budget
 				}
 				if err := writeJSON(cmd.OutOrStdout(), doc); err != nil {
 					return err
@@ -471,18 +446,6 @@ substrate_budget key with --json. With no budget set nothing is measured.`,
 						fmt.Fprintln(cmd.OutOrStdout(), w.String())
 					}
 				}
-				var removable []string
-				for _, f := range budget {
-					if f.Verdict == kernel.BudgetRemovable {
-						removable = append(removable, f.String())
-					}
-				}
-				if len(removable) > 0 {
-					fmt.Fprintf(cmd.OutOrStdout(), "substrate exceptions that can be removed in %s (%d):\n", r.DataDir, len(removable))
-					for _, l := range removable {
-						fmt.Fprintln(cmd.OutOrStdout(), l)
-					}
-				}
 			}
 			if valid {
 				return nil
@@ -497,13 +460,6 @@ substrate_budget key with --json. With no budget set nothing is measured.`,
 					lines[i] = f.String()
 				}
 				errs = append(errs, fmt.Errorf("substrate in %s names what this binary lacks:\n%s", r.DataDir, strings.Join(lines, "\n")))
-			}
-			if len(overBudget) > 0 {
-				lines := make([]string, len(overBudget))
-				for i, f := range overBudget {
-					lines[i] = f.String()
-				}
-				errs = append(errs, fmt.Errorf("substrate in %s is over its budgets:\n%s", r.DataDir, strings.Join(lines, "\n")))
 			}
 			return errors.Join(errs...)
 		},
