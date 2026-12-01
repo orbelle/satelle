@@ -2,7 +2,6 @@ package claude
 
 import (
 	"encoding/json"
-	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -145,9 +144,43 @@ func TestMergeAutoModeClaude(t *testing.T) {
 	}
 }
 
-func TestAssessAutoModeUnavailable(t *testing.T) {
-	a, err := Hook{}.AssessAutoMode(common.AssessInput{Commands: []common.Sourced{{Value: "go", Source: "x.sh:1"}}})
-	if !errors.Is(err, common.ErrAssessUnavailable) || a.Body != nil || err.Error() != "claude is unavailable for assess" {
-		t.Errorf("AssessAutoMode = (%+v, %v), want claude is unavailable for assess", a, err)
+func TestClaudeAssessAutoMode(t *testing.T) {
+	line := func(bin string) string {
+		return "Running " + bin + " is a routine step of this repository's satelle workflows."
+	}
+	in := common.AssessInput{
+		Existing: []common.SourcedBody{{Rel: ".satelle/auto-mode.md", Body: []byte("keep A\n\n  indented B\n" + line("go") + "\n")}},
+		Commands: []common.Sourced{
+			{Value: "go", Source: "x.sh:1"},
+			{Value: "jq", Source: "y.md:4"},
+			{Value: "gh", Source: "z.sh:2"},
+			{Value: "gh", Source: "w.md:9"},
+		},
+	}
+	a, err := Hook{}.AssessAutoMode(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "keep A\n  indented B\n" + line("go") + "\n" + line("gh") + "\n" + line("jq") + "\n"
+	if string(a.Body) != want {
+		t.Errorf("body = %q, want %q", a.Body, want)
+	}
+	wantProv := []common.Provenance{{Rule: line("gh"), Source: "w.md:9"}, {Rule: line("gh"), Source: "z.sh:2"}, {Rule: line("jq"), Source: "y.md:4"}}
+	if !slices.Equal(a.Provenance, wantProv) {
+		t.Errorf("provenance = %q, want %q", a.Provenance, wantProv)
+	}
+	again, err := Hook{}.AssessAutoMode(in)
+	if err != nil || string(again.Body) != string(a.Body) || !slices.Equal(again.Provenance, a.Provenance) {
+		t.Errorf("second run differs: %v\n%q", err, again.Body)
+	}
+	empty, err := Hook{}.AssessAutoMode(common.AssessInput{})
+	if err != nil || len(empty.Body) != 0 || len(empty.Provenance) != 0 {
+		t.Errorf("empty input = (%+v, %v)", empty, err)
+	}
+	for _, bad := range []string{"a\tb", "", " go", "a b"} {
+		_, err := Hook{}.AssessAutoMode(common.AssessInput{Commands: []common.Sourced{{Value: bad, Source: "x.sh:1"}}})
+		if err == nil || !strings.Contains(err.Error(), "x.sh:1") {
+			t.Errorf("command %q: err = %v, want one naming x.sh:1", bad, err)
+		}
 	}
 }
