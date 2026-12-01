@@ -2,7 +2,6 @@ package claude
 
 import (
 	"encoding/json"
-	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -142,12 +141,5 @@ func TestMergeAutoModeClaude(t *testing.T) {
 		if _, err := (Hook{}).MergeAutoMode([]byte(bad), common.AutoModeRules{Lines: lines}); err == nil {
 			t.Errorf("MergeAutoMode(%s): no error", bad)
 		}
-	}
-}
-
-func TestAssessAutoModeUnavailable(t *testing.T) {
-	a, err := Hook{}.AssessAutoMode(common.AssessInput{Commands: []common.Sourced{{Value: "go", Source: "x.sh:1"}}})
-	if !errors.Is(err, common.ErrAssessUnavailable) || a.Body != nil || err.Error() != "claude is unavailable for assess" {
-		t.Errorf("AssessAutoMode = (%+v, %v), want claude is unavailable for assess", a, err)
 	}
 }

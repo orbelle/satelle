@@ -69,13 +69,7 @@ agents auto-mode <harness> prints a harness's auto-mode configuration block
 built from its working-tree file (.satelle/auto-mode.md for claude;
 .satelle/agy-permissions.json and registered parts' copies for agy, printed as
 {"permissions":{"allow":[...],"deny":[...]}}) to stdout and names where it
-belongs on stderr, without writing any file.
-agents auto-mode assess agy proposes .satelle/agy-permissions.json from the
-repo's workflows, skills, registered parts and .satelle/repos.local.toml:
-command(<bin>), read_file(<path>/**) and write_file(<path>/**) allow rules plus
-the deny rules already committed, as {"allow":[...],"deny":[...]} on stdout,
-with one "<rule> <- <source>" provenance line per rule on stderr. It writes no
-file; other harnesses are unavailable for assess.`,
+belongs on stderr, without writing any file.`,
 	}
 	for _, verb := range []string{"install", "remove"} {
 		cmd.AddCommand(&cobra.Command{
@@ -123,16 +117,9 @@ install' put it, and adds it nowhere else.`,
 			return nil
 		},
 	})
-	autoMode := &cobra.Command{
-		Use:   "auto-mode <harness>",
-		Short: "Print a harness's auto-mode guidance block from its " + config.DefaultDataDir + " source file, or propose agy's with assess",
-		Long: `auto-mode <harness> prints a harness's auto-mode configuration block built
-from its working-tree file (.satelle/auto-mode.md for claude;
-.satelle/agy-permissions.json and registered parts' copies for agy) to stdout
-and names where it belongs on stderr, without writing any file.
-auto-mode assess agy proposes .satelle/agy-permissions.json from the repo's
-workflows, skills, registered parts and .satelle/repos.local.toml; see
-'satelle agents auto-mode assess --help'.`,
+	cmd.AddCommand(&cobra.Command{
+		Use:       "auto-mode <harness>",
+		Short:     "Print a harness's auto-mode guidance block from its " + config.DefaultDataDir + " source file",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: hook.Harnesses,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -159,62 +146,7 @@ workflows, skills, registered parts and .satelle/repos.local.toml; see
 			_, err = fmt.Fprintf(cmd.ErrOrStderr(), "belongs in %s\n", display)
 			return err
 		},
-	}
-	autoMode.AddCommand(&cobra.Command{
-		Use:   "assess <harness>",
-		Short: "Propose the harness's auto-mode permission file from the repo's workflows, skills and registered parts (agy)",
-		Long: `assess agy proposes .satelle/agy-permissions.json from what the repository
-runs. It scans .satelle/workflows/*.toml, .satelle/skills/** and, for each part
-registered in .satelle/repos.toml, .satelle/repos/<part>/workflows/*.toml and
-.satelle/repos/<part>/skills/** (directories under .satelle/repos/ that
-repos.toml does not register are ignored; testdata directories are skipped).
-Each command name in a *.sh script, and in a fenced sh, bash or shell block of
-a Markdown or workflow file, becomes a command(<bin>) allow rule; a command
-called by path or through a variable is not named. For each registered part
-.satelle/repos.local.toml maps to a checkout, read_file(<path>/**) and
-write_file(<path>/**) are allowed. Deny rules are kept from
-.satelle/agy-permissions.json and registered parts' copies, and an allow rule
-equal to a deny rule is dropped. Allow rules already in those files are not
-carried over. No unsandboxed(...) rule and no hooks key is ever proposed.
-stdout is the proposal, {"allow":[...],"deny":[...]} with both lists sorted;
-stderr names where each rule came from, one "<rule> <- <source>" line each.
-No file is written: save stdout as .satelle/agy-permissions.json and commit it
-through normal story review. Other harnesses are unavailable for assess.`,
-		Args:      cobra.ExactArgs(1),
-		ValidArgs: hook.Harnesses,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			harness := args[0]
-			if err := hook.AssessAvailable(harness); err != nil {
-				return err
-			}
-			r, err := findRepo("")
-			if err != nil {
-				return err
-			}
-			src, err := hook.AutoModeSourceOf(harness)
-			if err != nil {
-				return err
-			}
-			in, err := assessInput(r, src)
-			if err != nil {
-				return err
-			}
-			a, err := hook.AssessAutoMode(harness, in)
-			if err != nil {
-				return err
-			}
-			if _, err := cmd.OutOrStdout().Write(a.Body); err != nil {
-				return err
-			}
-			for _, p := range a.Provenance {
-				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s <- %s\n", p.Rule, p.Source); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
 	})
-	cmd.AddCommand(autoMode)
 	return cmd
 }
 

@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/bobmcallan/satelle/internal/integration/common"
 )
 
 func TestAutoModeLines(t *testing.T) {
@@ -340,26 +338,4 @@ func TestInstallAutoModeRefusesSymlinkedAncestor(t *testing.T) {
 			t.Errorf("settings = %s", b)
 		}
 	})
-}
-
-func TestAssessAutoModeRouting(t *testing.T) {
-	for _, h := range []string{Claude, Pi, Grok, Cursor} {
-		err := AssessAvailable(h)
-		if !errors.Is(err, common.ErrAssessUnavailable) || !strings.Contains(err.Error(), h+" is unavailable for assess") {
-			t.Errorf("AssessAvailable(%q) = %v, want unavailable for assess", h, err)
-		}
-		if _, err := AssessAutoMode(h, AssessInput{}); !errors.Is(err, common.ErrAssessUnavailable) {
-			t.Errorf("AssessAutoMode(%q) = %v, want unavailable for assess", h, err)
-		}
-	}
-	if err := AssessAvailable(Agy); err != nil {
-		t.Errorf("AssessAvailable(agy) = %v", err)
-	}
-	a, err := AssessAutoMode(Agy, AssessInput{Commands: []Sourced{{Value: "go", Source: "x.sh:1"}}})
-	if err != nil || !strings.Contains(string(a.Body), `"command(go)"`) {
-		t.Errorf("AssessAutoMode(agy) = %v\n%s", err, a.Body)
-	}
-	if err := AssessAvailable("unknown-tool"); err == nil || !strings.Contains(err.Error(), `unknown harness "unknown-tool"`) {
-		t.Errorf("AssessAvailable(unknown-tool) = %v", err)
-	}
 }

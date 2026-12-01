@@ -18,32 +18,6 @@ type AutoModeRules struct {
 	Deny  []string
 }
 
-type Sourced struct {
-	Value  string
-	Source string
-}
-
-type SourcedBody struct {
-	Rel  string
-	Body []byte
-}
-
-type AssessInput struct {
-	Commands []Sourced
-	Paths    []Sourced
-	Existing []SourcedBody
-}
-
-type Provenance struct {
-	Rule   string
-	Source string
-}
-
-type Assessment struct {
-	Body       []byte
-	Provenance []Provenance
-}
-
 func (r *AutoModeRules) Merge(o AutoModeRules) {
 	r.Lines = AppendMissing(r.Lines, o.Lines)
 	r.Allow = AppendMissing(r.Allow, o.Allow)

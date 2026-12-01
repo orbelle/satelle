@@ -123,7 +123,3 @@ func (Hook) FormatAutoMode(common.AutoModeRules) ([]byte, error) {
 func (Hook) MergeAutoMode([]byte, common.AutoModeRules) (common.AutoModeMerge, error) {
 	return common.AutoModeMerge{}, common.AutoModeUnavailable(Name)
 }
-
-func (Hook) AssessAutoMode(common.AssessInput) (common.Assessment, error) {
-	return common.Assessment{}, common.AssessUnavailable(Name)
-}

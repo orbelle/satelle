@@ -29,7 +29,6 @@ const TurnEndReason = "end_turn"
 var (
 	ErrNotOwned            = errors.New("not satelle's file")
 	ErrAutoModeUnavailable = errors.New("auto-mode guidance is unavailable")
-	ErrAssessUnavailable   = errors.New("unavailable for assess")
 )
 
 type HookInput struct {
@@ -68,7 +67,6 @@ type HookAdapter interface {
 	ParseAutoMode(body []byte) (AutoModeRules, error)
 	FormatAutoMode(r AutoModeRules) ([]byte, error)
 	MergeAutoMode(prev []byte, r AutoModeRules) (AutoModeMerge, error)
-	AssessAutoMode(in AssessInput) (Assessment, error)
 }
 
 type AutoModeMerge struct {
@@ -115,10 +113,6 @@ func AutoModeLines(guidance []byte) []string {
 
 func AutoModeUnavailable(harness string) error {
 	return fmt.Errorf("%s: %w", harness, ErrAutoModeUnavailable)
-}
-
-func AssessUnavailable(harness string) error {
-	return fmt.Errorf("%s is %w", harness, ErrAssessUnavailable)
 }
 
 func MarshalJSON(v any) []byte {

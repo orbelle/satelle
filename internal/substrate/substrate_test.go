@@ -164,34 +164,6 @@ func TestTreeLacks(t *testing.T) {
 	}
 }
 
-func TestTreeArgsOfARunnableGroup(t *testing.T) {
-	tree := fixtureTree()
-	tree.AddSub("", "agents")
-	tree.AddSub("agents", "auto-mode")
-	tree.AddSub("agents auto-mode", "assess")
-	tree.AddArg("agents auto-mode", "agy")
-	for _, words := range [][]string{{"agents", "auto-mode", "agy"}, {"agents", "auto-mode", "assess", "agy"}} {
-		if subject, _, lacks := tree.Lacks(words); lacks {
-			t.Errorf("Lacks(%q) lacks %q; want not", words, subject)
-		}
-	}
-	if _, why, lacks := tree.Lacks([]string{"agents", "auto-mode", "bogus"}); !lacks || why != "bogus is not a subcommand of satelle agents auto-mode" {
-		t.Errorf("Lacks(agents auto-mode bogus) = %q, %v", why, lacks)
-	}
-	root := t.TempDir()
-	p := filepath.Join(root, ".satelle", "skills", "a.md")
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte("Run `satelle agents auto-mode agy` or `satelle agents auto-mode assess agy`; not `satelle agents auto-mode bogus`.\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Check(filepath.Join(root, ".satelle"), tree)
-	if err != nil || len(got) != 1 || got[0].Subject != "satelle agents auto-mode bogus" {
-		t.Errorf("Check = %v, %v; want only the bogus mention", got, err)
-	}
-}
-
 func TestTreeCommand(t *testing.T) {
 	tree := fixtureTree()
 	tree.AddSub("", "queue")

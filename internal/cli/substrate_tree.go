@@ -21,12 +21,6 @@ func substrateTree(root *cobra.Command) substrate.Tree {
 		add := func(f *pflag.Flag) { t.AddFlag(path, "--"+f.Name) }
 		c.LocalFlags().VisitAll(add)
 		c.InheritedFlags().VisitAll(add)
-		if c.Runnable() && c.HasSubCommands() {
-			for _, arg := range c.ValidArgs {
-				name, _, _ := strings.Cut(arg, "\t")
-				t.AddArg(path, name)
-			}
-		}
 		for _, sub := range c.Commands() {
 			if sub.Deprecated != "" {
 				continue

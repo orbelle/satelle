@@ -413,8 +413,6 @@ func TestAgentsTopicDocumentsAutoMode(t *testing.T) {
 		"agents install claude",
 		"autoMode.environment",
 		"refs/remotes/origin/main",
-		"satelle agents auto-mode assess agy --session <session>",
-		"<rule> <- <source>",
 	} {
 		if !strings.Contains(agents.Body, want) {
 			t.Errorf("agents topic lacks %q", want)
