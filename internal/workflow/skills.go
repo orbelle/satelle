@@ -363,12 +363,14 @@ func shellTokens(s string, stripComments bool) []string {
 }
 
 type shellToken struct {
-	Text     string
-	Pattern  bool
-	Cmd      bool
-	Redir    bool
-	parens   int
-	backtick bool
+	Text       string
+	Pattern    bool
+	Cmd        bool
+	Redir      bool
+	Quoted     bool
+	QuotedHead bool
+	parens     int
+	backtick   bool
 }
 
 type casePhase int
@@ -408,6 +410,7 @@ func shellTokenize(s string, stripComments bool, st *shellState) []shellToken {
 	var out []shellToken
 	var cur strings.Builder
 	curQuoted := false
+	quotedHead := false
 	redir := false
 	cmdPos := true
 	stack := make([]byte, st.parens)
@@ -463,12 +466,13 @@ func shellTokenize(s string, stripComments bool, st *shellState) []shellToken {
 		if cur.Len() == 0 {
 			return
 		}
-		tok := shellToken{Text: cur.String(), Cmd: cmdPos, Redir: redir, parens: depth(), backtick: st.backtick}
+		tok := shellToken{Text: cur.String(), Cmd: cmdPos, Redir: redir, Quoted: curQuoted, QuotedHead: quotedHead, parens: depth(), backtick: st.backtick}
 		redir = false
 		quoted, atCmd := curQuoted, cmdPos
 		out = append(out, tok)
 		cur.Reset()
 		curQuoted = false
+		quotedHead = false
 		word(tok, quoted, atCmd)
 	}
 	closePattern := func() bool {
@@ -579,9 +583,15 @@ func shellTokenize(s string, stripComments bool, st *shellState) []shellToken {
 					stack = stack[:len(stack)-1]
 				}
 			case c == '\'' || c == '"':
+				if !strings.ContainsRune(cur.String(), '=') {
+					quotedHead = true
+				}
 				stack = append(stack, c)
 				curQuoted = true
 			case c == '\\' && i+1 < len(s):
+				if !strings.ContainsRune(cur.String(), '=') {
+					quotedHead = true
+				}
 				i++
 				cur.WriteByte(s[i])
 				curQuoted = true
@@ -1108,13 +1118,13 @@ func commandWords(toks []shellToken, line int) []Command {
 		if t.Redir || !atCmd || t.Pattern {
 			continue
 		}
-		if t.Text == "time" || assignmentWord.MatchString(t.Text) {
+		if (!t.Quoted && t.Text == "time") || (!t.QuotedHead && assignmentWord.MatchString(t.Text)) {
 			if strings.Count(t.Text, "${") <= strings.Count(t.Text, "}") {
 				carry = t.parens
 			}
 			continue
 		}
-		if shellReserved[t.Text] || !commandNamePattern.MatchString(t.Text) {
+		if (!t.Quoted && shellReserved[t.Text]) || !commandNamePattern.MatchString(t.Text) {
 			continue
 		}
 		out = append(out, Command{Line: line, Name: t.Text})

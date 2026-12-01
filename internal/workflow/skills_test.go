@@ -440,6 +440,21 @@ func TestScriptCommandsAndBlockCommands(t *testing.T) {
 	if got := BlockCommands(toml); !reflect.DeepEqual(got, []Command{{Line: 4, Name: "make"}}) {
 		t.Fatalf("BlockCommands(toml) = %+v", got)
 	}
+
+	quoted := strings.Join([]string{
+		`"FOO=1" bash`,
+		`'FOO=1' bash`,
+		`FOO\=1 bash`,
+		`F"OO"=1 bash`,
+		`"time" bash`,
+		`'time' bash`,
+		`\time bash`,
+		`t"i"me bash`,
+		`"if" bash`,
+	}, "\n")
+	if got, want := commandNames(ScriptCommands(quoted)), []string{"time", "time", "time", "time", "if"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ScriptCommands(quoted) = %v, want %v", got, want)
+	}
 }
 
 func TestShellWordsUnchanged(t *testing.T) {
