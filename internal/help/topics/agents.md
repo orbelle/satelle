@@ -194,8 +194,23 @@ key is ever proposed. stdout is the proposal,
 is none); stderr names where each rule came from, one `<rule> <- <source>`
 line each, such as `command(gh) <- .satelle/skills/release/scripts/start-run.sh:12`.
 To adopt it, save stdout as `.satelle/agy-permissions.json` and commit it
-through normal story review. `claude`, `pi`, `grok` and `cursor` exit non-zero
-as unavailable for assess.
+through normal story review.
+
+`satelle agents auto-mode assess claude --session <session>` proposes
+`.satelle/auto-mode.md` from the same files as assess agy:
+`.satelle/workflows/*.toml`, every `.sh` and `.md` file under
+`.satelle/skills/**`, and the same for each part registered in
+`.satelle/repos.toml` (testdata skipped, unregistered parts ignored, a command
+called by path or through a variable not named). stdout is every non-empty
+line of `.satelle/auto-mode.md`, unchanged and in order, followed by one
+sorted line per command name found, of the form
+"Running <bin> is a routine step of this repository's satelle workflows."
+A line is left out when `.satelle/auto-mode.md` already holds that exact
+line. stderr names each added line's source, one
+`<line> <- <path>:<line number>` line each. No file is written: save stdout as
+`.satelle/auto-mode.md` and commit it through a story; `agents install claude`
+and `agents refresh` still apply only the committed copy. `pi`, `grok` and
+`cursor` exit non-zero as unavailable for assess.
 
 A first `satelle init --session <session>` writes `.satelle/auto-mode.md` from
 the starter template and the repo owns and edits it; `satelle init --print

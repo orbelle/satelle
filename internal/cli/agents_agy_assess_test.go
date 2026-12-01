@@ -207,7 +207,7 @@ func TestAgentsAutoModeAssessOtherHarnessesUnavailable(t *testing.T) {
 	isolate(t)
 	must(t, "init")
 	empty := t.TempDir()
-	for _, h := range []string{hook.Claude, hook.Pi, hook.Grok, hook.Cursor} {
+	for _, h := range []string{hook.Pi, hook.Grok, hook.Cursor} {
 		for _, pre := range [][]string{nil, {"-C", empty}} {
 			args := append(append(slices.Clone(pre), "agents", "auto-mode", "assess"), h)
 			stdout, stderr, err := runSplit(t, "", args...)
@@ -264,10 +264,46 @@ func TestAgentsAutoModeAssessRoundTrip(t *testing.T) {
 
 func TestAgentsAutoModeAssessHelp(t *testing.T) {
 	isolate(t)
+	norm := func(out string) string {
+		return strings.Join(strings.Fields(strings.ReplaceAll(out, "`", "")), " ")
+	}
+	surfaces := [][]string{
+		{"agents", "--help"},
+		{"agents", "auto-mode", "--help"},
+		{"agents", "auto-mode", "assess", "--help"},
+		{"help", "agents"},
+	}
+	for _, args := range surfaces {
+		out := norm(must(t, args...))
+		for _, want := range []string{
+			"assess claude",
+			".satelle/workflows/*.toml",
+			".satelle/skills/**",
+			".satelle/repos.toml",
+			"Running <bin> is a routine step of this repository's satelle workflows.",
+			"<line> <- <path>:<line number>",
+			"save stdout as .satelle/auto-mode.md and commit it through a story",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v lacks %q:\n%s", args, want, out)
+			}
+		}
+		low := strings.ToLower(out)
+		for _, not := range []string{"claude is unavailable for assess", "other harnesses are unavailable", "claude, pi, grok and cursor"} {
+			if strings.Contains(low, not) {
+				t.Errorf("%v still says %q:\n%s", args, not, out)
+			}
+		}
+	}
 	for _, args := range [][]string{{"agents", "auto-mode", "--help"}, {"agents", "auto-mode", "assess", "--help"}} {
 		out := must(t, args...)
 		if !strings.Contains(out, "assess") || !strings.Contains(out, "agy") {
 			t.Errorf("%v does not document assess agy:\n%s", args, out)
+		}
+	}
+	for _, args := range [][]string{{"agents", "--help"}, {"agents", "auto-mode", "assess", "--help"}} {
+		if out := norm(must(t, args...)); !strings.Contains(out, "pi, grok and cursor") {
+			t.Errorf("%v does not name pi, grok and cursor as unavailable:\n%s", args, out)
 		}
 	}
 	if out := must(t, "agents", "auto-mode", "assess", "--help"); !strings.Contains(out, "<rule> <- <source>") || !strings.Contains(out, "unavailable for assess") {

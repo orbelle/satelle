@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
+	"strings"
+	"unicode"
 
 	"github.com/bobmcallan/satelle/internal/integration/common"
 )
@@ -85,8 +88,58 @@ func (Hook) FormatAutoMode(r common.AutoModeRules) ([]byte, error) {
 	return common.EncodeSettings(doc{AutoMode: block{Environment: environment(r.Lines)}})
 }
 
-func (Hook) AssessAutoMode(common.AssessInput) (common.Assessment, error) {
-	return common.Assessment{}, common.AssessUnavailable(Name)
+func (Hook) AssessAutoMode(in common.AssessInput) (common.Assessment, error) {
+	var body bytes.Buffer
+	have := map[string]bool{}
+	for _, c := range in.Existing {
+		for _, line := range strings.Split(string(c.Body), "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			have[line] = true
+			body.WriteString(line + "\n")
+		}
+	}
+	added := map[string]bool{}
+	seen := map[common.Provenance]bool{}
+	var prov []common.Provenance
+	for _, c := range in.Commands {
+		if c.Value == "" || strings.IndexFunc(c.Value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+			return common.Assessment{}, fmt.Errorf("%s: command name %q cannot form an auto-mode line", c.Source, c.Value)
+		}
+		line := routineLine(c.Value)
+		if have[line] {
+			continue
+		}
+		added[line] = true
+		if p := (common.Provenance{Rule: line, Source: c.Source}); !seen[p] {
+			seen[p] = true
+			prov = append(prov, p)
+		}
+	}
+	lines := make([]string, 0, len(added))
+	for l := range added {
+		lines = append(lines, l)
+	}
+	sort.Strings(lines)
+	for _, l := range lines {
+		body.WriteString(l + "\n")
+	}
+	sort.Slice(prov, func(i, j int) bool {
+		if prov[i].Rule != prov[j].Rule {
+			return prov[i].Rule < prov[j].Rule
+		}
+		return prov[i].Source < prov[j].Source
+	})
+	var out []byte
+	if body.Len() > 0 {
+		out = body.Bytes()
+	}
+	return common.Assessment{Body: out, Provenance: prov}, nil
+}
+
+func routineLine(bin string) string {
+	return "Running " + bin + " is a routine step of this repository's satelle workflows."
 }
 
 func environment(lines []string) []string {
