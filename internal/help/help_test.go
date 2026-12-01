@@ -415,6 +415,9 @@ func TestAgentsTopicDocumentsAutoMode(t *testing.T) {
 		"refs/remotes/origin/main",
 		"satelle agents auto-mode assess agy --session <session>",
 		"<rule> <- <source>",
+		"satelle agents auto-mode assess claude --session <session>",
+		"Running <bin> is a routine step of this repository's satelle workflows.",
+		"<line> <- <path>:<line number>",
 	} {
 		if !strings.Contains(agents.Body, want) {
 			t.Errorf("agents topic lacks %q", want)

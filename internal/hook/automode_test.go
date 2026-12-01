@@ -343,7 +343,7 @@ func TestInstallAutoModeRefusesSymlinkedAncestor(t *testing.T) {
 }
 
 func TestAssessAutoModeRouting(t *testing.T) {
-	for _, h := range []string{Claude, Pi, Grok, Cursor} {
+	for _, h := range []string{Pi, Grok, Cursor} {
 		err := AssessAvailable(h)
 		if !errors.Is(err, common.ErrAssessUnavailable) || !strings.Contains(err.Error(), h+" is unavailable for assess") {
 			t.Errorf("AssessAvailable(%q) = %v, want unavailable for assess", h, err)
@@ -358,6 +358,13 @@ func TestAssessAutoModeRouting(t *testing.T) {
 	a, err := AssessAutoMode(Agy, AssessInput{Commands: []Sourced{{Value: "go", Source: "x.sh:1"}}})
 	if err != nil || !strings.Contains(string(a.Body), `"command(go)"`) {
 		t.Errorf("AssessAutoMode(agy) = %v\n%s", err, a.Body)
+	}
+	if err := AssessAvailable(Claude); err != nil {
+		t.Errorf("AssessAvailable(claude) = %v", err)
+	}
+	a, err = AssessAutoMode(Claude, AssessInput{Commands: []Sourced{{Value: "go", Source: "x.sh:1"}}})
+	if err != nil || !strings.Contains(string(a.Body), "Running go is a routine step") {
+		t.Errorf("AssessAutoMode(claude) = %v\n%s", err, a.Body)
 	}
 	if err := AssessAvailable("unknown-tool"); err == nil || !strings.Contains(err.Error(), `unknown harness "unknown-tool"`) {
 		t.Errorf("AssessAvailable(unknown-tool) = %v", err)
