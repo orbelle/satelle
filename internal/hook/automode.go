@@ -59,6 +59,30 @@ func FormatAutoMode(harness string, r AutoModeRules) ([]byte, error) {
 	return a.FormatAutoMode(r)
 }
 
+type AssessInput = common.AssessInput
+type Assessment = common.Assessment
+type Sourced = common.Sourced
+type SourcedBody = common.SourcedBody
+
+func AssessAvailable(harness string) error {
+	a, err := autoModeAdapter(harness)
+	if err != nil {
+		return err
+	}
+	if _, err := a.AssessAutoMode(AssessInput{}); errors.Is(err, common.ErrAssessUnavailable) {
+		return err
+	}
+	return nil
+}
+
+func AssessAutoMode(harness string, in AssessInput) (Assessment, error) {
+	a, err := autoModeAdapter(harness)
+	if err != nil {
+		return Assessment{}, err
+	}
+	return a.AssessAutoMode(in)
+}
+
 type InstallResult struct {
 	Path          string
 	Changed       bool

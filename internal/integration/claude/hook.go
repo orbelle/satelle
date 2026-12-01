@@ -85,6 +85,10 @@ func (Hook) FormatAutoMode(r common.AutoModeRules) ([]byte, error) {
 	return common.EncodeSettings(doc{AutoMode: block{Environment: environment(r.Lines)}})
 }
 
+func (Hook) AssessAutoMode(common.AssessInput) (common.Assessment, error) {
+	return common.Assessment{}, common.AssessUnavailable(Name)
+}
+
 func environment(lines []string) []string {
 	return append([]string{autoModeSeed}, lines...)
 }

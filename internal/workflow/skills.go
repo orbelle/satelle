@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -364,6 +365,8 @@ func shellTokens(s string, stripComments bool) []string {
 type shellToken struct {
 	Text     string
 	Pattern  bool
+	Cmd      bool
+	Redir    bool
 	parens   int
 	backtick bool
 }
@@ -405,6 +408,7 @@ func shellTokenize(s string, stripComments bool, st *shellState) []shellToken {
 	var out []shellToken
 	var cur strings.Builder
 	curQuoted := false
+	redir := false
 	cmdPos := true
 	stack := make([]byte, st.parens)
 	for i := range stack {
@@ -459,7 +463,8 @@ func shellTokenize(s string, stripComments bool, st *shellState) []shellToken {
 		if cur.Len() == 0 {
 			return
 		}
-		tok := shellToken{Text: cur.String(), parens: depth(), backtick: st.backtick}
+		tok := shellToken{Text: cur.String(), Cmd: cmdPos, Redir: redir, parens: depth(), backtick: st.backtick}
+		redir = false
 		quoted, atCmd := curQuoted, cmdPos
 		out = append(out, tok)
 		cur.Reset()
@@ -512,10 +517,15 @@ func shellTokenize(s string, stripComments bool, st *shellState) []shellToken {
 				i++
 				cur.WriteByte(s[i])
 				curQuoted = true
+			case c == '$' && strings.HasPrefix(s[i+1:], "(("):
+				flush()
+				stack = append(stack, '(', '(')
+				cmdPos, redir = false, false
+				i += 2
 			case c == '$' && i+1 < len(s) && s[i+1] == '(':
 				flush()
 				stack = append(stack, '(')
-				cmdPos = true
+				cmdPos, redir = true, false
 				i++
 			default:
 				cur.WriteByte(c)
@@ -539,20 +549,28 @@ func shellTokenize(s string, stripComments bool, st *shellState) []shellToken {
 				if f := frame(); n > 0 && f != nil && f.parens == depth() && f.phase != caseHead {
 					f.phase, f.patStart = casePattern, len(out)
 				}
-				cmdPos = true
+				cmdPos, redir = true, false
 			case c == ' ' || c == '\t' || c == '\r' || c == '\n':
 				flush()
+			case c == '&' && strings.HasPrefix(s[i+1:], ">"):
+				flush()
+				redir = true
 			case c == '|' || c == '&':
 				flush()
-				cmdPos = true
+				cmdPos, redir = true, false
 			case c == '`':
 				flush()
 				st.backtick = !st.backtick
-				cmdPos = true
+				cmdPos, redir = true, false
+			case c == '(' && strings.HasPrefix(s[i+1:], "("):
+				flush()
+				stack = append(stack, '(', '(')
+				cmdPos, redir = false, false
+				i++
 			case c == '(':
 				flush()
 				stack = append(stack, '(')
-				cmdPos = true
+				cmdPos, redir = true, false
 			case c == ')':
 				flush()
 				if closePattern() {
@@ -572,12 +590,16 @@ func shellTokenize(s string, stripComments bool, st *shellState) []shellToken {
 					cur.WriteByte(c)
 				} else {
 					flush()
+					i += redirectDup(s[i+1:])
+					redir = true
 				}
 			case c == '>':
 				if strings.ContainsRune(cur.String(), '<') {
 					cur.WriteByte(c)
 				} else {
 					flush()
+					i += redirectDup(s[i+1:])
+					redir = true
 				}
 			default:
 				cur.WriteByte(c)
@@ -587,6 +609,13 @@ func shellTokenize(s string, stripComments bool, st *shellState) []shellToken {
 	flush()
 	endLine()
 	return out
+}
+
+func redirectDup(rest string) int {
+	if strings.HasPrefix(rest, "&") {
+		return 1
+	}
+	return 0
 }
 
 func hasClosingAngle(rest string) bool {
@@ -837,6 +866,14 @@ type heredocScanner struct {
 }
 
 func (s *heredocScanner) next(line string) ([]string, bool) {
+	toks, body, ok := s.tokens(line)
+	if !ok {
+		return nil, false
+	}
+	return tokenTexts(toks, body), true
+}
+
+func (s *heredocScanner) tokens(line string) (toks []shellToken, body, ok bool) {
 	if len(s.pending) > 0 {
 		h := s.pending[0]
 		end := line
@@ -845,15 +882,15 @@ func (s *heredocScanner) next(line string) ([]string, bool) {
 		}
 		if end == h.delim {
 			s.pending = s.pending[1:]
-			return nil, false
+			return nil, true, false
 		}
 		if h.quoted {
-			return nil, false
+			return nil, true, false
 		}
-		return shellTokens(line, true), true
+		return shellTokenize(line, true, &shellState{}), true, true
 	}
 	s.pending = heredocsOpened(line)
-	return tokenTexts(shellTokenize(line, true, &s.st), false), true
+	return shellTokenize(line, true, &s.st), false, true
 }
 
 func heredocsOpened(line string) []heredoc {
@@ -930,3 +967,157 @@ func heredocsOpened(line string) []heredoc {
 }
 
 func shellFence(lang string) bool { return lang == "sh" || lang == "bash" || lang == "check" }
+
+func commandFence(lang string) bool { return lang == "sh" || lang == "bash" || lang == "shell" }
+
+type Command struct {
+	Line int
+	Name string
+}
+
+func ScriptCommands(text string) []Command { return commandsIn(text, false) }
+
+func BlockCommands(text string) []Command { return commandsIn(text, true) }
+
+func ScriptFunctions(text string) []string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		if m := shellFuncDef.FindStringSubmatch(line); m != nil {
+			out = append(out, m[1]+m[2])
+		}
+	}
+	return out
+}
+
+var (
+	commandNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+	assignmentWord     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=`)
+	shellFuncDef       = regexp.MustCompile(`^\s*(?:function\s+([A-Za-z_][A-Za-z0-9_.:-]*)|([A-Za-z_][A-Za-z0-9_.:-]*)\s*\(\s*\))`)
+	shellReserved      = wordSet("if then else elif fi case esac for select while until do done in function time { } ! [[ ]]")
+)
+
+func wordSet(words string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.Fields(words) {
+		out[w] = true
+	}
+	return out
+}
+
+func commandsIn(text string, fenced bool) []Command {
+	var out []Command
+	var sc heredocScanner
+	var fenceCh byte
+	fenceCount := 0
+	inShell := false
+	var cont strings.Builder
+	contLine := 0
+	defined := map[string]bool{}
+	for i, line := range strings.Split(text, "\n") {
+		if fenced {
+			trimmed := strings.TrimSpace(line)
+			if fenceCount == 0 {
+				if ch, n, lang, ok := fenceOpen(trimmed); ok {
+					fenceCh, fenceCount, inShell = ch, n, commandFence(lang)
+				}
+				continue
+			}
+			if fenceClose(trimmed, fenceCh, fenceCount) {
+				fenceCh, fenceCount, inShell = 0, 0, false
+				sc, contLine = heredocScanner{}, 0
+				cont.Reset()
+				continue
+			}
+			if !inShell {
+				continue
+			}
+		}
+		lineNo := i + 1
+		if len(sc.pending) == 0 {
+			if cont.Len() == 0 {
+				contLine = lineNo
+			}
+			switch logical := cont.String() + line; {
+			case continuedLine(line):
+				cont.WriteString(line[:len(line)-1])
+				cont.WriteByte(' ')
+				continue
+			case openQuote(logical):
+				cont.WriteString(line)
+				cont.WriteByte('\n')
+				continue
+			default:
+				line, lineNo = logical, contLine
+				cont.Reset()
+			}
+		}
+		toks, body, ok := sc.tokens(line)
+		if !ok || body {
+			continue
+		}
+		if m := shellFuncDef.FindStringSubmatch(line); m != nil {
+			defined[m[1]+m[2]] = true
+		}
+		out = append(out, commandWords(toks, lineNo)...)
+	}
+	return slices.DeleteFunc(out, func(c Command) bool { return defined[c.Name] })
+}
+
+func openQuote(s string) bool {
+	var q byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case q == '\'':
+			if c == '\'' {
+				q = 0
+			}
+		case q == '"':
+			if c == '\\' {
+				i++
+			} else if c == '"' {
+				q = 0
+			}
+		case c == '\\':
+			i++
+		case c == '\'' || c == '"':
+			q = c
+		case c == '#' && (i == 0 || s[i-1] == ' ' || s[i-1] == '\t'):
+			return false
+		}
+	}
+	return q != 0
+}
+
+func continuedLine(line string) bool {
+	n := len(line) - len(strings.TrimRight(line, `\`))
+	return n%2 == 1
+}
+
+func commandWords(toks []shellToken, line int) []Command {
+	var out []Command
+	carry := -1
+	for _, t := range toks {
+		atCmd := t.Cmd
+		switch {
+		case t.parens < carry:
+			carry = -1
+		case t.parens == carry && !t.Redir:
+			atCmd, carry = true, -1
+		}
+		if t.Redir || !atCmd || t.Pattern {
+			continue
+		}
+		if t.Text == "time" || assignmentWord.MatchString(t.Text) {
+			if strings.Count(t.Text, "${") <= strings.Count(t.Text, "}") {
+				carry = t.parens
+			}
+			continue
+		}
+		if shellReserved[t.Text] || !commandNamePattern.MatchString(t.Text) {
+			continue
+		}
+		out = append(out, Command{Line: line, Name: t.Text})
+	}
+	return out
+}
