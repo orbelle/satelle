@@ -140,6 +140,11 @@ func (c *Config) SubstrateReach() map[SubstrateKey]bool {
 					mark(SubstrateKey{SubstratePrinciple, x, n})
 				}
 			}
+			for _, n := range sortedKeys(c.RuleFiles.Principles) {
+				if c.RuleFiles.Principles[n].Path == rel {
+					mark(SubstrateKey{SubstratePrinciple, "", n})
+				}
+			}
 		}
 	}
 	if shipped, err := ShippedFiles(); err == nil {

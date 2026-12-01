@@ -285,13 +285,17 @@ its `commands` key.
   repo with its own copy of the principle adds `framing: true` to get the
   line.
 - A registered repository's part may set its own `[hook] inject` in
-  `.satelle/repos/<repo>/satelle.toml`, naming only its own `constitution.md`
-  and `principles/<name>.md`, relative to the part (a refused entry's
-  message names the part-relative form to write, so a copied `.satelle/`
-  path is fixed from the message); any other entry, a
-  repeated entry or another key under `[hook]` is a problem that refuses the
-  repository's stories. A session whose seats all target that repository is
-  given those files, at session start, in place of the whole shared
+  `.satelle/repos/<repo>/satelle.toml`, naming only `constitution.md` and
+  `principles/<name>.md`, relative to the part
+  (the allowed entry forms are unchanged; a refused entry's message names
+  the part-relative form to write, so a copied `.satelle/` path is fixed
+  from the message). Each entry is
+  read from the part first and then from the shared `.satelle/`, so a part
+  names a shared principle or constitution without copying it, and the
+  part's own file wins when both hold it. An entry held in neither place,
+  any other entry, a repeated entry or another key under `[hook]` is a
+  problem that refuses the repository's stories. A session whose seats all
+  target that repository is given those files, at session start, in place of the whole shared
   `[hook] inject` list, with a line saying so. A session with seats on
   several repositories, or with no session id, is given the shared list; a
   session seated on a broken part, or whose seats cannot be read, is given

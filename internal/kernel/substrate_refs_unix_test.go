@@ -166,9 +166,13 @@ func TestUnreferencedSubstratePartScope(t *testing.T) {
 	for name, tc := range map[string]struct {
 		constitution bool
 		inject       string
+		shared       bool
+		extra        []string
 	}{
-		"principle only":    {false, "[\"principles/p.md\"]"},
-		"with constitution": {true, "[\"constitution.md\", \"principles/p.md\"]"},
+		"principle only":      {false, "[\"principles/p.md\"]", false, nil},
+		"with constitution":   {true, "[\"constitution.md\", \"principles/p.md\"]", false, nil},
+		"shared principle":    {false, "[\"principles/p.md\", \"principles/r.md\"]", true, nil},
+		"shared not injected": {false, "[\"principles/p.md\"]", true, []string{"|principle|r|.satelle/principles/r.md"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := injectPart(t, tc.constitution, "[hook]\ninject = "+tc.inject+"\n\n[[workflows.rule]]\nworkflow = \"pw\"\ncategory = \"c\"\n")
@@ -176,6 +180,9 @@ func TestUnreferencedSubstratePartScope(t *testing.T) {
 			write(t, filepath.Join(dir, PrinciplesDir, "q.md"), "X Q\n")
 			write(t, filepath.Join(dir, WorkflowsDir, "pw.toml"), partFlow)
 			write(t, filepath.Join(root, SkillsDir, "s.md"), "SHARED S\n")
+			if tc.shared {
+				write(t, filepath.Join(root, PrinciplesDir, "r.md"), "SHARED R\n")
+			}
 			commitAll(t, root)
 			cfg, err := LoadConfig(root)
 			if err != nil {
@@ -188,10 +195,8 @@ func TestUnreferencedSubstratePartScope(t *testing.T) {
 			if !slices.Contains(p.Inject, "repos/x/principles/p.md") {
 				t.Fatalf("part inject %q does not hold the tree path of p", p.Inject)
 			}
-			want := []string{
-				"|skill|s|.satelle/skills/s.md",
-				"x|principle|q|.satelle/repos/x/principles/q.md",
-			}
+			want := append([]string{"|skill|s|.satelle/skills/s.md"}, tc.extra...)
+			want = append(want, "x|principle|q|.satelle/repos/x/principles/q.md")
 			if got := unreferencedKeys(t, cfg); !reflect.DeepEqual(got, want) {
 				t.Fatalf("unreferenced %v, want %v", got, want)
 			}

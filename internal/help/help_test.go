@@ -598,3 +598,16 @@ func TestConfigurationDocumentsContextEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestPartInjectSharedFallbackDocumented(t *testing.T) {
+	c, ok := Get("configuration")
+	if !ok {
+		t.Fatal("no configuration topic")
+	}
+	body := strings.Join(strings.Fields(c.Body), " ")
+	for _, want := range []string{"read from the part first and then from the shared `.satelle/`", "the allowed entry forms are unchanged", "An entry held in neither place"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the configuration topic lacks %q", want)
+		}
+	}
+}

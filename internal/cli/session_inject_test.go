@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -254,5 +255,61 @@ func TestSessionContextKeepsTheSharedInject(t *testing.T) {
 	raw := strings.ReplaceAll(strings.ReplaceAll(rawHookContext(t, "s-k"), id, "<id>"), plain, "<dir>")
 	if raw != self {
 		t.Errorf("a tree with no parts gives a different context:\n%s\nwant:\n%s", raw, self)
+	}
+}
+
+func TestSessionContextGivesASharedPrincipleThePartNames(t *testing.T) {
+	dir := injectFix(t, false)
+	part := filepath.Join(dir, ".satelle", "repos", "x", "satelle.toml")
+	writeFile(t, part, "[hook]\ninject = [\"principles/shared-a.md\"]\n")
+	commitSatelle(t, dir)
+
+	out := must(t, "validate")
+	if !strings.Contains(out, "configuration valid") {
+		t.Errorf("validate lacks configuration valid:\n%s", out)
+	}
+	for _, bad := range []string{"repository parts that do not resolve in", "inject entry"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("validate reports %q:\n%s", bad, out)
+		}
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["valid"] != true || doc["part_problems"] != nil {
+		t.Fatalf("validate --json: %v", doc)
+	}
+
+	seatRepo(t, "x", "s-x")
+	text := hookContext(t, "s-x")
+	note := "\n" + partInjectNote(filepath.Join(dir, ".satelle"), "x") + "\n"
+	for _, want := range []string{"nonce-shared", note} {
+		if !strings.Contains(text, want) {
+			t.Errorf("context lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "no files are given") {
+		t.Errorf("context gives no files:\n%s", text)
+	}
+
+	writeFile(t, part, "[hook]\ninject = [\"principles/missing.md\"]\n")
+	commitSatelle(t, dir)
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	probs, _ := doc["part_problems"].(map[string]any)
+	found := false
+	xs, _ := probs["x"].([]any)
+	for _, p := range xs {
+		if s, _ := p.(string); strings.Contains(s, "principles/missing.md") && strings.Contains(s, "nor the shared .satelle/ one") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("part_problems lacks the missing entry: %v", doc["part_problems"])
+	}
+	if out, err := run(t, "", "story", "create", "--title", "n", "--repo", "x", "--workflow", "gated"); err == nil || !strings.Contains(out+err.Error(), "does not resolve") {
+		t.Errorf("create --repo x: %v\n%s", err, out)
 	}
 }

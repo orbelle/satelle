@@ -27,7 +27,14 @@ func (r RuleFiles) injectable(entry string) (string, bool) {
 
 const substratePrefix = ".satelle/"
 
-func partRelative(p *Part, e string) (string, bool) {
+func (c *Config) partInjectable(p *Part, e string) (string, bool) {
+	if rel, ok := p.RuleFiles.injectable(e); ok {
+		return rel, true
+	}
+	return c.RuleFiles.injectable(e)
+}
+
+func (c *Config) partRelative(p *Part, e string) (string, bool) {
 	rest, stripped := e, false
 	for _, pre := range []string{"./", substratePrefix, PartsDir + "/" + p.Name + "/"} {
 		if r, ok := strings.CutPrefix(rest, pre); ok {
@@ -37,7 +44,7 @@ func partRelative(p *Part, e string) (string, bool) {
 	if !stripped {
 		return "", false
 	}
-	if _, ok := p.RuleFiles.injectable(rest); !ok {
+	if _, ok := c.partInjectable(p, rest); !ok {
 		return "", false
 	}
 	return rest, true
@@ -52,13 +59,13 @@ func (c *Config) checkPartInject(p *Part, raw []string) {
 			continue
 		}
 		seen[e] = true
-		rel, ok := p.RuleFiles.injectable(e)
+		rel, ok := c.partInjectable(p, e)
 		if !ok {
 			hint := fmt.Sprintf("entries are relative to the part, as %s or %s/<name>.md", ConstitutionFile, PrinciplesDir)
-			if fix, ok := partRelative(p, e); ok {
+			if fix, ok := c.partRelative(p, e); ok {
 				hint = "write it relative to the part, as " + reporeg.PathLiteral(fix)
 			}
-			p.Problems = append(p.Problems, partErr("%s: hook: inject entry %s is not this part's %s or one of its %s/<name>.md; %s", file, reporeg.Literal(e), ConstitutionFile, PrinciplesDir, hint))
+			p.Problems = append(p.Problems, partErr("%s: hook: inject entry %s is not this part's %s or one of its %s/<name>.md, nor the shared .satelle/ one; %s", file, reporeg.Literal(e), ConstitutionFile, PrinciplesDir, hint))
 			continue
 		}
 		p.Inject = append(p.Inject, rel)
@@ -97,14 +104,14 @@ func (r RuleFiles) file(rel string) (ruleFile, bool) {
 }
 
 func (k *Kernel) InjectFor(it item.Item) ([]InjectFile, error) {
-	return partInjectFor(k.Resolver(), k.PartInject, k.PartRuleFiles, k.SubstrateDir(), it)
+	return partInjectFor(k.Resolver(), k.PartInject, k.RuleFiles, k.PartRuleFiles, k.SubstrateDir(), it)
 }
 
 func (c *Config) InjectFor(it item.Item) ([]InjectFile, error) {
-	return partInjectFor(c.Resolver(), c.PartInject(), c.PartRuleFiles(), substrateDir(c.Root), it)
+	return partInjectFor(c.Resolver(), c.PartInject(), c.RuleFiles, c.PartRuleFiles(), substrateDir(c.Root), it)
 }
 
-func partInjectFor(res Resolver, inject map[string][]string, partRules map[string]RuleFiles, substrate string, it item.Item) ([]InjectFile, error) {
+func partInjectFor(res Resolver, inject map[string][]string, shared RuleFiles, partRules map[string]RuleFiles, substrate string, it item.Item) ([]InjectFile, error) {
 	if err := res.Refusal(it); err != nil {
 		return nil, err
 	}
@@ -113,7 +120,7 @@ func partInjectFor(res Resolver, inject map[string][]string, partRules map[strin
 	if t == reporeg.Self || !ok {
 		return nil, nil
 	}
-	rf := partRules[t]
+	rf := ruleFilesFor(shared, partRules, t)
 	out := make([]InjectFile, len(rels))
 	for i, rel := range rels {
 		f, ok := rf.file(rel)
