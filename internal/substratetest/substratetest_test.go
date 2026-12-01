@@ -1,6 +1,7 @@
 package substratetest
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/gittest"
+	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func TestMain(m *testing.M) { os.Exit(gittest.Main(m)) }
@@ -229,5 +231,134 @@ func TestAbsentSubstrateSkipsNamingTheEnv(t *testing.T) {
 	r := &recorder{TB: t}
 	if got := Path(r, "internal/x.go"); got != filepath.Join(module, "internal", "x.go") || r.skipped != "" {
 		t.Errorf("Path of a repo file: %q skipped %q", got, r.skipped)
+	}
+}
+
+func TestPartFallsBackToControlSharedSubstrate(t *testing.T) {
+	ctrl := realTemp(t)
+	shared := filepath.Join(ctrl, ".satelle")
+	part := filepath.Join(shared, "repos", "x")
+
+	write(t, filepath.Join(shared, "repos.toml"), "[repos.x]\npath = \"x\"\n")
+	write(t, filepath.Join(shared, "satelle.toml"), "version = 1\n")
+	write(t, filepath.Join(shared, "constitution.md"), "shared constitution\n")
+	write(t, filepath.Join(shared, "principles", "shared-p.md"), "---\nname: shared-p\ntype: principle\ndescription: shared principle\n---\nshared principle\n")
+	write(t, filepath.Join(shared, "principles", "both-p.md"), "---\nname: both-p\ntype: principle\ndescription: shared both-p\n---\nshared both-p\n")
+	write(t, filepath.Join(shared, "skills", "shared-s.md"), "---\nname: shared-s\ntype: skill\ndescription: shared skill\n---\nuses [[shared-dir]]\n")
+	write(t, filepath.Join(shared, "skills", "shared-dir", "SKILL.md"), "---\nname: shared-dir\ntype: skill\ndescription: shared dir skill\n---\n```sh\nscripts/run.sh\n```\n")
+	runSh := filepath.Join(shared, "skills", "shared-dir", "scripts", "run.sh")
+	write(t, runSh, "#!/bin/sh\necho ok\n")
+	if err := os.Chmod(runSh, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(shared, "skills", "shared-pack", "SKILL.md"), "---\nname: shared-pack\ntype: skill\ndescription: shared pack\n---\npack\n")
+	write(t, filepath.Join(shared, "skills", "shared-pack", "pack.toml"), "name = \"shared-pack\"\nskills = [\"shared-s\"]\n")
+	write(t, filepath.Join(shared, "skills", "inject-only.md"), "---\nname: inject-only\ntype: skill\ndescription: inject only\n---\ninject\n")
+	write(t, filepath.Join(shared, "skills", "both-s.md"), "---\nname: both-s\ntype: skill\ndescription: shared both-s\n---\nshared both-s\n")
+	write(t, filepath.Join(shared, "skills", "factory-only.md"), "---\nname: factory-only\ntype: skill\ndescription: factory only\n---\nunreferenced\n")
+
+	write(t, filepath.Join(part, "satelle.toml"), "[hook]\ninject = [\".satelle/skills/inject-only.md\"]\n")
+	write(t, filepath.Join(part, "workflows", "w.toml"), "name = \"w\"\n\n[states.open]\nstart = true\n\n[states.done]\nterminal = true\n\n[gates.g]\nskill = \"shared-s\"\n\n[[transition]]\nfrom = [\"open\"]\nto = \"done\"\n")
+	write(t, filepath.Join(part, "principles", "both-p.md"), "---\nname: both-p\ntype: principle\ndescription: part both-p\n---\npart both-p\n")
+	write(t, filepath.Join(part, "skills", "both-s.md"), "---\nname: both-s\ntype: skill\ndescription: part both-s\n---\npart both-s\n")
+
+	t.Setenv(Env, part)
+
+	root := Root(t)
+	if second := Root(t); second != root {
+		t.Fatalf("Root(t) changed across calls: %q vs %q", root, second)
+	}
+	if got := filepath.Base(root); got != "x" {
+		t.Fatalf("filepath.Base(Root(t)) = %q, want x", got)
+	}
+
+	mustRegularWithSubstr := func(rel, want string) string {
+		t.Helper()
+		p := Path(t, rel)
+		fi, err := os.Lstat(p)
+		if err != nil {
+			t.Fatalf("Lstat(%s): %v", rel, err)
+		}
+		if !fi.Mode().IsRegular() {
+			t.Fatalf("%s (%s) is not a regular file (mode %v)", rel, p, fi.Mode())
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("%s = %q, want substring %q", rel, string(b), want)
+		}
+		return p
+	}
+
+	mustRegularWithSubstr(".satelle/constitution.md", "shared constitution")
+	mustRegularWithSubstr(".satelle/principles/shared-p.md", "shared principle")
+	mustRegularWithSubstr(".satelle/principles/both-p.md", "part both-p")
+	mustRegularWithSubstr(".satelle/skills/shared-s.md", "uses [[shared-dir]]")
+	mustRegularWithSubstr(".satelle/skills/shared-dir/SKILL.md", "scripts/run.sh")
+	runDst := mustRegularWithSubstr(".satelle/skills/shared-dir/scripts/run.sh", "echo ok")
+	if fi, err := os.Stat(runDst); err != nil || fi.Mode().Perm()&0o100 == 0 {
+		t.Fatalf("run.sh mode = %v err = %v, want executable", fi, err)
+	}
+	mustRegularWithSubstr(".satelle/skills/shared-pack/pack.toml", `skills = ["shared-s"]`)
+	mustRegularWithSubstr(".satelle/skills/inject-only.md", "inject")
+	mustRegularWithSubstr(".satelle/skills/both-s.md", "part both-s")
+
+	skills, err := workflow.LoadSkills(filepath.Join(root, "skills"))
+	if err != nil {
+		t.Fatalf("LoadSkills: %v", err)
+	}
+	for _, want := range []string{"shared-s", "shared-dir", "shared-pack", "inject-only", "both-s"} {
+		if _, ok := skills[want]; !ok {
+			t.Errorf("LoadSkills missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{"factory-only", "missing"} {
+		if _, ok := skills[unwanted]; ok {
+			t.Errorf("LoadSkills unexpectedly holds %q", unwanted)
+		}
+	}
+
+	packs, _, err := workflow.LoadPacks(filepath.Join(root, "skills"))
+	if err != nil {
+		t.Fatalf("LoadPacks: %v", err)
+	}
+	if _, ok := packs["shared-pack"]; !ok {
+		t.Errorf("LoadPacks missing shared-pack")
+	}
+
+	files := Files(t)
+	for _, want := range []string{".satelle/constitution.md", ".satelle/principles/shared-p.md", ".satelle/skills/shared-s.md"} {
+		if !slices.Contains(files, want) {
+			t.Errorf("Files(t) missing %q: %v", want, files)
+		}
+	}
+	for _, unwanted := range []string{".satelle/skills/factory-only.md", ".satelle/skills/missing.md", ".satelle/principles/missing.md"} {
+		if slices.Contains(files, unwanted) {
+			t.Errorf("Files(t) unexpectedly holds %q", unwanted)
+		}
+	}
+
+	if got := Glob(t, ".satelle/principles/*.md"); len(got) != 2 {
+		t.Errorf("Glob principles = %v, want 2 files", got)
+	}
+	if got := Glob(t, ".satelle/skills/*.md"); len(got) != 3 {
+		t.Errorf("Glob skills = %v, want 3 files (both-s, inject-only, shared-s)", got)
+	}
+	if got := Rel(t, filepath.Join(root, "skills", "shared-s.md")); got != ".satelle/skills/shared-s.md" {
+		t.Errorf("Rel = %q, want .satelle/skills/shared-s.md", got)
+	}
+	if got := Named(t, "x/skills/shared-s.md"); got != ".satelle/skills/shared-s.md" {
+		t.Errorf("Named = %q, want .satelle/skills/shared-s.md", got)
+	}
+	if got := Pattern(t, ".satelle/**/*.md"); got != "x/**/*.md" {
+		t.Errorf("Pattern = %q, want x/**/*.md", got)
+	}
+
+	for _, absent := range []string{".satelle/skills/missing.md", ".satelle/principles/missing.md"} {
+		if _, err := os.Stat(Path(t, absent)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("Stat(%s) = %v, want fs.ErrNotExist", absent, err)
+		}
 	}
 }
