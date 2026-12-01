@@ -244,7 +244,7 @@ func TestPartFallsBackToControlSharedSubstrate(t *testing.T) {
 	write(t, filepath.Join(shared, "constitution.md"), "shared constitution\n")
 	write(t, filepath.Join(shared, "principles", "shared-p.md"), "---\nname: shared-p\ntype: principle\ndescription: shared principle\n---\nshared principle\n")
 	write(t, filepath.Join(shared, "principles", "both-p.md"), "---\nname: both-p\ntype: principle\ndescription: shared both-p\n---\nshared both-p\n")
-	write(t, filepath.Join(shared, "skills", "shared-s.md"), "---\nname: shared-s\ntype: skill\ndescription: shared skill\n---\nuses [[shared-dir]]\n")
+	write(t, filepath.Join(shared, "skills", "shared-s.md"), "---\nname: shared-s\ntype: skill\ndescription: shared skill\n---\nuses skills/shared-dir/SKILL.md\n")
 	write(t, filepath.Join(shared, "skills", "shared-dir", "SKILL.md"), "---\nname: shared-dir\ntype: skill\ndescription: shared dir skill\n---\n```sh\nscripts/run.sh\n```\n")
 	runSh := filepath.Join(shared, "skills", "shared-dir", "scripts", "run.sh")
 	write(t, runSh, "#!/bin/sh\necho ok\n")
@@ -295,7 +295,7 @@ func TestPartFallsBackToControlSharedSubstrate(t *testing.T) {
 	mustRegularWithSubstr(".satelle/constitution.md", "shared constitution")
 	mustRegularWithSubstr(".satelle/principles/shared-p.md", "shared principle")
 	mustRegularWithSubstr(".satelle/principles/both-p.md", "part both-p")
-	mustRegularWithSubstr(".satelle/skills/shared-s.md", "uses [[shared-dir]]")
+	mustRegularWithSubstr(".satelle/skills/shared-s.md", "uses skills/shared-dir/SKILL.md")
 	mustRegularWithSubstr(".satelle/skills/shared-dir/SKILL.md", "scripts/run.sh")
 	runDst := mustRegularWithSubstr(".satelle/skills/shared-dir/scripts/run.sh", "echo ok")
 	if fi, err := os.Stat(runDst); err != nil || fi.Mode().Perm()&0o100 == 0 {

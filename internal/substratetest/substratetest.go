@@ -33,11 +33,6 @@ var (
 	overlayDirs   = map[overlayKey]string{}
 	skillPathPat  = regexp.MustCompile(`skills/([A-Za-z0-9_-]+)(?:\.md|/SKILL\.md)`)
 	validSkillPat = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
-	mdSpanAny     = regexp.MustCompile("`[^`]*`")
-	mdFence       = regexp.MustCompile("^[ \t]*(```|~~~)")
-	mdIndented    = regexp.MustCompile(`^    [ \t]*[^ \t]`)
-	mdListItem    = regexp.MustCompile(`^[ \t]*([-*+]|[0-9]+\.)[ \t]`)
-	mdLink        = regexp.MustCompile(`\[\[[a-z0-9][a-z0-9-]*\]\]`)
 )
 
 func ModuleRoot(t testing.TB) string {
@@ -574,30 +569,11 @@ func skillNameFromInject(entry string) string {
 	return ""
 }
 
-func mdLinks(text string) []string {
-	var out []string
-	fence := false
-	for _, line := range strings.Split(text, "\n") {
-		if mdFence.MatchString(line) {
-			fence = !fence
-			continue
-		}
-		if fence || (mdIndented.MatchString(line) && !mdListItem.MatchString(line)) {
-			continue
-		}
-		for _, m := range mdLink.FindAllString(mdSpanAny.ReplaceAllString(line, ""), -1) {
-			out = append(out, m[2:len(m)-2])
-		}
-	}
-	return out
-}
-
 func scanSkillRefs(text string) []string {
 	var out []string
 	for _, m := range skillPathPat.FindAllStringSubmatch(text, -1) {
 		out = append(out, m[1])
 	}
-	out = append(out, mdLinks(text)...)
 	return out
 }
 
