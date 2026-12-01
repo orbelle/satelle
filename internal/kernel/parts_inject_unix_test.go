@@ -98,6 +98,7 @@ func TestPartInjectEntries(t *testing.T) {
 		{"parent", `inject = ["../satelle.toml"]`, true, []string{"inject entry '../satelle.toml' is not this part's constitution.md"}, ""},
 		{"dot", `inject = ["./constitution.md"]`, true, []string{"inject entry './constitution.md' is not this part's", "write it relative to the part, as constitution.md"}, ""},
 		{"missing principle", `inject = ["principles/missing.md"]`, true, []string{"inject entry 'principles/missing.md' is not this part's"}, ""},
+		{"in neither", `inject = ["principles/missing.md"]`, true, []string{"inject entry 'principles/missing.md' is not this part's", "nor the shared .satelle/ one"}, ""},
 		{"skill", `inject = ["skills/s.md"]`, true, []string{"inject entry 'skills/s.md' is not this part's", "entries are relative to the part, as constitution.md or principles/<name>.md"}, ""},
 		{"no constitution", `inject = ["constitution.md"]`, false, []string{"inject entry constitution.md is not this part's"}, ""},
 		{"satelle prefix", `inject = [".satelle/constitution.md"]`, true, []string{"inject entry '.satelle/constitution.md' is not this part's", "write it relative to the part, as constitution.md"}, ""},
@@ -108,6 +109,8 @@ func TestPartInjectEntries(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := injectPart(t, c.constitution, "[hook]\n"+c.settings+"\n")
+			write(t, filepath.Join(root, PrinciplesDir, "other.md"), "SHARED OTHER\n")
+			commitAll(t, root)
 			cfg, err := LoadConfig(root)
 			if err != nil {
 				t.Fatal(err)
@@ -145,4 +148,74 @@ func TestPartInjectEntries(t *testing.T) {
 			t.Errorf("settings %q: %v %+v", settings, err, cfg.Parts["x"])
 		}
 	}
+}
+
+func TestPartInjectResolvesShared(t *testing.T) {
+	check := func(t *testing.T, root string, wantRel, wantBody []string) {
+		t.Helper()
+		cfg, err := LoadConfig(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if probs := cfg.Parts["x"].Problems; len(probs) > 0 {
+			t.Fatalf("problems: %v", probs)
+		}
+		if _, ok := cfg.Unresolved()["x"]; ok {
+			t.Errorf("x is unresolved: %v", cfg.Unresolved())
+		}
+		if !reflect.DeepEqual(cfg.Parts["x"].Inject, wantRel) {
+			t.Errorf("Inject %q, want %q", cfg.Parts["x"].Inject, wantRel)
+		}
+		k, _ := openSkills(t, root)
+		var abs []string
+		for _, r := range wantRel {
+			abs = append(abs, filepath.Join(k.SubstrateDir(), filepath.FromSlash(r)))
+		}
+		for name, inject := range map[string]func(item.Item) ([]InjectFile, error){"kernel": k.InjectFor, "config": cfg.InjectFor} {
+			got, err := inject(item.Item{ID: "i", Repo: "x"})
+			if err != nil {
+				t.Fatalf("%s InjectFor: %v", name, err)
+			}
+			if !reflect.DeepEqual(injectPaths(got), abs) {
+				t.Errorf("%s paths %q, want %q", name, injectPaths(got), abs)
+			}
+			var bodies []string
+			for _, f := range got {
+				bodies = append(bodies, string(f.Body))
+			}
+			if !reflect.DeepEqual(bodies, wantBody) {
+				t.Errorf("%s bodies %q, want %q", name, bodies, wantBody)
+			}
+		}
+	}
+
+	t.Run("shared only", func(t *testing.T) {
+		root := injectPart(t, false, "[hook]\ninject = [\"principles/p.md\", \"principles/q.md\"]\n")
+		write(t, filepath.Join(root, PrinciplesDir, "q.md"), "SHARED Q\n")
+		commitAll(t, root)
+		check(t, root, []string{PartsDir + "/x/" + PrinciplesDir + "/p.md", PrinciplesDir + "/q.md"}, []string{"X P\n", "SHARED Q\n"})
+	})
+
+	t.Run("part without rule files", func(t *testing.T) {
+		root := injectPart(t, false, "[hook]\ninject = [\"principles/q.md\"]\n")
+		gittest.Git(t, filepath.Dir(root), "rm", "-q", filepath.Join(root, PartsDir, "x", PrinciplesDir, "p.md"))
+		write(t, filepath.Join(root, PrinciplesDir, "q.md"), "SHARED Q\n")
+		commitAll(t, root)
+		check(t, root, []string{PrinciplesDir + "/q.md"}, []string{"SHARED Q\n"})
+	})
+
+	t.Run("part wins", func(t *testing.T) {
+		root := injectPart(t, true, "[hook]\ninject = [\"constitution.md\", \"principles/p.md\"]\n")
+		write(t, filepath.Join(root, ConstitutionFile), "SHARED CON\n")
+		write(t, filepath.Join(root, PrinciplesDir, "p.md"), "SHARED P\n")
+		commitAll(t, root)
+		check(t, root, []string{PartsDir + "/x/" + ConstitutionFile, PartsDir + "/x/" + PrinciplesDir + "/p.md"}, []string{"X CONSTITUTION\n", "X P\n"})
+	})
+
+	t.Run("shared constitution", func(t *testing.T) {
+		root := injectPart(t, false, "[hook]\ninject = [\"constitution.md\"]\n")
+		write(t, filepath.Join(root, ConstitutionFile), "SHARED CON\n")
+		commitAll(t, root)
+		check(t, root, []string{ConstitutionFile}, []string{"SHARED CON\n"})
+	})
 }
