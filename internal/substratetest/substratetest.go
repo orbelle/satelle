@@ -29,14 +29,15 @@ type overlayKey struct {
 }
 
 var (
-	overlayMu    sync.Mutex
-	overlayDirs  = map[overlayKey]string{}
-	skillPathPat = regexp.MustCompile(`skills/([A-Za-z0-9_-]+)(?:\.md|/SKILL\.md)`)
-	mdSpanAny    = regexp.MustCompile("`[^`]*`")
-	mdFence      = regexp.MustCompile("^[ \t]*(```|~~~)")
-	mdIndented   = regexp.MustCompile(`^    [ \t]*[^ \t]`)
-	mdListItem   = regexp.MustCompile(`^[ \t]*([-*+]|[0-9]+\.)[ \t]`)
-	mdLink       = regexp.MustCompile(`\[\[[a-z0-9][a-z0-9-]*\]\]`)
+	overlayMu     sync.Mutex
+	overlayDirs   = map[overlayKey]string{}
+	skillPathPat  = regexp.MustCompile(`skills/([A-Za-z0-9_-]+)(?:\.md|/SKILL\.md)`)
+	validSkillPat = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+	mdSpanAny     = regexp.MustCompile("`[^`]*`")
+	mdFence       = regexp.MustCompile("^[ \t]*(```|~~~)")
+	mdIndented    = regexp.MustCompile(`^    [ \t]*[^ \t]`)
+	mdListItem    = regexp.MustCompile(`^[ \t]*([-*+]|[0-9]+\.)[ \t]`)
+	mdLink        = regexp.MustCompile(`\[\[[a-z0-9][a-z0-9-]*\]\]`)
 )
 
 func ModuleRoot(t testing.TB) string {
@@ -195,7 +196,9 @@ func Path(t testing.TB, rel string) string {
 			if _, err := os.Lstat(p); os.IsNotExist(err) {
 				sp := filepath.Join(shared, filepath.FromSlash(rest))
 				if _, serr := os.Lstat(sp); serr == nil {
-					return sp
+					if realSp, rerr := filepath.EvalSymlinks(sp); rerr == nil && containedIn(shared, realSp) {
+						return sp
+					}
 				}
 			}
 		}
@@ -353,14 +356,103 @@ func Glob(t testing.TB, pattern string) []string {
 	return matches
 }
 
-func copyRegularFile(t testing.TB, src, dst string, perm fs.FileMode) {
-	t.Helper()
-	data, err := os.ReadFile(src)
+func validSkillName(name string) bool {
+	return name != "" && name != "README" && name != "testdata" && validSkillPat.MatchString(name)
+}
+
+func containedIn(base, target string) bool {
+	absBase, err := filepath.Abs(base)
 	if err != nil {
-		t.Fatal(err)
+		return false
+	}
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(absBase, absTarget)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func hasNoSymlinkBetween(root, dir string) bool {
+	if dir != root && !containedIn(root, dir) {
+		return false
+	}
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return false
+	}
+	fi, err := os.Lstat(root)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	cur := root
+	for _, seg := range strings.Split(rel, string(filepath.Separator)) {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+		cur = filepath.Join(cur, seg)
+		fi, err := os.Lstat(cur)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+func mkdirSafe(root, dir string) bool {
+	if !hasNoSymlinkBetween(root, dir) {
+		return false
+	}
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	cur := root
+	for _, seg := range strings.Split(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, seg)
+		if err := os.Mkdir(cur, 0o755); err != nil && !os.IsExist(err) {
+			return false
+		}
+		fi, err := os.Lstat(cur)
+		if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+func copyRegularFile(t testing.TB, dstRoot, srcRoot, src, dst string, perm fs.FileMode) {
+	t.Helper()
+	if !containedIn(srcRoot, src) || !containedIn(dstRoot, dst) {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	fi, err := os.Lstat(src)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return
+	}
+	if !hasNoSymlinkBetween(srcRoot, filepath.Dir(src)) {
+		return
+	}
+	if realSrc, err := filepath.EvalSymlinks(src); err != nil || !containedIn(srcRoot, realSrc) {
+		return
+	}
+	if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+		return
+	}
+	if !mkdirSafe(dstRoot, filepath.Dir(dst)) {
+		return
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
 		t.Fatal(err)
 		return
 	}
@@ -370,14 +462,33 @@ func copyRegularFile(t testing.TB, src, dst string, perm fs.FileMode) {
 	}
 }
 
-func copyDirRegularIfAbsent(t testing.TB, srcDir, dstDir string) {
+func copyDirRegularIfAbsent(t testing.TB, dstRoot, srcRoot, srcDir, dstDir string) {
 	t.Helper()
-	if _, err := os.Stat(srcDir); os.IsNotExist(err) {
+	if !containedIn(srcRoot, srcDir) || !containedIn(dstRoot, dstDir) {
 		return
 	}
-	err := filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, walkErr error) error {
+	if !hasNoSymlinkBetween(srcRoot, srcDir) {
+		return
+	}
+	fi, err := os.Lstat(srcDir)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return
+	}
+	if _, err := os.Lstat(dstDir); err == nil {
+		fiDst, lerr := os.Lstat(dstDir)
+		if lerr != nil || fiDst.Mode()&os.ModeSymlink != 0 || !fiDst.IsDir() {
+			return
+		}
+	}
+	err = filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if d.IsDir() {
 			if d.Name() == "testdata" {
@@ -385,11 +496,8 @@ func copyDirRegularIfAbsent(t testing.TB, srcDir, dstDir string) {
 			}
 			return nil
 		}
-		if d.Type()&os.ModeSymlink != 0 {
-			return nil
-		}
 		info, err := os.Lstat(p)
-		if err != nil || !info.Mode().IsRegular() {
+		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 			return nil
 		}
 		rel, err := filepath.Rel(srcDir, p)
@@ -397,15 +505,32 @@ func copyDirRegularIfAbsent(t testing.TB, srcDir, dstDir string) {
 			return err
 		}
 		out := filepath.Join(dstDir, rel)
-		if _, err := os.Lstat(out); err == nil {
-			return nil
-		}
-		copyRegularFile(t, p, out, info.Mode().Perm())
+		copyRegularFile(t, dstRoot, srcRoot, p, out, info.Mode().Perm())
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func occupiedSkillEntries(skillsDir string) map[string]bool {
+	out := map[string]bool{}
+	ents, err := os.ReadDir(skillsDir)
+	if err != nil {
+		return out
+	}
+	for _, e := range ents {
+		name := e.Name()
+		if name == "testdata" || name == "README.md" {
+			continue
+		}
+		if base, ok := strings.CutSuffix(name, ".md"); ok && base != "" {
+			out[base] = true
+			continue
+		}
+		out[name] = true
+	}
+	return out
 }
 
 func existingSkillNames(skillsDir string) map[string]bool {
@@ -415,12 +540,18 @@ func existingSkillNames(skillsDir string) map[string]bool {
 		return out
 	}
 	for _, e := range ents {
-		name := e.Name()
-		if !e.IsDir() && strings.HasSuffix(name, ".md") && name != "README.md" {
-			out[strings.TrimSuffix(name, ".md")] = true
+		if e.Type()&os.ModeSymlink != 0 {
 			continue
 		}
-		if e.IsDir() && name != "testdata" && isRegularFile(filepath.Join(skillsDir, name, workflow.SkillFile)) {
+		name := e.Name()
+		if !e.IsDir() && strings.HasSuffix(name, ".md") {
+			base := strings.TrimSuffix(name, ".md")
+			if validSkillName(base) {
+				out[base] = true
+			}
+			continue
+		}
+		if e.IsDir() && validSkillName(name) && isRegularFile(filepath.Join(skillsDir, name, workflow.SkillFile)) {
 			out[name] = true
 		}
 	}
@@ -434,10 +565,10 @@ func skillNameFromInject(entry string) string {
 	if !ok {
 		return ""
 	}
-	if name, ok := strings.CutSuffix(rest, "/"+workflow.SkillFile); ok && name != "" && !strings.Contains(name, "/") {
+	if name, ok := strings.CutSuffix(rest, "/"+workflow.SkillFile); ok && validSkillName(name) {
 		return name
 	}
-	if name, ok := strings.CutSuffix(rest, ".md"); ok && name != "" && name != "README" && !strings.Contains(name, "/") {
+	if name, ok := strings.CutSuffix(rest, ".md"); ok && validSkillName(name) {
 		return name
 	}
 	return ""
@@ -517,25 +648,7 @@ func collectSeedSkills(t testing.TB, module, dst string) []string {
 	for name := range existingSkillNames(filepath.Join(module, "internal", "kernel", "template", "skills")) {
 		seeds = append(seeds, name)
 	}
-	_ = filepath.WalkDir(dst, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if d.Name() == "testdata" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		ext := strings.TrimPrefix(filepath.Ext(p), ".")
-		if ext != "md" && ext != "toml" && ext != "sh" {
-			return nil
-		}
-		if b, err := os.ReadFile(p); err == nil {
-			seeds = append(seeds, scanSkillRefs(string(b))...)
-		}
-		return nil
-	})
+	seeds = append(seeds, scanDirSkillRefs(dst)...)
 	return seeds
 }
 
@@ -548,6 +661,12 @@ func scanDirSkillRefs(dir string) []string {
 	var out []string
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if d.IsDir() {
@@ -578,50 +697,42 @@ func materializeOverlay(t testing.TB, module, partDir, shared, dst string) {
 			t.Fatal(err)
 			return
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			target, err := os.Readlink(src)
-			if err != nil {
-				t.Fatal(err)
-				return
-			}
-			if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-				t.Fatal(err)
-				return
-			}
-			if err := os.Symlink(target, out); err != nil {
-				t.Fatal(err)
-				return
-			}
+		if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
 			continue
 		}
-		if fi.Mode().IsRegular() {
-			copyRegularFile(t, src, out, fi.Mode().Perm())
-		}
+		copyRegularFile(t, dst, partDir, src, out, fi.Mode().Perm())
 	}
 
 	constFile := filepath.Join(shared, "constitution.md")
 	dstConst := filepath.Join(dst, "constitution.md")
 	if _, err := os.Lstat(dstConst); os.IsNotExist(err) {
 		if fi, err := os.Lstat(constFile); err == nil && fi.Mode().IsRegular() {
-			copyRegularFile(t, constFile, dstConst, fi.Mode().Perm())
+			copyRegularFile(t, dst, shared, constFile, dstConst, fi.Mode().Perm())
 		}
 	}
 
-	copyDirRegularIfAbsent(t, filepath.Join(shared, "principles"), filepath.Join(dst, "principles"))
+	copyDirRegularIfAbsent(t, dst, shared, filepath.Join(shared, "principles"), filepath.Join(dst, "principles"))
 
 	readmeSrc := filepath.Join(shared, "skills", "README.md")
 	readmeDst := filepath.Join(dst, "skills", "README.md")
 	if _, err := os.Lstat(readmeDst); os.IsNotExist(err) {
 		if fi, err := os.Lstat(readmeSrc); err == nil && fi.Mode().IsRegular() {
-			copyRegularFile(t, readmeSrc, readmeDst, fi.Mode().Perm())
+			copyRegularFile(t, dst, shared, readmeSrc, readmeDst, fi.Mode().Perm())
 		}
 	}
 
-	partSkills := existingSkillNames(filepath.Join(dst, "skills"))
-	sharedPacks, _, _ := workflow.LoadPacks(filepath.Join(shared, "skills"))
+	partSkills := occupiedSkillEntries(filepath.Join(partDir, "skills"))
+	for k := range occupiedSkillEntries(filepath.Join(dst, "skills")) {
+		partSkills[k] = true
+	}
+	sharedSkillsDir := filepath.Join(shared, "skills")
+	dstSkillsDir := filepath.Join(dst, "skills")
+	sharedPacks, _, _ := workflow.LoadPacks(sharedSkillsDir)
 	packEntries := make([]string, 0, len(sharedPacks))
 	for entry := range sharedPacks {
-		packEntries = append(packEntries, entry)
+		if validSkillName(entry) {
+			packEntries = append(packEntries, entry)
+		}
 	}
 	sort.Strings(packEntries)
 
@@ -629,7 +740,7 @@ func materializeOverlay(t testing.TB, module, partDir, shared, dst string) {
 	var queue []string
 	enqueue := func(names ...string) {
 		for _, name := range names {
-			if name != "" && !visited[name] {
+			if validSkillName(name) && !visited[name] {
 				visited[name] = true
 				queue = append(queue, name)
 			}
@@ -650,18 +761,26 @@ func materializeOverlay(t testing.TB, module, partDir, shared, dst string) {
 		if partSkills[name] {
 			continue
 		}
-		flatSrc := filepath.Join(shared, "skills", name+".md")
-		if fi, err := os.Lstat(flatSrc); err == nil && fi.Mode().IsRegular() {
-			copyRegularFile(t, flatSrc, filepath.Join(dst, "skills", name+".md"), fi.Mode().Perm())
-			if b, err := os.ReadFile(flatSrc); err == nil {
-				enqueue(scanSkillRefs(string(b))...)
+		flatSrc := filepath.Join(sharedSkillsDir, name+".md")
+		flatDst := filepath.Join(dstSkillsDir, name+".md")
+		if containedIn(sharedSkillsDir, flatSrc) && containedIn(dstSkillsDir, flatDst) {
+			if fi, err := os.Lstat(flatSrc); err == nil && fi.Mode()&os.ModeSymlink == 0 && fi.Mode().IsRegular() {
+				copyRegularFile(t, dst, shared, flatSrc, flatDst, fi.Mode().Perm())
+				if hasNoSymlinkBetween(shared, filepath.Dir(flatSrc)) {
+					if b, err := os.ReadFile(flatSrc); err == nil {
+						enqueue(scanSkillRefs(string(b))...)
+					}
+				}
+				continue
 			}
-			continue
 		}
-		dirSkillSrc := filepath.Join(shared, "skills", name)
-		if isRegularFile(filepath.Join(dirSkillSrc, workflow.SkillFile)) {
-			copyDirRegularIfAbsent(t, dirSkillSrc, filepath.Join(dst, "skills", name))
-			enqueue(scanDirSkillRefs(dirSkillSrc)...)
+		dirSkillSrc := filepath.Join(sharedSkillsDir, name)
+		dirSkillDst := filepath.Join(dstSkillsDir, name)
+		if containedIn(sharedSkillsDir, dirSkillSrc) && containedIn(dstSkillsDir, dirSkillDst) {
+			if fi, err := os.Lstat(dirSkillSrc); err == nil && fi.Mode()&os.ModeSymlink == 0 && fi.IsDir() && isRegularFile(filepath.Join(dirSkillSrc, workflow.SkillFile)) {
+				copyDirRegularIfAbsent(t, dst, shared, dirSkillSrc, dirSkillDst)
+				enqueue(scanDirSkillRefs(dirSkillSrc)...)
+			}
 		}
 	}
 }

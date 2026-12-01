@@ -362,3 +362,67 @@ func TestPartFallsBackToControlSharedSubstrate(t *testing.T) {
 		}
 	}
 }
+
+func TestPartRejectsTraversalAndSymlinkEscapes(t *testing.T) {
+	outside := realTemp(t)
+	outsideDir := filepath.Join(outside, "dir")
+	write(t, filepath.Join(outside, "escape.md"), "SECRET\n")
+	write(t, filepath.Join(outsideDir, "sentinel"), "keep\n")
+
+	ctrl := realTemp(t)
+	shared := filepath.Join(ctrl, ".satelle")
+	part := filepath.Join(shared, "repos", "x")
+
+	write(t, filepath.Join(shared, "repos.toml"), "[repos.x]\npath = \"x\"\n")
+	write(t, filepath.Join(shared, "satelle.toml"), "version = 1\n")
+	write(t, filepath.Join(shared, "outside.md"), "---\nname: outside\n---\nshared outside\n")
+	write(t, filepath.Join(shared, "skills", "good.md"), "---\nname: good\ntype: skill\ndescription: good\n---\ngood\n")
+	write(t, filepath.Join(shared, "skills", "sym-dir", "SKILL.md"), "---\nname: sym-dir\ntype: skill\ndescription: sym\n---\nsym\n")
+	if err := os.Symlink(filepath.Join(outside, "escape.md"), filepath.Join(shared, "skills", "leak.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	write(t, filepath.Join(part, "satelle.toml"), "[hook]\ninject = [\".satelle/skills/..\", \".satelle/skills/.\", \"skills/../outside.md\", \".satelle/skills/good.md\"]\n")
+	write(t, filepath.Join(part, "doctor.toml"), "[[check]]\nskill = \"../outside\"\n\n[[check]]\nskill = \"../../escape\"\n")
+	write(t, filepath.Join(part, "workflows", "w.toml"), "name = \"w\"\n\n[states.open]\nstart = true\n\n[states.done]\nterminal = true\n\n[gates.g1]\nskill = \"../outside\"\n\n[gates.g2]\nskill = \"sym-dir\"\n\n[gates.g3]\nskill = \"leak\"\n\n[[transition]]\nfrom = [\"open\"]\nto = \"done\"\n")
+	write(t, filepath.Join(part, "skills", "p", "pack.toml"), "name = \"p\"\nskills = [\"../outside\", \".\", \"..\"]\n")
+	write(t, filepath.Join(part, "skills", "p", "SKILL.md"), "---\nname: p\ntype: skill\ndescription: p\n---\np\n")
+
+	if err := os.MkdirAll(filepath.Join(part, "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(part, "skills", "sym-dir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(part, "principles"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "escape.md"), filepath.Join(part, "principles", "sym-p.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv(Env, part)
+	root := Root(t)
+
+	if _, err := os.Stat(Path(t, ".satelle/skills/good.md")); err != nil {
+		t.Fatalf("valid skill good.md missing: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(outsideDir, "SKILL.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("symlinked part skill dir caused write outside TempDir: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "skills", "sym-dir")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("recreated symlink or materialized sym-dir unexpectedly: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "skills", "leak.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("copied escaping shared symlink leak.md: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "principles", "sym-p.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("recreated escaping principle symlink sym-p.md: %v", err)
+	}
+	if got := Path(t, ".satelle/skills/leak.md"); got != filepath.Join(root, "skills", "leak.md") {
+		t.Fatalf("Path followed escaping symlink in shared: %q", got)
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(root), "outside.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("traversal wrote outside overlay root: %v", err)
+	}
+}
