@@ -37,13 +37,14 @@ func (f Finding) String() string {
 
 type Tree struct {
 	Subs     map[string]map[string]bool
+	Args     map[string]map[string]bool
 	Flags    map[string]map[string]bool
 	Topics   map[string]bool
 	HelpPath string
 }
 
 func NewTree() Tree {
-	return Tree{Subs: map[string]map[string]bool{}, Flags: map[string]map[string]bool{}, Topics: map[string]bool{}}
+	return Tree{Subs: map[string]map[string]bool{}, Args: map[string]map[string]bool{}, Flags: map[string]map[string]bool{}, Topics: map[string]bool{}}
 }
 
 func (t Tree) AddSub(path, sub string) {
@@ -51,6 +52,13 @@ func (t Tree) AddSub(path, sub string) {
 		t.Subs[path] = map[string]bool{}
 	}
 	t.Subs[path][sub] = true
+}
+
+func (t Tree) AddArg(path, arg string) {
+	if t.Args[path] == nil {
+		t.Args[path] = map[string]bool{}
+	}
+	t.Args[path][arg] = true
 }
 
 func (t Tree) AddFlag(path, flag string) {
@@ -89,6 +97,9 @@ func (t Tree) Lacks(words []string) (subject, why string, lacks bool) {
 			return "", "", false
 		}
 		if !t.Subs[path][w] {
+			if t.Args[path][w] {
+				return "", "", false
+			}
 			return "satelle" + pathSuffix(path) + " " + w, notCommand(path, w), true
 		}
 		path = strings.TrimSpace(path + " " + w)
@@ -176,6 +187,10 @@ func (c *checker) check(rest string, quoted bool) {
 			continue
 		}
 		if !c.tree.Subs[path][t] {
+			if c.tree.Args[path][t] {
+				descend = false
+				continue
+			}
 			if path == "" && quoted {
 				return
 			}

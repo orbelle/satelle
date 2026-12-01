@@ -379,3 +379,81 @@ func TestShellTokensUnchangedByCaseMarking(t *testing.T) {
 		}
 	}
 }
+
+func commandNames(cs []Command) []string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func TestScriptCommandsAndBlockCommands(t *testing.T) {
+	script := strings.Join([]string{
+		"#!/usr/bin/env bash",
+		"FOO=1 BAR=\"a b\" go test ./...",
+		"a | b && c; d",
+		"# git push",
+		"cat <<EOF",
+		"curl body",
+		"EOF",
+		"case \"$x\" in",
+		"  rm) jq . ;;",
+		"esac",
+		"./x.sh; \"$DIR\"/x; $(y)",
+		"echo \"$(git rev-parse HEAD)\" 2>&1",
+		"helper() {",
+		"  make \\",
+		"    build",
+		"}",
+		"helper",
+		"if time gh pr list >/dev/null; then fi",
+		"cmd 2>&1 >out.log",
+		"$((x+1))",
+		"awk 'BEGIN {",
+		"  print 1",
+		"}' file",
+		"X=${Y:-z} run",
+	}, "\n")
+	got := ScriptCommands(script)
+	wantNames := []string{"go", "a", "b", "c", "d", "cat", "jq", "y", "echo", "git", "make", "gh", "cmd", "awk", "run"}
+	if names := commandNames(got); !reflect.DeepEqual(names, wantNames) {
+		t.Fatalf("ScriptCommands names = %v, want %v", names, wantNames)
+	}
+	lines := map[string]int{}
+	for _, c := range got {
+		lines[c.Name] = c.Line
+	}
+	for name, line := range map[string]int{"go": 2, "d": 3, "cat": 5, "jq": 9, "git": 12, "make": 14, "gh": 18, "cmd": 19, "awk": 21, "run": 24} {
+		if lines[name] != line {
+			t.Errorf("%s at line %d, want %d", name, lines[name], line)
+		}
+	}
+
+	md := "text\n```sh\nnpm ci\n```\n```bash\npnpm i\n```\n```shell\nyarn\n```\n```go\nfmt.Println()\n```\n````check\ndocker ps\n````\n"
+	got = BlockCommands(md)
+	want := []Command{{Line: 3, Name: "npm"}, {Line: 6, Name: "pnpm"}, {Line: 9, Name: "yarn"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("BlockCommands = %+v, want %+v", got, want)
+	}
+	toml := "[x]\nbody = '''\n  ```shell\n  make lint\n  ```\n'''\n"
+	if got := BlockCommands(toml); !reflect.DeepEqual(got, []Command{{Line: 4, Name: "make"}}) {
+		t.Fatalf("BlockCommands(toml) = %+v", got)
+	}
+}
+
+func TestShellWordsUnchanged(t *testing.T) {
+	if got, want := ShellWords("cmd 2>&1 >out.log"), []string{"cmd", "2", "1", "out.log"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ShellWords = %#v, want %#v", got, want)
+	}
+	md := "```sh\ncat .satelle/a\n```\n```check\nread .satelle/b\n```\n```shell\nskip .satelle/c\n```\n"
+	wantBlocks := []ShellLine{{Line: 2, Words: []string{"cat", ".satelle/a"}}, {Line: 5, Words: []string{"read", ".satelle/b"}}}
+	if got := ShellBlockLines(md); !reflect.DeepEqual(got, wantBlocks) {
+		t.Errorf("ShellBlockLines = %#v, want %#v", got, wantBlocks)
+	}
+	script := "cat <<EOF\n.satelle/in\nEOF\necho .satelle/out"
+	wantScript := []ShellLine{{Line: 1, Words: []string{"cat", "EOF"}}, {Line: 2, Words: []string{".satelle/in"}}, {Line: 4, Words: []string{"echo", ".satelle/out"}}}
+	if got := ShellScriptLines(script); !reflect.DeepEqual(got, wantScript) {
+		t.Errorf("ShellScriptLines = %#v, want %#v", got, wantScript)
+	}
+}

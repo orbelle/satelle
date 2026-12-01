@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"unicode"
 
 	"github.com/bobmcallan/satelle/internal/integration/common"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 )
 
 const (
@@ -188,4 +190,82 @@ func (Hook) MergeAutoMode(prev []byte, r common.AutoModeRules) (common.AutoModeM
 		return common.AutoModeMerge{}, err
 	}
 	return common.AutoModeMerge{Body: body, Changed: true, Added: added}, nil
+}
+
+func (h Hook) AssessAutoMode(in common.AssessInput) (common.Assessment, error) {
+	deny := map[string]bool{}
+	allow := map[string]bool{}
+	seen := map[common.Provenance]bool{}
+	var prov []common.Provenance
+	note := func(rule, source string) {
+		if p := (common.Provenance{Rule: rule, Source: source}); !seen[p] {
+			seen[p] = true
+			prov = append(prov, p)
+		}
+	}
+	for _, c := range in.Existing {
+		r, err := h.ParseAutoMode(c.Body)
+		if err != nil {
+			return common.Assessment{}, fmt.Errorf("%s: %w", c.Rel, err)
+		}
+		for _, rule := range r.Deny {
+			deny[rule] = true
+			note(rule, c.Rel)
+		}
+	}
+	propose := func(rule, source string) error {
+		if err := checkRule(rule); err != nil {
+			return fmt.Errorf("%s: proposed rule %q %w", source, rule, err)
+		}
+		if !deny[rule] {
+			allow[rule] = true
+			note(rule, source)
+		}
+		return nil
+	}
+	for _, c := range in.Commands {
+		if err := propose("command("+c.Value+")", c.Source); err != nil {
+			return common.Assessment{}, err
+		}
+	}
+	for _, p := range in.Paths {
+		if err := grantablePath(p.Value); err != nil {
+			return common.Assessment{}, fmt.Errorf("%s: %w", p.Source, err)
+		}
+		for _, action := range []string{"read_file", "write_file"} {
+			if err := propose(action+"("+p.Value+"/**)", p.Source); err != nil {
+				return common.Assessment{}, err
+			}
+		}
+	}
+	body, err := common.EncodeSettings(struct {
+		Allow []string `json:"allow"`
+		Deny  []string `json:"deny"`
+	}{sortedKeys(allow), sortedKeys(deny)})
+	if err != nil {
+		return common.Assessment{}, err
+	}
+	sort.Slice(prov, func(i, j int) bool {
+		if prov[i].Rule != prov[j].Rule {
+			return prov[i].Rule < prov[j].Rule
+		}
+		return prov[i].Source < prov[j].Source
+	})
+	return common.Assessment{Body: body, Provenance: prov}, nil
+}
+
+func sortedKeys(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func grantablePath(p string) error {
+	if !filepath.IsAbs(p) || p == "/" || filepath.Clean(p) != p || !reporeg.ShellSafePath(p) {
+		return fmt.Errorf("mapped path %s is not a valid checkout path: it must be a clean absolute path other than / holding only the characters A-Z a-z 0-9 . _ / + @ -", reporeg.PathLiteral(p))
+	}
+	return nil
 }

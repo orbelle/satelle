@@ -170,6 +170,33 @@ print-only and writes no file.
 - `pi`, `grok`, `cursor`: reports that auto-mode guidance is unavailable for
   that harness and writes nothing.
 
+`satelle agents auto-mode assess agy --session <session>` proposes
+`.satelle/agy-permissions.json` from what the repository runs, and writes no
+file. It scans `.satelle/workflows/*.toml` and `.satelle/skills/**` and, for
+each part registered in `.satelle/repos.toml`, the part's
+`.satelle/repos/<part>/workflows/*.toml` and `.satelle/repos/<part>/skills/**`;
+a directory under `.satelle/repos/` that repos.toml does not register is
+ignored, and `testdata` directories are skipped. Each command name in a `*.sh`
+script, and in a fenced `sh`, `bash` or `shell` block of a Markdown or workflow
+file, becomes a `command(<bin>)` allow rule (a command called by path or
+through a variable is not named). For each registered part that
+`.satelle/repos.local.toml` maps to a checkout, `read_file(<path>/**)` and
+`write_file(<path>/**)` are allowed; no other path is ever proposed. A mapped
+path must be a clean absolute path other than `/`, holding only the characters
+`A-Z a-z 0-9 . _ / + @ -` (the rule `repo provision` already applies), and any
+other mapping stops the command with an error naming the entry. Deny rules
+are kept from `.satelle/agy-permissions.json` and the registered parts'
+copies, and an allow rule equal to a deny rule is left out of allow. Allow
+rules already in those files are not carried over, so adopting the proposal
+replaces hand-written allow entries. No `unsandboxed(...)` rule and no `hooks`
+key is ever proposed. stdout is the proposal,
+`{"allow":[...],"deny":[...]}` with both lists sorted (`"deny": []` when there
+is none); stderr names where each rule came from, one `<rule> <- <source>`
+line each, such as `command(gh) <- .satelle/skills/release/scripts/start-run.sh:12`.
+To adopt it, save stdout as `.satelle/agy-permissions.json` and commit it
+through normal story review. `claude`, `pi`, `grok` and `cursor` exit non-zero
+as unavailable for assess.
+
 A first `satelle init --session <session>` writes `.satelle/auto-mode.md` from
 the starter template and the repo owns and edits it; `satelle init --print
 .satelle/auto-mode.md --session <session>` prints the starter file. `satelle
