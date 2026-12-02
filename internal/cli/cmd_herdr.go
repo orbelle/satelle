@@ -19,63 +19,59 @@ func herdrCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "herdr",
 		Short: "Install satelle's stories panel into herdr-app",
-		Long: `herdr installs satelle's stories panel and its 'satelle' layout into herdr-app
-(herdr.dev), the desktop app for terminals and coding agents. The panel is
-read-only: it shows the focused folder's stories, each child story listed under
-its parent and every row with its repo and state, their criteria and their
-workflow progress from 'satelle story list', 'satelle story route' and
-'satelle ledger list'.
+		Long: `herdr installs satelle's stories panel and two herdr layouts, satelle and
+satelle board, into herdr-app (herdr.dev), the desktop app for terminals and
+coding agents. The panel is read-only: it shows the focused folder's stories,
+every row with its repo and state, their criteria and their workflow progress
+from 'satelle story list', 'satelle story route' and 'satelle ledger list'.
 
-The files are mods/satelle/main.js, mods/satelle/mod.json, layouts/satelle.json
-and layouts/satelle.svg under herdr's home: ~/.config/herdr-app on Linux, macOS
-and Windows, or $` + herdr.EnvHome + `. The machine setting herdr.home
+The files are mods/satelle/main.js, mods/satelle/mod.json, layouts/satelle.json,
+layouts/satelle.svg, layouts/satelle-board.json and layouts/satelle-board.svg
+under herdr's home: ~/.config/herdr-app on Linux, macOS and Windows, or
+$` + herdr.EnvHome + `. The machine setting herdr.home
 ('satelle settings set herdr.home <folder>') points satelle elsewhere, over both.
 
-The layout places the panel by 'satelle herdr install --placement': tab opens
-it as its own herdr tab beside the panes, bottom places it full width below the
-panes, and right (the default) places it beside the focused pane. A refresh
-keeps the placement it was installed with.
+Install writes both looks, and both show the same stories through the same
+panel: satelle, the stories list on the right of the panes, and satelle board,
+a kanban board full width at the bottom, each with its own preview. The
+operator chooses one under herdr's Settings, Look; satelle never picks it.
 
-Placed as a tab or across the bottom, the panel shows a kanban board from
-'satelle story board': one column per phase, left to right in the order of the
-[board] phases list in .satelle/satelle.toml, each story a card with its id,
-title, repo and current state. A workflow state names its phase with
-phase = "<name>" in its workflow file; a story whose state declares no phase,
-or a phase not in the list, sits in a last column named other. With no
-[board] phases, the board has one column per state in workflow order. Placed
-right, the panel keeps the list.
+The satelle board look shows a kanban board from 'satelle story board': one
+column per phase, left to right in the order of the [board] phases list in
+.satelle/satelle.toml, each story a card with its id, title, repo and current
+state. A workflow state names its phase with phase = "<name>" in its workflow
+file; a story whose state declares no phase, or a phase not in the list, sits
+in a last column named other. With no [board] phases, the board has one column
+per state in workflow order. The satelle look shows the list, child stories
+under their parent.
 
-'satelle update' (through 'satelle agents refresh') refreshes the panel where
-it was installed, and never adds it to a machine that did not install it.`,
+'satelle update' (through 'satelle agents refresh') refreshes both layouts and
+the panel where satelle installed them, and never adds them to a machine that
+did not install them.`,
 		Args: cobra.NoArgs,
 	}
 	var force bool
-	var placement string
 	install := &cobra.Command{
 		Use:   "install",
-		Short: "Write satelle's panel and layout into herdr-app's home",
-		Long: `install writes satelle's stories panel and layout into herdr-app's home and
+		Short: "Write satelle's panel and its two layouts into herdr-app's home",
+		Long: `install writes satelle's stories panel and layouts into herdr-app's home and
 names each file it writes. A file changed outside satelle, or one satelle never
 wrote under a name it uses, is left and named; --force replaces it. When the
 home came from $` + herdr.EnvHome + ` and is not herdr's default, install records it as the
 machine setting herdr.home, so a later refresh finds it without the variable.
 
---placement tab, bottom or right says where the panel shows: as its own herdr
-tab, full width below the panes, or beside the focused pane; right is the
-default.`,
+install always writes both layouts, satelle (the stories list on the right) and
+satelle board (the kanban board full width at the bottom); the operator chooses
+one under herdr's Settings, Look.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			p, err := herdr.ParsePlacement(placement)
-			if err != nil {
-				return &exitError{code: ExitError, msg: "--placement " + err.Error()}
-			}
 			g, err := config.LoadGlobal()
 			if err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()
 			dir, src := herdr.Home(g.Herdr.Home)
-			res, err := herdr.Install(dir, config.GlobalDir(), force, p)
+			res, err := herdr.Install(dir, config.GlobalDir(), force)
 			if errors.Is(err, herdr.ErrNoHome) {
 				return &exitError{code: ExitError, msg: fmt.Sprintf("herdr's home %s does not exist (from %s); start herdr-app once, or point satelle at it with 'satelle settings set herdr.home <folder>'", dir, src)}
 			}
@@ -86,7 +82,6 @@ default.`,
 				fmt.Fprintf(out, "current %s\n", p)
 			}
 			printHerdrKept(out, res.Kept)
-			fmt.Fprintf(out, "placement %s\n", res.Placement)
 			if err != nil {
 				return err
 			}
@@ -101,7 +96,6 @@ default.`,
 		},
 	}
 	install.Flags().BoolVar(&force, "force", false, "replace panel files changed outside satelle")
-	install.Flags().StringVar(&placement, "placement", string(herdr.DefaultPlacement), "where herdr shows the stories panel: tab, bottom or right")
 	cmd.AddCommand(install)
 	return cmd
 }

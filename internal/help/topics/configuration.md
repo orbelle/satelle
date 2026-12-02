@@ -119,8 +119,8 @@ its `commands` key.
 
   Board phases: a workflow state names the phase it belongs to with
   `phase = "<name>"` in its workflow file, and `[board] phases` orders the
-  columns of the kanban board that `satelle story board --session <session>` prints and the herdr
-  stories panel shows when placed as a tab or across the bottom. Each listed
+  columns of the kanban board that `satelle story board --session <session>` prints and herdr's
+  satelle board look shows (chosen under herdr's Settings, Look). Each listed
   phase is a column, in list order, kept when empty; a story goes in the
   column of its current state's phase. A story whose state declares no phase,
   or a phase not in the list, sits in a last column named `other`, shown only
@@ -128,7 +128,7 @@ its `commands` key.
   column per state, in workflow order: the main path from the start state,
   then the remaining states. `[board]` is decoded strictly; a blank entry, an
   entry listed twice and the entry `other` are refused, as is a blank `phase`
-  on a state. The panel placed right keeps the list.
+  on a state. herdr's satelle look shows the list.
 
   `[repo] provision_exclude` lists the paths `satelle repo provision <name> --session <session>`
   leaves out of a registered target's checkout, through a non-cone sparse
