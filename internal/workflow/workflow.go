@@ -51,7 +51,6 @@ type State struct {
 	Waits     string     `toml:"waits"`
 	Hold      *Hold      `toml:"hold"`
 	Edits     string     `toml:"edits"`
-	Phase     string     `toml:"phase"`
 }
 
 const (
@@ -279,47 +278,6 @@ func (w *Workflow) stateNames() []string {
 	}
 	sort.Strings(names)
 	return names
-}
-
-func (w *Workflow) StateNames() []string {
-	names := w.stateNames()
-	sort.SliceStable(names, func(i, j int) bool {
-		a, b := w.States[names[i]], w.States[names[j]]
-		if a.Start != b.Start {
-			return a.Start
-		}
-		if a.Terminal != b.Terminal {
-			return b.Terminal
-		}
-		return false
-	})
-	return names
-}
-
-func (w *Workflow) StateOrder() []string {
-	var path []string
-	at := w.StartState()
-	for at != "" && !slices.Contains(path, at) {
-		path = append(path, at)
-		if w.States[at].Terminal {
-			break
-		}
-		next := ""
-		for _, t := range w.Transitions {
-			st, ok := w.States[t.To]
-			if ok && !st.Park && slices.Contains(t.From, at) && !slices.Contains(path, t.To) {
-				next = t.To
-				break
-			}
-		}
-		at = next
-	}
-	for _, n := range w.StateNames() {
-		if !slices.Contains(path, n) {
-			path = append(path, n)
-		}
-	}
-	return path
 }
 
 func (w *Workflow) IsTerminal(s string) bool {

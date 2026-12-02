@@ -656,21 +656,3 @@ func TestPartInjectSharedFallbackDocumented(t *testing.T) {
 		}
 	}
 }
-
-func TestTopicsDocumentTheBoard(t *testing.T) {
-	bodies := map[string]string{}
-	for _, top := range List() {
-		bodies[top.Name] = top.Body
-	}
-	for topic, wants := range map[string][]string{
-		"agents":        {"kanban board", "story board", "phase = \"<name>\"", "[board] phases", "`other`"},
-		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state"},
-		"workflows":     {"phase = \"<name>\"", "[board] phases"},
-	} {
-		for _, want := range wants {
-			if !strings.Contains(bodies[topic], want) {
-				t.Errorf("%s topic lacks %q", topic, want)
-			}
-		}
-	}
-}

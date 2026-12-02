@@ -473,8 +473,8 @@ satelle ships a stories panel for it, with a `satelle` layout that places the
 panel and shows it only while the focused folder is a
 satelle repo, or a checkout a control repository maps (or a linked worktree of
 it), where it lists the control repository's stories. The panel is read-only:
-it runs satelle's `story list`, `story board`, `story route`, `ledger list`,
-`runtime path` and `version` commands in the focused pane's folder and shows the stories,
+it runs satelle's `story list`, `story route`, `ledger list`, `runtime path`
+and `version` commands in the focused pane's folder and shows the stories,
 their criteria and description, and each workflow step with its gates'
 results and reviewers. Its footer
 shows the satelle version that its `version` command prints on that machine,
@@ -492,16 +492,6 @@ width below the panes, and `--placement right` places it beside the focused
 pane, the default when the flag is absent. The install records the placement,
 and `satelle update --session <session>` and
 `satelle agents refresh --session <session>` keep it.
-
-Placed as a tab or across the bottom, the panel shows a kanban board from
-`satelle story board --session <session>`: one column per phase, left to right in the order of the
-`[board] phases` list in `.satelle/satelle.toml`, each story a card showing its
-id, title, repo and current state. A workflow state names its phase with
-`phase = "<name>"` in its workflow file; a story whose current state declares
-no phase, or a phase not in the list, sits in a last column named `other`.
-With no `[board] phases`, the board has one column per state, in workflow
-order. Placed right, the panel keeps the list, child stories under their
-parent. See `satelle help configuration --session <session>`.
 
 herdr's home is `~/.config/herdr-app` on Linux, macOS and Windows
 (`%USERPROFILE%\.config\herdr-app`), by herdr's documentation. `HERDR_APP_HOME`

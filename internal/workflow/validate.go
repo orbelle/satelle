@@ -37,9 +37,6 @@ func (w *Workflow) Validate(skill SkillLookup, agent AgentLookup) []error {
 		if st.Resumes && !st.Park {
 			bad("state %q resumes but is not a park state", name)
 		}
-		if st.Phase != "" && strings.TrimSpace(st.Phase) == "" {
-			bad("state %q phase is blank", name)
-		}
 		if st.Waits != "" {
 			switch {
 			case strings.TrimSpace(st.Waits) == "":

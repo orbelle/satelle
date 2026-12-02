@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -61,7 +60,7 @@ const panelHerdr = `import { execFile } from "node:child_process";
 export const spaces = () => globalThis.__spaces ?? [];
 export const panes = () => [];
 export const focused = () => null;
-export const props = () => ({ folder: process.env.PANEL_FOLDER, story: process.env.PANEL_STORY || undefined, watch: process.env.PANEL_WATCH || undefined, board: process.env.PANEL_BOARD === "1" });
+export const props = () => ({ folder: process.env.PANEL_FOLDER, story: process.env.PANEL_STORY || undefined, watch: process.env.PANEL_WATCH || undefined });
 export const checking = () => false;
 export const theme = () => new Proxy({}, { get: (_, k) => k });
 export const run = (cmd, args) => { (globalThis.__runs ??= []).push({ cmd, id: args?.id }); };
@@ -106,9 +105,6 @@ const snap = (view) => {
       .map((n) => [n.id, { borderL: n.borderL ?? null, borderColor: n.borderColor ?? null }])),
     kids: find(root, (n) => typeof n.id === "string" && n.id.startsWith("kid-")).map((n) => ({ id: n.id, text: text(n) })),
     list: find(root, (n) => n.id === "satelle-list").map(text).join(""),
-    columns: find(root, (n) => typeof n.id === "string" && n.id.startsWith("column-")).map((n) => ({ id: n.id, text: text(n),
-      cards: find(n, (k) => typeof k.id === "string" && k.id.startsWith("card-")).map((k) => ({ id: k.id, text: text(k) })) })),
-    cards: find(root, (n) => typeof n.id === "string" && n.id.startsWith("card-")).length,
     chip: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-") && n.bg).map((n) => n.id).join(","),
     filter: view.input.value(),
     clear: find(root, (n) => n.id === "satelle-filter-clear").map(text),
@@ -189,14 +185,12 @@ console.log(JSON.stringify(out));
 
 const fakeSatelle = `#!/bin/sh
 PATH=/usr/bin:/bin
-if [ -n "$FAKE_LOG" ]; then echo "$*" >> "$FAKE_LOG"; fi
 case "$1" in
 version)
   if [ "${FAKE_VERSION_CODE:-0}" != 0 ]; then echo "satelle: version broke" >&2; exit "$FAKE_VERSION_CODE"; fi
   cat "$FAKE_VERSION_FILE"; exit 0 ;;
 story)
   if [ "$2" = route ]; then cat "$FAKE_ROUTE"; exit 0; fi
-  if [ "$2" = board ]; then cat "$FAKE_BOARD"; exit 0; fi
   for a in "$@"; do if [ "$a" = --parent ]; then cat "$FAKE_CHILDREN"; exit 0; fi; done
   cat "$FAKE_STORIES"; exit 0 ;;
 ledger) cat "$FAKE_LEDGER"; exit 0 ;;
@@ -218,26 +212,15 @@ type panelSnap struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
 	} `json:"kids"`
-	Columns []panelColumn        `json:"columns"`
-	Cards   int                  `json:"cards"`
-	Nested  map[string]string    `json:"nested"`
-	Rails   map[string]panelRail `json:"rails"`
-	List    string               `json:"list"`
-	Chip    string               `json:"chip"`
-	Filter  string               `json:"filter"`
-	Clear   []string             `json:"clear"`
-	Store   map[string]string    `json:"store"`
-	Steps   []panelStep          `json:"steps"`
-	Gates   []panelStep          `json:"gates"`
-}
-
-type panelColumn struct {
-	ID    string `json:"id"`
-	Text  string `json:"text"`
-	Cards []struct {
-		ID   string `json:"id"`
-		Text string `json:"text"`
-	} `json:"cards"`
+	Nested map[string]string    `json:"nested"`
+	Rails  map[string]panelRail `json:"rails"`
+	List   string               `json:"list"`
+	Chip   string               `json:"chip"`
+	Filter string               `json:"filter"`
+	Clear  []string             `json:"clear"`
+	Store  map[string]string    `json:"store"`
+	Steps  []panelStep          `json:"steps"`
+	Gates  []panelStep          `json:"gates"`
 }
 
 type panelRail struct {
@@ -262,7 +245,6 @@ type panelRun struct {
 	SameView  bool        `json:"sameView"`
 	Runs      []panelCall `json:"runs"`
 	Watched   []string    `json:"watched"`
-	Calls     []string    `json:"-"`
 }
 
 type panelCall struct {
@@ -287,7 +269,6 @@ type panelCase struct {
 	watch       string
 	runtime     string
 	runtimeCode string
-	board       string
 }
 
 const panelChecking = "export const checking = () => false;\n"
@@ -332,7 +313,6 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 	}
 	versionFile, storiesFile := filepath.Join(dir, "version.txt"), filepath.Join(dir, "stories.json")
 	routeFile, ledgerFile, childrenFile := filepath.Join(dir, "route.json"), filepath.Join(dir, "ledger.json"), filepath.Join(dir, "children.json")
-	boardFile, logFile := filepath.Join(dir, "board.json"), filepath.Join(dir, "calls.log")
 	orDefault := func(v, d string) string {
 		if v == "" {
 			return d
@@ -351,7 +331,6 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		routeFile:                           orDefault(c.route, "{}"),
 		ledgerFile:                          orDefault(c.ledger, "[]"),
 		childrenFile:                        orDefault(c.children, "[]"),
-		boardFile:                           orDefault(c.board, `{"columns":[]}`),
 	} {
 		if err := os.WriteFile(name, []byte(body), 0o755); err != nil {
 			t.Fatal(err)
@@ -371,11 +350,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		"FAKE_VERSION_FILE=" + versionFile, "FAKE_VERSION_CODE=" + code, "FAKE_STORIES=" + storiesFile, "NEXT_VERSION=" + c.next,
 		"SCENARIO=" + c.scenario, "STORE_FILE=" + c.storeFile, "STORE_SEED=" + c.seed,
 		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile, "FAKE_CHILDREN=" + childrenFile,
-		"PANEL_WATCH=" + c.watch, "FAKE_RUNTIME=" + c.runtime, "FAKE_RUNTIME_CODE=" + orDefault(c.runtimeCode, "0"),
-		"FAKE_BOARD=" + boardFile, "FAKE_LOG=" + logFile}
-	if c.board != "" {
-		cmd.Env = append(cmd.Env, "PANEL_BOARD=1")
-	}
+		"PANEL_WATCH=" + c.watch, "FAKE_RUNTIME=" + c.runtime, "FAKE_RUNTIME_CODE=" + orDefault(c.runtimeCode, "0")}
 	stdout, err := cmd.Output()
 	if err != nil {
 		var stderr []byte
@@ -390,9 +365,6 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 	}
 	if r.Threw {
 		t.Fatalf("the panel threw: %s", r.Error)
-	}
-	if b, err := os.ReadFile(logFile); err == nil {
-		r.Calls = strings.Split(strings.TrimSpace(string(b)), "\n")
 	}
 	return r
 }
@@ -839,67 +811,4 @@ func TestPanelWatcherShowsForMappedTarget(t *testing.T) {
 			t.Errorf("watched = %q, want the control's ledger %s/ledger", r.Watched, runtime)
 		}
 	})
-}
-
-const boardColumns = `{"columns":[` +
-	`{"name":"design","stories":[{"id":"sto_d","title":"Design story","status":"plan","repo":"self","updated_at":"2026-01-03T00:00:00Z"}]},` +
-	`{"name":"build","stories":[{"id":"sto_b","title":"Build story","status":"in_progress","repo":"web","updated_at":"2026-01-02T00:00:00Z"}]},` +
-	`{"name":"ship","stories":[]},` +
-	`{"name":"other","stories":[{"id":"sto_o","title":"Other story","status":"blocked","updated_at":"2026-01-01T00:00:00Z"}]}]}`
-
-func TestPanelBoardShowsPhaseColumns(t *testing.T) {
-	r := runPanel(t, panelCase{version: "satelle 1.0.0", board: boardColumns})
-	s := r.Snaps[0]
-	var ids []string
-	for _, c := range s.Columns {
-		ids = append(ids, c.ID)
-	}
-	if got := strings.Join(ids, ","); got != "column-design,column-build,column-ship,column-other" {
-		t.Fatalf("columns = %s, want design, build, ship, other left to right", got)
-	}
-	want := map[string][]string{
-		"column-design": {"card-sto_d", "sto_d", "Design story", "repo:self", "plan"},
-		"column-build":  {"card-sto_b", "sto_b", "Build story", "repo:web", "in_progress"},
-		"column-other":  {"card-sto_o", "sto_o", "Other story", "repo:self", "blocked"},
-	}
-	for _, c := range s.Columns {
-		w, ok := want[c.ID]
-		if !ok {
-			if len(c.Cards) != 0 {
-				t.Errorf("%s holds %d cards, want none", c.ID, len(c.Cards))
-			}
-			continue
-		}
-		if len(c.Cards) != 1 || c.Cards[0].ID != w[0] {
-			t.Errorf("%s cards = %+v, want %s", c.ID, c.Cards, w[0])
-			continue
-		}
-		for _, part := range w[1:] {
-			if !strings.Contains(c.Cards[0].Text, part) {
-				t.Errorf("%s text = %q, lacks %q", w[0], c.Cards[0].Text, part)
-			}
-		}
-	}
-	if len(s.Stories) != 0 || s.List != "" {
-		t.Errorf("board placement also drew the list: stories %+v", s.Stories)
-	}
-	if !slices.ContainsFunc(r.Calls, func(c string) bool { return strings.HasPrefix(c, "story board --json") }) {
-		t.Errorf("calls = %v, want story board --json", r.Calls)
-	}
-}
-
-func TestPanelWithoutBoardKeepsTheList(t *testing.T) {
-	r := runPanel(t, panelCase{version: "satelle 1.0.0", stories: spaceStories})
-	s := r.Snaps[0]
-	if got := storyIDs(s); got != "sto_a,sto_b" {
-		t.Errorf("stories = %q, want the list", got)
-	}
-	if len(s.Columns) != 0 || s.Cards != 0 {
-		t.Errorf("list placement drew %d columns and %d cards", len(s.Columns), s.Cards)
-	}
-	for _, c := range r.Calls {
-		if strings.HasPrefix(c, "story board") {
-			t.Errorf("list placement ran %q", c)
-		}
-	}
 }
