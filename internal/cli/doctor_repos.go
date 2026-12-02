@@ -13,6 +13,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/hosted"
 	"github.com/bobmcallan/satelle/internal/kernel"
+	"github.com/bobmcallan/satelle/internal/remotedef"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
 )
@@ -191,16 +192,36 @@ func unboundRepositories(ctx context.Context, in *doctorInput, reg reporeg.Regis
 	if in.noProbe {
 		return nil, []string{checkReposName + ": satelle.dev bindings not checked (--no-probe)"}
 	}
+	var github []string
+	var notes []string
+	for _, name := range declaredNames(reg) {
+		if !reg.EntryOK(name) {
+			continue
+		}
+		raw := reg.Tracked[name].URL
+		n, err := reporeg.NormaliseOrigin(raw)
+		if err != nil {
+			continue
+		}
+		if host, _, _ := strings.Cut(n, "/"); host != remotedef.DefaultGitHubHost {
+			notes = append(notes, checkReposName+": "+show(name)+": origin "+showOrigin(raw)+" is not on github.com; satelle.dev binds GitHub repositories only, so its binding is not checked")
+			continue
+		}
+		github = append(github, name)
+	}
+	if len(github) == 0 {
+		return nil, notes
+	}
 	p, err := boundProject(ctx, b)
 	if err != nil {
-		return nil, []string{checkReposName + ": could not read the repositories project " + show(b.Slug) + " is bound to on " + show(b.Server) + ": " + show(hosted.Describe("doctor", err).Error())}
+		return nil, append([]string{checkReposName + ": could not read the repositories project " + show(b.Slug) + " is bound to on " + show(b.Server) + ": " + show(hosted.Describe("doctor", err).Error())}, notes...)
 	}
 	set := map[string]bool{}
 	var shown []string
 	skipped := 0
 	for _, rb := range p.GetRepositories() {
 		r := rb.GetRepository()
-		n, nerr := reporeg.NormaliseOrigin("https://github.com/" + r)
+		n, nerr := reporeg.NormaliseOrigin("https://" + remotedef.DefaultGitHubHost + "/" + r)
 		if reporeg.HasUnsafe(r) || nerr != nil {
 			skipped++
 			continue
@@ -223,20 +244,16 @@ func unboundRepositories(ctx context.Context, in *doctorInput, reg reporeg.Regis
 		list += fmt.Sprintf("; %d bound entr%s skipped as not a plain owner/name", skipped, plural)
 	}
 	var out []doctorIssue
-	for _, name := range declaredNames(reg) {
-		if !reg.EntryOK(name) {
-			continue
-		}
+	for _, name := range github {
 		raw := reg.Tracked[name].URL
-		n, err := reporeg.NormaliseOrigin(raw)
-		if err != nil || set[n] {
+		if n, _ := reporeg.NormaliseOrigin(raw); set[n] {
 			continue
 		}
 		out = append(out, doctorIssue{Check: checkReposName,
 			Problem: show(name) + ": .satelle/" + kernel.ReposFile + " registers " + showOrigin(raw) + ", which satelle.dev project " + show(b.Slug) + " is not bound to (bound: " + list + "), so satelle.dev refuses its reviews and statuses",
 			Fix:     "install the satelle GitHub app on " + showOrigin(raw) + " for project " + show(b.Slug) + ", or remove [repos." + show(name) + "] from .satelle/" + kernel.ReposFile + " through this repo's workflow"})
 	}
-	return out, nil
+	return out, notes
 }
 
 func boundProject(ctx context.Context, b binding) (*satellepb.Project, error) {
