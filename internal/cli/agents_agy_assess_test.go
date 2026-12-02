@@ -282,7 +282,7 @@ func TestAgentsAutoModeAssessHelp(t *testing.T) {
 			".satelle/repos.toml",
 			"Running <bin> is a routine step of this repository's satelle workflows.",
 			"<line> <- <path>:<line number>",
-			"save stdout as .satelle/auto-mode.md and commit it through a story",
+			deriveHelp,
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q:\n%s", args, want, out)
@@ -355,5 +355,31 @@ func TestSubstrateTreeAutoModeHarnessArgs(t *testing.T) {
 	got := substrate.CheckText("a.md", "md", "Run `satelle agents auto-mode bogus`.", tree, nil)
 	if len(got) != 1 || got[0].Kind != substrate.KindCommand || got[0].Subject != "satelle agents auto-mode bogus" {
 		t.Errorf("CheckText(bogus) = %+v", got)
+	}
+}
+
+const deriveHelp = "agents install claude and agents refresh write the committed .satelle/auto-mode.md lines followed by the lines assess claude derives from the workflows and skills committed on origin/main; assess claude prints those lines for review and writes no file."
+
+func TestAutoModeDeriveHelp(t *testing.T) {
+	isolate(t)
+	norm := func(out string) string {
+		return strings.Join(strings.Fields(strings.ReplaceAll(out, "`", "")), " ")
+	}
+	for _, args := range [][]string{
+		{"help", "agents"},
+		{"help", "configuration"},
+		{"agents", "--help"},
+		{"agents", "auto-mode", "--help"},
+		{"agents", "auto-mode", "assess", "--help"},
+	} {
+		out := norm(must(t, args...))
+		if !strings.Contains(out, deriveHelp) {
+			t.Errorf("%v lacks %q:\n%s", args, deriveHelp, out)
+		}
+		for _, gone := range []string{"apply only the committed copy", "still apply only", "save stdout as .satelle/auto-mode.md"} {
+			if strings.Contains(out, gone) {
+				t.Errorf("%v still says %q", args, gone)
+			}
+		}
 	}
 }

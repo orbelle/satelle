@@ -207,10 +207,12 @@ sorted line per command name found, of the form
 "Running <bin> is a routine step of this repository's satelle workflows."
 A line is left out when `.satelle/auto-mode.md` already holds that exact
 line. stderr names each added line's source, one
-`<line> <- <path>:<line number>` line each. No file is written: save stdout as
-`.satelle/auto-mode.md` and commit it through a story; `agents install claude`
-and `agents refresh` still apply only the committed copy. `pi`, `grok` and
-`cursor` exit non-zero as unavailable for assess.
+`<line> <- <path>:<line number>` line each.
+`agents install claude` and `agents refresh` write the committed
+`.satelle/auto-mode.md` lines followed by the lines `assess claude` derives
+from the workflows and skills committed on `origin/main`; `assess claude`
+prints those lines for review and writes no file. `pi`, `grok` and `cursor` exit non-zero as unavailable for
+assess.
 
 A first `satelle init --session <session>` writes `.satelle/auto-mode.md` from
 the starter template and the repo owns and edits it; `satelle init --print
@@ -229,11 +231,18 @@ project with no committed copy of the harness's root file is skipped. A project
 whose working copy differs from its committed copy is named in a note, and its
 committed copy is applied. Each entry added or removed is printed.
 
-- `claude`: the lines of every project's `.satelle/auto-mode.md`, in registry
-  order with repeats dropped, are written into `autoMode.environment` of
-  `~/.claude/settings.json` after `"$defaults"`. That list is satelle's block:
-  lines added there by hand are replaced, and every other setting and every
-  other `autoMode` key is kept.
+- `claude`: the lines of every project's committed `.satelle/auto-mode.md`,
+  in registry order, followed by the lines `assess claude` derives from each
+  project's workflows and skills committed on `origin/main` (the same scan, of
+  the committed tree), with repeats dropped, are written into
+  `autoMode.environment` of `~/.claude/settings.json` after `"$defaults"`.
+  With one project that is exactly `assess claude`'s stdout for the committed
+  tree. A derived line no longer derived (its command left the committed
+  workflows and skills) is removed on the next install, refresh or update;
+  the committed lines stay. A project with no committed `.satelle/auto-mode.md`
+  is still skipped, and nothing under `.satelle/` is written. That list is
+  satelle's block: lines added there by hand are replaced, and every other
+  setting and every other `autoMode` key is kept.
 - `agy`: the rules of every project's `.satelle/agy-permissions.json` and of
   each `.satelle/repos/<part>/agy-permissions.json` whose part the committed
   `.satelle/repos.toml` registers are merged, with repeats dropped, into

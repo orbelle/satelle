@@ -53,30 +53,65 @@ func regularBlob(e gitfacts.TreeEntry) bool {
 	return e.Type == "blob" && (e.Mode == "100644" || e.Mode == "100755")
 }
 
-func CommittedFile(dir, ref, rel string) ([]byte, bool, error) {
+type CommittedTree struct {
+	ref     string
+	repo    gitfacts.Repo
+	entries map[string]gitfacts.TreeEntry
+}
+
+func OpenCommittedTree(dir, ref string, paths ...string) (CommittedTree, bool, error) {
 	g := gitfacts.Repo{Dir: dir, Env: ruleGitEnv(os.Environ())}
 	oid, found, err := g.RefCommit(ref)
 	if err != nil || !found {
-		return nil, false, err
+		return CommittedTree{}, false, err
 	}
-	entries, err := g.Tree(oid, rel)
+	entries, err := g.Tree(oid, paths...)
+	if err != nil {
+		return CommittedTree{}, false, err
+	}
+	t := CommittedTree{ref: ref, repo: g, entries: make(map[string]gitfacts.TreeEntry, len(entries))}
+	for _, e := range entries {
+		t.entries[e.Path] = e
+	}
+	return t, true, nil
+}
+
+func (t CommittedTree) Read(rel string) ([]byte, bool, error) {
+	e, ok := t.entries[rel]
+	if !ok {
+		return nil, false, nil
+	}
+	if !regularBlob(e) {
+		return nil, false, fmt.Errorf("%s on %s is not a regular file", rel, t.ref)
+	}
+	blobs, err := t.repo.Blobs(e.OID)
 	if err != nil {
 		return nil, false, err
 	}
-	for _, e := range entries {
-		if e.Path != rel {
-			continue
+	return blobs[e.OID], true, nil
+}
+
+func (t CommittedTree) Files(dir string) []string {
+	var out []string
+	for _, p := range sortedKeys(t.entries) {
+		if strings.HasPrefix(p, dir+"/") && regularBlob(t.entries[p]) {
+			out = append(out, p)
 		}
-		if !regularBlob(e) {
-			return nil, false, fmt.Errorf("%s on %s is not a regular file", rel, ref)
-		}
-		blobs, err := g.Blobs(e.OID)
-		if err != nil {
-			return nil, false, err
-		}
-		return blobs[e.OID], true, nil
 	}
-	return nil, false, nil
+	return out
+}
+
+func (t CommittedTree) IsDir(rel string) bool {
+	e, ok := t.entries[rel]
+	return ok && e.Type == "tree"
+}
+
+func CommittedFile(dir, ref, rel string) ([]byte, bool, error) {
+	t, found, err := OpenCommittedTree(dir, ref, rel)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	return t.Read(rel)
 }
 
 func principleName(name string) (string, bool, error) {

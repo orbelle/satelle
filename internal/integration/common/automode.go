@@ -10,6 +10,7 @@ type AutoModeSource struct {
 	File    string
 	Parts   bool
 	Missing string
+	Derive  bool
 }
 
 type AutoModeRules struct {

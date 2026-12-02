@@ -466,6 +466,16 @@ func TestAgentsTopicDocumentsAutoMode(t *testing.T) {
 			t.Errorf("configuration topic lacks %q", want)
 		}
 	}
+	norm := func(s string) string { return strings.Join(strings.Fields(strings.ReplaceAll(s, "`", "")), " ") }
+	const derive = "agents install claude and agents refresh write the committed .satelle/auto-mode.md lines followed by the lines assess claude derives from the workflows and skills committed on origin/main; assess claude prints those lines for review and writes no file."
+	for name, body := range map[string]string{"agents": agents.Body, "configuration": cfg.Body} {
+		if !strings.Contains(norm(body), derive) {
+			t.Errorf("%s topic lacks %q", name, derive)
+		}
+		if strings.Contains(norm(body), "apply only the committed copy") {
+			t.Errorf("%s topic still says install and refresh apply only the committed copy", name)
+		}
+	}
 }
 
 func TestAgyPermissionsDocumented(t *testing.T) {
