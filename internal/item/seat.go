@@ -25,14 +25,15 @@ type SeatRelease struct {
 }
 
 type Attachment struct {
-	Item      string    `json:"item,omitempty"`
-	Name      string    `json:"name"`
-	SHA256    string    `json:"sha256"`
-	Size      int64     `json:"size"`
-	MediaType string    `json:"media_type"`
-	At        time.Time `json:"at,omitzero"`
-	Actor     string    `json:"actor,omitempty"`
-	Operator  bool      `json:"operator,omitempty"`
+	Item      string         `json:"item,omitempty"`
+	Name      string         `json:"name"`
+	SHA256    string         `json:"sha256"`
+	Size      int64          `json:"size"`
+	MediaType string         `json:"media_type"`
+	At        time.Time      `json:"at,omitzero"`
+	Actor     string         `json:"actor,omitempty"`
+	Operator  bool           `json:"operator,omitempty"`
+	Origin    *ledger.Origin `json:"origin,omitempty"`
 }
 
 func HeldSeat(events []ledger.Event) bool {

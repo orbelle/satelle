@@ -163,3 +163,14 @@ func signedInUser() *mirror.User {
 	}
 	return &mirror.User{Name: c.DisplayName, Email: c.Email}
 }
+
+func signedInIdentity() string {
+	u := signedInUser()
+	if u == nil {
+		return ""
+	}
+	if u.Email != "" {
+		return u.Email
+	}
+	return u.Name
+}
