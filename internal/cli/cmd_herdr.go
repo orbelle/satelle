@@ -31,11 +31,17 @@ and layouts/satelle.svg under herdr's home: ~/.config/herdr-app on Linux, macOS
 and Windows, or $` + herdr.EnvHome + `. The machine setting herdr.home
 ('satelle settings set herdr.home <folder>') points satelle elsewhere, over both.
 
+The layout places the panel by 'satelle herdr install --placement': tab opens
+it as its own herdr tab beside the panes, bottom places it full width below the
+panes, and right (the default) places it beside the focused pane. A refresh
+keeps the placement it was installed with.
+
 'satelle update' (through 'satelle agents refresh') refreshes the panel where
 it was installed, and never adds it to a machine that did not install it.`,
 		Args: cobra.NoArgs,
 	}
 	var force bool
+	var placement string
 	install := &cobra.Command{
 		Use:   "install",
 		Short: "Write satelle's panel and layout into herdr-app's home",
@@ -43,16 +49,24 @@ it was installed, and never adds it to a machine that did not install it.`,
 names each file it writes. A file changed outside satelle, or one satelle never
 wrote under a name it uses, is left and named; --force replaces it. When the
 home came from $` + herdr.EnvHome + ` and is not herdr's default, install records it as the
-machine setting herdr.home, so a later refresh finds it without the variable.`,
+machine setting herdr.home, so a later refresh finds it without the variable.
+
+--placement tab, bottom or right says where the panel shows: as its own herdr
+tab, full width below the panes, or beside the focused pane; right is the
+default.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			p, err := herdr.ParsePlacement(placement)
+			if err != nil {
+				return &exitError{code: ExitError, msg: "--placement " + err.Error()}
+			}
 			g, err := config.LoadGlobal()
 			if err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()
 			dir, src := herdr.Home(g.Herdr.Home)
-			res, err := herdr.Install(dir, config.GlobalDir(), force)
+			res, err := herdr.Install(dir, config.GlobalDir(), force, p)
 			if errors.Is(err, herdr.ErrNoHome) {
 				return &exitError{code: ExitError, msg: fmt.Sprintf("herdr's home %s does not exist (from %s); start herdr-app once, or point satelle at it with 'satelle settings set herdr.home <folder>'", dir, src)}
 			}
@@ -63,6 +77,7 @@ machine setting herdr.home, so a later refresh finds it without the variable.`,
 				fmt.Fprintf(out, "current %s\n", p)
 			}
 			printHerdrKept(out, res.Kept)
+			fmt.Fprintf(out, "placement %s\n", res.Placement)
 			if err != nil {
 				return err
 			}
@@ -77,6 +92,7 @@ machine setting herdr.home, so a later refresh finds it without the variable.`,
 		},
 	}
 	install.Flags().BoolVar(&force, "force", false, "replace panel files changed outside satelle")
+	install.Flags().StringVar(&placement, "placement", string(herdr.DefaultPlacement), "where herdr shows the stories panel: tab, bottom or right")
 	cmd.AddCommand(install)
 	return cmd
 }

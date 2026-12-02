@@ -461,7 +461,7 @@ file is not locked against agent edits by default; a repo that wants that sets
 
 herdr-app (herdr.dev) is a desktop app for terminals and coding agents.
 satelle ships a stories panel for it, with a `satelle` layout that places the
-panel beside the focused pane and shows it only while the focused folder is a
+panel and shows it only while the focused folder is a
 satelle repo, or a checkout a control repository maps (or a linked worktree of
 it), where it lists the control repository's stories. The panel is read-only:
 it runs satelle's `story list`, `story route`, `ledger list`, `runtime path`
@@ -476,6 +476,13 @@ per repo). It writes these files under herdr's home and names each one:
 
 - `mods/satelle/main.js` and `mods/satelle/mod.json` (the panel)
 - `layouts/satelle.json` and `layouts/satelle.svg` (the layout and its preview)
+
+`--placement` says where the layout places the panel: `--placement tab` opens
+it as its own herdr tab beside the panes, `--placement bottom` places it full
+width below the panes, and `--placement right` places it beside the focused
+pane, the default when the flag is absent. The install records the placement,
+and `satelle update --session <session>` and
+`satelle agents refresh --session <session>` keep it.
 
 herdr's home is `~/.config/herdr-app` on Linux, macOS and Windows
 (`%USERPROFILE%\.config\herdr-app`), by herdr's documentation. `HERDR_APP_HOME`

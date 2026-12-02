@@ -59,7 +59,12 @@ func panelPath(home, rel string) string { return filepath.Join(home, filepath.Fr
 
 func assertShipped(t *testing.T, home string, skip ...string) {
 	t.Helper()
-	for _, f := range herdr.Files() {
+	assertPlaced(t, home, herdr.DefaultPlacement, skip...)
+}
+
+func assertPlaced(t *testing.T, home string, p herdr.Placement, skip ...string) {
+	t.Helper()
+	for _, f := range herdr.PlacementFiles(p) {
 		if contains(skip, f.Rel) {
 			continue
 		}
@@ -73,9 +78,8 @@ func assertShipped(t *testing.T, home string, skip ...string) {
 func ageInstall(t *testing.T, home string) {
 	t.Helper()
 	recPath := filepath.Join(config.GlobalDir(), herdr.RecordName)
-	var rec struct {
-		Homes map[string]map[string]string `json:"homes"`
-	}
+	var rec map[string]json.RawMessage
+	var homes map[string]map[string]string
 	b, err := os.ReadFile(recPath)
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +87,10 @@ func ageInstall(t *testing.T, home string) {
 	if err := json.Unmarshal(b, &rec); err != nil {
 		t.Fatal(err)
 	}
-	entry := rec.Homes[filepath.Clean(home)]
+	if err := json.Unmarshal(rec["homes"], &homes); err != nil {
+		t.Fatal(err)
+	}
+	entry := homes[filepath.Clean(home)]
 	if entry == nil {
 		t.Fatalf("no record for %s in %s", home, b)
 	}
@@ -95,6 +102,7 @@ func ageInstall(t *testing.T, home string) {
 		s := sha256.Sum256(old)
 		entry[f.Rel] = hex.EncodeToString(s[:])
 	}
+	rec["homes"], _ = json.Marshal(homes)
 	out, _ := json.Marshal(rec)
 	if err := os.WriteFile(recPath, out, 0o644); err != nil {
 		t.Fatal(err)
@@ -262,5 +270,83 @@ func TestHerdrInstallWithoutHome(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(config.GlobalDir(), herdr.RecordName)); err == nil {
 		t.Error("a refused install wrote a record")
+	}
+}
+
+func TestHerdrInstallPlacement(t *testing.T) {
+	for _, p := range herdr.Placements() {
+		t.Run(string(p), func(t *testing.T) {
+			home := isolateHerdr(t, true)
+			out := must(t, "herdr", "install", "--placement", string(p))
+			assertPlaced(t, home, p)
+			if !strings.Contains(out, "placement "+string(p)+"\n") {
+				t.Errorf("install output does not name the placement:\n%s", out)
+			}
+		})
+	}
+	t.Run("default", func(t *testing.T) {
+		home := isolateHerdr(t, true)
+		out := must(t, "herdr", "install")
+		assertShipped(t, home)
+		if !strings.Contains(out, "placement right\n") {
+			t.Errorf("install without the flag is not right:\n%s", out)
+		}
+	})
+	t.Run("unknown", func(t *testing.T) {
+		home := isolateHerdr(t, true)
+		out, err := run(t, "", "herdr", "install", "--placement", "left")
+		if err == nil || ExitCodeOf(err) != ExitError {
+			t.Fatalf("install --placement left: %v\n%s", err, out)
+		}
+		for _, want := range []string{"tab", "bottom", "right"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("refusal does not name %s: %s", want, err)
+			}
+		}
+		if got := snapshot(t, home); len(got) != 1 {
+			t.Errorf("a refused install wrote into herdr's home: %v", got)
+		}
+		if _, err := os.Stat(filepath.Join(config.GlobalDir(), herdr.RecordName)); err == nil {
+			t.Error("a refused install wrote a record")
+		}
+	})
+	t.Run("move", func(t *testing.T) {
+		home := isolateHerdr(t, true)
+		must(t, "herdr", "install", "--placement", "bottom")
+		out := must(t, "herdr", "install", "--placement", "tab")
+		if strings.Contains(out, "left ") {
+			t.Errorf("moving placement left a file:\n%s", out)
+		}
+		assertPlaced(t, home, herdr.PlacementTab)
+	})
+}
+
+func TestHerdrRefreshKeepsPlacement(t *testing.T) {
+	for _, args := range [][]string{{"agents", "refresh"}, {"update"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			home := isolateHerdr(t, true)
+			must(t, "herdr", "install", "--placement", "tab")
+			ageInstall(t, home)
+			if args[0] == "update" {
+				fakeInstall(t, false)
+				releaseServer(t, "v"+buildinfo.Version, nil, nil, "")
+			}
+			out := must(t, args...)
+			assertPlaced(t, home, herdr.PlacementTab)
+			if !strings.Contains(out, "refreshed herdr panel: "+panelPath(home, "layouts/satelle.json")+"\n") {
+				t.Errorf("%v did not refresh the layout:\n%s", args, out)
+			}
+		})
+	}
+}
+
+func TestHerdrHelpDescribesPlacements(t *testing.T) {
+	for _, args := range [][]string{{"herdr", "--help"}, {"herdr", "install", "--help"}} {
+		out := must(t, args...)
+		for _, want := range []string{"--placement", "tab", "bottom", "right", "default"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v lacks %q:\n%s", args, want, out)
+			}
+		}
 	}
 }
