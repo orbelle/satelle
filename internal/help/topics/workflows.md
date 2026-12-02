@@ -76,6 +76,13 @@ naming the next move (`satelle help edit-gate --session <session>`). A queue
 an outside party fires is declared by `waits` on the state that enqueues into
 it.
 
+A state may name the board phase it belongs to, `phase = "<name>"`: the herdr
+stories panel placed as a tab or across the bottom, and `satelle story board --session <session>`,
+put a story in the column of its current state's phase, columns ordered by
+`[board] phases` in `satelle.toml` (`satelle help configuration --session <session>`). A state
+with no phase, or one the list does not name, goes in the column `other`. A
+blank phase is refused.
+
 ## Gates
 
 A gate is a named judgement on a transition:
