@@ -2,7 +2,7 @@
 
 Everything satelle runs lives in `.satelle/`, in git, owned by you. Process-control
 files and tables (`workflows/*.toml`, `queues/*.toml`, `agents.toml`,
-`agents.local.toml`, `repos.toml`, `repos.local.toml`, and `satelle.toml`'s `[workflows]`, `[gate]`, `[review]` and `[substrate]`
+`agents.local.toml`, `repos.toml`, `repos.local.toml`, and `satelle.toml`'s `[workflows]`, `[gate]`, `[review]`, `[substrate]` and `[board]`
 tables, as well as any top-level key or table `satelle.toml` does not read) are
 decoded strictly and refuse an unknown key. Lenient files (`doctor.toml`,
 `ui.toml`, `init.toml`, `volatile.toml`, `harness.toml`,
@@ -86,6 +86,9 @@ its `commands` key.
       subject = "<subject>"
       bytes = <bytes>
 
+      [board]                     # optional: the kanban board's columns, see Board phases below
+      phases = []                 # phase names, left to right; a workflow state joins one with phase = "<name>"
+
       [items]
       prefix = { story = "sty" }  # id prefix per kind (default: its first three letters)
 
@@ -139,6 +142,19 @@ its `commands` key.
   command already read as data (in any letter case), or that names a runner
   (with or without a version suffix) or a shell builtin. A part's
   `satelle.toml` cannot set the key.
+
+  Board phases: a workflow state names the phase it belongs to with
+  `phase = "<name>"` in its workflow file, and `[board] phases` orders the
+  columns of the kanban board that `satelle story board --session <session>` prints and the herdr
+  stories panel shows when placed as a tab or across the bottom. Each listed
+  phase is a column, in list order, kept when empty; a story goes in the
+  column of its current state's phase. A story whose state declares no phase,
+  or a phase not in the list, sits in a last column named `other`, shown only
+  when it holds a story. With no `[board] phases` at all, the board shows one
+  column per state, in workflow order: the main path from the start state,
+  then the remaining states. `[board]` is decoded strictly; a blank entry, an
+  entry listed twice and the entry `other` are refused, as is a blank `phase`
+  on a state. The panel placed right keeps the list.
 
   `[repo] provision_exclude` lists the paths `satelle repo provision <name> --session <session>`
   leaves out of a registered target's checkout, through a non-cone sparse

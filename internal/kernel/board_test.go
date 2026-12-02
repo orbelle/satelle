@@ -1,0 +1,191 @@
+package kernel
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/workflow"
+)
+
+const boardFlowA = `
+[states.backlog]
+start = true
+phase = "design"
+[states.plan]
+phase = "design"
+[states.build]
+phase = "build"
+[states.review]
+phase = "elsewhere"
+[states.blocked]
+park = true
+[states.done]
+terminal = true
+
+[[transition]]
+from = ["backlog"]
+to = "plan"
+[[transition]]
+from = ["*"]
+to = "blocked"
+[[transition]]
+from = ["plan"]
+to = "build"
+[[transition]]
+from = ["build"]
+to = "review"
+[[transition]]
+from = ["review"]
+to = "done"
+`
+
+const boardFlowB = `
+[states.todo]
+start = true
+phase = "design"
+[states.making]
+phase = "build"
+[states.shipped]
+terminal = true
+
+[[transition]]
+from = ["todo"]
+to = "making"
+[[transition]]
+from = ["making"]
+to = "shipped"
+`
+
+func boardResolver(t *testing.T) Resolver {
+	t.Helper()
+	flows := map[string]*workflow.Workflow{}
+	for name, body := range map[string]string{"alpha": boardFlowA, "beta": boardFlowB} {
+		w, err := workflow.ParseData(name+".toml", []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		flows[name] = w
+	}
+	return Resolver{Workflows: flows}
+}
+
+func boardItem(id, flow, status string, age int) item.Item {
+	return item.Item{ID: id, Kind: "story", Workflow: flow, Status: status, UpdatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Duration(age) * time.Hour)}
+}
+
+func boardView(cols []BoardColumn) (names []string, at map[string]string) {
+	at = map[string]string{}
+	for _, c := range cols {
+		names = append(names, c.Name)
+		for _, it := range c.Items {
+			at[it.ID] = c.Name
+		}
+	}
+	return names, at
+}
+
+func TestBoardColumnsFollowPhases(t *testing.T) {
+	items := []item.Item{
+		boardItem("a1", "alpha", "plan", 2),
+		boardItem("a2", "alpha", "backlog", 1),
+		boardItem("a3", "alpha", "build", 0),
+		boardItem("b1", "beta", "todo", 3),
+		boardItem("b2", "beta", "making", 4),
+	}
+	cols := Board(items, []string{"design", "build", "ship"}, boardResolver(t))
+	names, at := boardView(cols)
+	if !slices.Equal(names, []string{"design", "build", "ship"}) {
+		t.Fatalf("columns = %v, want [design build ship]", names)
+	}
+	for id, want := range map[string]string{"a1": "design", "a2": "design", "b1": "design", "a3": "build", "b2": "build"} {
+		if at[id] != want {
+			t.Errorf("%s in column %q, want %q", id, at[id], want)
+		}
+	}
+	var order []string
+	for _, it := range cols[0].Items {
+		order = append(order, it.ID)
+	}
+	if !slices.Equal(order, []string{"a2", "a1", "b1"}) {
+		t.Errorf("design column order = %v, want newest first [a2 a1 b1]", order)
+	}
+	if len(cols[2].Items) != 0 {
+		t.Errorf("ship column holds %d items, want an empty column kept", len(cols[2].Items))
+	}
+}
+
+func TestBoardOtherColumnIsLast(t *testing.T) {
+	items := []item.Item{
+		boardItem("a1", "alpha", "plan", 0),
+		boardItem("a2", "alpha", "blocked", 0),
+		boardItem("a3", "alpha", "review", 0),
+		boardItem("a4", "alpha", "nosuchstate", 0),
+		boardItem("x1", "missing", "plan", 0),
+	}
+	names, at := boardView(Board(items, []string{"design", "build"}, boardResolver(t)))
+	if !slices.Equal(names, []string{"design", "build", BoardOther}) {
+		t.Fatalf("columns = %v, want [design build other]", names)
+	}
+	for _, id := range []string{"a2", "a3", "a4", "x1"} {
+		if at[id] != BoardOther {
+			t.Errorf("%s in column %q, want %q", id, at[id], BoardOther)
+		}
+	}
+	names, _ = boardView(Board(items[:1], []string{"design", "build"}, boardResolver(t)))
+	if slices.Contains(names, BoardOther) {
+		t.Errorf("columns = %v, want no other column when nothing overflows", names)
+	}
+}
+
+func TestBoardWithoutPhasesHasOneColumnPerState(t *testing.T) {
+	r := boardResolver(t)
+	items := []item.Item{boardItem("a1", "alpha", "build", 0), boardItem("a2", "alpha", "blocked", 0)}
+	names, at := boardView(Board(items, nil, r))
+	want := r.Workflows["alpha"].StateOrder()
+	if !slices.Equal(names, want) {
+		t.Fatalf("columns = %v, want the workflow order %v", names, want)
+	}
+	if !slices.Equal(want, []string{"backlog", "plan", "build", "review", "done", "blocked"}) {
+		t.Errorf("alpha StateOrder = %v", want)
+	}
+	if at["a1"] != "build" || at["a2"] != "blocked" {
+		t.Errorf("items at %v, want each in its status column", at)
+	}
+	items = append(items, boardItem("b1", "beta", "making", 0), boardItem("x1", "missing", "plan", 0))
+	names, at = boardView(Board(items, []string{}, r))
+	wantAll := append(slices.Clone(want), "todo", "making", "shipped", BoardOther)
+	if !slices.Equal(names, wantAll) {
+		t.Errorf("columns = %v, want %v", names, wantAll)
+	}
+	if at["b1"] != "making" || at["x1"] != BoardOther {
+		t.Errorf("items at %v", at)
+	}
+}
+
+func TestBoardSettingsRefuseBadPhases(t *testing.T) {
+	for body, want := range map[string]string{
+		"[board]\nphases = [\"design\", \" \"]\n":      "entry 2 is blank",
+		"[board]\nphases = [\"design\", \"design\"]\n": `"design" is listed twice`,
+		"[board]\nphases = [\"other\"]\n":              `"other"`,
+	} {
+		root := t.TempDir()
+		write(t, filepath.Join(root, SettingsFile), body)
+		_, err := LoadSettings(root)
+		if err == nil || !strings.Contains(err.Error(), "[board] phases") || !strings.Contains(err.Error(), want) {
+			t.Errorf("LoadSettings(%q) = %v, want a [board] phases error naming %s", body, err, want)
+		}
+	}
+	root := t.TempDir()
+	write(t, filepath.Join(root, SettingsFile), "[board]\nphases = [\"design\", \"build\"]\n")
+	st, err := LoadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(st.Board.Phases, []string{"design", "build"}) {
+		t.Errorf("Board.Phases = %v", st.Board.Phases)
+	}
+}

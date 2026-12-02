@@ -25,7 +25,7 @@ import (
 
 func itemCmd(kind string, creatable bool) *cobra.Command {
 	cmd := &cobra.Command{Use: kind, Short: fmt.Sprintf("Work with %s items", kind)}
-	cmd.AddCommand(itemGetCmd(kind), itemListCmd(kind), itemSetCmd(kind),
+	cmd.AddCommand(itemGetCmd(kind), itemListCmd(kind), boardCmd(kind), itemSetCmd(kind),
 		attachCmd(kind), recordCmd(kind), attachmentsCmd(kind), attachmentCmd(kind), routeCmd(kind), diffCmd(kind),
 		seatCmd(kind), releaseCmd(kind), performCmd(kind), collectCmd(kind))
 	if creatable {
@@ -475,8 +475,7 @@ func printItem(w io.Writer, it item.Item, users, working []string, repo string) 
 
 func itemListCmd(kind string) *cobra.Command {
 	var q cache.Query
-	var asJSON *bool
-	var onlyOpen bool
+	var asJSON, onlyOpen *bool
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: fmt.Sprintf("List %s items", kind),
@@ -487,49 +486,20 @@ func itemListCmd(kind string) *cobra.Command {
 				return err
 			}
 			defer k.Close()
-			q.Kind = kind
-			items, err := k.List(q)
+			items, err := listedItems(k, kind, q, *onlyOpen)
 			if err != nil {
 				return err
 			}
-			if onlyOpen {
-				kept := items[:0]
-				for _, it := range items {
-					if !itemTerminal(it, k.Resolver()) {
-						kept = append(kept, it)
-					}
-				}
-				items = kept
-			}
 			if *asJSON {
-				seats, err := k.Cache.Seats("", "")
+				rows, err := listRows(k, items)
 				if err != nil {
 					return err
-				}
-				byItem := map[string][]item.Seat{}
-				for _, s := range seats {
-					byItem[s.Item] = append(byItem[s.Item], s)
-				}
-				type row struct {
-					item.Item
-					Repo      string   `json:"repo"`
-					Assignees []string `json:"assignees"`
-					Working   []string `json:"working"`
-				}
-				rows := []row{}
-				for _, it := range items {
-					users, working := itemAssignees(it, byItem[it.ID])
-					rows = append(rows, row{it, it.Target(), users, working})
 				}
 				return writeJSON(cmd.OutOrStdout(), rows)
 			}
 			withRepo := repoShown(k, items...)
 			for _, it := range items {
-				if withRepo {
-					fmt.Fprintf(cmd.OutOrStdout(), "%-14s %-14s %-14s %s\n", it.ID, it.Status, reporeg.Literal(it.Target()), it.Title)
-					continue
-				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%-14s %-14s %s\n", it.ID, it.Status, it.Title)
+				printListLine(cmd.OutOrStdout(), it, withRepo)
 			}
 			return nil
 		},
@@ -540,9 +510,62 @@ func itemListCmd(kind string) *cobra.Command {
 	fl.StringVar(&q.Category, "category", "", "only this category")
 	fl.StringVar(&q.Parent, "parent", "", "only children of this item")
 	fl.StringVar(&q.Workflow, "workflow", "", "only items under this workflow")
-	fl.BoolVar(&onlyOpen, "open", false, "only items not in a terminal state of their workflow")
+	onlyOpen = openFlag(cmd)
 	asJSON = jsonFlag(cmd)
 	return cmd
+}
+
+func openFlag(cmd *cobra.Command) *bool {
+	var onlyOpen bool
+	cmd.Flags().BoolVar(&onlyOpen, "open", false, "only items not in a terminal state of their workflow")
+	return &onlyOpen
+}
+
+func listedItems(k *kernel.Kernel, kind string, q cache.Query, onlyOpen bool) ([]item.Item, error) {
+	q.Kind = kind
+	items, err := k.List(q)
+	if err != nil || !onlyOpen {
+		return items, err
+	}
+	kept := items[:0]
+	for _, it := range items {
+		if !itemTerminal(it, k.Resolver()) {
+			kept = append(kept, it)
+		}
+	}
+	return kept, nil
+}
+
+type listRow struct {
+	item.Item
+	Repo      string   `json:"repo"`
+	Assignees []string `json:"assignees"`
+	Working   []string `json:"working"`
+}
+
+func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
+	seats, err := k.Cache.Seats("", "")
+	if err != nil {
+		return nil, err
+	}
+	byItem := map[string][]item.Seat{}
+	for _, s := range seats {
+		byItem[s.Item] = append(byItem[s.Item], s)
+	}
+	rows := []listRow{}
+	for _, it := range items {
+		users, working := itemAssignees(it, byItem[it.ID])
+		rows = append(rows, listRow{it, it.Target(), users, working})
+	}
+	return rows, nil
+}
+
+func printListLine(w io.Writer, it item.Item, withRepo bool) {
+	if withRepo {
+		fmt.Fprintf(w, "%-14s %-14s %-14s %s\n", it.ID, it.Status, reporeg.Literal(it.Target()), it.Title)
+		return
+	}
+	fmt.Fprintf(w, "%-14s %-14s %s\n", it.ID, it.Status, it.Title)
 }
 
 func itemSetCmd(kind string) *cobra.Command {

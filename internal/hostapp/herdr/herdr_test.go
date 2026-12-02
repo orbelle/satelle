@@ -220,6 +220,13 @@ func TestPlacementLayouts(t *testing.T) {
 			if c, _ := stories["content"].(map[string]any); c["mod"] != "satelle" {
 				t.Errorf("stories content = %v", stories["content"])
 			}
+			props, hasProps := stories["content"].(map[string]any)["props"].(map[string]any)
+			if board := p != PlacementRight; board != (hasProps && props["board"] == true) {
+				t.Errorf("stories props = %v, want board %v", props, board)
+			}
+			if p == PlacementRight && hasProps {
+				t.Errorf("right: stories carries props %v", props)
+			}
 			watch, _ := layoutNode(t, root, "satelle-watch")
 			if watch == nil {
 				t.Fatal("no satelle-watch block")

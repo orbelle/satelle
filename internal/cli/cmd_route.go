@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -51,20 +50,7 @@ type gateView struct {
 
 func buildRoute(w *workflow.Workflow, it item.Item, results []gate.Result) routeView {
 	v := routeView{Item: it.ID, Workflow: w.Name, Status: it.Status}
-	names := make([]string, 0, len(w.States))
-	for n := range w.States {
-		names = append(names, n)
-	}
-	sort.Slice(names, func(i, j int) bool {
-		a, b := w.States[names[i]], w.States[names[j]]
-		if a.Start != b.Start {
-			return a.Start
-		}
-		if a.Terminal != b.Terminal {
-			return b.Terminal
-		}
-		return names[i] < names[j]
-	})
+	names := w.StateNames()
 	for _, n := range names {
 		st := w.States[n]
 		sv := stateView{Name: n, Start: st.Start, Terminal: st.Terminal, Park: st.Park, Resumes: st.Resumes, Current: n == it.Status}
