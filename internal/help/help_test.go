@@ -340,6 +340,31 @@ func TestWorktreeCharsetDocumented(t *testing.T) {
 	}
 }
 
+func TestCheckPlacementForPartItemsDocumented(t *testing.T) {
+	for topic, wants := range map[string][]string{
+		"workflows": {
+			"or when its gate belongs to X's own part workflow (`.satelle/repos/X/workflows/`), even when its skill falls back to the shared `.satelle/skills/`",
+			"A gate of a shared or control-repository workflow that binds a shared skill runs in the control repository's work tree",
+			"Falling back to a shared skill does not move a check of X's own part workflow out of X's worktree",
+		},
+		"configuration": {
+			"its check, trigger or after skill runs in the item's worktree when the skill is read from the part or its gate belongs to the part's own workflow, whichever file the skill resolved from",
+			"a gate of a shared workflow that binds a shared skill runs in the control repository's work tree",
+		},
+	} {
+		top, ok := Get(topic)
+		if !ok {
+			t.Fatalf("no %s topic", topic)
+		}
+		body := strings.Join(strings.Fields(top.Body), " ")
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("the %s topic does not say %q", topic, want)
+			}
+		}
+	}
+}
+
 func TestCheckStdinKeysDocumented(t *testing.T) {
 	top, ok := Get("workflows")
 	if !ok {

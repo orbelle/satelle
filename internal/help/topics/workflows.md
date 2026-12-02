@@ -169,12 +169,15 @@ runs. satelle reads a target checkout only with git 2.44 or later and only when
 it is a complete clone, not a partial one (`git clone --filter=…`); otherwise
 the item is refused a seat and a gated move, naming the git version or the
 partial clone. `SATELLE_BASE` is then a commit of that repository. A check,
-trigger or after skill read from that repository's own part skills
-(`.satelle/repos/X/skills/`) runs with that worktree as its working directory,
-so git, go, make and `scripts/` work there as written. Every other check, a
-shared one or the control repository's own, runs in the control repository's
-work tree, so its relative programs are the control repository's, and reaches
-the target through `$SATELLE_WORKTREE`. A part check in the worktree gets the
+trigger or after skill runs with that worktree as its working directory, so
+git, go, make and `scripts/` work there as written, when it is read from that
+repository's own part skills (`.satelle/repos/X/skills/`), whatever workflow
+binds it, or when its gate belongs to X's own part workflow
+(`.satelle/repos/X/workflows/`), even when its skill falls back to the shared
+`.satelle/skills/`. A gate of a shared or control-repository workflow that
+binds a shared skill runs in the control repository's work tree, so an edit to
+X cannot replace its relative programs, and reaches the target through
+`$SATELLE_WORKTREE`. A part check in the worktree, either way, gets the
 environment a target dispatch gets, not satelle's own: the base names (`PATH`,
 `HOME`, `LANG`, `LC_*`, `XDG_*` and the like), proxies without credentials,
 `SATELLE_HOME`, its own `SATELLE_*` variables and the names `[dispatch]
@@ -211,7 +214,9 @@ working directory is the item's work tree.
 A gate or performer of a story whose repo is a registered repository X reads a
 skill from `.satelle/repos/X/skills/` when it is there, and from the shared
 `.satelle/skills/` otherwise; `SATELLE_SKILL_DIR` names the skill's own
-directory, under the part when the part has it. A part skill named like a
+directory, under the part when the part has it. Falling back to a shared
+skill does not move a check of X's own part workflow out of X's worktree, so a
+part need not copy a shared check skill to make it run in its tree. A part skill named like a
 shared skill keeps that skill's `type` and `after`. A part's skills directory
 holds no symlink or special file. A problem with a part skill is listed under
 that part by validate and doctor, and X's stories are

@@ -83,27 +83,89 @@ func TestCheckEnvWorktree(t *testing.T) {
 }
 
 func TestCheckDirRefusesTargetWithoutWorktree(t *testing.T) {
-	for _, wire := range []string{"check", "trigger", "after"} {
-		t.Run(wire, func(t *testing.T) {
-			g := workflow.Gate{Skill: "probe"}
-			switch wire {
-			case "trigger":
-				g = workflow.Gate{Skill: "pass", Trigger: "probe"}
-			case "after":
-				g = workflow.Gate{Skill: "pass", After: []string{"probe"}}
-			}
+	for _, source := range []string{"part-skill", "part-workflow"} {
+		for _, wire := range []string{"check", "trigger", "after"} {
+			t.Run(source+"/"+wire, func(t *testing.T) {
+				refusesWithoutWorktree(t, source, wire)
+			})
+		}
+	}
+}
+
+func refusesWithoutWorktree(t *testing.T, source, wire string) {
+	g := workflow.Gate{Skill: "probe"}
+	switch wire {
+	case "trigger":
+		g = workflow.Gate{Skill: "pass", Trigger: "probe"}
+	case "after":
+		g = workflow.Gate{Skill: "pass", After: []string{"probe"}}
+	}
+	r, _ := setup([]workflow.Group{{Mode: workflow.Sequential, Gates: []string{"g"}}}, map[string]workflow.Gate{"g": g})
+	r.Dir = t.TempDir()
+	r.Item.Repo = "web"
+	r.Skills["probe"] = checkSkill("touch ran")
+	r.Skills["pass"] = checkSkill("exit 0")
+	if source == "part-skill" {
+		r.PartSkills = map[string]workflow.Skill{"probe": r.Skills["probe"]}
+	} else {
+		r.Workflow.Part = "web"
+	}
+	rs, pass := r.Execute(context.Background())
+	if pass || len(rs) != 1 || rs[0].Result != Reject || !strings.Contains(rs[0].Notes, "targets repo web but no worktree of it was resolved") {
+		t.Fatalf("%v %+v", pass, rs)
+	}
+	if _, err := os.Stat(filepath.Join(r.Dir, "ran")); err == nil {
+		t.Fatal("the check ran in the control tree")
+	}
+}
+
+func TestPartWorkflowSharedCheckRunsInWorktree(t *testing.T) {
+	t.Setenv("SATELLE_PROJECT_DIR", "")
+	os.Unsetenv("SATELLE_PROJECT_DIR")
+	t.Setenv("SATELLE_WORKTREE", "")
+	os.Unsetenv("SATELLE_WORKTREE")
+	for _, mode := range []string{"part-workflow", "shared-workflow", "self"} {
+		t.Run(mode, func(t *testing.T) {
+			ctl, wt := t.TempDir(), t.TempDir()
+			log := filepath.Join(t.TempDir(), "probe.log")
+			g := workflow.Gate{Skill: "probe", Trigger: "probe", After: []string{"probe"}}
 			r, _ := setup([]workflow.Group{{Mode: workflow.Sequential, Gates: []string{"g"}}}, map[string]workflow.Gate{"g": g})
-			r.Dir = t.TempDir()
-			r.Item.Repo = "web"
-			r.Skills["probe"] = checkSkill("touch ran")
-			r.Skills["pass"] = checkSkill("exit 0")
-			r.PartSkills = map[string]workflow.Skill{"probe": r.Skills["probe"]}
-			rs, pass := r.Execute(context.Background())
-			if pass || len(rs) != 1 || rs[0].Result != Reject || !strings.Contains(rs[0].Notes, "targets repo web but no worktree of it was resolved") {
-				t.Fatalf("%v %+v", pass, rs)
+			r.Dir = ctl
+			r.Skills["probe"] = checkSkill("printf '%s|%s|%s\n' \"$PWD\" \"${SATELLE_PROJECT_DIR-unset}\" \"${SATELLE_WORKTREE-unset}\" >> '" + log + "'")
+			want := strings.Join([]string{wt, ctl, wt}, "|")
+			switch mode {
+			case "part-workflow":
+				r.Item.Repo, r.Workflow.Part, r.Worktree, r.TargetEnv = "web", "web", wt, []string{"GOCACHE"}
+			case "shared-workflow":
+				r.Item.Repo, r.Worktree = "web", wt
+				want = strings.Join([]string{ctl, "unset", wt}, "|")
+			case "self":
+				want = strings.Join([]string{ctl, "unset", "unset"}, "|")
 			}
-			if _, err := os.Stat(filepath.Join(r.Dir, "ran")); err == nil {
-				t.Fatal("the check ran in the control tree")
+			in, err := r.Input("g")
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasProject := slices.Contains(in.Check.Env, "SATELLE_PROJECT_DIR="+ctl)
+			if mode == "part-workflow" && (in.Dir != wt || !hasProject) || mode != "part-workflow" && (in.Dir != ctl || hasProject) {
+				t.Fatalf("input dir %s env %v", in.Dir, in.Check.Env)
+			}
+			rs, pass := r.Execute(context.Background())
+			if !pass {
+				t.Fatalf("%+v", rs)
+			}
+			b, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			if len(lines) != 3 {
+				t.Fatalf("the probe ran %d times:\n%s", len(lines), b)
+			}
+			for _, l := range lines {
+				if l != want {
+					t.Errorf("the probe saw %q, want %q", l, want)
+				}
 			}
 		})
 	}

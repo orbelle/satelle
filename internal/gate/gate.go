@@ -318,8 +318,14 @@ func (r Run) env() CheckEnv {
 }
 
 func (r Run) inTarget(skill string) bool {
-	_, own := r.PartSkills[skill]
-	return own && r.Item.Target() != reporeg.Self
+	target := r.Item.Target()
+	if target == reporeg.Self {
+		return false
+	}
+	if _, own := r.PartSkills[skill]; own {
+		return true
+	}
+	return r.Workflow != nil && r.Workflow.Part != "" && r.Workflow.Part == target
 }
 
 func (r Run) checkDir(skill string) (string, error) {

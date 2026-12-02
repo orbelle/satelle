@@ -1283,6 +1283,68 @@ func TestTargetPartCheckRunsInWorktree(t *testing.T) {
 	}
 }
 
+func TestTargetPartWorkflowSharedCheckRunsInWorktree(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	f := targetFixture(t, true)
+	commitFile(t, f.tgt, "pkg/marker.txt", "from-x")
+	for _, kv := range [][2]string{{"credential.helper", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}, {"core.fsmonitor", "true"}, {"submodule.recurse", "true"}, {"core.attributesFile", "evil"}} {
+		gittest.Git(t, f.tgt, "config", kv[0], kv[1])
+	}
+	log := filepath.Join(t.TempDir(), "facts.log")
+	write(t, filepath.Join(f.ctl, ".satelle", "skills", "facts.md"), "---\ntype: check\n---\n```sh\nprintf 'facts|%s|%s|%s|%s|%s|%s|%s\\n' \"$(git rev-parse --show-toplevel)\" \"$PWD\" \"$(cat pkg/marker.txt 2>/dev/null || echo none)\" \"$SATELLE_SUBSTRATE_DIR\" \"${SATELLE_PROJECT_DIR-unset}\" \"${PROBE_SENTINEL-unset}\" \"$(git config --get credential.helper),$(git config --get core.sshCommand),$(git config --get core.hooksPath),$(git config --get core.fsmonitor),$(git config --get submodule.recurse),$(git config --get core.attributesFile),${GIT_TERMINAL_PROMPT-unset}\" >> '"+log+"'\n```\n")
+	part := filepath.Join(f.ctl, ".satelle", PartsDir, "web")
+	write(t, filepath.Join(part, "satelle.toml"), "[workflows]\ndefault = \"line\"\n")
+	write(t, filepath.Join(part, WorkflowsDir, "line.toml"), `
+[states.a]
+start = true
+[states.b]
+[states.c]
+terminal = true
+[gates.code-ac]
+skill = "review"
+agent = "r1"
+[gates.facts]
+skill = "facts"
+trigger = "facts"
+after = ["facts"]
+[[transition]]
+from = ["a"]
+to = "b"
+[[transition]]
+from = ["b"]
+to = "c"
+groups = [{ gates = ["facts", "code-ac"] }]
+`)
+	t.Setenv("SATELLE_PROJECT_DIR", "")
+	os.Unsetenv("SATELLE_PROJECT_DIR")
+	t.Setenv("PROBE_SENTINEL", "sentinel")
+	k, _ := f.open(t)
+	it := atB(t, k, "web")
+	if got, err := k.Get(it.ID); err != nil || got.Workflow != "web/line" {
+		t.Fatalf("workflow %q %v, want web/line", got.Workflow, err)
+	}
+	f.seat(t, k, it.ID)
+	commitFile(t, f.tgt, "feat/x.go", "package feat\n")
+	if _, err := k.Transition(context.Background(), it.ID, "c", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{"facts", f.tgt, f.tgt, "from-x", filepath.Join(f.ctl, ".satelle"), f.ctl, "unset", ",ssh," + os.DevNull + ",false,false,,0"}, "|")
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("facts ran %d times:\n%s", len(lines), b)
+	}
+	for _, l := range lines {
+		if l != want {
+			t.Errorf("the shared check of the part workflow saw %q, want %q", l, want)
+		}
+	}
+}
+
 func TestTargetCheckRefusedWithoutWorktree(t *testing.T) {
 	f := targetFixture(t, true)
 	log := filepath.Join(t.TempDir(), "ran")

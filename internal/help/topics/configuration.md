@@ -212,7 +212,14 @@ its `commands` key.
   `repos.toml` it is the only one. A name is lower-case letters, digits, `.`,
   `_` and `-`. A registered part's `.satelle/repos/<part>/agy-permissions.json`
   adds to the repo's agy permissions; a directory under `.satelle/repos/` that
-  repos.toml does not register is ignored. Written by `satelle repo add --session <session>`, listed by
+  repos.toml does not register is ignored. A story of a registered
+  repository reads a skill from `.satelle/repos/<part>/skills/` and otherwise
+  from the shared `skills/`; its check, trigger or after skill runs in the
+  item's worktree when the skill is read from the part or its gate belongs to
+  the part's own workflow, whichever file the skill resolved from, and a gate
+  of a shared workflow that binds a shared skill runs in the control
+  repository's work tree (see `satelle help workflows --session <session>`).
+  Written by `satelle repo add --session <session>`, listed by
   `satelle repo list --session <session>`. In a repo bound to a satelle.dev
   project, `satelle doctor --session <session>` reports each registered
   repository the project is not bound to; with `--no-probe`, at session start,
