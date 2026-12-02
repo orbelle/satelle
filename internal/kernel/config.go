@@ -36,6 +36,7 @@ type Settings struct {
 	Dispatch  DispatchSettings  `toml:"dispatch"`
 	Repo      RepoSettings      `toml:"repo"`
 	Substrate SubstrateSettings `toml:"substrate"`
+	Board     BoardSettings     `toml:"board"`
 }
 
 type RepoSettings struct {
@@ -344,6 +345,7 @@ func loadSettings(root string) (Settings, []workflow.UnknownKey, error) {
 	errs = append(errs, st.Dispatch.problems()...)
 	errs = append(errs, st.Hook.problems()...)
 	errs = append(errs, st.Repo.problems()...)
+	errs = append(errs, st.Board.problems()...)
 	errs = append(errs, st.Substrate.problems()...)
 	if len(errs) > 0 {
 		return st, nil, errors.Join(errs...)

@@ -36,6 +36,15 @@ it as its own herdr tab beside the panes, bottom places it full width below the
 panes, and right (the default) places it beside the focused pane. A refresh
 keeps the placement it was installed with.
 
+Placed as a tab or across the bottom, the panel shows a kanban board from
+'satelle story board': one column per phase, left to right in the order of the
+[board] phases list in .satelle/satelle.toml, each story a card with its id,
+title, repo and current state. A workflow state names its phase with
+phase = "<name>" in its workflow file; a story whose state declares no phase,
+or a phase not in the list, sits in a last column named other. With no
+[board] phases, the board has one column per state in workflow order. Placed
+right, the panel keeps the list.
+
 'satelle update' (through 'satelle agents refresh') refreshes the panel where
 it was installed, and never adds it to a machine that did not install it.`,
 		Args: cobra.NoArgs,
