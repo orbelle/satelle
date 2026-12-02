@@ -3,6 +3,7 @@ package kernel
 import (
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,6 +65,32 @@ func TestLoadSettingsReadsHookContextEnv(t *testing.T) {
 		write(t, filepath.Join(root, SettingsFile), "[hook]\ncontext_env = [\""+name+"\"]\n")
 		_, err := LoadSettings(root)
 		if err == nil || !strings.Contains(err.Error(), "[hook] context_env") || !strings.Contains(err.Error(), name) {
+			t.Errorf("%q: LoadSettings error %v", name, err)
+		}
+	}
+}
+
+func TestLoadSettingsReadsHookDataCommands(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, SettingsFile), "[hook]\ndata_commands = [\"hc\"]\n")
+	st, err := LoadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(st.Hook.DataCommands, []string{"hc"}) {
+		t.Errorf("DataCommands = %v", st.Hook.DataCommands)
+	}
+	for _, name := range []string{
+		"", " hc", "hc run", "/usr/bin/hc", "./hc", "h*", "-x", "..", "$HC",
+		"satelle", "SATELLE", "Satelle", "ECHO", "cat",
+		"bash", "BASH", "rbash", "rzsh", "sh", "python3", "node", "env", "xargs", "sudo", "eval", "source", "script",
+		"ssh", "sed", "awk", "expect", "git", "time", "find", "command", "osascript", "perl5.38.2", "lua5.4",
+		"ruby3.2", "jruby", "python3.12", "node22",
+	} {
+		root := t.TempDir()
+		write(t, filepath.Join(root, SettingsFile), "[hook]\ndata_commands = ['"+name+"']\n")
+		_, err := LoadSettings(root)
+		if err == nil || !strings.Contains(err.Error(), "[hook] data_commands") || !strings.Contains(err.Error(), strconv.Quote(name)) {
 			t.Errorf("%q: LoadSettings error %v", name, err)
 		}
 	}

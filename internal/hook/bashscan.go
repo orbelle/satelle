@@ -3,12 +3,14 @@ package hook
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type BashTargets struct {
@@ -25,6 +27,15 @@ type BashTargets struct {
 }
 
 func ScanBash(command, cwd, root string, isFile func(string) bool) BashTargets {
+	return ScanBashWith(command, cwd, root, isFile, DataCommands{})
+}
+
+type DataCommands struct {
+	Names     []string
+	IsProgram func(string) bool
+}
+
+func ScanBashWith(command, cwd, root string, isFile func(string) bool, data DataCommands) BashTargets {
 	var t BashTargets
 	seen := map[*[]string]map[string]bool{&t.Paths: {}, &t.Inline: {}, &t.Raw: {}, &t.InlineRaw: {}}
 	put := func(dst *[]string, p string) {
@@ -45,7 +56,7 @@ func ScanBash(command, cwd, root string, isFile func(string) bool) BashTargets {
 	base := path.Clean(filepath.ToSlash(cwd))
 	var st scanState
 	scanBash(command, base, root, isFile, &st, 0, func(p string) { add(&t.Paths, &t.Raw, p) }, func(p string) { add(&t.Inline, &t.InlineRaw, p) })
-	t.OperatorRecord = operatorRecordCommand(command, 0)
+	t.OperatorRecord = operatorRecordCommand(command, 0, newProseCheck(data))
 	segs, why := readPlainLine(command)
 	gitWrites := false
 	if why == "" {
@@ -860,6 +871,14 @@ func interpreterBase(words []string) (family string, rest []string, ok bool) {
 	return "", nil, false
 }
 
+func versionlessBase(w string) string {
+	b := strings.ToLower(path.Base(w))
+	if v := strings.TrimRight(b, "0123456789.-_"); v != "" {
+		return v
+	}
+	return b
+}
+
 func interpreterCodeFlag(family, w string) bool {
 	if len(w) < 2 || w[0] != '-' {
 		return false
@@ -988,6 +1007,69 @@ var shellOpaqueWords = map[string]bool{
 	"if": true, "then": true, "else": true, "elif": true, "fi": true, "do": true, "done": true,
 	"while": true, "until": true, "for": true, "case": true, "esac": true, "select": true,
 	"function": true, "coproc": true, "!": true, "{": true, "}": true, "[[": true,
+}
+
+var proseRunnerWords = wordSet("sh bash zsh dash ksh mksh fish csh tcsh busybox ash elvish xonsh rc es " +
+	"python python2 python3 pypy jython perl ruby jruby node nodejs deno bun rhino jjs php lua luajit tclsh wish expect " +
+	"awk gawk mawk nawk sed m4 env sudo doas su runuser xargs parallel nohup setsid stdbuf ionice chrt taskset unbuffer " +
+	"ssh rsh mosh tmux screen byobu zellij dtach abduco xterm konsole gnome-terminal alacritty wezterm systemd-run " +
+	"chroot unshare nsenter firejail bwrap strace ltrace gdb lldb flock eval exec -exec -execdir -ok -okdir source . " +
+	"coproc osascript vim vi nvim gvim ex ed emacs julia rscript pwsh powershell guile racket sbcl clisp ocaml runghc " +
+	"runhaskell swift scala kotlin groovy elixir erl escript chronic daemonize start-stop-daemon")
+
+var proseLeadWords = wordSet("time nice watch timeout find command builtin script make git npx npm pnpm yarn just " +
+	"dbus-run-session perf valgrind numactl prlimit xvfb-run faketime fakeroot proxychains torsocks caffeinate " +
+	"systemd-inhibit flatpak-spawn pkexec sg newgrp cgexec catchsegv entr docker podman kubectl nix-shell kitty")
+
+func wordSet(words string) map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(words) {
+		m[w] = true
+	}
+	return m
+}
+
+func proseForms(w string) []string {
+	return []string{strings.ToLower(path.Base(w)), versionlessBase(w)}
+}
+
+func anyGlobKey(b string, sets ...map[string]bool) bool {
+	for _, set := range sets {
+		for k := range set {
+			if globMatches(b, k) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func proseRunner(w string) bool {
+	for _, b := range proseForms(w) {
+		if anyGlobKey(b, proseRunnerWords, shellInterpreters) {
+			return true
+		}
+		if _, _, ok := interpreterBase([]string{b}); ok {
+			return true
+		}
+		if rest, ok := strings.CutPrefix(b, "r"); ok && rest != "" {
+			for _, r := range []string{rest, versionlessBase(rest)} {
+				if shellInterpreters[r] || r == "mksh" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func proseLead(w string) bool {
+	for _, b := range proseForms(w) {
+		if anyGlobKey(b, proseLeadWords) || b == "time" || b == "coproc" {
+			return true
+		}
+	}
+	return false
 }
 
 var bashBuiltinWords = func() map[string]bool {
@@ -1563,6 +1645,31 @@ var dataCommands = map[string]bool{
 	"cat": true, "head": true, "tail": true, "wc": true, "satelle": true,
 }
 
+var plainCommandName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`)
+
+func DataCommandProblem(name string) error {
+	if !plainCommandName.MatchString(name) {
+		return fmt.Errorf("is not a plain command name (letters, digits and . _ + -, no path)")
+	}
+	lower, vb := strings.ToLower(name), versionlessBase(name)
+	for _, n := range []string{lower, vb} {
+		if dataCommands[n] {
+			return fmt.Errorf("is already read as data by satelle and cannot be listed")
+		}
+	}
+	if proseRunner(name) || proseLead(name) {
+		return errRunsArguments
+	}
+	for _, n := range []string{lower, vb} {
+		if shellOpaqueWords[n] || bashBuiltinWords[n] || n == "git" {
+			return errRunsArguments
+		}
+	}
+	return nil
+}
+
+var errRunsArguments = fmt.Errorf("runs its arguments as a program or is a shell builtin, so its arguments cannot be read as data")
+
 var gitMessageSubcommands = map[string]bool{"commit": true, "tag": true}
 
 var shellCompoundWords = map[string]bool{
@@ -1571,12 +1678,12 @@ var shellCompoundWords = map[string]bool{
 	"esac": true, "select": true, "function": true, "coproc": true, "!": true,
 }
 
-func operatorRecordCommand(command string, depth int) bool {
+func operatorRecordCommand(command string, depth int, pc proseCheck) bool {
 	segs := splitSegments(tokenizeBash(command))
 	data := make([]bool, len(segs))
 	compound := false
 	for j, ps := range segs {
-		data[j] = dataSegment(ps.Toks)
+		data[j] = dataSegment(ps.Toks, pc) && !(ps.Piped && listedSegment(ps.Toks, pc))
 		if cmd := commandTokens(ps.Toks, leadingAssignments(wordsOnly(ps.Toks))); len(cmd) > 0 && shellCompoundWords[cmd[0].Value] {
 			compound = true
 		}
@@ -1591,14 +1698,14 @@ func operatorRecordCommand(command string, depth int) bool {
 		sink[j] = j+1 == len(segs) || !segs[j+1].Piped || (data[j+1] && sink[j+1])
 	}
 	for j, ps := range segs {
-		if operatorRecordSegment(ps.Toks, !compound && data[j] && sink[j], depth) {
+		if operatorRecordSegment(ps.Toks, !compound && data[j] && sink[j], depth, pc) {
 			return true
 		}
 	}
 	return false
 }
 
-func operatorRecordSegment(toks []bashTok, data bool, depth int) bool {
+func operatorRecordSegment(toks []bashTok, data bool, depth int, pc proseCheck) bool {
 	cmd := commandTokens(toks, leadingAssignments(wordsOnly(toks)))
 	for _, t := range toks[:len(toks)-len(cmd)] {
 		if t.Kind == "string" && operatorRecordText.MatchString(tokText(t)) {
@@ -1620,7 +1727,7 @@ func operatorRecordSegment(toks []bashTok, data bool, depth int) bool {
 		return true
 	}
 	for _, t := range cmd {
-		if t.Kind == "string" && operatorRecordDataToken(t, depth) {
+		if t.Kind == "string" && operatorRecordDataToken(t, depth, pc) {
 			return true
 		}
 	}
@@ -1634,7 +1741,7 @@ func tokText(t bashTok) string {
 	return t.Value
 }
 
-func operatorRecordDataToken(t bashTok, depth int) bool {
+func operatorRecordDataToken(t bashTok, depth int, pc proseCheck) bool {
 	v := t.Value
 	switch {
 	case t.Raw != "":
@@ -1662,7 +1769,7 @@ func operatorRecordDataToken(t bashTok, depth int) bool {
 			if !ok || depth+1 > maxShellProgramDepth {
 				return operatorRecordText.MatchString(v)
 			}
-			if operatorRecordCommand(v[i+2:end-1], depth+1) {
+			if operatorRecordCommand(v[i+2:end-1], depth+1, pc) {
 				return true
 			}
 			i = end
@@ -1952,7 +2059,7 @@ func takesSeparateValue(w string) bool {
 	return strings.HasPrefix(w, "--") || len(w) == 2
 }
 
-func dataSegment(toks []bashTok) bool {
+func dataSegment(toks []bashTok, pc proseCheck) bool {
 	cmd := commandTokens(toks, leadingAssignments(wordsOnly(toks)))
 	if len(cmd) == 0 {
 		return false
@@ -1966,6 +2073,10 @@ func dataSegment(toks []bashTok) bool {
 	switch {
 	case name == "git":
 		if !gitDataInvocation(words) {
+			return false
+		}
+	case pc.listed[strings.ToLower(name)] && !dataCommands[strings.ToLower(name)]:
+		if !listedProse(toks, cmd, pc) {
 			return false
 		}
 	case !dataCommands[name]:
@@ -1999,4 +2110,212 @@ func gitDataInvocation(words []string) bool {
 		}
 	}
 	return true
+}
+
+type proseCheck struct {
+	listed    map[string]bool
+	isProgram func(string) bool
+}
+
+func newProseCheck(d DataCommands) proseCheck {
+	pc := proseCheck{listed: map[string]bool{}, isProgram: d.IsProgram}
+	if pc.isProgram == nil {
+		pc.isProgram = isProgramOnPath
+	}
+	for _, n := range d.Names {
+		if DataCommandProblem(n) == nil {
+			pc.listed[strings.ToLower(n)] = true
+		}
+	}
+	return pc
+}
+
+func isProgramOnPath(w string) bool {
+	_, err := exec.LookPath(w)
+	return err == nil
+}
+
+func listedSegment(toks []bashTok, pc proseCheck) bool {
+	cmd := commandTokens(toks, leadingAssignments(wordsOnly(toks)))
+	if len(cmd) == 0 {
+		return false
+	}
+	name := strings.ToLower(cmd[0].Value)
+	return pc.listed[name] && !dataCommands[name]
+}
+
+type listedArg struct {
+	toks     []bashTok
+	text     string
+	unquoted string
+}
+
+func listedArgs(toks []bashTok) []listedArg {
+	var out []listedArg
+	for i, t := range toks {
+		if i == 0 || toks[i-1].End != t.Start {
+			out = append(out, listedArg{})
+		}
+		a := &out[len(out)-1]
+		a.toks = append(a.toks, t)
+		a.text += t.Value
+	}
+	for i := range out {
+		out[i].unquoted = strings.NewReplacer("'", "", `"`, "").Replace(out[i].text)
+	}
+	return out
+}
+
+const listedBannedChars = ";&|<>(){}$`\\!="
+
+func listedBanned(text string) bool {
+	for _, r := range text {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(listedBannedChars, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func satelleWord(w string) bool {
+	lw := strings.ToLower(w)
+	if strings.Contains(lw, "satelle") {
+		return true
+	}
+	if !strings.ContainsAny(lw, "*?[") {
+		return false
+	}
+	lw = strings.TrimFunc(lw, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("*?[]-_", r)
+	})
+	return globMatches(path.Base(lw), "satelle")
+}
+
+func (a listedArg) mentions() bool {
+	if strings.Contains(strings.ToLower(a.unquoted), "satelle") {
+		return true
+	}
+	for _, w := range strings.Fields(a.unquoted) {
+		if strings.ContainsAny(w, "*?[") && satelleWord(w) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a listedArg) singleToken() bool {
+	if len(a.toks) != 1 {
+		return false
+	}
+	t := a.toks[0]
+	if t.Kind == "word" {
+		return true
+	}
+	v := t.Value
+	return t.Kind == "string" && len(v) >= 2 && (v[0] == '\'' || v[0] == '"') && v[len(v)-1] == v[0]
+}
+
+func (a listedArg) plainSentence() bool {
+	if a.toks[0].Kind != "string" {
+		return false
+	}
+	content := a.text[1 : len(a.text)-1]
+	words := strings.FieldsFunc(content, func(r rune) bool { return r == ' ' })
+	if len(words) < 3 {
+		return false
+	}
+	if first, _ := utf8.DecodeRuneInString(content); !unicode.IsLetter(first) {
+		return false
+	}
+	named := false
+	for i, w := range words {
+		bare := strings.ToLower(trimSentenceMark(w))
+		if bare == "" || strings.HasPrefix(bare, "-") {
+			return false
+		}
+		for _, r := range bare {
+			if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_' {
+				return false
+			}
+		}
+		if !satelleWord(w) {
+			continue
+		}
+		if bare != "satelle" || i < 2 || allDigits(trimSentenceMark(words[i-1])) {
+			return false
+		}
+		named = true
+	}
+	return named
+}
+
+func trimSentenceMark(w string) string {
+	if n := len(w); n > 0 && strings.IndexByte(".,:?!", w[n-1]) >= 0 {
+		return w[:n-1]
+	}
+	return w
+}
+
+func allDigits(w string) bool {
+	return w != "" && strings.Trim(w, "0123456789") == ""
+}
+
+func listedProse(toks, cmd []bashTok, pc proseCheck) bool {
+	if len(toks) != len(cmd) {
+		return false
+	}
+	for _, t := range toks {
+		if t.Kind == "string" && (t.Value == "HEREDOC" || t.Raw != "") {
+			return false
+		}
+	}
+	args := listedArgs(cmd[1:])
+	for _, a := range args {
+		if listedBanned(a.text) {
+			return false
+		}
+	}
+	if operatorRecordWords(cmd) {
+		return false
+	}
+	mentions := false
+	for _, a := range args {
+		mentions = mentions || a.mentions()
+	}
+	if !mentions {
+		return true
+	}
+	for _, a := range args {
+		if !a.singleToken() || strings.HasPrefix(a.unquoted, "-") {
+			return false
+		}
+		if a.mentions() && !a.plainSentence() {
+			return false
+		}
+		if !proseWordsPlain(a, pc) {
+			return false
+		}
+	}
+	return true
+}
+
+func proseWordsPlain(a listedArg, pc proseCheck) bool {
+	words := strings.Fields(a.unquoted)
+	for i, w := range words {
+		raw := strings.ToLower(w)
+		bare := strings.TrimFunc(raw, func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) })
+		for _, f := range []string{raw, bare} {
+			if f == "" {
+				continue
+			}
+			if proseRunner(f) || i == 0 && proseLead(f) {
+				return false
+			}
+		}
+	}
+	if len(words) == 0 || !a.mentions() {
+		return true
+	}
+	p := strings.TrimRight(words[0], ",:.?")
+	return p == "" || !(bashBuiltinWords[p] || bashBuiltinWords[strings.ToLower(p)] || pc.isProgram(p))
 }
