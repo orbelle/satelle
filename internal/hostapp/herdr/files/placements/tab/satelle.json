@@ -131,7 +131,10 @@
                   "id": "stories",
                   "type": "block",
                   "content": {
-                    "mod": "satelle"
+                    "mod": "satelle",
+                    "props": {
+                      "board": true
+                    }
                   }
                 }
               ],
