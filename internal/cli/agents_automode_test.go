@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -589,4 +591,167 @@ func TestAgentsRefreshAutoModeExactRefOnly(t *testing.T) {
 			t.Errorf("settings written from a lookalike ref:\n%s", out)
 		}
 	})
+}
+
+func commitOrigin(t *testing.T, dir, msg string) {
+	t.Helper()
+	gittest.Git(t, dir, "add", "-A")
+	gittest.Git(t, dir, "commit", "-q", "-m", msg)
+	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+}
+
+func deriveProject(t *testing.T, guidance string) string {
+	t.Helper()
+	dir := harnessProject(t, true)
+	sd := filepath.Join(dir, config.DefaultDataDir)
+	putFile(t, filepath.Join(sd, kernel.AutoModeFile), guidance)
+	putFile(t, filepath.Join(sd, kernel.SkillsDir, "probe", "run.sh"), "#!/bin/sh\ngh pr list\nzzgone .x f\n")
+	commitOrigin(t, dir, "derive")
+	return dir
+}
+
+func satelleSnapshot(t *testing.T, dir string) (string, map[string]fileState) {
+	t.Helper()
+	files := map[string]fileState{}
+	err := filepath.WalkDir(filepath.Join(dir, config.DefaultDataDir), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		files[p] = pin(t, p)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gittest.Git(t, dir, "status", "--porcelain", "--ignored", "--", config.DefaultDataDir) + gittest.Git(t, dir, "rev-parse", "HEAD"), files
+}
+
+func assertSatelleUnchanged(t *testing.T, dir, git string, files map[string]fileState) {
+	t.Helper()
+	if got := gittest.Git(t, dir, "status", "--porcelain", "--ignored", "--", config.DefaultDataDir) + gittest.Git(t, dir, "rev-parse", "HEAD"); got != git {
+		t.Errorf("git state changed: %q -> %q", git, got)
+	}
+	n := 0
+	_ = filepath.WalkDir(filepath.Join(dir, config.DefaultDataDir), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			n++
+		}
+		return nil
+	})
+	if n != len(files) {
+		t.Errorf(".satelle holds %d files, was %d", n, len(files))
+	}
+	for p, st := range files {
+		if !st.unchanged(t, p) {
+			t.Errorf("%s changed", p)
+		}
+	}
+}
+
+func TestAgentsInstallClaudeDerivesCommittedLines(t *testing.T) {
+	isolate(t)
+	committed := []string{"Votes stay with people.", "No session approves its own work."}
+	dir := deriveProject(t, strings.Join(committed, "\n")+"\n")
+	path := userClaude(t, mixedSettings)
+	t.Chdir(dir)
+	stdout, stderr, err := runSplit(t, "", "agents", "auto-mode", "assess", "claude")
+	if err != nil {
+		t.Fatalf("assess claude: %v\n%s", err, stderr)
+	}
+	assessed := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+	git, files := satelleSnapshot(t, dir)
+
+	out := must(t, "agents", "install", "claude")
+	env := userEnvironment(t, path)
+	if want := append([]string{"$defaults"}, assessed...); !slices.Equal(env, want) {
+		t.Fatalf("environment = %q, want $defaults + assess stdout %q\n%s", env, want, out)
+	}
+	if !slices.Equal(env[1:1+len(committed)], committed) {
+		t.Errorf("committed lines are not first and unchanged: %q", env)
+	}
+	for _, bin := range []string{"gh", "zzgone"} {
+		if !slices.Contains(env, routineLine(bin)) {
+			t.Errorf("environment lacks the %s line: %q", bin, env)
+		}
+	}
+	if len(env) <= 1+len(committed)+2 {
+		t.Errorf("environment holds no line derived from the init template's workflows: %q", env)
+	}
+	assertOthersKept(t, path, mixedSettings)
+	if b, err := os.ReadFile(filepath.Join(dir, ".claude", "settings.json")); err == nil && strings.Contains(string(b), "autoMode") {
+		t.Errorf("project settings got autoMode:\n%s", b)
+	}
+
+	state := pin(t, path)
+	out = must(t, "agents", "refresh")
+	if !strings.Contains(out, "claude auto-mode guidance is current: "+path) {
+		t.Errorf("second run:\n%s", out)
+	}
+	if !state.unchanged(t, path) {
+		t.Error("a current settings file was rewritten")
+	}
+	out = must(t, "agents", "install", "claude")
+	if !state.unchanged(t, path) {
+		t.Errorf("a second install rewrote the settings:\n%s", out)
+	}
+	assertSatelleUnchanged(t, dir, git, files)
+
+	t.Run("two projects", func(t *testing.T) {
+		p2 := deriveProject(t, "Second project line.\n")
+		putFile(t, filepath.Join(p2, config.DefaultDataDir, kernel.SkillsDir, "probe", "more.sh"), "yq . f\n")
+		commitOrigin(t, p2, "more")
+		out := must(t, "agents", "refresh")
+		env := userEnvironment(t, path)
+		want := append([]string{"$defaults"}, append(slices.Clone(committed), "Second project line.")...)
+		if !slices.Equal(env[:len(want)], want) {
+			t.Errorf("committed lines of both projects do not come first: %q\n%s", env, out)
+		}
+		for _, l := range env[len(want):] {
+			if !strings.HasPrefix(l, "Running ") {
+				t.Errorf("a committed line follows a derived line: %q", env)
+			}
+		}
+		if !slices.Contains(env, routineLine("yq")) {
+			t.Errorf("environment lacks the second project's derived line: %q", env)
+		}
+	})
+}
+
+func TestAgentsRefreshFollowsCommittedSkills(t *testing.T) {
+	isolate(t)
+	committed := []string{"Votes stay with people."}
+	dir := deriveProject(t, committed[0]+"\n")
+	path := userClaude(t, mixedSettings)
+	must(t, "agents", "refresh")
+	if env := userEnvironment(t, path); !slices.Contains(env, routineLine("zzgone")) || slices.Contains(env, routineLine("yq")) {
+		t.Fatalf("first refresh: %q", env)
+	}
+	sd := filepath.Join(dir, config.DefaultDataDir)
+	putFile(t, filepath.Join(sd, kernel.SkillsDir, "probe", "run.sh"), "#!/bin/sh\ngh pr list\n")
+	putFile(t, filepath.Join(sd, kernel.WorkflowsDir, "zz.toml"), "note = '''\n```sh\nyq . f\n```\n'''\n")
+	commitOrigin(t, dir, "follow")
+	putFile(t, filepath.Join(sd, kernel.SkillsDir, "probe", "local.sh"), "workingonlybin\n")
+	git, files := satelleSnapshot(t, dir)
+
+	out := must(t, "agents", "refresh")
+	env := userEnvironment(t, path)
+	if slices.Contains(env, routineLine("zzgone")) {
+		t.Errorf("a line no longer derived stayed: %q", env)
+	}
+	if !slices.Contains(env, routineLine("yq")) || !slices.Contains(env, routineLine("gh")) {
+		t.Errorf("derived lines do not follow the commit: %q", env)
+	}
+	if slices.Contains(env, routineLine("workingonlybin")) {
+		t.Errorf("an uncommitted skill was derived: %q", env)
+	}
+	if !slices.Equal(env[1:1+len(committed)], committed) {
+		t.Errorf("committed lines are not first and unchanged: %q", env)
+	}
+	for _, w := range []string{"- " + strconv.Quote(routineLine("zzgone")), "+ " + strconv.Quote(routineLine("yq"))} {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+	assertOthersKept(t, path, mixedSettings)
+	assertSatelleUnchanged(t, dir, git, files)
 }

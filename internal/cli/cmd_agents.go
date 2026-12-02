@@ -29,9 +29,11 @@ line of .satelle/auto-mode.md, unchanged and in order, followed by one sorted
 line per command name found, of the form "Running <bin> is a routine step of
 this repository's satelle workflows." A line is left out when
 .satelle/auto-mode.md already holds that exact line. stderr names each added
-line's source, one "<line> <- <path>:<line number>" line each. No file is
-written: save stdout as .satelle/auto-mode.md and commit it through a story;
-agents install claude and refresh still apply only the committed copy.`
+line's source, one "<line> <- <path>:<line number>" line each.
+agents install claude and agents refresh write the committed
+.satelle/auto-mode.md lines followed by the lines assess claude derives from
+the workflows and skills committed on origin/main; assess claude prints those
+lines for review and writes no file.`
 
 func agentsCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -61,9 +63,11 @@ Auto-mode guidance, per harness (agents install <harness> and agents refresh,
 and so satelle update, apply it from each registered project's copy as
 committed on refs/remotes/origin/main; a project with no committed copy is
 skipped, and nothing is written when no project has one):
-  claude: satelle's autoMode.environment in ~/.claude/settings.json, from
-    .satelle/auto-mode.md (satelle init writes a starter); every other
-    setting is kept.
+  claude: satelle's autoMode.environment in ~/.claude/settings.json: every
+    project's committed .satelle/auto-mode.md lines (satelle init writes a
+    starter), then the lines assess claude derives from each project's
+    committed workflows and skills, repeats dropped; a line no longer derived
+    is removed, and every other setting is kept.
   agy: permissions.allow and permissions.deny in
     ~/.gemini/antigravity-cli/settings.json, from .satelle/agy-permissions.json
     (satelle init does not write it), a JSON object with string arrays allow
@@ -213,7 +217,7 @@ pi, grok and cursor are unavailable for assess.`,
 			if err != nil {
 				return err
 			}
-			in, err := assessInput(r, src)
+			in, err := assessInput(r, src, workFiles{r.DataDir})
 			if err != nil {
 				return err
 			}
@@ -517,13 +521,20 @@ func refreshHarnessAutoMode(out io.Writer, harness string, repos []repo) (failed
 	}
 	ref := "refs/remotes/" + kernel.DefaultBaseBranch
 	rel := autoModeRel(src)
-	var rules hook.AutoModeRules
+	var rules, derived hook.AutoModeRules
 	projects := 0
 	for _, r := range repos {
 		if len(kernel.LegacyMarkers(r.DataDir)) > 0 {
 			continue
 		}
-		pr, body, found, err := committedAutoMode(r, harness, src, ref)
+		var pr, dr hook.AutoModeRules
+		var body []byte
+		var found bool
+		if src.Derive {
+			pr, dr, body, found, err = committedAssessment(r, harness, src, ref)
+		} else {
+			pr, body, found, err = committedAutoMode(r, harness, src, ref)
+		}
 		if err != nil {
 			fmt.Fprintf(out, "%s: %s auto-mode input not read from %s: %v\n", r.Tree, harness, ref, err)
 			failed++
@@ -534,6 +545,7 @@ func refreshHarnessAutoMode(out io.Writer, harness string, repos []repo) (failed
 		}
 		projects++
 		rules.Merge(pr)
+		derived.Merge(dr)
 		if work, err := readRegularFile(filepath.Join(r.DataDir, src.File), rel, src.Missing); err != nil || !bytes.Equal(work, body) {
 			fmt.Fprintf(out, "note: %s differs from its copy on %s; the committed lines were applied\n", filepath.Join(r.Tree, filepath.FromSlash(rel)), ref)
 		}
@@ -542,6 +554,7 @@ func refreshHarnessAutoMode(out io.Writer, harness string, repos []repo) (failed
 		fmt.Fprintf(out, "%s auto-mode guidance: not refreshed; %d project(s) unread\n", harness, failed)
 		return failed
 	}
+	rules.Merge(derived)
 	if rules.Empty() {
 		return 0
 	}

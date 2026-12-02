@@ -225,10 +225,10 @@ func TestInstallAutoModeWrites(t *testing.T) {
 	if display, err := AutoModeDisplay(Agy); err != nil || display != "~/.gemini/antigravity-cli/settings.json" {
 		t.Errorf("AutoModeDisplay(%q) = (%q, %v), want ~/.gemini/antigravity-cli/settings.json", Agy, display, err)
 	}
-	if src, err := AutoModeSourceOf(Claude); err != nil || src.File != "auto-mode.md" || src.Parts {
+	if src, err := AutoModeSourceOf(Claude); err != nil || src.File != "auto-mode.md" || src.Parts || !src.Derive {
 		t.Errorf("AutoModeSourceOf(%q) = (%+v, %v)", Claude, src, err)
 	}
-	if src, err := AutoModeSourceOf(Agy); err != nil || src.File != "agy-permissions.json" || !src.Parts {
+	if src, err := AutoModeSourceOf(Agy); err != nil || src.File != "agy-permissions.json" || !src.Parts || src.Derive {
 		t.Errorf("AutoModeSourceOf(%q) = (%+v, %v)", Agy, src, err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -685,5 +686,49 @@ func TestCommittedFile(t *testing.T) {
 	gittest.Git(t, dir, "update-ref", ref, "HEAD")
 	if _, _, err := CommittedFile(dir, ref, rel); err == nil || !strings.Contains(err.Error(), "is not a regular file") {
 		t.Errorf("symlink blob: %v", err)
+	}
+}
+
+func TestOpenCommittedTree(t *testing.T) {
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q")
+	const ref = "refs/remotes/origin/main"
+	if _, found, err := OpenCommittedTree(dir, ref, ".satelle"); err != nil || found {
+		t.Fatalf("unborn repo: %v %v", found, err)
+	}
+	write(t, filepath.Join(dir, "other.md"), "x\n")
+	write(t, filepath.Join(dir, ".satelle", "skills", "a", "run.sh"), "committed\n")
+	write(t, filepath.Join(dir, ".satelle", "skills", "b.md"), "b\n")
+	if err := os.Symlink("../../other.md", filepath.Join(dir, ".satelle", "skills", "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Git(t, dir, "add", "-A")
+	gittest.Git(t, dir, "commit", "-q", "-m", "one")
+	gittest.Git(t, dir, "update-ref", ref, "HEAD")
+	write(t, filepath.Join(dir, ".satelle", "skills", "a", "run.sh"), "working\n")
+	write(t, filepath.Join(dir, ".satelle", "skills", "staged.md"), "staged\n")
+	gittest.Git(t, dir, "add", "-A")
+	write(t, filepath.Join(dir, ".satelle", "skills", "untracked.md"), "u\n")
+	tree, found, err := OpenCommittedTree(dir, ref, ".satelle")
+	if err != nil || !found {
+		t.Fatalf("open: %v %v", found, err)
+	}
+	if got, want := tree.Files(".satelle/skills"), []string{".satelle/skills/a/run.sh", ".satelle/skills/b.md"}; !slices.Equal(got, want) {
+		t.Errorf("Files = %q, want %q", got, want)
+	}
+	if body, found, err := tree.Read(".satelle/skills/a/run.sh"); err != nil || !found || string(body) != "committed\n" {
+		t.Errorf("Read = %q %v %v", body, found, err)
+	}
+	if _, found, err := tree.Read(".satelle/skills/staged.md"); err != nil || found {
+		t.Errorf("staged file read: %v %v", found, err)
+	}
+	if _, _, err := tree.Read(".satelle/skills/link.md"); err == nil || !strings.Contains(err.Error(), "is not a regular file") {
+		t.Errorf("symlink read: %v", err)
+	}
+	if !tree.IsDir(".satelle/skills") || tree.IsDir(".satelle/skills/b.md") || tree.IsDir(".satelle/absent") {
+		t.Error("IsDir")
+	}
+	if _, found, err := tree.Read("other.md"); err != nil || found {
+		t.Errorf("a path outside the listed paths: %v %v", found, err)
 	}
 }
