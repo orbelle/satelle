@@ -237,6 +237,15 @@ func helpSection(t *testing.T, topic, heading string) string {
 	return rest
 }
 
+func TestConfigurationBindingCheckIsGitHubOnly(t *testing.T) {
+	sec := strings.Join(strings.Fields(helpSection(t, "configuration", "## The substrate check")), " ")
+	for _, want := range []string{"applies to github.com origins only", "satelle.dev binds GitHub repositories only", "is noted, not reported"} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("the binding check text lacks %q", want)
+		}
+	}
+}
+
 func TestConfigurationDocumentsSubstrateBudgets(t *testing.T) {
 	sec := helpSection(t, "configuration", "## Substrate budgets")
 	for _, want := range []string{"skill_bytes", "principle_bytes", "gate_bytes", "session_start_bytes", "[[substrate.exception]]", "context_limit_bytes", "satelle substrate report", "removable", "substrate-budget"} {

@@ -215,7 +215,10 @@ its `commands` key.
   repos.toml does not register is ignored. Written by `satelle repo add --session <session>`, listed by
   `satelle repo list --session <session>`. In a repo bound to a satelle.dev
   project, `satelle doctor --session <session>` reports each registered
-  repository the project is not bound to; with `--no-probe`, at session start,
+  repository on github.com that the project is not bound to. satelle.dev binds
+  GitHub repositories only, so the check applies to github.com origins only: a
+  registered repository whose origin is on another host (such as
+  dev.azure.com) is noted, not reported. With `--no-probe`, at session start,
   or when satelle.dev cannot be read, it notes that the check was not run
   instead.
 - `repos.local.toml` — this machine's checkout of each registered repository,

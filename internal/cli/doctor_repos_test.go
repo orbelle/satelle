@@ -85,6 +85,52 @@ func TestDoctorReportsRegisteredRepoTheProjectIsNotBoundTo(t *testing.T) {
 	}
 }
 
+func TestDoctorNotesRegisteredRepoNotOnGitHub(t *testing.T) {
+	const ado = "https://dev.azure.com/org/proj/_git/ado"
+	notesFor := func(rep doctorReport, sub string) []string {
+		var out []string
+		for _, n := range rep.Notes {
+			if strings.Contains(n, sub) {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	srv := boundControl(t)
+	srv.BindGitHub("acme", "o/r")
+	registerRepo(t, "r", "https://github.com/o/r")
+	registerRepo(t, "x", "https://github.com/o/x")
+	registerRepo(t, "ado", ado)
+	repos, rep, _, err := doctorRepos(t)
+	for _, is := range repos {
+		if strings.HasPrefix(is.Problem, "ado: ") {
+			t.Errorf("the non-GitHub repository raised %+v", is)
+		}
+	}
+	got := notBound(repos)
+	if len(got) != 1 || !strings.HasPrefix(got[0].Problem, "x: ") || !strings.Contains(got[0].Fix, "install the satelle GitHub app on https://github.com/o/x for project acme") {
+		t.Errorf("github.com not-bound issues %+v, want one for x", got)
+	}
+	if err == nil {
+		t.Error("doctor exited 0 with an unbound github.com repository")
+	}
+	notes := notesFor(rep, "ado")
+	if len(notes) != 1 || !strings.Contains(notes[0], ado) || !strings.Contains(notes[0], "satelle.dev binds GitHub repositories only") {
+		t.Errorf("notes for ado %q, want one naming its origin and that satelle.dev binds GitHub repositories only", notes)
+	}
+	if text, _ := run(t, "", "doctor"); !strings.Contains(text, "satelle.dev binds GitHub repositories only") || !strings.Contains(text, ado) {
+		t.Errorf("doctor text lacks the non-GitHub note:\n%s", text)
+	}
+
+	only := boundControl(t)
+	registerRepo(t, "ado", ado)
+	before := getProjectCalls(only)
+	repos, rep, _, _ = doctorRepos(t)
+	if len(repos) != 0 || len(notesFor(rep, "satelle.dev binds GitHub repositories only")) != 1 || getProjectCalls(only) != before {
+		t.Errorf("only a non-GitHub repository: issues %+v notes %q, GetProject calls %d after %d", repos, rep.Notes, getProjectCalls(only), before)
+	}
+}
+
 func TestDoctorUnboundCheckNotesWhenNotProbing(t *testing.T) {
 	srv := boundControl(t)
 	registerRepo(t, "x", "https://github.com/o/x")
