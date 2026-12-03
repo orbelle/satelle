@@ -128,7 +128,7 @@ its `commands` key.
   column per state, in workflow order: the main path from the start state,
   then the remaining states. `[board]` is decoded strictly; a blank entry, an
   entry listed twice and the entry `other` are refused, as is a blank `phase`
-  on a state. herdr's satelle look shows the list.
+  on a state. herdr's satelle look shows the stories list on the right.
 
   `[repo] provision_exclude` lists the paths `satelle repo provision <name> --session <session>`
   leaves out of a registered target's checkout, through a non-cone sparse

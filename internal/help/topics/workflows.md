@@ -77,7 +77,8 @@ an outside party fires is declared by `waits` on the state that enqueues into
 it.
 
 A state may name the board phase it belongs to, `phase = "<name>"`: herdr's
-satelle board look (chosen under herdr's Settings, Look), and `satelle story board --session <session>`,
+satelle board look (the operator chooses it or the satelle look, the stories
+list on the right, under herdr's Settings, Look), and `satelle story board --session <session>`,
 put a story in the column of its current state's phase, columns ordered by
 `[board] phases` in `satelle.toml` (`satelle help configuration --session <session>`). A state
 with no phase, or one the list does not name, goes in the column `other`. A

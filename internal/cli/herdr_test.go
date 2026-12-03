@@ -368,7 +368,7 @@ func TestHelpDescribesTheTwoLooks(t *testing.T) {
 		{"story", "board", "--help"},
 	} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
-		for _, want := range []string{"satelle board", "Settings, Look"} {
+		for _, want := range []string{"satelle board", "stories list", "Settings, Look"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q", args, want)
 			}
