@@ -65,15 +65,25 @@ func OpenCommittedTree(dir, ref string, paths ...string) (CommittedTree, bool, e
 	if err != nil || !found {
 		return CommittedTree{}, false, err
 	}
+	t, err := openTree(g, ref, oid, paths...)
+	return t, err == nil, err
+}
+
+func OpenCommitTree(dir, oid string, paths ...string) (CommittedTree, error) {
+	g := gitfacts.Repo{Dir: dir, Env: ruleGitEnv(os.Environ())}
+	return openTree(g, shortOID(oid), oid, paths...)
+}
+
+func openTree(g gitfacts.Repo, label, oid string, paths ...string) (CommittedTree, error) {
 	entries, err := g.Tree(oid, paths...)
 	if err != nil {
-		return CommittedTree{}, false, err
+		return CommittedTree{}, err
 	}
-	t := CommittedTree{ref: ref, repo: g, entries: make(map[string]gitfacts.TreeEntry, len(entries))}
+	t := CommittedTree{ref: label, repo: g, entries: make(map[string]gitfacts.TreeEntry, len(entries))}
 	for _, e := range entries {
 		t.entries[e.Path] = e
 	}
-	return t, true, nil
+	return t, nil
 }
 
 func (t CommittedTree) Read(rel string) ([]byte, bool, error) {

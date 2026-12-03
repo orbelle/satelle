@@ -483,17 +483,12 @@ func loadPartWorkflows(partDir, rel, x string) (map[string]*workflow.Workflow, [
 			errs = append(errs, partErr("%s: %v", frel, err))
 			continue
 		}
-		w, err := workflow.ParseData(frel, data)
+		w, err := parsePartWorkflow(frel, data, x)
 		if err != nil {
-			errs = append(errs, partSafe(err))
+			errs = append(errs, err)
 			continue
 		}
-		if !reporeg.ValidName(w.Name) {
-			errs = append(errs, partErr("%s: workflow name %s is not a valid name", wrel, reporeg.Literal(w.Name)))
-			continue
-		}
-		w.File, w.Part, w.Source = path, x, data
-		w.Name = x + "/" + w.Name
+		w.File = path
 		if prev, dup := out[w.Name]; dup {
 			errs = append(errs, partErr("%s: workflow %s is also defined in %s", frel, w.Name, prev.File))
 			continue
@@ -501,4 +496,21 @@ func loadPartWorkflows(partDir, rel, x string) (map[string]*workflow.Workflow, [
 		out[w.Name] = w
 	}
 	return out, errs
+}
+
+func parsePartWorkflow(frel string, data []byte, x string) (*workflow.Workflow, error) {
+	w, err := workflow.ParseData(frel, data)
+	if err != nil {
+		return nil, partSafe(err)
+	}
+	if !reporeg.ValidName(w.Name) {
+		dir := frel
+		if i := strings.LastIndex(frel, "/"); i >= 0 {
+			dir = frel[:i]
+		}
+		return nil, partErr("%s: workflow name %s is not a valid name", dir, reporeg.Literal(w.Name))
+	}
+	w.Part, w.Source = x, data
+	w.Name = x + "/" + w.Name
+	return w, nil
 }

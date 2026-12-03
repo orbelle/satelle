@@ -15,9 +15,11 @@ import (
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/hook"
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/shq"
+	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func reposCmd() *cobra.Command {
@@ -450,13 +452,17 @@ func repoRemoveCmd() *cobra.Command {
 			"name's mapping from this machine's git-ignored repo map, .satelle/repos.local.toml (in a linked worktree, the main " +
 			"working tree's map, shared by every worktree). A name only in the map, which this checkout's repos.toml does not " +
 			"declare, has just that mapping removed. It refuses self, a name in neither file, and a name any open item (one not " +
-			"in a terminal state) targets, naming those items.\n\n" +
+			"in a terminal state) targets, naming those items. An item whose workflow does not resolve in the working tree (its part " +
+			"directory removed, or present but refused as unresolved) is judged by the workflow at the seat's base commit, read with " +
+			"read-only object reads (git ls-tree and git cat-file); the terminal mark comes from that workflow's states. An item it " +
+			"cannot judge that way is refused by name, never called open, and a configuration that fails to load is refused with " +
+			"its load error.\n\n" +
 			"It needs the same seat as add: a seat at this worktree on a state whose performer may change the tree. It honours " +
 			"[gate] locked_paths for each file it writes, refuses a file that is a symlink, not a regular file or resolves outside " +
 			"the worktree, and writes nothing when a check fails.\n\n" +
 			"It never deletes the checkout on disk. It leaves the part directory .satelle/repos/<name>/, which is tracked " +
-			"substrate the story removes itself; satelle doctor reports it until then. Remove runs no git command; commit " +
-			".satelle/repos.toml through this repo's workflow.",
+			"substrate the story removes itself; satelle doctor reports it until then. Beyond those object reads remove runs no git " +
+			"command and writes only .satelle/repos.toml and the repo map; commit .satelle/repos.toml through this repo's workflow.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return repoRemove(cmd, args[0])
@@ -499,20 +505,8 @@ func repoRemove(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return fmt.Errorf("%s: cannot read the items that might target %s: %w", verb, reporeg.Literal(name), err)
 	}
-	var res kernel.Resolver
-	if c, err := kernel.LoadConfig(r.DataDir); err == nil {
-		res = c.Resolver()
-	}
-	var open []string
-	for _, ri := range items {
-		if ri.it.Target() == name && !itemTerminal(ri.it, res) {
-			open = append(open, ri.it.ID)
-		}
-	}
-	if len(open) > 0 {
-		slices.Sort(open)
-		return fmt.Errorf("%s: %s is the target of open items %s; close them (move each to a terminal state) and re-run",
-			verb, reporeg.Literal(name), strings.Join(open, ", "))
+	if err := judgeTargeting(verb, r, name, items); err != nil {
+		return err
 	}
 	var writes []string
 	if declared {
@@ -583,6 +577,98 @@ func repoRemove(cmd *cobra.Command, name string) error {
 		fmt.Fprintf(out, "commit .satelle/%s through this repo's workflow\n", kernel.ReposFile)
 	}
 	return nil
+}
+
+func judgeTargeting(verb string, r repo, name string, items []readItem) error {
+	var targeting []item.Item
+	for _, ri := range items {
+		if ri.it.Target() == name {
+			targeting = append(targeting, ri.it)
+		}
+	}
+	if len(targeting) == 0 {
+		return nil
+	}
+	c, err := kernel.LoadConfig(r.DataDir)
+	if err != nil {
+		return fmt.Errorf("%s: cannot judge the items that target %s: the satelle configuration does not load; fix it first (satelle validate lists its problems): %w", verb, reporeg.Literal(name), err)
+	}
+	res := c.Resolver()
+	base, baseWhy := seatBase(items, sessionFromEnv(), r.Tree)
+	type atBase struct {
+		w   *workflow.Workflow
+		err error
+	}
+	memo := map[string]atBase{}
+	var open, unjudged []string
+	why := map[string]string{}
+	for _, it := range targeting {
+		w, err := res.ItemWorkflow(it)
+		if err == nil {
+			if !w.IsTerminal(it.Status) {
+				open = append(open, it.ID)
+			}
+			continue
+		}
+		reason := fmt.Sprintf("its workflow %s does not resolve in the working tree (%v)", reporeg.Literal(it.Workflow), err)
+		if base == "" {
+			why[it.ID] = reason + " and " + baseWhy
+			unjudged = append(unjudged, it.ID)
+			continue
+		}
+		b, ok := memo[it.Workflow]
+		if !ok {
+			b.w, b.err = kernel.CommittedWorkflow(r.Tree, base, it.Workflow)
+			memo[it.Workflow] = b
+		}
+		if b.err == nil && b.w.Part != "" && b.w.Part != it.Target() {
+			b.err = fmt.Errorf("workflow %s at that commit serves repository %s, not %s", reporeg.Literal(it.Workflow), reporeg.Literal(b.w.Part), reporeg.Literal(it.Target()))
+		}
+		if b.err != nil {
+			why[it.ID] = fmt.Sprintf("%s nor at the seat's base commit %.12s (%v)", reason, base, b.err)
+			unjudged = append(unjudged, it.ID)
+			continue
+		}
+		if !b.w.IsTerminal(it.Status) {
+			open = append(open, it.ID)
+		}
+	}
+	var errs []error
+	if len(open) > 0 {
+		slices.Sort(open)
+		errs = append(errs, fmt.Errorf("%s: %s is the target of open items %s; close them (move each to a terminal state) and re-run",
+			verb, reporeg.Literal(name), strings.Join(open, ", ")))
+	}
+	slices.Sort(unjudged)
+	for _, id := range unjudged {
+		errs = append(errs, fmt.Errorf("%s: cannot judge %s, which targets %s: %s; satelle repo remove refuses an item it cannot judge rather than call it open",
+			verb, id, reporeg.Literal(name), why[id]))
+	}
+	return errors.Join(errs...)
+}
+
+func seatBase(items []readItem, session, tree string) (string, string) {
+	if session == "" {
+		return "", "no session names a seat whose base commit could be read"
+	}
+	here := kernel.LocalLocation(tree)
+	bases := map[string]bool{}
+	for _, ri := range items {
+		for _, s := range ri.seats {
+			if s.Session == session && s.Location == here && s.Base != "" {
+				bases[s.Base] = true
+			}
+		}
+	}
+	switch len(bases) {
+	case 0:
+		return "", "this session's seat at this worktree records no base commit"
+	case 1:
+		for b := range bases {
+			return b, ""
+		}
+	}
+	return "", "this session's seats at this worktree record different base commits (" + strings.Join(slices.Sorted(maps.Keys(bases)), ", ") + ")"
 }
 
 func appendIgnore(p string) error {

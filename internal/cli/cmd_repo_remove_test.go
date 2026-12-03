@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/gittest"
+	"github.com/bobmcallan/satelle/internal/kernel"
 )
 
 func repoRemoveRegistered(t *testing.T) (string, string) {
@@ -208,7 +211,7 @@ func TestRepoRemovedElsewhereLeavesMappingNamedFix(t *testing.T) {
 func TestRepoRemoveHelp(t *testing.T) {
 	repoControl(t, "", "s-1")
 	out := must(t, "repo", "remove", "--help")
-	for _, want := range []string{"repos.toml", "repos.local.toml", "on disk", ".satelle/repos/<name>/"} {
+	for _, want := range []string{"repos.toml", "repos.local.toml", "on disk", ".satelle/repos/<name>/", "does not resolve in the working tree", "the seat's base commit", "read-only object reads", "refused by name"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("repo remove --help lacks %q:\n%s", want, out)
 		}
@@ -216,7 +219,138 @@ func TestRepoRemoveHelp(t *testing.T) {
 	if out := must(t, "repo", "--help"); !strings.Contains(out, "remove") {
 		t.Errorf("repo --help lacks remove:\n%s", out)
 	}
-	if out := must(t, "help", "configuration", "--session", "s-1"); !strings.Contains(out, "satelle repo remove") {
-		t.Error("help configuration does not name satelle repo remove")
+	if out := must(t, "help", "configuration", "--session", "s-1"); !strings.Contains(out, "satelle repo remove") || !strings.Contains(out, "base commit") {
+		t.Error("help configuration does not name satelle repo remove and how it judges an item at the base commit")
 	}
+}
+
+const partDelivery = `name = "delivery"
+[states.intake]
+start = true
+[states.cancelled]
+terminal = true
+[[transition]]
+from = ["intake"]
+to = "cancelled"
+`
+
+func writePart(t *testing.T, dir string) {
+	t.Helper()
+	writeFile(t, filepath.Join(dir, ".satelle", "repos", "r", "workflows", "delivery.toml"), partDelivery)
+}
+
+func commitTree(t *testing.T, dir, msg string) {
+	t.Helper()
+	gittest.Git(t, dir, "add", "-A")
+	gittest.Git(t, dir, "commit", "-q", "--allow-empty", "-m", msg)
+}
+
+func cancelledOnPart(t *testing.T) []string {
+	t.Helper()
+	var ids []string
+	for range 3 {
+		id := createID(t, "story", "create", "--title", "t", "--workflow", "r/delivery", "--repo", "r")
+		must(t, "story", "set", id, "--status", "cancelled")
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func seatAfterPart(t *testing.T, session string) {
+	t.Helper()
+	id := createID(t, "story", "create", "--title", "remove r", "--workflow", "planned")
+	must(t, "story", "set", id, "--status", "st-plan")
+	must(t, "story", "set", id, "--status", "st-build")
+	must(t, "story", "seat", id, "--session", session)
+}
+
+func basePartFixture(t *testing.T) string {
+	t.Helper()
+	dir, _ := repoRemoveRegistered(t)
+	writePart(t, dir)
+	must(t, "validate")
+	commitTree(t, dir, "onboard r")
+	cancelledOnPart(t)
+	seatAfterPart(t, "s-2")
+	if err := os.RemoveAll(filepath.Join(dir, ".satelle", "repos", "r")); err != nil {
+		t.Fatal(err)
+	}
+	commitTree(t, dir, "remove the part of r")
+	return dir
+}
+
+func removedCleanly(t *testing.T, dir string) {
+	t.Helper()
+	if trackedHas(t, dir, "r") {
+		t.Error("repos.toml still declares r")
+	}
+	if _, ok := mapAt(t, dir)["r"]; ok {
+		t.Errorf("the map still holds r: %v", mapAt(t, dir))
+	}
+}
+
+func TestRepoRemoveJudgesItemsByTheBaseWorkflowWhenThePartIsDeleted(t *testing.T) {
+	dir := basePartFixture(t)
+	must(t, "repo", "remove", "r", "--session", "s-2")
+	removedCleanly(t, dir)
+	status := strings.TrimSpace(gittest.Git(t, dir, "status", "--porcelain"))
+	if status != "M .satelle/repos.toml" {
+		t.Errorf("remove changed more than repos.toml in the tree:\n%s", status)
+	}
+}
+
+func TestRepoRemoveJudgesItemsByTheBaseWorkflowWhenThePartIsRestoredUncommitted(t *testing.T) {
+	dir := basePartFixture(t)
+	writePart(t, dir)
+	writeFile(t, filepath.Join(dir, ".satelle", "repos", "r", "constitution.md"), "# r\n")
+	c, err := kernel.LoadConfig(filepath.Join(dir, ".satelle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Unresolved()["r"]) == 0 {
+		t.Fatal("the restored part is not refused as unresolved, so the fixture does not reproduce the case")
+	}
+	must(t, "repo", "remove", "r", "--session", "s-2")
+	removedCleanly(t, dir)
+}
+
+func TestRepoRemoveRefusesAnItemItCannotJudge(t *testing.T) {
+	dir, _ := repoRemoveRegistered(t)
+	seatAfterPart(t, "s-2")
+	writePart(t, dir)
+	commitTree(t, dir, "onboard r")
+	ids := cancelledOnPart(t)
+	if err := os.RemoveAll(filepath.Join(dir, ".satelle", "repos", "r")); err != nil {
+		t.Fatal(err)
+	}
+	commitTree(t, dir, "remove the part of r")
+	before := snapMaps(t, dir)
+	_, err := run(t, "", "repo", "remove", "r", "--session", "s-2")
+	if err == nil {
+		t.Fatal("remove judged items whose workflow resolves from no source")
+	}
+	for _, want := range append(ids, "cannot judge", "does not resolve in the working tree", "base commit") {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal lacks %q: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "open items") {
+		t.Errorf("refusal calls an unjudged item open: %v", err)
+	}
+	sameSnap(t, "unjudged", before, snapMaps(t, dir))
+}
+
+func TestRepoRemoveRefusesWhenTheConfigurationDoesNotLoad(t *testing.T) {
+	dir, _ := repoRemoveRegistered(t)
+	createID(t, "story", "create", "--title", "t", "--workflow", "planned", "--repo", "r")
+	writeFile(t, filepath.Join(dir, ".satelle", "workflows", "broken.toml"), "name = [\n")
+	before := snapMaps(t, dir)
+	_, err := run(t, "", "repo", "remove", "r", "--session", "s-1")
+	if err == nil || !strings.Contains(err.Error(), "does not load") || !strings.Contains(err.Error(), "broken.toml") {
+		t.Errorf("remove with a configuration that does not load: %v", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "open items") {
+		t.Errorf("a load error was read as open items: %v", err)
+	}
+	sameSnap(t, "broken configuration", before, snapMaps(t, dir))
 }
