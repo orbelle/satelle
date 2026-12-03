@@ -352,7 +352,7 @@ func assertUndeclaredKept(t *testing.T, dir, session, name string) {
 	t.Helper()
 	must(t, "-C", dir, "validate")
 	warns := strings.Join(validateRepoWarnings(t, dir), "\n")
-	if !strings.Contains(warns, "repos."+name) || !strings.Contains(warns, "satelle repo add "+name+" --origin") {
+	if !strings.Contains(warns, "repos."+name) || !strings.Contains(warns, "satelle repo add "+name+" --origin") || !strings.Contains(warns, "satelle repo remove "+name+" --session") {
 		t.Errorf("validate at %s: repo_warnings %q", dir, warns)
 	}
 	deny, reason := hookGate(t, dir, session, "Edit", ".satelle/satelle.toml", "")
@@ -370,7 +370,7 @@ func assertUndeclaredKept(t *testing.T, dir, session, name string) {
 	}
 	noted := false
 	for _, n := range rep.Notes {
-		noted = noted || (strings.Contains(n, "repos."+name) && strings.Contains(n, "satelle repo add "+name+" --origin"))
+		noted = noted || (strings.Contains(n, "repos."+name) && strings.Contains(n, "satelle repo add "+name+" --origin") && strings.Contains(n, "satelle repo remove "+name+" --session"))
 	}
 	if !noted {
 		t.Errorf("doctor at %s does not note %s: %v", dir, name, rep.Notes)

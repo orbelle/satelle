@@ -23,9 +23,9 @@ import (
 func reposCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "repo",
-		Short: "Register onboarded target repositories (.satelle/repos.toml) and map their checkouts on this machine (.satelle/repos.local.toml)",
+		Short: "Register and un-register onboarded target repositories (.satelle/repos.toml) and map their checkouts on this machine (.satelle/repos.local.toml)",
 	}
-	cmd.AddCommand(repoAddCmd(), repoListCmd(), repoProvisionCmd())
+	cmd.AddCommand(repoAddCmd(), repoRemoveCmd(), repoListCmd(), repoProvisionCmd())
 	return cmd
 }
 
@@ -243,31 +243,31 @@ func repoAddCmd() *cobra.Command {
 
 func defaultRepoBase() string { return strings.TrimPrefix(kernel.DefaultBaseBranch, "origin/") }
 
-func refuseIrregular(tree, p string) error {
+func refuseIrregular(verb, tree, p string) error {
 	info, err := os.Lstat(p)
 	if err != nil || info.Mode().IsRegular() {
 		return nil
 	}
 	rel, _ := filepath.Rel(tree, p)
-	return fmt.Errorf("repo add: %s is not a regular file", filepath.ToSlash(rel))
+	return fmt.Errorf("%s: %s is not a regular file", verb, filepath.ToSlash(rel))
 }
 
-func refuseSharedWrite(r repo, g hook.Gate, own, shared string) error {
-	judged, err := resolveInTree("repo add", r.Tree, own)
+func refuseSharedWrite(verb string, r repo, g hook.Gate, own, shared string) error {
+	judged, err := resolveInTree(verb, r.Tree, own)
 	if err != nil {
 		return err
 	}
 	if judged != filepath.Join(r.Tree, config.DefaultDataDir, kernel.ReposLocalFile) {
-		return errors.New("repo add: the shared repo map is judged at .satelle/" + kernel.ReposLocalFile + " in this worktree, and that path does not resolve to itself")
+		return errors.New(verb + ": the shared repo map is judged at .satelle/" + kernel.ReposLocalFile + " in this worktree, and that path does not resolve to itself")
 	}
 	if g.Grant == nil {
-		return fmt.Errorf("repo add: writing the shared repo map %s needs a seat at local:%s on an item whose current state's performer may change the tree", show(shared), show(r.Tree))
+		return fmt.Errorf("%s: writing the shared repo map %s needs a seat at local:%s on an item whose current state's performer may change the tree", verb, show(shared), show(r.Tree))
 	}
 	if gr := g.Grant(r.Tree); !gr.Tree || gr.AttachOnly {
-		return fmt.Errorf("repo add: writing the shared repo map %s needs a seat at local:%s on an item whose current state's performer may change the tree", show(shared), show(r.Tree))
+		return fmt.Errorf("%s: writing the shared repo map %s needs a seat at local:%s on an item whose current state's performer may change the tree", verb, show(shared), show(r.Tree))
 	}
 	if info, err := os.Lstat(shared); err == nil && !info.Mode().IsRegular() {
-		return fmt.Errorf("repo add: %s is not a regular file", show(shared))
+		return fmt.Errorf("%s: %s is not a regular file", verb, show(shared))
 	}
 	return nil
 }
@@ -309,7 +309,7 @@ func repoAdd(cmd *cobra.Command, name string, e reporeg.Entry, path string) erro
 		if _, err := resolveInTree("repo add", r.Tree, p); err != nil {
 			return err
 		}
-		if err := refuseIrregular(r.Tree, p); err != nil {
+		if err := refuseIrregular("repo add", r.Tree, p); err != nil {
 			if p == own && !sharedOK {
 				return fmt.Errorf("%w; it is a stale copy satelle never reads: rm %s", err, shq.Quote(own))
 			}
@@ -320,7 +320,7 @@ func repoAdd(cmd *cobra.Command, name string, e reporeg.Entry, path string) erro
 		}
 	}
 	if !sharedOK {
-		if err := refuseSharedWrite(r, g, own, shared); err != nil {
+		if err := refuseSharedWrite("repo add", r, g, own, shared); err != nil {
 			return err
 		}
 	}
@@ -438,6 +438,149 @@ func repoAdd(cmd *cobra.Command, name string, e reporeg.Entry, path string) erro
 	}
 	if !declared || needIgnore {
 		fmt.Fprintf(out, "commit .satelle/%s and .satelle/%s through this repo's workflow\n", kernel.ReposFile, ignoreFile)
+	}
+	return nil
+}
+
+func repoRemoveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "remove <name>",
+		Short: "Un-register a target repository: remove it from .satelle/repos.toml and its checkout mapping from this machine's repo map",
+		Long: "Remove is the inverse of repo add. It removes the [repos.<name>] entry from the tracked .satelle/repos.toml and the " +
+			"name's mapping from this machine's git-ignored repo map, .satelle/repos.local.toml (in a linked worktree, the main " +
+			"working tree's map, shared by every worktree). A name only in the map, which this checkout's repos.toml does not " +
+			"declare, has just that mapping removed. It refuses self, a name in neither file, and a name any open item (one not " +
+			"in a terminal state) targets, naming those items.\n\n" +
+			"It needs the same seat as add: a seat at this worktree on a state whose performer may change the tree. It honours " +
+			"[gate] locked_paths for each file it writes, refuses a file that is a symlink, not a regular file or resolves outside " +
+			"the worktree, and writes nothing when a check fails.\n\n" +
+			"It never deletes the checkout on disk. It leaves the part directory .satelle/repos/<name>/, which is tracked " +
+			"substrate the story removes itself; satelle doctor reports it until then. Remove runs no git command; commit " +
+			".satelle/repos.toml through this repo's workflow.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return repoRemove(cmd, args[0])
+		},
+	}
+}
+
+func repoRemove(cmd *cobra.Command, name string) error {
+	const verb = "repo remove"
+	if name == reporeg.Self {
+		return errors.New(verb + ": self is the control repository itself; it is never registered, so there is nothing to remove")
+	}
+	r, check, g, closeFn, err := treeEditGate(verb, true)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	data, err := resolveInTree(verb, r.Tree, r.DataDir)
+	if err != nil {
+		return err
+	}
+	reg, err := reporeg.Load(data)
+	if err != nil {
+		return fmt.Errorf("%s: fix .satelle/%s or the repo map first; satelle validate lists its problems: %w", verb, kernel.ReposFile, err)
+	}
+	trackedPath := filepath.Join(data, kernel.ReposFile)
+	own := filepath.Join(data, kernel.ReposLocalFile)
+	shared := reporeg.LocalFilePath(data)
+	sharedOK := canonical(shared) == canonical(own)
+	_, declared := reg.Tracked[name]
+	local, mapped := reg.Local[name]
+	if !mapped {
+		local, mapped = reg.Undeclared[name]
+	}
+	if !declared && !mapped {
+		return fmt.Errorf("%s: %s is neither registered in .satelle/%s nor mapped in %s; satelle repo list lists the registered repositories",
+			verb, reporeg.Literal(name), kernel.ReposFile, show(shared))
+	}
+	items, err := readItemsAt(r.Runtime)
+	if err != nil {
+		return fmt.Errorf("%s: cannot read the items that might target %s: %w", verb, reporeg.Literal(name), err)
+	}
+	var res kernel.Resolver
+	if c, err := kernel.LoadConfig(r.DataDir); err == nil {
+		res = c.Resolver()
+	}
+	var open []string
+	for _, ri := range items {
+		if ri.it.Target() == name && !itemTerminal(ri.it, res) {
+			open = append(open, ri.it.ID)
+		}
+	}
+	if len(open) > 0 {
+		slices.Sort(open)
+		return fmt.Errorf("%s: %s is the target of open items %s; close them (move each to a terminal state) and re-run",
+			verb, reporeg.Literal(name), strings.Join(open, ", "))
+	}
+	var writes []string
+	if declared {
+		writes = append(writes, trackedPath)
+	}
+	if mapped {
+		writes = append(writes, own)
+	}
+	for _, p := range writes {
+		if _, err := resolveInTree(verb, r.Tree, p); err != nil {
+			return err
+		}
+		if err := refuseIrregular(verb, r.Tree, p); err != nil {
+			if p == own && !sharedOK {
+				return fmt.Errorf("%w; it is a stale copy satelle never reads: rm %s", err, shq.Quote(own))
+			}
+			return err
+		}
+		if err := check(p); err != nil {
+			return err
+		}
+	}
+	if mapped && !sharedOK {
+		if err := refuseSharedWrite(verb, r, g, own, shared); err != nil {
+			return err
+		}
+	}
+	out := cmd.OutOrStdout()
+	if declared {
+		delete(reg.Tracked, name)
+		body, err := reporeg.RenderTracked(reg.Tracked)
+		if err != nil {
+			return err
+		}
+		if err := reporeg.Write(trackedPath, body); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "removed %s from .satelle/%s\n", reporeg.Literal(name), kernel.ReposFile)
+	}
+	if mapped {
+		merged := maps.Clone(reg.Undeclared)
+		if merged == nil {
+			merged = map[string]reporeg.Local{}
+		}
+		maps.Copy(merged, reg.Local)
+		delete(merged, name)
+		body, err := reporeg.RenderLocal(merged)
+		if err != nil {
+			return err
+		}
+		if err := reporeg.Write(shared, body); err != nil {
+			return err
+		}
+		if sharedOK {
+			fmt.Fprintf(out, "removed the mapping of %s (%s) from .satelle/%s (this machine's file)\n", reporeg.Literal(name), show(local.Path), kernel.ReposLocalFile)
+		} else {
+			fmt.Fprintf(out, "removed the mapping of %s (%s) from %s (this machine's file, shared by every worktree of this repository)\n", reporeg.Literal(name), show(local.Path), show(shared))
+			if _, err := os.Lstat(own); err == nil {
+				fmt.Fprintf(out, "note: %s is a stale copy satelle never reads; rm %s\n", show(own), shq.Quote(own))
+			}
+		}
+		fmt.Fprintf(out, "left the checkout %s on disk; satelle never deletes it\n", show(local.Path))
+	}
+	if declared {
+		if _, err := os.Lstat(filepath.Join(data, kernel.PartsDir, name)); err == nil {
+			fmt.Fprintf(out, "note: the part directory .satelle/%s/%s/ is left; remove it in this story (satelle doctor reports it until then)\n", kernel.PartsDir, reporeg.Literal(name))
+		}
+		fmt.Fprintf(out, "commit .satelle/%s through this repo's workflow\n", kernel.ReposFile)
 	}
 	return nil
 }

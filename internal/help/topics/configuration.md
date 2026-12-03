@@ -278,8 +278,11 @@ its `commands` key.
   the part's own workflow, whichever file the skill resolved from, and a gate
   of a shared workflow that binds a shared skill runs in the control
   repository's work tree (see `satelle help workflows --session <session>`).
-  Written by `satelle repo add --session <session>`, listed by
-  `satelle repo list --session <session>`. In a repo bound to a satelle.dev
+  Written by `satelle repo add --session <session>`, removed by
+  `satelle repo remove <name> --session <session>`, listed by
+  `satelle repo list --session <session>`. `repo remove` refuses while an open
+  item targets the name, leaves the checkout on disk, and leaves the part
+  directory `.satelle/repos/<name>/` for the story to remove. In a repo bound to a satelle.dev
   project, `satelle doctor --session <session>` reports each registered
   repository on github.com that the project is not bound to. satelle.dev binds
   GitHub repositories only, so the check applies to github.com origins only: a
@@ -302,8 +305,9 @@ its `commands` key.
   An entry whose name this checkout's `repos.toml` does not declare (another
   worktree's unmerged registration, or an old entry) is not used here. It never
   makes the configuration invalid; `satelle doctor --session <session>` and
-  `satelle validate --session <session>` note it with its fix, and `repo add`
-  keeps it.
+  `satelle validate --session <session>` note it with its fix,
+  `satelle repo remove <name> --session <session>`, which removes just that
+  mapping, and `repo add` keeps it.
   A worktree's own `.satelle/repos.local.toml` is stale and never read.
   `satelle doctor --session <session>` names it with the `rm` command that
   removes it, and `repo add` refuses while that stale copy is a symlink.
@@ -311,8 +315,8 @@ its `commands` key.
   is not a linked worktree, and a worktree of a bare repository, keep their own
   file.
   The edit gate still refuses a direct edit of the main checkout's file from a
-  seat at a linked worktree: edit it in an editor without a seat, or map it
-  with `satelle repo add`.
+  seat at a linked worktree: un-map a name with `satelle repo remove`, map it
+  with `satelle repo add`, or edit it in an editor without a seat.
   In a checkout a control repository maps there, or a linked worktree of it,
   when that control repository is one of this machine's projects and the
   checkout's `origin` matches its registration, `satelle status --session <session>` shows the
