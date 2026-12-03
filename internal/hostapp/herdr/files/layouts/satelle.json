@@ -87,6 +87,20 @@
           "window_drag": true
         },
         {
+          "id": "stories-toolbar",
+          "type": "block",
+          "size": {
+            "px": 44
+          },
+          "resizable": false,
+          "content": {
+            "mod": "satelle",
+            "props": {
+              "toolbar": true
+            }
+          }
+        },
+        {
           "id": "work-body",
           "type": "row",
           "children": [
@@ -129,7 +143,10 @@
               "max": 1000,
               "resizable": true,
               "content": {
-                "mod": "satelle"
+                "mod": "satelle",
+                "props": {
+                  "board": true
+                }
               }
             },
             {
@@ -188,7 +205,10 @@
           "content": {
             "mod": "satelle",
             "props": {
-              "watch": "stories"
+              "watch": [
+                "stories",
+                "stories-toolbar"
+              ]
             }
           }
         }

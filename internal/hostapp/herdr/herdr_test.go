@@ -24,32 +24,16 @@ func TestEmbeddedFilesMatchShipped(t *testing.T) {
 			t.Errorf("%s is empty", f.Rel)
 		}
 	}
-	if got := strings.Join(rels, ","); got != "mods/satelle/main.js,mods/satelle/mod.json,layouts/satelle.json,layouts/satelle.svg,"+
-		"layouts/satelle-board-top.json,layouts/satelle-board-top.svg,layouts/satelle-board-bottom.json,layouts/satelle-board-bottom.svg" {
-		t.Fatalf("shipped files = %s", got)
+	if got := strings.Join(rels, ","); got != "mods/satelle/main.js,mods/satelle/mod.json,layouts/satelle.json,layouts/satelle.svg" {
+		t.Fatalf("shipped files = %s, want the mod and the one satelle look", got)
 	}
-	previews := map[string]string{
-		"layouts/satelle.json":              "layouts/satelle.svg",
-		"layouts/satelle-board-top.json":    "layouts/satelle-board-top.svg",
-		"layouts/satelle-board-bottom.json": "layouts/satelle-board-bottom.svg",
+	root := parseLayout(t, "layouts/satelle.json", bodies["layouts/satelle.json"])
+	if root["preview"] != "layouts/satelle.svg" {
+		t.Errorf("layouts/satelle.json preview = %v, want layouts/satelle.svg", root["preview"])
 	}
-	for layout, preview := range previews {
-		root := parseLayout(t, layout, bodies[layout])
-		if root["preview"] != preview {
-			t.Errorf("%s preview = %v, want %s", layout, root["preview"], preview)
-		}
-		stories, _ := layoutNode(t, root, "stories")
-		if c, _ := stories["content"].(map[string]any); c["mod"] != "satelle" {
-			t.Errorf("%s stories content = %v", layout, stories["content"])
-		}
-	}
-	svgs := []string{"layouts/satelle.svg", "layouts/satelle-board-top.svg", "layouts/satelle-board-bottom.svg"}
-	for i, a := range svgs {
-		for _, b := range svgs[i+1:] {
-			if bytes.Equal(bodies[a], bodies[b]) {
-				t.Errorf("%s and %s are one preview image", a, b)
-			}
-		}
+	stories, _ := layoutNode(t, root, "stories")
+	if c, _ := stories["content"].(map[string]any); c["mod"] != "satelle" {
+		t.Errorf("stories content = %v", stories["content"])
 	}
 }
 
@@ -104,13 +88,13 @@ func TestInstallAndRefreshRule(t *testing.T) {
 	taken := filepath.Join(home, "layouts", "satelle.svg")
 	write(t, taken, []byte("someone else's"))
 	res, err := Install(home, sat, false)
-	if err != nil || len(res.Written) != 7 || len(res.Kept) != 1 || res.Kept[0].Path != taken {
+	if err != nil || len(res.Written) != 3 || len(res.Kept) != 1 || res.Kept[0].Path != taken {
 		t.Fatalf("install over a taken name = %+v, %v", res, err)
 	}
 	if b, _ := os.ReadFile(taken); string(b) != "someone else's" {
 		t.Fatal("install replaced a taken name satelle never wrote")
 	}
-	if res, _ = Install(home, sat, true); len(res.Written) != 1 || len(res.Current) != 7 {
+	if res, _ = Install(home, sat, true); len(res.Written) != 1 || len(res.Current) != 3 {
 		t.Fatalf("install --force = %+v", res)
 	}
 	main := filepath.Join(home, "mods", "satelle", "main.js")
@@ -221,69 +205,45 @@ func TestLooks(t *testing.T) {
 	for _, f := range Files() {
 		bodies[f.Rel] = f.Body
 	}
-	work := map[string]string{
-		"layouts/satelle-board-top.json":    "tabs,stories-toolbar,work-body,status,satelle-watch",
-		"layouts/satelle-board-bottom.json": "tabs,work-body,stories-toolbar,status,satelle-watch",
+	root := parseLayout(t, "layouts/satelle.json", bodies["layouts/satelle.json"])
+	if n := countID(root, "stories"); n != 1 {
+		t.Fatalf("%d stories nodes, want 1", n)
 	}
-	for _, layout := range []string{"layouts/satelle.json", "layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json"} {
-		t.Run(layout, func(t *testing.T) {
-			root := parseLayout(t, layout, bodies[layout])
-			if n := countID(root, "stories"); n != 1 {
-				t.Fatalf("%d stories nodes, want 1", n)
-			}
-			stories, parent := layoutNode(t, root, "stories")
-			lo, okLo := stories["min"].(float64)
-			hi, okHi := stories["max"].(float64)
-			if !okLo || !okHi || lo >= hi {
-				t.Errorf("stories min %v max %v", stories["min"], stories["max"])
-			}
-			if stories["resizable"] != true {
-				t.Errorf("stories resizable = %v, want true", stories["resizable"])
-			}
-			if parent["id"] != "work-body" || strings.Join(childIDs(parent), ",") != "main,stories,panel" {
-				t.Errorf("stories under %v among %v, want the list on the right of the panes", parent["id"], childIDs(parent))
-			}
-			props, hasProps := stories["content"].(map[string]any)["props"].(map[string]any)
-			watch, _ := layoutNode(t, root, "satelle-watch")
-			if watch == nil {
-				t.Fatal("no satelle-watch block")
-			}
-			wp, _ := watch["content"].(map[string]any)["props"].(map[string]any)
-			if layout == "layouts/satelle.json" {
-				if hasProps {
-					t.Errorf("list: stories carries props %v", props)
-				}
-				if wp["watch"] != "stories" {
-					t.Errorf("satelle-watch props = %v", wp)
-				}
-				if countID(root, "stories-toolbar") != 0 {
-					t.Error("list: carries a toolbar")
-				}
-				if n := panelBlocks(root); n != 1 {
-					t.Errorf("%d stories panel blocks, want 1", n)
-				}
-				return
-			}
-			if !hasProps || props["board"] != true {
-				t.Errorf("board: stories props = %v", props)
-			}
-			if got, _ := json.Marshal(wp["watch"]); string(got) != `["stories","stories-toolbar"]` {
-				t.Errorf("satelle-watch watch = %s, want both blocks", got)
-			}
-			if n := countID(root, "stories-toolbar"); n != 1 {
-				t.Fatalf("%d stories-toolbar nodes, want 1", n)
-			}
-			bar, barParent := layoutNode(t, root, "stories-toolbar")
-			if tp, _ := bar["content"].(map[string]any)["props"].(map[string]any); bar["content"].(map[string]any)["mod"] != "satelle" || tp["toolbar"] != true {
-				t.Errorf("toolbar content = %v", bar["content"])
-			}
-			if barParent["id"] != "work" || strings.Join(childIDs(barParent), ",") != work[layout] {
-				t.Errorf("toolbar under %v among %v, want %s", barParent["id"], childIDs(barParent), work[layout])
-			}
-			if n := panelBlocks(root); n != 2 {
-				t.Errorf("%d panel blocks, want the list and the toolbar", n)
-			}
-		})
+	stories, parent := layoutNode(t, root, "stories")
+	lo, okLo := stories["min"].(float64)
+	hi, okHi := stories["max"].(float64)
+	if !okLo || !okHi || lo >= hi {
+		t.Errorf("stories min %v max %v", stories["min"], stories["max"])
+	}
+	if stories["resizable"] != true {
+		t.Errorf("stories resizable = %v, want true", stories["resizable"])
+	}
+	if parent["id"] != "work-body" || strings.Join(childIDs(parent), ",") != "main,stories,panel" {
+		t.Errorf("stories under %v among %v, want the list on the right of the panes", parent["id"], childIDs(parent))
+	}
+	if props, _ := stories["content"].(map[string]any)["props"].(map[string]any); props["board"] != true {
+		t.Errorf("stories props = %v, want board", props)
+	}
+	if n := countID(root, "stories-toolbar"); n != 1 {
+		t.Fatalf("%d stories-toolbar nodes, want 1", n)
+	}
+	bar, barParent := layoutNode(t, root, "stories-toolbar")
+	if tp, _ := bar["content"].(map[string]any)["props"].(map[string]any); bar["content"].(map[string]any)["mod"] != "satelle" || tp["toolbar"] != true {
+		t.Errorf("toolbar content = %v", bar["content"])
+	}
+	if want := "tabs,stories-toolbar,work-body,status,satelle-watch"; barParent["id"] != "work" || strings.Join(childIDs(barParent), ",") != want {
+		t.Errorf("toolbar under %v among %v, want %s: the toolbar across the top of the work area", barParent["id"], childIDs(barParent), want)
+	}
+	watch, _ := layoutNode(t, root, "satelle-watch")
+	if watch == nil {
+		t.Fatal("no satelle-watch block")
+	}
+	wp, _ := watch["content"].(map[string]any)["props"].(map[string]any)
+	if got, _ := json.Marshal(wp["watch"]); string(got) != `["stories","stories-toolbar"]` {
+		t.Errorf("satelle-watch watch = %s, want both blocks", got)
+	}
+	if n := panelBlocks(root); n != 2 {
+		t.Errorf("%d panel blocks, want the list and the toolbar", n)
 	}
 }
 
@@ -307,7 +267,7 @@ func TestRefreshDropsRecordedPlacement(t *testing.T) {
 	home, sat := t.TempDir(), t.TempDir()
 	legacyRecord(t, home, sat)
 	res, err := Refresh(home, sat)
-	if err != nil || len(res.Written) != 8 || len(res.Kept) != 0 {
+	if err != nil || len(res.Written) != 4 || len(res.Kept) != 0 {
 		t.Fatalf("refresh = %+v, %v", res, err)
 	}
 	for _, f := range Files() {
@@ -323,7 +283,7 @@ func TestRefreshDropsRecordedPlacement(t *testing.T) {
 		t.Errorf("the record still holds the placement:\n%s", raw)
 	}
 	rec, err := loadRecord(sat)
-	if err != nil || len(rec.Homes[homeKey(home)]) != 8 {
+	if err != nil || len(rec.Homes[homeKey(home)]) != 4 {
 		t.Errorf("record after refresh = %+v, %v", rec, err)
 	}
 }
@@ -338,7 +298,7 @@ func TestRefreshWritesANewlyShippedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := homeKey(home)
-	board := []string{"layouts/satelle-board-top.json", "layouts/satelle-board-top.svg"}
+	board := []string{"layouts/satelle.json", "layouts/satelle.svg"}
 	for _, rel := range board {
 		delete(rec.Homes[key], rel)
 		if err := os.Remove(filepath.Join(home, filepath.FromSlash(rel))); err != nil {
@@ -350,7 +310,7 @@ func TestRefreshWritesANewlyShippedFile(t *testing.T) {
 	}
 	res, err := Refresh(home, sat)
 	if err != nil || len(res.Written) != 2 || len(res.Kept) != 0 {
-		t.Fatalf("refresh of a record without the board = %+v, %v", res, err)
+		t.Fatalf("refresh of a record without the look = %+v, %v", res, err)
 	}
 	for i, rel := range board {
 		if want := filepath.Join(key, filepath.FromSlash(rel)); res.Written[i] != want {
@@ -358,16 +318,16 @@ func TestRefreshWritesANewlyShippedFile(t *testing.T) {
 		}
 	}
 
-	gone := filepath.Join(home, "layouts", "satelle-board-top.json")
+	gone := filepath.Join(home, "layouts", "satelle.json")
 	if err := os.Remove(gone); err != nil {
 		t.Fatal(err)
 	}
 	res, err = Refresh(home, sat)
 	if err != nil || len(res.Written) != 0 || len(res.Kept) != 1 || res.Kept[0].Path != gone || res.Kept[0].Reason != ReasonMissing {
-		t.Fatalf("refresh with a removed board layout = %+v, %v", res, err)
+		t.Fatalf("refresh with a removed look = %+v, %v", res, err)
 	}
 	if _, err := os.Stat(gone); err == nil {
-		t.Error("refresh put back a board layout removed outside satelle")
+		t.Error("refresh put back a look removed outside satelle")
 	}
 }
 
@@ -393,7 +353,7 @@ func retiredRecord(t *testing.T, home, sat string, bodies map[string]string) {
 	}
 }
 
-func TestInstallRetiresTheOldBoardLook(t *testing.T) {
+func TestInstallRetiresTheOldBoardLooks(t *testing.T) {
 	paths := func(home string) []string {
 		var out []string
 		for _, rel := range retired {
@@ -435,39 +395,47 @@ func TestInstallRetiresTheOldBoardLook(t *testing.T) {
 			}
 		})
 	}
-	t.Run("a changed one is left until --force", func(t *testing.T) {
-		home, sat := t.TempDir(), t.TempDir()
-		retiredRecord(t, home, sat, map[string]string{"layouts/satelle-board.json": "hand edited"})
-		edited := filepath.Join(homeKey(home), "layouts", "satelle-board.json")
-		for _, apply := range []func() (Result, error){func() (Result, error) { return Install(home, sat, false) }, func() (Result, error) { return Refresh(home, sat) }} {
-			res, err := apply()
-			if err != nil || len(res.Kept) != 1 || res.Kept[0] != (Kept{edited, ReasonRetired}) {
-				t.Fatalf("result = %+v, %v; want the edited board layout kept as retired", res, err)
+	for _, rel := range []string{"layouts/satelle-board.json", "layouts/satelle-board-top.json", "layouts/satelle-board-bottom.svg"} {
+		t.Run("a changed "+rel+" is left until --force", func(t *testing.T) {
+			home, sat := t.TempDir(), t.TempDir()
+			retiredRecord(t, home, sat, map[string]string{rel: "hand edited"})
+			edited := filepath.Join(homeKey(home), filepath.FromSlash(rel))
+			for _, apply := range []func() (Result, error){func() (Result, error) { return Install(home, sat, false) }, func() (Result, error) { return Refresh(home, sat) }} {
+				res, err := apply()
+				if err != nil || len(res.Kept) != 1 || res.Kept[0] != (Kept{edited, ReasonRetired}) {
+					t.Fatalf("result = %+v, %v; want the edited board layout kept as retired", res, err)
+				}
+				if b, _ := os.ReadFile(edited); string(b) != "hand edited" {
+					t.Fatal("the edited board layout was touched")
+				}
 			}
-			if b, _ := os.ReadFile(edited); string(b) != "hand edited" {
-				t.Fatal("the edited board layout was touched")
+			res, err := Install(home, sat, true)
+			if err != nil || len(res.Removed) != 1 || res.Removed[0] != edited {
+				t.Fatalf("install --force = %+v, %v", res, err)
 			}
-		}
-		res, err := Install(home, sat, true)
-		if err != nil || len(res.Removed) != 1 || res.Removed[0] != edited {
-			t.Fatalf("install --force = %+v, %v", res, err)
-		}
-		if _, err := os.Stat(edited); err == nil {
-			t.Error("install --force left the edited board layout")
-		}
-	})
+			if _, err := os.Stat(edited); err == nil {
+				t.Error("install --force left the edited board layout")
+			}
+		})
+	}
 	t.Run("one satelle never wrote is untouched", func(t *testing.T) {
 		home, sat := t.TempDir(), t.TempDir()
-		theirs := filepath.Join(home, "layouts", "satelle-board.json")
-		write(t, theirs, []byte("someone else's"))
+		var theirs []string
+		for _, rel := range []string{"layouts/satelle-board.json", "layouts/satelle-board-top.json"} {
+			p := filepath.Join(home, filepath.FromSlash(rel))
+			write(t, p, []byte("someone else's"))
+			theirs = append(theirs, p)
+		}
 		for _, force := range []bool{false, true} {
 			res, err := Install(home, sat, force)
 			if err != nil || len(res.Removed) != 0 || len(res.Kept) != 0 {
 				t.Fatalf("install force=%v = %+v, %v", force, res, err)
 			}
 		}
-		if b, _ := os.ReadFile(theirs); string(b) != "someone else's" {
-			t.Error("install touched a satelle-board.json satelle never wrote")
+		for _, p := range theirs {
+			if b, _ := os.ReadFile(p); string(b) != "someone else's" {
+				t.Errorf("install touched %s, which satelle never wrote", p)
+			}
 		}
 	})
 }
@@ -510,5 +478,19 @@ func TestEmbeddedPanelNamesNoStateOrPhase(t *testing.T) {
 		if why, ok := names[lit]; ok {
 			t.Errorf("embedded main.js writes %q, %s", lit, why)
 		}
+	}
+}
+
+func TestEmbeddedPanelWritesNoColourLiteral(t *testing.T) {
+	main := string(Files()[0].Body)
+	hex := regexp.MustCompile(`^#[0-9a-fA-F]{3,8}$`)
+	fn := regexp.MustCompile(`(?i)\b(rgba?|hsla?)\(`)
+	for _, lit := range stringLiterals(main) {
+		if hex.MatchString(lit) || fn.MatchString(lit) {
+			t.Errorf("embedded main.js writes colour literal %q; colours come from theme() tokens", lit)
+		}
+	}
+	for _, m := range regexp.MustCompile(`0x[0-9a-fA-F]{6,8}\b`).FindAllString(main, -1) {
+		t.Errorf("embedded main.js writes colour number %s; colours come from theme() tokens", m)
 	}
 }

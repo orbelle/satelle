@@ -109,7 +109,8 @@ const snap = (view) => {
     root: root.id,
     mode: view.mode,
     phases: find(root, (n) => typeof n.id === "string" && n.id.startsWith("phase-") && !n.id.startsWith("phase-count-")).map((n) => ({ id: n.id, selected: Boolean(n.bg),
-      count: find(n, (k) => k.id === "phase-count-" + n.id.slice("phase-".length)).map(text).join("") })),
+      count: find(n, (k) => k.id === "phase-count-" + n.id.slice("phase-".length)).map(text).join(""),
+      countColor: find(n, (k) => k.id === "phase-count-" + n.id.slice("phase-".length)).map((k) => k.color).join("") })),
     footer: footer.length === 1 ? text(footer[0]) : null,
     footers: footer.length,
     stories: find(root, (n) => typeof n.id === "string" && n.id.startsWith("story-")).map((n) => ({ id: n.id, text: text(n) })),
@@ -124,11 +125,18 @@ const snap = (view) => {
     cards: find(root, (n) => typeof n.id === "string" && n.id.startsWith("card-")).length,
     chip: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-") && n.bg).map((n) => n.id).join(","),
     filter: view.input.value(),
+    filterBoxes: find(root, (n) => n.id === "satelle-filter").length,
+    switches: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-")).length,
     clear: find(root, (n) => n.id === "satelle-filter-clear").map(text),
     steps: counted(root, "step-"),
     gates: counted(root, "gate-"),
     store: { ...store },
   };
+};
+const pulled = async (view) => {
+  await tick(300);
+  view.render(cx);
+  await settle();
 };
 const enter = async (view, id) => {
   globalThis.__spaces = ["s1", "s2", "s3"].map((s) => ({ id: s, active: s === id, tabs: [] }));
@@ -172,12 +180,23 @@ const scenarios = {
     out.snaps.push(snap(view));
   },
   async toolbar(view) {
-    await click(view, "mode-all");
+    localStorage.setItem("mode:s1", "all");
+    await pulled(view);
     out.snaps.push(snap(view));
     for (const words of ["epic:remotes", "sto_b", "build story", "in_progress"]) {
+      localStorage.setItem("filter:s1", words);
+      await pulled(view);
+      out.snaps.push(snap(view));
+    }
+  },
+  async "list-controls"(view) {
+    for (const words of ["sto_ep", "build", "plan", "epic:remotes"]) {
       view.input.__type(words, cx);
       out.snaps.push(snap(view));
     }
+    view.input.__type("", cx);
+    await click(view, "mode-all");
+    out.snaps.push(snap(view));
   },
   async "pick-build"(view) {
     await click(view, "phase-build");
@@ -254,23 +273,26 @@ type panelSnap struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
 	} `json:"kids"`
-	Columns []panelColumn        `json:"columns"`
-	Cards   int                  `json:"cards"`
-	Nested  map[string]string    `json:"nested"`
-	Rails   map[string]panelRail `json:"rails"`
-	List    string               `json:"list"`
-	Chip    string               `json:"chip"`
-	Filter  string               `json:"filter"`
-	Clear   []string             `json:"clear"`
-	Store   map[string]string    `json:"store"`
-	Steps   []panelStep          `json:"steps"`
-	Gates   []panelStep          `json:"gates"`
+	Columns     []panelColumn        `json:"columns"`
+	Cards       int                  `json:"cards"`
+	Nested      map[string]string    `json:"nested"`
+	Rails       map[string]panelRail `json:"rails"`
+	List        string               `json:"list"`
+	Chip        string               `json:"chip"`
+	Filter      string               `json:"filter"`
+	FilterBoxes int                  `json:"filterBoxes"`
+	Switches    int                  `json:"switches"`
+	Clear       []string             `json:"clear"`
+	Store       map[string]string    `json:"store"`
+	Steps       []panelStep          `json:"steps"`
+	Gates       []panelStep          `json:"gates"`
 }
 
 type panelPhase struct {
-	ID       string `json:"id"`
-	Count    string `json:"count"`
-	Selected bool   `json:"selected"`
+	ID         string `json:"id"`
+	Count      string `json:"count"`
+	CountColor string `json:"countColor"`
+	Selected   bool   `json:"selected"`
 }
 
 type panelColumn struct {
@@ -935,7 +957,15 @@ func boardCalls(r panelRun) (open, all int) {
 	return open, all
 }
 
-func TestPanelToolbarShowsPhasesCountsFilterAndSwitch(t *testing.T) {
+func phaseColors(s panelSnap) string {
+	var c []string
+	for _, p := range s.Phases {
+		c = append(c, p.CountColor)
+	}
+	return strings.Join(c, ",")
+}
+
+func TestPanelToolbarFollowsListWithHighlightedCounts(t *testing.T) {
 	r := runPanel(t, panelCase{scenario: "toolbar", board: boardColumns, toolbar: true})
 	if len(r.Snaps) != 6 {
 		t.Fatalf("driver rendered %d times, want 6", len(r.Snaps))
@@ -944,25 +974,67 @@ func TestPanelToolbarShowsPhasesCountsFilterAndSwitch(t *testing.T) {
 	if ids != "phase-design,phase-build,phase-ship,phase-other" {
 		t.Fatalf("phase chips = %s, want design, build, ship, other in board order", ids)
 	}
-	if counts != "1,1,0,1" || sel != "" || r.Snaps[0].Chip != "mode-active" {
-		t.Errorf("active: counts %s, selected %q, switch %q; want 1,1,0,1, none, mode-active", counts, sel, r.Snaps[0].Chip)
+	if counts != "1,1,0,1" || sel != "" || phaseColors(r.Snaps[0]) != "accent,accent,muted,accent" {
+		t.Errorf("active: counts %s (%s), selected %q; want 1,1,0,1 (accent,accent,muted,accent), none", counts, phaseColors(r.Snaps[0]), sel)
 	}
-	if _, counts, _ = phaseCounts(r.Snaps[1]); counts != "2,1,1,1" || r.Snaps[1].Chip != "mode-all" {
-		t.Errorf("all: counts %s, switch %q; want 2,1,1,1 and mode-all", counts, r.Snaps[1].Chip)
+	if _, counts, _ = phaseCounts(r.Snaps[1]); counts != "2,1,1,1" || phaseColors(r.Snaps[1]) != "accent,accent,accent,accent" {
+		t.Errorf("after the list's switch to all: counts %s (%s), want 2,1,1,1 all accent", counts, phaseColors(r.Snaps[1]))
 	}
 	if open, all := boardCalls(r); open == 0 || all == 0 {
 		t.Errorf("calls = %v, want story board --json --open for active and story board --json for all", r.Calls)
 	}
-	for i, c := range []struct{ filter, counts string }{
-		{"epic:remotes", "1,0,0,0"}, {"sto_b", "0,1,0,0"}, {"build story", "0,1,0,0"}, {"in_progress", "0,1,0,0"},
+	for i, c := range []struct{ filter, counts, colors string }{
+		{"epic:remotes", "1,0,0,0", "accent,muted,muted,muted"},
+		{"sto_b", "0,1,0,0", "muted,accent,muted,muted"},
+		{"build story", "0,1,0,0", "muted,accent,muted,muted"},
+		{"in_progress", "0,1,0,0", "muted,accent,muted,muted"},
 	} {
 		s := r.Snaps[2+i]
-		if _, counts, _ := phaseCounts(s); counts != c.counts || s.Filter != c.filter {
-			t.Errorf("filter %q: counts %s (box %q), want %s", c.filter, counts, s.Filter, c.counts)
+		if _, counts, _ := phaseCounts(s); counts != c.counts || phaseColors(s) != c.colors || s.Filter != c.filter {
+			t.Errorf("list filter %q: counts %s (%s, box %q), want %s (%s)", c.filter, counts, phaseColors(s), s.Filter, c.counts, c.colors)
 		}
 	}
-	if r.Snaps[5].Store["mode:s1"] != "all" || r.Snaps[5].Store["filter:s1"] != "in_progress" {
-		t.Errorf("store = %v, want the switch and the filter kept per space", r.Snaps[5].Store)
+	for i, s := range r.Snaps {
+		if s.FilterBoxes != 0 || s.Switches != 0 {
+			t.Errorf("snap %d: the toolbar drew %d filter boxes and %d switch pills, want neither", i, s.FilterBoxes, s.Switches)
+		}
+	}
+}
+
+const listControlColumns = `{"columns":[` +
+	`{"name":"design","stories":[` +
+	`{"id":"sto_d1","title":"Design one","status":"plan","repo":"self","tags":["epic:remotes"],"updated_at":"2026-01-05T00:00:00Z"},` +
+	`{"id":"sto_d2","title":"Design two","status":"queued","start":true,"updated_at":"2026-01-04T00:00:00Z"}]},` +
+	`{"name":"build","stories":[{"id":"sto_b","title":"Build story","status":"in_progress","repo":"web","updated_at":"2026-01-03T00:00:00Z"},` +
+	`{"id":"sto_k","title":"Child story","status":"review","parent":"sto_ep","tags":["epic:remotes"],"updated_at":"2026-01-06T00:00:00Z"}]},` +
+	`{"name":"ship","stories":[{"id":"sto_s","title":"Shipped story","status":"gone","terminal":true,"updated_at":"2026-01-02T00:00:00Z"}]},` +
+	`{"name":"other","stories":[{"id":"sto_o","title":"Other story","status":"stuck","park":true,"updated_at":"2026-01-01T00:00:00Z"}]}]}`
+
+func TestPanelBoardListHoldsFilterAndSwitch(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "list-controls", board: listControlColumns, version: "satelle 1.0.0"})
+	if len(r.Snaps) != 6 {
+		t.Fatalf("driver rendered %d times, want 6", len(r.Snaps))
+	}
+	s := r.Snaps[0]
+	if s.Root != "satelle" || s.FilterBoxes != 1 || s.Switches != 2 || s.Chip != "mode-active" {
+		t.Errorf("board list: root %q, %d filter boxes, %d switch pills, chip %q; want satelle, 1, 2, mode-active", s.Root, s.FilterBoxes, s.Switches, s.Chip)
+	}
+	if got := storyIDs(s); got != "sto_k,sto_d1,sto_b,sto_o" {
+		t.Errorf("active = %q, want the start and terminal stories hidden", got)
+	}
+	for i, c := range []struct{ filter, stories string }{
+		{"sto_ep", "sto_k"}, {"build", "sto_b"}, {"plan", "sto_d1"}, {"epic:remotes", "sto_k,sto_d1"},
+	} {
+		if got := storyIDs(r.Snaps[1+i]); got != c.stories || r.Snaps[1+i].Filter != c.filter {
+			t.Errorf("filter %q: stories %q (box %q), want %s", c.filter, got, r.Snaps[1+i].Filter, c.stories)
+		}
+	}
+	all := r.Snaps[5]
+	if got := storyIDs(all); got != "sto_k,sto_d1,sto_d2,sto_b,sto_s,sto_o" || all.Chip != "mode-all" || all.Store["mode:s1"] != "all" {
+		t.Errorf("all: stories %q, chip %q, store %v; want every story, mode-all, mode:s1=all", got, all.Chip, all.Store)
+	}
+	if open, every := boardCalls(r); open == 0 || every == 0 {
+		t.Errorf("calls = %v, want story board --json --open for active and story board --json for all", r.Calls)
 	}
 }
 
@@ -971,6 +1043,9 @@ func TestPanelToolbarRoleDrawsNoStoryRows(t *testing.T) {
 	s := r.Snaps[0]
 	if s.Root != "satelle-toolbar" {
 		t.Errorf("root = %q, want satelle-toolbar", s.Root)
+	}
+	if s.FilterBoxes != 0 || s.Switches != 0 {
+		t.Errorf("toolbar drew %d filter boxes and %d switch pills, want neither", s.FilterBoxes, s.Switches)
 	}
 	if len(s.Stories) != 0 || s.List != "" || s.Footers != 0 || len(s.Columns) != 0 || s.Cards != 0 {
 		t.Errorf("toolbar drew stories %+v, list %q, %d footers, %d columns, %d cards", s.Stories, s.List, s.Footers, len(s.Columns), s.Cards)
@@ -1006,8 +1081,8 @@ func TestPanelPhaseSelectionDrivesTheList(t *testing.T) {
 	if s.Root != "satelle" || len(s.Columns) != 0 || s.Cards != 0 || footerOf(t, s) != "satelle 1.0.0" {
 		t.Errorf("board list root %q drew %d columns and %d cards", s.Root, len(s.Columns), s.Cards)
 	}
-	if len(s.Phases) != 0 || s.Chip != "" {
-		t.Errorf("board list drew the toolbar's controls: phases %v, chip %q", s.Phases, s.Chip)
+	if len(s.Phases) != 0 || s.Chip != "mode-active" || s.FilterBoxes != 1 {
+		t.Errorf("board list: phases %v, chip %q, %d filter boxes; want no phase chips and the list's own filter and switch", s.Phases, s.Chip, s.FilterBoxes)
 	}
 	s = bar("pick-build")
 	if _, _, sel := phaseCounts(s); sel != "" || s.Store["phase:s1"] != "" {
@@ -1016,7 +1091,7 @@ func TestPanelPhaseSelectionDrivesTheList(t *testing.T) {
 	if got := storyIDs(list()); got != "sto_d1,sto_b,sto_o" {
 		t.Errorf("list with no phase picked = %q, want every phase active allows", got)
 	}
-	bar("all-mode")
+	runPanel(t, panelCase{scenario: "all-mode", storeFile: file, board: boardColumns, version: "satelle 1.0.0"})
 	if got := storyIDs(list()); got != "sto_d1,sto_d2,sto_b,sto_s,sto_o" {
 		t.Errorf("list with all = %q, want every story", got)
 	}

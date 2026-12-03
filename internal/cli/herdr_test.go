@@ -104,7 +104,7 @@ func ageInstall(t *testing.T, home string) {
 	}
 }
 
-func TestHerdrInstallWritesTheThreeLooks(t *testing.T) {
+func TestHerdrInstallWritesTheOneLook(t *testing.T) {
 	home := isolateHerdr(t, true)
 	write := func(rel, body string) {
 		if err := os.MkdirAll(filepath.Dir(panelPath(home, rel)), 0o755); err != nil {
@@ -145,11 +145,16 @@ func TestHerdrInstallWritesTheThreeLooks(t *testing.T) {
 		}
 		t.Errorf("install added %v, want %v", added, want)
 	}
-	if n := len(herdr.Files()); n != 8 {
-		t.Errorf("install ships %d files, want 8", n)
+	if n := len(herdr.Files()); n != 4 {
+		t.Errorf("install ships %d files, want 4", n)
 	}
-	if n := strings.Count(out, "wrote "); n != 8 {
-		t.Errorf("install wrote %d files, want 8:\n%s", n, out)
+	if n := strings.Count(out, "wrote "); n != 4 {
+		t.Errorf("install wrote %d files, want 4:\n%s", n, out)
+	}
+	for _, rel := range []string{"layouts/satelle-board-top.json", "layouts/satelle-board-top.svg", "layouts/satelle-board-bottom.json", "layouts/satelle-board-bottom.svg"} {
+		if _, err := os.Stat(panelPath(home, rel)); err == nil {
+			t.Errorf("install wrote the retired %s", rel)
+		}
 	}
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "placement") {
@@ -163,15 +168,15 @@ func TestHerdrInstallWritesTheThreeLooks(t *testing.T) {
 			t.Errorf("second install does not name %s current:\n%s", f.Rel, again)
 		}
 	}
-	board := panelPath(home, "layouts/satelle-board-top.json")
-	write("layouts/satelle-board-top.json", "hand edited")
+	look := panelPath(home, "layouts/satelle.json")
+	write("layouts/satelle.json", "hand edited")
 	left := must(t, "herdr", "install")
-	if !strings.Contains(left, "left "+board+": changed outside satelle; 'satelle herdr install --force' replaces it\n") {
-		t.Errorf("install does not name the edited board layout:\n%s", left)
+	if !strings.Contains(left, "left "+look+": changed outside satelle; 'satelle herdr install --force' replaces it\n") {
+		t.Errorf("install does not name the edited look:\n%s", left)
 	}
 }
 
-func recordRetiredBoard(t *testing.T, home, body string) []string {
+func recordRetiredBoard(t *testing.T, home string, rels []string, edited string) []string {
 	t.Helper()
 	recPath := filepath.Join(config.GlobalDir(), herdr.RecordName)
 	var rec map[string]map[string]map[string]string
@@ -183,8 +188,8 @@ func recordRetiredBoard(t *testing.T, home, body string) []string {
 		t.Fatal(err)
 	}
 	var paths []string
-	for _, rel := range []string{"layouts/satelle-board.json", "layouts/satelle-board.svg"} {
-		old := []byte("v1.0.222 " + rel)
+	for _, rel := range rels {
+		old := []byte("an earlier install's " + rel)
 		p := panelPath(home, rel)
 		if err := os.WriteFile(p, old, 0o644); err != nil {
 			t.Fatal(err)
@@ -193,8 +198,8 @@ func recordRetiredBoard(t *testing.T, home, body string) []string {
 		rec["homes"][filepath.Clean(home)][rel] = hex.EncodeToString(s[:])
 		paths = append(paths, p)
 	}
-	if body != "" {
-		if err := os.WriteFile(paths[0], []byte(body), 0o644); err != nil {
+	if edited != "" {
+		if err := os.WriteFile(paths[0], []byte(edited), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -205,48 +210,64 @@ func recordRetiredBoard(t *testing.T, home, body string) []string {
 	return paths
 }
 
-func TestHerdrInstallRemovesTheRetiredBoardLook(t *testing.T) {
-	t.Run("install", func(t *testing.T) {
-		home := isolateHerdr(t, true)
-		must(t, "herdr", "install")
-		paths := recordRetiredBoard(t, home, "")
-		out := must(t, "herdr", "install")
-		for _, p := range paths {
-			if !strings.Contains(out, "removed "+p+"\n") {
-				t.Errorf("install does not name %s removed:\n%s", p, out)
+func TestHerdrInstallRemovesTheRetiredBoardLooks(t *testing.T) {
+	for release, rels := range map[string][]string{
+		"v1.0.223": {"layouts/satelle-board-top.json", "layouts/satelle-board-top.svg", "layouts/satelle-board-bottom.json", "layouts/satelle-board-bottom.svg"},
+		"v1.0.222": {"layouts/satelle-board.json", "layouts/satelle-board.svg"},
+	} {
+		t.Run(release+"/install", func(t *testing.T) {
+			home := isolateHerdr(t, true)
+			must(t, "herdr", "install")
+			paths := recordRetiredBoard(t, home, rels, "")
+			out := must(t, "herdr", "install")
+			for _, p := range paths {
+				if !strings.Contains(out, "removed "+p+"\n") {
+					t.Errorf("install does not name %s removed:\n%s", p, out)
+				}
+				if _, err := os.Stat(p); err == nil {
+					t.Errorf("install left %s", p)
+				}
 			}
-			if _, err := os.Stat(p); err == nil {
-				t.Errorf("install left %s", p)
+		})
+		t.Run(release+"/refresh", func(t *testing.T) {
+			home := isolateHerdr(t, true)
+			must(t, "herdr", "install")
+			paths := recordRetiredBoard(t, home, rels, "")
+			out := must(t, "agents", "refresh")
+			for _, p := range paths {
+				if !strings.Contains(out, "herdr panel: removed "+p+"\n") {
+					t.Errorf("refresh does not name %s removed:\n%s", p, out)
+				}
+				if _, err := os.Stat(p); err == nil {
+					t.Errorf("refresh left %s", p)
+				}
 			}
-		}
-	})
-	t.Run("refresh", func(t *testing.T) {
-		home := isolateHerdr(t, true)
-		must(t, "herdr", "install")
-		paths := recordRetiredBoard(t, home, "")
-		out := must(t, "agents", "refresh")
-		for _, p := range paths {
-			if !strings.Contains(out, "herdr panel: removed "+p+"\n") {
-				t.Errorf("refresh does not name %s removed:\n%s", p, out)
+		})
+		t.Run(release+"/changed", func(t *testing.T) {
+			home := isolateHerdr(t, true)
+			must(t, "herdr", "install")
+			paths := recordRetiredBoard(t, home, rels, "hand edited")
+			out := must(t, "herdr", "install")
+			if !strings.Contains(out, "left "+paths[0]+": changed outside satelle; satelle no longer ships it; 'satelle herdr install --force' removes it\n") {
+				t.Errorf("install does not name the edited retired layout:\n%s", out)
 			}
-		}
-	})
-	t.Run("changed", func(t *testing.T) {
-		home := isolateHerdr(t, true)
-		must(t, "herdr", "install")
-		paths := recordRetiredBoard(t, home, "hand edited")
-		out := must(t, "herdr", "install")
-		if !strings.Contains(out, "left "+paths[0]+": changed outside satelle; satelle no longer ships it; 'satelle herdr install --force' removes it\n") {
-			t.Errorf("install does not name the edited retired layout:\n%s", out)
-		}
-		if b, _ := os.ReadFile(paths[0]); string(b) != "hand edited" {
-			t.Error("install touched an edited retired layout")
-		}
-		out = must(t, "herdr", "install", "--force")
-		if !strings.Contains(out, "removed "+paths[0]+"\n") {
-			t.Errorf("install --force does not remove the edited retired layout:\n%s", out)
-		}
-	})
+			for _, p := range paths[1:] {
+				if !strings.Contains(out, "removed "+p+"\n") {
+					t.Errorf("install does not name the unchanged %s removed:\n%s", p, out)
+				}
+			}
+			if b, _ := os.ReadFile(paths[0]); string(b) != "hand edited" {
+				t.Error("install touched an edited retired layout")
+			}
+			out = must(t, "herdr", "install", "--force")
+			if !strings.Contains(out, "removed "+paths[0]+"\n") {
+				t.Errorf("install --force does not remove the edited retired layout:\n%s", out)
+			}
+			if _, err := os.Stat(paths[0]); err == nil {
+				t.Errorf("install --force left %s", paths[0])
+			}
+		})
+	}
 }
 
 func TestHerdrRefreshUpdatesAnInstalledPanel(t *testing.T) {
@@ -284,7 +305,7 @@ func TestHerdrRefreshLeavesAMachineThatNeverAsked(t *testing.T) {
 }
 
 func TestHerdrChangedOutsideSatelleIsLeft(t *testing.T) {
-	for _, layout := range []string{"layouts/satelle.json", "layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json"} {
+	for _, layout := range []string{"layouts/satelle.json"} {
 		for _, args := range [][]string{{"herdr", "install"}, {"agents", "refresh"}} {
 			t.Run(layout+"/"+strings.Join(args, " "), func(t *testing.T) {
 				changedOutsideIsLeft(t, layout, args)
@@ -429,7 +450,7 @@ func TestHerdrRefreshDropsARecordedPlacement(t *testing.T) {
 			}
 			out := must(t, args...)
 			assertShipped(t, home)
-			for _, rel := range []string{"layouts/satelle.json", "layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json"} {
+			for _, rel := range []string{"layouts/satelle.json"} {
 				if !strings.Contains(out, "refreshed herdr panel: "+panelPath(home, rel)+"\n") {
 					t.Errorf("%v did not refresh %s:\n%s", args, rel, out)
 				}
@@ -441,7 +462,7 @@ func TestHerdrRefreshDropsARecordedPlacement(t *testing.T) {
 	}
 }
 
-func TestHelpDescribesTheBoardLooks(t *testing.T) {
+func TestHelpDescribesTheOneLook(t *testing.T) {
 	isolate(t)
 	for _, args := range [][]string{
 		{"herdr", "--help"}, {"herdr", "install", "--help"},
@@ -449,14 +470,15 @@ func TestHelpDescribesTheBoardLooks(t *testing.T) {
 		{"story", "board", "--help"},
 	} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
-		for _, want := range []string{"satelle board top", "satelle board bottom", "toolbar", "count", "filter", "active or all",
-			"start state", "terminal state", "--open", "Settings, Look", "stories list"} {
+		for _, want := range []string{"satelle look", "toolbar", "count", "highlighted", "accent", "filter", "active or all",
+			"start state", "terminal state", "--open", "stories list", "satelle board top", "satelle board bottom", "retired"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q", args, want)
 			}
 		}
 		lower := strings.ToLower(out)
-		for _, bad := range []string{"--placement", "placement tab", "placement bottom", "placement right", "as a tab", "own herdr tab", "across the bottom", "placed right", "kanban"} {
+		for _, bad := range []string{"--placement", "placement tab", "placement bottom", "placement right", "as a tab", "own herdr tab", "across the bottom", "placed right", "kanban",
+			"three looks", "three layouts", "chooses one", "at the top or the bottom"} {
 			if strings.Contains(lower, bad) {
 				t.Errorf("%v still mentions %q", args, bad)
 			}

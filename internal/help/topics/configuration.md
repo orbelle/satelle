@@ -146,8 +146,7 @@ its `commands` key.
   Board phases: a workflow state names the phase it belongs to with
   `phase = "<name>"` in its workflow file, and `[board] phases` orders the
   columns that `satelle story board --session <session>` prints and the phases of the phase toolbar
-  in herdr's satelle board top and satelle board bottom looks (chosen under
-  herdr's Settings, Look). Each listed phase is a column, in list order, kept
+  across the top of herdr's satelle look. Each listed phase is a column, in list order, kept
   when empty; a story goes in the column of its current state's phase. A story
   whose state declares no phase, or a phase not in the list, sits in a last
   column named `other`, shown only when it holds a story. With no
@@ -156,13 +155,17 @@ its `commands` key.
   then the remaining states.
   `[board]` is decoded strictly; a blank entry, an entry listed twice and the
   entry `other` are refused, as is a blank `phase` on a state. The toolbar
-  shows each phase with the count of its stories after the story filter (id,
-  title, status and tag) and the one switch, active or all: active hides the
-  stories in their workflow's start state or in a terminal state (the states
-  `start = true` and `terminal = true` mark, terminal being what
-  `satelle story list --open --session <session>` leaves out), all shows every story. Selecting a
-  phase lists only its stories in the stories list on the right. herdr's
-  satelle look shows the stories list on the right without the toolbar.
+  shows each phase with the count of its stories after the stories list's
+  filter and switch, a count above zero highlighted in the theme accent and a
+  zero count muted. The stories list on the right holds the story filter (id,
+  title, status and tag, an epic id included) and the one switch,
+  active or all: active hides the stories in their workflow's start state or in a
+  terminal state (the states `start = true` and `terminal = true` mark,
+  terminal being what `satelle story list --open --session <session>` leaves out), all shows every
+  story. Selecting a phase lists only its stories in the stories list;
+  selecting it again lists them all. The satelle look is the one look
+  `satelle herdr install --session <session>` writes; it removes the retired satelle board top and
+  satelle board bottom looks it wrote unchanged.
 
   `[repo] provision_exclude` lists the paths `satelle repo provision <name> --session <session>`
   leaves out of a registered target's checkout, through a non-cone sparse
