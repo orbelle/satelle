@@ -154,9 +154,13 @@ func undeclaredRepoNotes(dataDir string, reg reporeg.Registry) []string {
 	refs := reg.UndeclaredRefs()
 	var out []string
 	for i, name := range slices.Sorted(maps.Keys(reg.Undeclared)) {
-		fix := "remove the entry from that file"
-		if reporeg.ValidName(name) && name != reporeg.Self {
-			fix = "declare it with satelle repo add " + name + " --origin <url> --path <dir> --session <session>, or " + fix
+		fix := "remove the entry from that file in an editor, without a seat"
+		switch {
+		case name == reporeg.Self || reporeg.HasUnsafe(name):
+		case reporeg.ValidName(name):
+			fix = "remove the mapping with satelle repo remove " + name + " --session <session>, or declare it with satelle repo add " + name + " --origin <url> --path <dir> --session <session>"
+		default:
+			fix = "remove the mapping with satelle repo remove " + reporeg.Literal(name) + " --session <session>"
 		}
 		out = append(out, checkReposName+": "+refs[i]+" in the repo map "+at+" names a repository this checkout's .satelle/"+kernel.ReposFile+" does not declare, so it is not used here; fix: "+fix)
 	}
