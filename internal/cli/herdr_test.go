@@ -462,6 +462,17 @@ func TestHerdrRefreshDropsARecordedPlacement(t *testing.T) {
 	}
 }
 
+func TestHerdrHelpDescribesTheDetailView(t *testing.T) {
+	isolate(t)
+	out := strings.Join(strings.Fields(must(t, "herdr", "--help")), " ")
+	for _, want := range []string{"opens its detail", "satelle story get", "attachment names", "recent ledger events",
+		"Back returns to the list", "scroll position", "copy action", "never copies"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("herdr --help lacks %q", want)
+		}
+	}
+}
+
 func TestHelpDescribesTheOneLook(t *testing.T) {
 	isolate(t)
 	for _, args := range [][]string{

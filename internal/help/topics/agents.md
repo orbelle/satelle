@@ -473,10 +473,14 @@ satelle ships a stories panel for it, with one layout, the satelle look, that
 places the panel and shows it only while the focused folder is a
 satelle repo, or a checkout a control repository maps (or a linked worktree of
 it), where it lists the control repository's stories. The panel is read-only:
-it runs satelle's `story list`, `story board`, `story route`, `ledger list`,
+it runs satelle's `story list`, `story board`, `story get`, `story route`, `ledger list`,
 `runtime path` and `version` commands in the focused pane's folder and shows the stories,
 their criteria and description, and each workflow step with its gates'
-results and reviewers. Its footer
+results and reviewers. Selecting a story opens its detail in the panel, over the
+list (title, id, repo, state, description, criteria, workflow progress,
+attachment names and recent ledger events), refreshed with the list; Back
+returns to the list as it was. The copy action on a story row copies its id;
+selecting a story never copies it. Its footer
 shows the satelle version that its `version` command prints on that machine,
 re-read on each refresh, or "unknown" when it cannot be read.
 

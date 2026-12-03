@@ -4,6 +4,7 @@ package herdr
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,7 +55,7 @@ export const InputState = {
 };
 export const Input = { new: () => el() };
 export const Scrollbar = { vertical: () => el() };
-export const TextView = { markdown: () => el() };
+export const TextView = { markdown: (_id, md) => el().child(md) };
 `
 
 const panelHerdr = `import { execFile } from "node:child_process";
@@ -86,7 +87,7 @@ globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) =>
 const pending = new Set(), intervals = [], timers = [];
 const cx = {
   spawn(fn) { const p = Promise.resolve().then(() => fn(cx)); pending.add(p); p.finally(() => pending.delete(p)).catch(() => {}); return p; },
-  notify() {}, stop_propagation() {}, write_to_clipboard() {},
+  notify() {}, stop_propagation() {}, write_to_clipboard(v) { (globalThis.__clip ??= []).push(v); },
   timer: { every(ms, fn) { intervals.push(ms); timers.push({ ms, fn }); }, after() {} },
   focus_handle: () => ({ focus() {} }),
 };
@@ -128,6 +129,14 @@ const snap = (view) => {
     filterBoxes: find(root, (n) => n.id === "satelle-filter").length,
     switches: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-")).length,
     clear: find(root, (n) => n.id === "satelle-filter-clear").map(text),
+    detail: find(root, (n) => n.id === "satelle-detail").map(text)[0] ?? null,
+    details: find(root, (n) => n.id === "satelle-detail").length,
+    state: find(root, (n) => n.id === "detail-state").map(text).join(""),
+    lists: find(root, (n) => n.id === "satelle-list").length,
+    attachments: find(root, (n) => typeof n.id === "string" && n.id.startsWith("attachment-")).map((n) => n.id),
+    events: find(root, (n) => typeof n.id === "string" && n.id.startsWith("event-")).map((n) => ({ id: n.id, text: text(n) })),
+    clipboard: [...(globalThis.__clip ?? [])],
+    copyLabels: find(root, (n) => typeof n.id === "string" && n.id.startsWith("copy-")).map((n) => ({ id: n.id, text: text(n) })),
     steps: counted(root, "step-"),
     gates: counted(root, "gate-"),
     store: { ...store },
@@ -202,6 +211,30 @@ const scenarios = {
     await click(view, "phase-build");
     out.snaps.push(snap(view));
   },
+  async "open-back"(view) {
+    view.input.__type("sto_", cx);
+    view.setMode("all", cx);
+    await settle();
+    out.snaps.push(snap(view));
+    await click(view, "story-sto_b");
+    out.snaps.push(snap(view));
+    await click(view, "detail-back");
+    out.snaps.push(snap(view));
+  },
+  async copy(view) {
+    await click(view, "copy-sto_b");
+    out.snaps.push(snap(view));
+    await click(view, "story-sto_b");
+    out.snaps.push(snap(view));
+  },
+  async "detail-refresh"(view) {
+    await click(view, "story-sto_b");
+    out.snaps.push(snap(view));
+    fs.writeFileSync(process.env.FAKE_STORY, process.env.NEXT_STORY);
+    fs.writeFileSync(process.env.FAKE_LEDGER, process.env.NEXT_LEDGER);
+    await tick(20000);
+    out.snaps.push(snap(view));
+  },
   async follow(view) {
     localStorage.setItem("phase:s1", "design");
     await tick(300);
@@ -248,6 +281,7 @@ version)
   cat "$FAKE_VERSION_FILE"; exit 0 ;;
 story)
   if [ "$2" = route ]; then cat "$FAKE_ROUTE"; exit 0; fi
+  if [ "$2" = get ]; then cat "$FAKE_STORY"; exit 0; fi
   if [ "$2" = board ]; then cat "$FAKE_BOARD"; exit 0; fi
   for a in "$@"; do if [ "$a" = --parent ]; then cat "$FAKE_CHILDREN"; exit 0; fi; done
   cat "$FAKE_STORIES"; exit 0 ;;
@@ -286,6 +320,19 @@ type panelSnap struct {
 	Store       map[string]string    `json:"store"`
 	Steps       []panelStep          `json:"steps"`
 	Gates       []panelStep          `json:"gates"`
+	Detail      *string              `json:"detail"`
+	Details     int                  `json:"details"`
+	State       string               `json:"state"`
+	Lists       int                  `json:"lists"`
+	Attachments []string             `json:"attachments"`
+	Events      []panelText          `json:"events"`
+	Clipboard   []string             `json:"clipboard"`
+	CopyLabels  []panelText          `json:"copyLabels"`
+}
+
+type panelText struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
 }
 
 type panelPhase struct {
@@ -353,6 +400,9 @@ type panelCase struct {
 	runtimeCode string
 	board       string
 	toolbar     bool
+	storyJSON   string
+	nextStory   string
+	nextLedger  string
 }
 
 const panelChecking = "export const checking = () => false;\n"
@@ -397,7 +447,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 	}
 	versionFile, storiesFile := filepath.Join(dir, "version.txt"), filepath.Join(dir, "stories.json")
 	routeFile, ledgerFile, childrenFile := filepath.Join(dir, "route.json"), filepath.Join(dir, "ledger.json"), filepath.Join(dir, "children.json")
-	boardFile, logFile := filepath.Join(dir, "board.json"), filepath.Join(dir, "calls.log")
+	boardFile, logFile, storyFile := filepath.Join(dir, "board.json"), filepath.Join(dir, "calls.log"), filepath.Join(dir, "story.json")
 	orDefault := func(v, d string) string {
 		if v == "" {
 			return d
@@ -417,6 +467,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		ledgerFile:                          orDefault(c.ledger, "[]"),
 		childrenFile:                        orDefault(c.children, "[]"),
 		boardFile:                           orDefault(c.board, `{"columns":[]}`),
+		storyFile:                           orDefault(c.storyJSON, "{}"),
 	} {
 		if err := os.WriteFile(name, []byte(body), 0o755); err != nil {
 			t.Fatal(err)
@@ -437,7 +488,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		"SCENARIO=" + c.scenario, "STORE_FILE=" + c.storeFile, "STORE_SEED=" + c.seed,
 		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile, "FAKE_CHILDREN=" + childrenFile,
 		"PANEL_WATCH=" + c.watch, "FAKE_RUNTIME=" + c.runtime, "FAKE_RUNTIME_CODE=" + orDefault(c.runtimeCode, "0"),
-		"FAKE_BOARD=" + boardFile, "FAKE_LOG=" + logFile}
+		"FAKE_BOARD=" + boardFile, "FAKE_LOG=" + logFile, "FAKE_STORY=" + storyFile, "NEXT_STORY=" + c.nextStory, "NEXT_LEDGER=" + c.nextLedger}
 	if c.board != "" && !c.toolbar {
 		cmd.Env = append(cmd.Env, "PANEL_BOARD=1")
 	}
@@ -785,14 +836,14 @@ func TestPanelSelectedStoryShowsChildrenView(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(s.List, "Children (3)") {
-		t.Errorf("list = %q, want a Children (3) section", s.List)
+	if s.Detail == nil || !strings.Contains(*s.Detail, "Children (3)") {
+		t.Errorf("detail = %v, want a Children (3) section", s.Detail)
 	}
 
 	r = runPanel(t, panelCase{stories: kidParent, story: "sto_p"})
 	s = r.Snaps[len(r.Snaps)-1]
-	if len(s.Kids) != 0 || strings.Contains(s.List, "Children (") {
-		t.Errorf("childless story: kids = %+v, list = %q, want no children view", s.Kids, s.List)
+	if len(s.Kids) != 0 || s.Details != 1 || strings.Contains(*s.Detail, "Children (") {
+		t.Errorf("childless story: kids = %+v, detail = %v, want the detail with no children view", s.Kids, s.Detail)
 	}
 }
 
@@ -1135,5 +1186,170 @@ func TestPanelWithoutBoardKeepsTheList(t *testing.T) {
 		if strings.HasPrefix(c, "story board") {
 			t.Errorf("list placement ran %q", c)
 		}
+	}
+}
+
+const detailRoute = `{"status":"in_progress","states":[{"name":"backlog","start":true},{"name":"in_progress","current":true},{"name":"review"},{"name":"done","terminal":true}],` +
+	`"transitions":[{"from":["backlog"],"to":"in_progress"},{"from":["in_progress"],"to":"review"},{"from":["review"],"to":"done"}]}`
+
+func detailStory(status string, attachments ...string) string {
+	atts := make([]string, 0, len(attachments))
+	for _, a := range attachments {
+		atts = append(atts, `{"name":"`+a+`","media_type":"text/markdown"}`)
+	}
+	return `{"id":"sto_b","title":"Build story","status":"` + status + `","repo":"web","workflow":"delivery",` +
+		`"body":"The build story body.","criteria":["Given one, then first","Given two, then second"],` +
+		`"attachments":[` + strings.Join(atts, ",") + `],"updated_at":"2026-01-03T00:00:00Z"}`
+}
+
+func detailLedger(n int) string {
+	events := make([]string, 0, n)
+	for i := 1; i <= n; i++ {
+		events = append(events, fmt.Sprintf(`{"kind":"test.event%02d","at":"2026-01-%02dT00:00:00Z","actor":"someone","payload":{"n":%d}}`, i, i, i))
+	}
+	return "[" + strings.Join(events, ",") + "]"
+}
+
+func detailCase(scenario string) panelCase {
+	return panelCase{scenario: scenario, board: listControlColumns, seed: `{"phase:s1":"build"}`, version: "satelle 1.0.0",
+		storyJSON: detailStory("in_progress", "plan", "review"), route: detailRoute, ledger: detailLedger(12)}
+}
+
+func TestPanelSelectingAStoryOpensItsDetail(t *testing.T) {
+	r := runPanel(t, detailCase("open-back"))
+	if len(r.Snaps) != 4 {
+		t.Fatalf("driver rendered %d times, want 4", len(r.Snaps))
+	}
+	s := r.Snaps[2]
+	if s.Details != 1 || s.Detail == nil || s.State != "in_progress" {
+		t.Fatalf("after selecting sto_b: %d detail views in state %q, want 1 in in_progress", s.Details, s.State)
+	}
+	for _, want := range []string{"Build story", "sto_b", "repo:web", "in_progress", "The build story body.", "Given one, then first",
+		"Given two, then second", "plan", "review", "← Back"} {
+		if !strings.Contains(*s.Detail, want) {
+			t.Errorf("detail = %q, lacks %q", *s.Detail, want)
+		}
+	}
+	if len(s.Steps) == 0 {
+		t.Error("the detail draws no workflow progress step chips")
+	}
+	if !slices.Equal(s.Attachments, []string{"attachment-sto_b-plan", "attachment-sto_b-review"}) {
+		t.Errorf("attachments = %v, want plan and review", s.Attachments)
+	}
+	if len(s.Events) != 10 {
+		t.Fatalf("event rows = %d, want the 10 most recent", len(s.Events))
+	}
+	if !strings.Contains(s.Events[0].Text, "test.event12") || !strings.Contains(s.Events[9].Text, "test.event03") {
+		t.Errorf("events run %q .. %q, want newest (event12) first down to event03", s.Events[0].Text, s.Events[9].Text)
+	}
+	for _, e := range s.Events {
+		if strings.Contains(e.Text, "test.event01") || strings.Contains(e.Text, "test.event02") {
+			t.Errorf("event row %q is older than the 10 most recent", e.Text)
+		}
+	}
+	if len(r.Runs) != 0 {
+		t.Errorf("runs = %+v, want no herdr command (the detail opens in the panel)", r.Runs)
+	}
+
+	r = runPanel(t, panelCase{board: listControlColumns, story: "sto_b", storyJSON: detailStory("in_progress", "plan"), route: detailRoute})
+	if s := r.Snaps[0]; s.Details != 1 || !strings.Contains(*s.Detail, "Build story") {
+		t.Errorf("story prop: %d detail views, want sto_b's detail open", s.Details)
+	}
+}
+
+func TestPanelBackKeepsTheListState(t *testing.T) {
+	r := runPanel(t, detailCase("open-back"))
+	if len(r.Snaps) != 4 {
+		t.Fatalf("driver rendered %d times, want 4", len(r.Snaps))
+	}
+	before, back := r.Snaps[1], r.Snaps[3]
+	if got := storyIDs(before); got != "sto_k,sto_b" {
+		t.Fatalf("list before = %q, want build's sto_k,sto_b under filter sto_ and all", got)
+	}
+	if back.Details != 0 {
+		t.Errorf("after Back: %d detail views, want none", back.Details)
+	}
+	if back.Chip != before.Chip || back.Filter != before.Filter || storyIDs(back) != storyIDs(before) {
+		t.Errorf("after Back: chip %q filter %q stories %q, want %q %q %q", back.Chip, back.Filter, storyIDs(back), before.Chip, before.Filter, storyIDs(before))
+	}
+	for _, k := range []string{"phase:s1", "mode:s1", "filter:s1"} {
+		if back.Store[k] != before.Store[k] {
+			t.Errorf("after Back: store[%s] = %q, want %q", k, back.Store[k], before.Store[k])
+		}
+	}
+	for i, s := range r.Snaps[1:] {
+		if s.Lists != 1 {
+			t.Errorf("snap %d: %d satelle-list elements, want the list kept mounted (its scroll position kept)", i+1, s.Lists)
+		}
+	}
+}
+
+func TestPanelCopyIsItsOwnAction(t *testing.T) {
+	r := runPanel(t, detailCase("copy"))
+	if len(r.Snaps) != 3 {
+		t.Fatalf("driver rendered %d times, want 3", len(r.Snaps))
+	}
+	copied, opened := r.Snaps[1], r.Snaps[2]
+	if !slices.Equal(copied.Clipboard, []string{"sto_b"}) || copied.Details != 0 {
+		t.Errorf("after copy: clipboard %v, %d detail views; want [sto_b] and no detail", copied.Clipboard, copied.Details)
+	}
+	label := ""
+	for _, c := range copied.CopyLabels {
+		if c.ID == "copy-sto_b" {
+			label = c.Text
+		}
+	}
+	if label != "copied" {
+		t.Errorf("copy-sto_b label = %q, want copied", label)
+	}
+	for _, c := range r.Snaps[0].CopyLabels {
+		if c.Text != "copy" {
+			t.Errorf("%s label = %q, want copy", c.ID, c.Text)
+		}
+	}
+	if !slices.Equal(opened.Clipboard, []string{"sto_b"}) || opened.Details != 1 {
+		t.Errorf("after selecting: clipboard %v, %d detail views; want the clipboard unchanged and the detail open", opened.Clipboard, opened.Details)
+	}
+}
+
+func TestPanelDetailRefreshesFromTheLedger(t *testing.T) {
+	c := detailCase("detail-refresh")
+	c.nextStory = detailStory("review", "plan", "review", "pr-review")
+	c.nextLedger = strings.TrimSuffix(detailLedger(12), "]") + `,{"kind":"item.transitioned","at":"2026-01-13T00:00:00Z","actor":"someone","payload":{"from":"in_progress","to":"review"}}]`
+	r := runPanel(t, c)
+	if len(r.Snaps) != 3 {
+		t.Fatalf("driver rendered %d times, want 3", len(r.Snaps))
+	}
+	first := slices.Index(r.Calls, "story get sto_b --json")
+	if first < 0 || slices.ContainsFunc(r.Calls[:first], func(c string) bool { return strings.HasPrefix(c, "ledger list") }) {
+		t.Errorf("calls = %v, want no detail load before the story is selected", r.Calls)
+	}
+	s := r.Snaps[2]
+	if s.Details != 1 || s.State != "review" {
+		t.Fatalf("after the refresh: %d detail views in state %q, want sto_b's detail open in review", s.Details, s.State)
+	}
+	if !slices.Contains(s.Attachments, "attachment-sto_b-pr-review") {
+		t.Errorf("refreshed attachments = %v, want pr-review", s.Attachments)
+	}
+	if len(s.Events) == 0 || !strings.Contains(s.Events[0].Text, "item.transitioned") || !strings.Contains(s.Events[0].Text, "in_progress → review") {
+		t.Errorf("newest event = %+v, want the in_progress → review transition first", s.Events)
+	}
+	if before := r.Snaps[1]; before.State != "in_progress" || slices.Contains(before.Attachments, "attachment-sto_b-pr-review") {
+		t.Errorf("detail before the ledger change: state %q, attachments %v", before.State, before.Attachments)
+	}
+	gets, ledgers := 0, 0
+	for _, call := range r.Calls {
+		switch call {
+		case "story get sto_b --json":
+			gets++
+		case "ledger list sto_b --json":
+			ledgers++
+		}
+	}
+	if gets < 2 || ledgers < 2 {
+		t.Errorf("calls = %v, want story get and ledger list for sto_b re-run on refresh", r.Calls)
+	}
+	if len(r.Runs) != 0 {
+		t.Errorf("runs = %+v, want no herdr command", r.Runs)
 	}
 }

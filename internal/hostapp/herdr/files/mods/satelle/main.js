@@ -66,6 +66,20 @@ function mainPath(route) {
   return path;
 }
 
+const RECENT_EVENTS = 10;
+const when = (at) => { const d = new Date(at); return isNaN(d) ? String(at) : d.toLocaleString(); };
+function summary(e) {
+  const p = e.payload ?? {};
+  switch (e.kind) {
+    case "item.transitioned": return (p.from ?? "") + " → " + (p.to ?? "");
+    case "gate.run": return [p.transition, p.gate, p.result].filter(Boolean).join(" ");
+    case "performer.run": return [p.state, p.binding].filter(Boolean).join(" ");
+    case "attachment.added": return p.name ?? "";
+  }
+  const json = JSON.stringify(e.payload ?? {});
+  return json.length > 120 ? json.slice(0, 120) + "…" : json;
+}
+
 const SAMPLE = {
   id: "sto_sample", title: "A sample story", status: "middle", repo: "self", workflow: "delivery", category: "feature", tags: ["sample"],
   body: "## Feature\n\nA **sample** body.", criteria: ["Given a thing, when it runs, then it works"], assignees: ["someone"], working: ["someone"], updated_at: "2026-01-01T00:00:00Z",
@@ -97,7 +111,8 @@ export default class Satelle extends View {
       return;
     }
     this.stories = []; this.phases = []; this.phaseOf = {};
-    this.expanded = {}; this.sections = {}; this.routes = {}; this.ledgers = {}; this.children = {}; this.step = {}; this.gateOpen = {};
+    this.open = null; this.details = {}; this.events = {};
+    this.sections = {}; this.routes = {}; this.ledgers = {}; this.children = {}; this.step = {}; this.gateOpen = {};
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Filter: id, title, status, tag" });
     this.input.on("change", (_e, cx) => this.setFilter(this.input.value(), cx));
@@ -107,10 +122,11 @@ export default class Satelle extends View {
     if (checking()) {
       this.context = key(); this.version = SAMPLE_VERSION; this.stories = [SAMPLE];
       if (phased()) { this.phases = [SAMPLE_PHASE]; this.phaseOf = { [SAMPLE.id]: SAMPLE_PHASE }; }
-      this.expanded[SAMPLE.id] = true; this.sections[SAMPLE.id + ":body"] = true; this.routes[SAMPLE.id] = SAMPLE_ROUTE; this.ledgers[SAMPLE.id] = readLedger(SAMPLE_LEDGER); this.gateOpen[SAMPLE.id + ":middle>last:b"] = true;
+      this.open = SAMPLE.id; this.details[SAMPLE.id] = { ...SAMPLE, attachments: [{ name: "sample.md", media_type: "text/markdown" }] }; this.events[SAMPLE.id] = SAMPLE_LEDGER;
+      this.routes[SAMPLE.id] = SAMPLE_ROUTE; this.ledgers[SAMPLE.id] = readLedger(SAMPLE_LEDGER); this.gateOpen[SAMPLE.id + ":middle>last:b"] = true;
       return;
     }
-    if (props()?.story) this.expanded[props().story] = true;
+    if (props()?.story) this.open = props().story;
     this.refresh(cx);
     cx.timer.every(20000, (cx) => this.refresh(cx));
     if (phased()) cx.timer.every(300, (cx) => { if (this.pull()) cx.notify(); });
@@ -149,7 +165,7 @@ export default class Satelle extends View {
         } else this.stories = out;
         this.cwd = cwd; this.on = on; this.error = null;
         this.watch(cwd, on, cx);
-        if (!toolbar()) for (const id of Object.keys(this.expanded)) if (this.expanded[id]) this.loadRoute(id, cx);
+        if (!toolbar() && this.open) this.loadDetail(this.open, cx);
       } catch (e) {
         if (key() === context) { this.error = String(e.message ?? e); this.stories = []; this.phases = []; this.phaseOf = {}; }
       } finally {
@@ -189,15 +205,17 @@ export default class Satelle extends View {
     });
   }
 
-  loadRoute(id, cx) {
+  loadDetail(id, cx) {
     const cwd = this.cwd, on = this.on;
     if (!cwd) return;
     cx.spawn(async (cx) => {
       try {
+        const g = await exec("satelle", ["story", "get", id, "--json"], { cwd, on });
+        if (g.code === 0) { this.details[id] = JSON.parse(g.stdout); cx.notify(); }
         const r = await exec("satelle", ["story", "route", id, "--json"], { cwd, on });
         if (r.code === 0) { this.routes[id] = JSON.parse(r.stdout); cx.notify(); }
         const l = await exec("satelle", ["ledger", "list", id, "--json"], { cwd, on });
-        if (l.code === 0) { this.ledgers[id] = readLedger(JSON.parse(l.stdout || "[]") ?? []); cx.notify(); }
+        if (l.code === 0) { const events = JSON.parse(l.stdout || "[]") ?? []; this.events[id] = events; this.ledgers[id] = readLedger(events); cx.notify(); }
         const c = await exec("satelle", ["story", "list", "--json", "--parent", id], { cwd, on });
         if (c.code === 0) { this.children[id] = JSON.parse(c.stdout || "[]") ?? []; cx.notify(); }
       } catch {}
@@ -210,7 +228,7 @@ export default class Satelle extends View {
   }
 
   enterSpace(id) {
-    this.space = id;
+    this.space = id; this.open = null;
     Object.assign(this, this.stored(id));
     this.input.set_value(this.filter);
   }
@@ -239,10 +257,12 @@ export default class Satelle extends View {
     cx.notify();
   }
 
-  toggle(id, cx) {
-    this.expanded[id] = !this.expanded[id];
-    if (this.expanded[id]) this.loadRoute(id, cx);
-    cx.notify();
+  openStory(id, cx) {
+    this.open = id; this.loadDetail(id, cx); cx.notify();
+  }
+
+  closeStory(cx) {
+    this.open = null; cx.notify();
   }
 
   words() { return this.filter.toLowerCase().split(/\s+/).filter(Boolean); }
@@ -347,25 +367,58 @@ export default class Satelle extends View {
       .when(shown, (e) => e.child(div().pl(16).child(body())));
   }
 
-  detail(s, t) {
-    const criteria = s.criteria ?? [], kids = [...(this.children[s.id] ?? [])].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
-    return v_flex().pl(26).pr(10).pb(10).pt(2).gap(10)
-      .when(kids.length > 0, (e) => e.child(this.section(s, "children", "Children (" + kids.length + ")", true, t, () =>
-        v_flex().id("kids-" + s.id).gap(4).children(kids.map((c) => {
-          const color = this.statusColor(c, t);
-          return h_flex().id("kid-" + s.id + "-" + c.id).items_center().gap(6)
-            .child(div().flex_1().min_w(0).truncate().child(c.title))
-            .child(div().px(5).flex_none().rounded(3).text_size(10).bg(t.ansi2 + "22").text_color(t.ansi2).child("repo:" + repoOf(c)))
-            .child(div().px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(c.status))
-            .child(div().flex_none().text_size(10).text_color(t.dim).child(c.id));
-        })))))
-      .child(this.section(s, "progress", "Progress", true, t, () => this.progress(s, t)))
-      .child(this.section(s, "criteria", "Criteria (" + criteria.length + ")", true, t, () =>
-        v_flex().gap(4).children(criteria.length ? criteria.map((c, i) =>
-          h_flex().items_start().gap(6).child(div().w(18).flex_none().text_color(t.dim).child(String(i + 1) + "."))
-            .child(div().flex_1().min_w(0).child(c))) : [div().text_color(t.dim).child("None")])))
-      .child(this.section(s, "body", "Description", false, t, () =>
-        s.body ? TextView.markdown("body-" + s.id, s.body).selectable(true) : div().text_color(t.dim).child("None")));
+  detailView(id, t) {
+    const s = { id, ...(this.stories.find((r) => r.id === id) ?? {}), ...(this.details[id] ?? {}) };
+    const criteria = s.criteria ?? [], kids = [...(this.children[id] ?? [])].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+    const names = [...new Map((s.attachments ?? []).map((a) => [a.name, a])).values()];
+    const events = (this.events[id] ?? []).slice(-RECENT_EVENTS).reverse(), color = this.statusColor(s, t);
+    let root = v_flex().id("satelle-detail").absolute().inset_0().bg(t.background)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(h_flex().flex_none().px(10).py(8).gap(8).items_start().border_b(1).border_color(t.border)
+        .child(div().id("detail-back").flex_none().px(6).py(1).rounded(5).text_size(11).text_color(t.muted).cursor_pointer()
+          .hover((st) => st.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.closeStory(cx); }).child("← Back"))
+        .child(div().flex_1().min_w(0).font_semibold().child(s.title ?? id))
+        .child(div().id("detail-state").px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(s.status ?? ""))
+        .child(this.copyChip("detail-copy", id, t)))
+      .child(div().flex_1().min_h(0).relative()
+        .child(v_flex().id("satelle-detail-body").absolute().inset_0().overflow_y_scroll().px(12).py(10).gap(10)
+          .child(h_flex().flex_wrap().gap(4).items_center().text_size(10)
+            .child(div().pr(4).text_color(t.dim).child(id))
+            .children(this.chips(s, t, true)))
+          .child(this.section(s, "progress", "Progress", true, t, () => this.progress(s, t)))
+          .child(this.section(s, "criteria", "Criteria (" + criteria.length + ")", true, t, () =>
+            v_flex().gap(4).children(criteria.length ? criteria.map((c, i) =>
+              h_flex().items_start().gap(6).child(div().w(18).flex_none().text_color(t.dim).child(String(i + 1) + "."))
+                .child(div().flex_1().min_w(0).child(c))) : [div().text_color(t.dim).child("None")])))
+          .child(this.section(s, "body", "Description", true, t, () =>
+            s.body ? TextView.markdown("body-" + id, s.body).selectable(true) : div().text_color(t.dim).child("None")))
+          .child(this.section(s, "attachments", "Attachments (" + names.length + ")", true, t, () =>
+            v_flex().gap(2).children(names.length ? names.map((a) => h_flex().id("attachment-" + id + "-" + a.name).gap(6)
+              .child(div().flex_none().child(a.name))
+              .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(a.media_type ?? ""))) : [div().text_color(t.dim).child("None")])))
+          .child(this.section(s, "events", "Recent events", true, t, () =>
+            v_flex().gap(2).children(events.length ? events.map((e, i) => h_flex().id("event-" + id + "-" + i).gap(6).text_size(11)
+              .when(Boolean(e.at), (r) => r.child(div().flex_none().text_color(t.dim).child(when(e.at))))
+              .child(div().flex_none().text_color(t.foreground).child(e.kind ?? ""))
+              .when(Boolean(e.actor), (r) => r.child(div().flex_none().text_color(t.muted).child(e.actor)))
+              .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(summary(e)))) : [div().text_color(t.dim).child("None")])))
+          .when(kids.length > 0, (e) => e.child(this.kidsSection(s, kids, t))))
+        .child(Scrollbar.vertical("satelle-detail-body").absolute().inset_0()));
+    if (typeof root.occlude === "function") root = root.occlude();
+    return root;
+  }
+
+  kidsSection(s, kids, t) {
+    return this.section(s, "children", "Children (" + kids.length + ")", true, t, () =>
+      v_flex().id("kids-" + s.id).gap(4).children(kids.map((c) => {
+        const color = this.statusColor(c, t);
+        return h_flex().id("kid-" + s.id + "-" + c.id).items_center().gap(6)
+          .child(div().flex_1().min_w(0).truncate().child(c.title))
+          .child(div().px(5).flex_none().rounded(3).text_size(10).bg(t.ansi2 + "22").text_color(t.ansi2).child("repo:" + repoOf(c)))
+          .child(div().px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(c.status))
+          .child(div().flex_none().text_size(10).text_color(t.dim).child(c.id));
+      })));
   }
 
   chips(s, t, root) {
@@ -398,24 +451,28 @@ export default class Satelle extends View {
     cx.timer.after(1500, (cx) => { if (this.copied === id) { this.copied = null; cx.notify(); } });
   }
 
+  copyChip(id, story, t) {
+    const done = this.copied === story;
+    return div().id(id).flex_none().px(5).py(1).rounded(4).border_1().border_color(done ? t.ansi2 : t.border).text_size(10).cursor_pointer()
+      .text_color(done ? t.ansi2 : t.muted).hover((st) => st.bg(t.raised).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); this.copy(story, cx); })
+      .child(done ? "copied" : "copy");
+  }
+
   row(s, t, kids, root) {
-    const open = Boolean(this.expanded[s.id]), color = this.statusColor(s, t), busy = (s.working ?? []).length > 0;
-    return v_flex().flex_none().rounded(7).when(open, (e) => e.bg(t.surface).border_1().border_color(t.border))
+    const color = this.statusColor(s, t), busy = (s.working ?? []).length > 0;
+    return v_flex().flex_none().rounded(7)
       .child(h_flex().id("story-" + s.id).flex_none().px(8).py(6).gap(8).items_start().rounded(7).cursor_pointer()
-        .hover((st) => st.bg(t.hover)).on_click((_e, cx) => this.toggle(s.id, cx))
-        .child(div().w(10).flex_none().text_color(t.dim).child(open ? "▾" : "▸"))
+        .hover((st) => st.bg(t.hover)).on_click((_e, cx) => this.openStory(s.id, cx))
         .child(v_flex().flex_1().min_w(0).gap(4)
           .child(h_flex().items_start().gap(8)
             .child(div().flex_1().min_w(0).child(s.title))
             .when(busy, (e) => e.child(div().mt(6).size(6).flex_none().rounded(3).bg(t.ansi2).loop("opacity", { from: 0.35, to: 1, period: 1200 })))
             .child(div().px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(s.status)))
           .child(h_flex().flex_wrap().gap(4).text_size(10).children(this.chips(s, t, root))))
-        .child(div().id("copy-" + s.id).flex_none().px(4).py(1).rounded(4).text_size(10).cursor_pointer()
-          .text_color(this.copied === s.id ? t.ansi2 : t.dim).hover((st) => st.bg(t.raised).text_color(t.foreground))
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { cx.stop_propagation(); this.copy(s.id, cx); })
-          .child(this.copied === s.id ? "copied" : s.id)))
-      .when(open, (e) => e.child(this.detail(s, t)))
+        .child(div().flex_none().py(1).text_size(10).text_color(t.dim).child(s.id))
+        .child(this.copyChip("copy-" + s.id, s.id, t)))
       .when(kids.length > 0, (e) => e.child(v_flex().id("children-" + s.id).ml(7).pl(9).border_l(1).border_color(t.border).gap(2).children(kids)));
   }
 
@@ -469,6 +526,7 @@ export default class Satelle extends View {
     if (!checking()) {
       if (spaceId() !== this.space) this.enterSpace(spaceId());
       else if (phased()) this.pull();
+      if (key() !== this.context) this.open = null;
       if (key() !== this.context || this.mode !== this.loadedMode) this.refresh(cx);
     }
     const t = theme();
@@ -485,7 +543,7 @@ export default class Satelle extends View {
     for (const n of this.tree(rows)) if (left > 0) shown.push(draw(n, true));
     const repo = (this.cwd ?? location().cwd ?? "").split("/").filter(Boolean).pop() ?? "";
     const empty = this.error || (this.loading ? "Loading stories…" : this.filter ? "No stories match" : phase ? "No stories in " + phase : "No " + (this.mode === "all" ? "" : "active ") + "stories");
-    return this.frame("satelle", t)
+    return this.frame("satelle", t).relative()
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("Stories"))
         .child(div().min_w(0).truncate().text_color(t.dim).child(repo))
@@ -504,6 +562,7 @@ export default class Satelle extends View {
           .when(rows.length > MAX_ROWS, (e) => e.child(div().p(8).text_size(11).text_color(t.dim).child("Showing the first " + MAX_ROWS + " of " + rows.length + ": filter to narrow"))))
         .child(Scrollbar.vertical("satelle-list").absolute().inset_0()))
       .child(h_flex().id("satelle-footer").h(24).flex_none().px(14).items_center().border_t(1).border_color(t.border).text_size(10).text_color(t.dim)
-        .child(div().min_w(0).truncate().child(this.version === undefined ? "satelle version …" : this.version ?? "satelle version unknown")));
+        .child(div().min_w(0).truncate().child(this.version === undefined ? "satelle version …" : this.version ?? "satelle version unknown")))
+      .when(Boolean(this.open), (e) => e.child(this.detailView(this.open, t)));
   }
 }

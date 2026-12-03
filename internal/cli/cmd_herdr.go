@@ -23,7 +23,8 @@ func herdrCmd() *cobra.Command {
 herdr-app (herdr.dev), the desktop app for terminals and coding agents. The
 panel is read-only: it shows the focused folder's stories, every row with its
 repo and state, their criteria and their workflow progress from 'satelle story
-list', 'satelle story board', 'satelle story route' and 'satelle ledger list'.
+list', 'satelle story board', 'satelle story get', 'satelle story route' and
+'satelle ledger list'.
 
 The files are mods/satelle/main.js, mods/satelle/mod.json, layouts/satelle.json
 and layouts/satelle.svg under herdr's home: ~/.config/herdr-app on Linux, macOS
@@ -48,6 +49,15 @@ story list --open' leaves out); all shows every story. The states come from the
 workflow files, never from their names. Selecting a phase in the toolbar lists
 only that phase's stories in the stories list; selecting it again lists every
 phase the switch allows. Child stories sit under their parent.
+
+Selecting a story in the stories list opens its detail in the panel, over the
+list: its title, id, repo, state, description, criteria, workflow progress,
+attachment names and its most recent ledger events, from 'satelle story get',
+'satelle story route' and 'satelle ledger list'. The detail refreshes when the
+list does, on a ledger change. Back returns to the list with its phase
+selection, filter, switch and scroll position as they were. The copy action on
+each story row, and in the detail, copies the story id; selecting a story never
+copies it.
 
 'satelle update' (through 'satelle agents refresh') refreshes the look and the
 panel where satelle installed them, and never adds them to a machine that did
