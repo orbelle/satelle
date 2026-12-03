@@ -20,6 +20,7 @@ const (
 	ExitError    = 1
 	ExitBlocked  = 2
 	ExitBlobGaps = 3
+	ExitTimeout  = 3
 )
 
 type exitError struct {

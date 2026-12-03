@@ -76,6 +76,18 @@ naming the next move (`satelle help edit-gate --session <session>`). A queue
 an outside party fires is declared by `waits` on the state that enqueues into
 it.
 
+A session parked at a `waits` state learns of the answer from the ledger, not
+from a message: it runs `satelle story wait <id> --for
+attachment:<name>|status:<state>|event --session <session>` as a background
+command its harness holds (a Claude Code background command, for example), so
+the session resumes when the wait returns. The wait prints the first matching
+event after `--since` (an event id or an RFC3339 time; by default the chain
+head when it begins) and exits 0, or exits 3 when `--timeout` passes with
+nothing matching. It reads only the local runtime ledger, polling the item's
+mark at the ledger-follow cadence (about 500ms); the sync pass brings another
+machine's events into it within about 30 seconds. satelle sends no message to
+the session or any agent.
+
 A state may name the board phase it belongs to, `phase = "<name>"`:
 `satelle story board --session <session>` puts a story in the column of its current state's
 phase, columns ordered by `[board] phases` in `satelle.toml`
