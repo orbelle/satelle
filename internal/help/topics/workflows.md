@@ -590,8 +590,11 @@ When the latest attempt to leave the item's state was rejected, the prompt also
 lists each rejecting gate with its notes (8 KiB each), so a re-run can address
 them. Each judge gets the item, the change it judges, and the same record.
 A judge answers with a JSON object `{"verdict": "accept"|"reject", "notes":
-"..."}`; the last such object in its answer counts, and an answer without one
-is a reject.
+"..."}`. The last fenced `json` block holding a verdict object counts first,
+its notes read even when they hold unescaped double quotes as long as notes is
+the object's last member; a verdict object after that block that disagrees
+with it makes the answer a reject naming both. Else the last such object in its
+answer counts, and an answer without one is a reject.
 
 Each judge's dispatch is logged under the runtime logs dir (`satelle logs
 --path --session <session>`, then `dispatch/`), one file per dispatch named for the binding, the
