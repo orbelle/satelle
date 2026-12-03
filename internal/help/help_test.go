@@ -657,6 +657,24 @@ func TestPartInjectSharedFallbackDocumented(t *testing.T) {
 	}
 }
 
+func TestDataCommandsDocumented(t *testing.T) {
+	for topic, wants := range map[string][]string{
+		"configuration": {"data_commands", "one line of plain prose", "-F <file>", "the operator verb itself stays refused"},
+		"edit-gate":     {"[hook] data_commands", "are read as data too", "The operator verb itself stays refused"},
+	} {
+		c, ok := Get(topic)
+		if !ok {
+			t.Fatalf("no %s topic", topic)
+		}
+		body := strings.Join(strings.Fields(c.Body), " ")
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("the %s topic lacks %q", topic, want)
+			}
+		}
+	}
+}
+
 func TestWorkflowsDocumentsOriginIdentity(t *testing.T) {
 	top, ok := Get("workflows")
 	if !ok {

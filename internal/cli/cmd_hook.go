@@ -163,6 +163,7 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 	g.Checkouts = sync.OnceValue(func() []string { return registeredCheckouts(k, r) })
 	g.WorktreeItem = func(q hook.WorktreeAdd) string { return worktreeItemReason(k, r, q) }
 	g.BranchPrefixes = k.Settings.Repo.BranchPrefixes
+	g.DataCommands = k.Settings.Hook.DataCommands
 	g.Push = func(branch string) hook.Verdict {
 		return pushVerdict(session, branch, k.Settings.Repo.BranchPrefixes, k.Cache.Item,
 			func() ([]item.Seat, error) { return k.Cache.Seats(session, "") },

@@ -213,8 +213,15 @@ Always and never:
   here-strings fed to one, `script -c`, a command substitution, and text piped
   into a command that is not data. Prose given as data to `echo`, `printf`,
   `grep`, `cat`/`head`/`tail`/`wc`, a git message or read command
-  (`git commit`/`tag`/`log`), or satelle's own flags is not scanned. Other
-  commands still are, so pass such prose with `-F <file>`. These checks run as
+  (`git commit`/`tag`/`log`), or satelle's own flags is not scanned.
+  Commands a repository lists in `[hook] data_commands` (see
+  `satelle help configuration --session <session>`) are read as data too, but
+  when their arguments name satelle only as one line of plain prose: whole
+  quoted or bare arguments, no option, no shell characters, no runner words,
+  and a plain sentence that does not start with satelle, a program or a path.
+  Anything else is refused, so pass it with `-F <file>`. The operator verb
+  itself stays refused. Other commands' arguments are still scanned, so pass
+  such prose with `-F <file>`. These checks run as
   the agent's own OS user: they stop an agent session, not a deliberate
   forgery of the runtime ledger.
 

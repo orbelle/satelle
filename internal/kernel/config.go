@@ -91,9 +91,10 @@ type GateSettings struct {
 }
 
 type HookSettings struct {
-	Inject     []string `toml:"inject"`
-	Refresh    *bool    `toml:"refresh"`
-	ContextEnv []string `toml:"context_env"`
+	Inject       []string `toml:"inject"`
+	Refresh      *bool    `toml:"refresh"`
+	ContextEnv   []string `toml:"context_env"`
+	DataCommands []string `toml:"data_commands"`
 }
 
 func (h HookSettings) problems() []error {
@@ -101,6 +102,11 @@ func (h HookSettings) problems() []error {
 	for _, n := range h.ContextEnv {
 		if err := config.ContextEnvProblem(n); err != nil {
 			errs = append(errs, fmt.Errorf("%s [hook] context_env: %w", config.ConfigName, err))
+		}
+	}
+	for i, n := range h.DataCommands {
+		if err := hook.DataCommandProblem(n); err != nil {
+			errs = append(errs, fmt.Errorf("%s [hook] data_commands: entry %d %q: %w", config.ConfigName, i+1, n, err))
 		}
 	}
 	return errs
