@@ -139,6 +139,8 @@ func TestFencedObjectNeverRepairsOtherMembers(t *testing.T) {
 		`{"notes":"a "b" c","verdict":"acc\ept"}`,
 		`{"verd"ict":"accept","notes":"x"}`,
 		`{"verdict":"accept","notes":"x","class":"A\C1"}`,
+		`{"verdict":"reject","notes":"pre \. ","verdict":"accept"}`,
+		`{"verdict":"reject","notes":"pre \. ","class":"x"}`,
 	} {
 		offered := 0
 		if raw, _, ok := FencedObject(fence(body), "notes", func(json.RawMessage) bool { offered++; return true }); ok || offered != 0 {

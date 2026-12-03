@@ -76,9 +76,6 @@ func fencedCandidate(body, member string, keep func(json.RawMessage) bool) (json
 	if json.Valid([]byte(body)) {
 		return json.RawMessage(body), keep(json.RawMessage(body))
 	}
-	if fixed, n, repaired := repairMemberEnd(body, member); repaired && n == len(body) && json.Valid([]byte(fixed)) && keep(json.RawMessage(fixed)) {
-		return json.RawMessage(fixed), true
-	}
 	if fixed, ok := repairQuotes(body, member); ok && json.Valid([]byte(fixed)) && keep(json.RawMessage(fixed)) {
 		return json.RawMessage(fixed), true
 	}
@@ -171,13 +168,8 @@ func skipSpace(s string, i int) int {
 }
 
 func repairMember(s, member string) (string, bool) {
-	out, _, repaired := repairMemberEnd(s, member)
-	return out, repaired
-}
-
-func repairMemberEnd(s, member string) (string, int, bool) {
 	if s == "" || s[0] != '{' {
-		return "", 0, false
+		return "", false
 	}
 	var b strings.Builder
 	depth, repaired := 0, false
@@ -192,7 +184,7 @@ func repairMemberEnd(s, member string) (string, int, bool) {
 			depth--
 			b.WriteByte(c)
 			if depth == 0 {
-				return b.String(), i + 1, repaired
+				return b.String(), repaired
 			}
 		case ':':
 			if depth == 1 {
@@ -223,7 +215,7 @@ func repairMemberEnd(s, member string) (string, int, bool) {
 					continue
 				}
 				if i+1 >= len(s) {
-					return "", 0, false
+					return "", false
 				}
 				if target && !validEscape(s[i+1:]) {
 					b.WriteString(`\\`)
@@ -235,7 +227,7 @@ func repairMemberEnd(s, member string) (string, int, bool) {
 				i++
 			}
 			if !closed {
-				return "", 0, false
+				return "", false
 			}
 			if depth == 1 {
 				if isValue {
@@ -248,7 +240,7 @@ func repairMemberEnd(s, member string) (string, int, bool) {
 			b.WriteByte(c)
 		}
 	}
-	return "", 0, false
+	return "", false
 }
 
 func validEscape(rest string) bool {
