@@ -24,9 +24,11 @@ a group folds or unfolds it. The working view lists every story newest updated
 first with its phase and state. The stories panel holds the story filter (id,
 title, status and tag, an epic id included), the active or all switch, active
 by default, and the grouped or working switch, each kept per space. Active
-hides the stories in their workflow's start state or in a terminal state, the
-states start = true and terminal = true mark in the workflow files (--open
-leaves out the terminal ones); all shows every story. Install and refresh
+hides a story in a terminal state, and a story in its workflow's start state
+unless its working list is non-empty; all shows every story. The start state is
+the state marked start = true and a terminal state one marked terminal = true in
+the workflow files (--open leaves out the terminal ones); the working list is
+the working field of --json. Install and refresh
 remove the retired satelle board top and satelle board bottom looks satelle
 wrote unchanged.
 

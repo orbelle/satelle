@@ -26,7 +26,7 @@ import (
 func itemCmd(kind string, creatable bool) *cobra.Command {
 	cmd := &cobra.Command{Use: kind, Short: fmt.Sprintf("Work with %s items", kind)}
 	cmd.AddCommand(itemGetCmd(kind), itemListCmd(kind), boardCmd(kind), itemSetCmd(kind),
-		attachCmd(kind), recordCmd(kind), attachmentsCmd(kind), attachmentCmd(kind), routeCmd(kind), diffCmd(kind),
+		attachCmd(kind), recordCmd(kind), attachmentsCmd(kind), attachmentCmd(kind), routeCmd(kind), diffCmd(kind), waitCmd(kind),
 		seatCmd(kind), releaseCmd(kind), performCmd(kind), collectCmd(kind))
 	if creatable {
 		cmd.AddCommand(itemCreateCmd(kind))

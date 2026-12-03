@@ -281,7 +281,7 @@ export default class Satelle extends View {
 
   words() { return this.filter.toLowerCase().split(/\s+/).filter(Boolean); }
 
-  shown(s) { return this.mode === "all" || (!s.start && !s.terminal); }
+  shown(s) { return this.mode === "all" || (!s.terminal && (!s.start || (s.working ?? []).length > 0)); }
 
   matches(s, words) {
     if (!words.length) return true;

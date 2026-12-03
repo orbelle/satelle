@@ -76,6 +76,18 @@ naming the next move (`satelle help edit-gate --session <session>`). A queue
 an outside party fires is declared by `waits` on the state that enqueues into
 it.
 
+A session parked at a `waits` state learns of the answer from the ledger, not
+from a message: it runs `satelle story wait <id> --for
+attachment:<name>|status:<state>|event --session <session>` as a background
+command its harness holds (a Claude Code background command, for example), so
+the session resumes when the wait returns. The wait prints the first matching
+event after `--since` (an event id or an RFC3339 time; by default the chain
+head when it begins) and exits 0, or exits 3 when `--timeout` passes with
+nothing matching. It reads only the local runtime ledger, polling the item's
+mark at the ledger-follow cadence (about 500ms); the sync pass brings another
+machine's events into it within about 30 seconds. satelle sends no message to
+the session or any agent.
+
 A state may name the board phase it belongs to, `phase = "<name>"`:
 `satelle story board --session <session>` puts a story in the column of its current state's
 phase, columns ordered by `[board] phases` in `satelle.toml`
@@ -89,10 +101,12 @@ state with no phase, or one the list does not name, goes in the column `other`.
 A blank phase is refused. The working view lists every story newest updated
 first with its phase and state. The stories panel on the right holds the
 filter, the grouped or working switch and the active or all switch, which
-reads the state marks, not names: active hides the
-stories in their workflow's start state (`start = true`) or in a terminal state
-(`terminal = true`, what `satelle story list --open --session <session>` leaves out); all shows every
-story. The retired satelle board top and satelle board bottom looks are
+reads the state marks, not names: active hides a story in a terminal state, and
+a story in its workflow's start state unless its working list is non-empty; all
+shows every story. The start state is the one marked `start = true` and a
+terminal state one marked `terminal = true`, what
+`satelle story list --open --session <session>` leaves out; the working list is the `working`
+field of `satelle story board --json --session <session>`. The retired satelle board top and satelle board bottom looks are
 removed by `satelle herdr install --session <session>` when satelle wrote them unchanged.
 
 ## Gates

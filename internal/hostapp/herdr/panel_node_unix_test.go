@@ -1406,6 +1406,38 @@ const phaseColumns = `{"columns":[` +
 	`{"id":"sto_sh","title":"Shipped one","status":"shipped","terminal":true,"updated_at":"2026-01-06T00:00:00Z"}]},` +
 	`{"name":"other","stories":[{"id":"sto_pk","title":"Parked one","status":"park","park":true,"updated_at":"2026-01-01T00:00:00Z"}]}]}`
 
+const workedColumns = `{"columns":[` +
+	`{"name":"queue","stories":[` +
+	`{"id":"sto_qw","title":"Worked queued","status":"queued","start":true,"working":["alice"],"updated_at":"2026-01-05T00:00:00Z"},` +
+	`{"id":"sto_q","title":"Idle queued","status":"queued","start":true,"updated_at":"2026-01-06T00:00:00Z"}]},` +
+	`{"name":"plan","stories":[{"id":"sto_p","title":"Plan one","status":"plan","updated_at":"2026-01-02T00:00:00Z"}]},` +
+	`{"name":"release","stories":[{"id":"sto_sh","title":"Shipped one","status":"shipped","terminal":true,"working":["bob"],"updated_at":"2026-01-07T00:00:00Z"}]}]}`
+
+func TestPanelActiveShowsWorkedStartState(t *testing.T) {
+	r := runPanel(t, panelCase{board: workedColumns, version: "satelle 1.0.0"})
+	s := r.Snaps[0]
+	if s.Chip != "mode-active" || s.ViewChip != "view-grouped" {
+		t.Fatalf("chip %q view %q, want mode-active view-grouped", s.Chip, s.ViewChip)
+	}
+	wantGroups(t, "active grouped", s, []wantGroup{
+		{"group-queue", "[1]", "accent", "sto_qw"},
+		{"group-plan", "[1]", "accent", "sto_p"},
+		{"group-release", "[0]", "muted", ""},
+	})
+	if got := strings.Split(storyIDs(s), ","); slices.Contains(got, "sto_sh") || slices.Contains(got, "sto_q") {
+		t.Errorf("active grouped stories = %q, want the unworked start story and the terminal story hidden", got)
+	}
+
+	r = runPanel(t, panelCase{scenario: "restart-read", board: workedColumns, seed: `{"view:s1":"working"}`, version: "satelle 1.0.0"})
+	s = r.Snaps[0]
+	if s.Chip != "mode-active" || s.ViewChip != "view-working" {
+		t.Fatalf("chip %q view %q, want mode-active view-working", s.Chip, s.ViewChip)
+	}
+	if got := storyIDs(s); got != "sto_qw,sto_p" {
+		t.Errorf("active working stories = %q, want sto_qw,sto_p: the worked start story listed, the unworked start and terminal stories hidden", got)
+	}
+}
+
 type wantGroup struct{ id, count, color, rows string }
 
 func wantGroups(t *testing.T, label string, s panelSnap, want []wantGroup) {

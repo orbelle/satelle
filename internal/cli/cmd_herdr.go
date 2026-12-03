@@ -34,10 +34,12 @@ and Windows, or $` + herdr.EnvHome + `. The machine setting herdr.home
 The satelle look has one stories panel, resizable, on the right of the panes.
 It holds the story filter, which matches id, title, status and tag (an epic id
 included), the active or all switch, active by default, and a grouped or
-working switch, grouped by default; each is kept per space. Active hides the
-stories in their workflow's start state (the state marked start = true) or in a
-terminal state (terminal = true, the states 'satelle story list --open' leaves
-out); all shows every story. The states come from the workflow files, never
+working switch, grouped by default; each is kept per space. Active hides a
+story in a terminal state, and a story in its workflow's start state unless its
+working list is non-empty; all shows every story. The start state is the state
+marked start = true and a terminal state one marked terminal = true, the states
+'satelle story list --open' leaves out; the working list is the working field
+of 'satelle story board --json'. The states come from the workflow files, never
 from their names.
 
 The grouped view lists each phase of 'satelle story board', in the order of the
@@ -89,10 +91,12 @@ it without the variable.
 The satelle look has one stories panel, resizable, on the right of the panes.
 It holds the story filter (id, title, status and tag, an epic id included), the
 active or all switch and a grouped or working switch, each kept per space.
-Active hides the stories in their workflow's start state or in a terminal
-state, the states start = true and terminal = true mark in the workflow files
-(terminal states are what 'satelle story list --open' leaves out); all shows
-every story. The grouped view, the default, lists each phase of 'satelle story
+Active hides a story in a terminal state, and a story in its workflow's start
+state unless its working list is non-empty; all shows every story. The start
+state is the state marked start = true and a terminal state one marked
+terminal = true in the workflow files (terminal states are what 'satelle story
+list --open' leaves out); the working list is the working field of 'satelle
+story board --json'. The grouped view, the default, lists each phase of 'satelle story
 board' as a group with the count of its stories after the filter and the
 switch, such as plan [2], a count above zero highlighted in the theme accent
 and a zero count muted, and its stories under it newest updated first; a row

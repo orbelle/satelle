@@ -500,9 +500,11 @@ satelle board bottom looks (`layouts/satelle-board-top.json`,
 The stories panel holds the story filter, which matches id, title, status and
 tag (an epic id included), the active or all switch, active by default, and a
 grouped or working switch, grouped by default; each is kept per space. Active
-hides the stories in their workflow's start state (the state marked
-`start = true`) or in a terminal state (`terminal = true`, the states
-`satelle story list --open --session <session>` leaves out); all shows every story.
+hides a story in a terminal state, and a story in its workflow's start state
+unless its working list is non-empty; all shows every story. The start state is
+the state marked `start = true` and a terminal state one marked
+`terminal = true`, the states `satelle story list --open --session <session>` leaves out; the
+working list is the `working` field of `satelle story board --json --session <session>`.
 
 The grouped view comes from `satelle story board --session <session>`. It lists each phase, top to
 bottom in the order of the `[board] phases` list in `.satelle/satelle.toml`,
