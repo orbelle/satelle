@@ -144,6 +144,17 @@ Always and never:
   form is read only on a plain line with `-C` as its only git global, each
   `-C` path a literal (no `$`, `~`, backslash or backtick, quoted or not),
   and the cd rule still applies. Any other form or state is judged as before.
+  A session that holds no seat at all may also run
+  `git -C <checkout> fetch origin main`, and only that form, when
+  `<checkout>` is the root of the registered checkout of a repository this
+  repository registers (not a linked worktree, not a subdirectory), so the
+  worktree order below starts from a fresh `origin/main` there too. The
+  checkout's branch and tree state are not checked for that fetch, since it
+  writes only `refs/remotes/origin/main` and `FETCH_HEAD`. In a registered
+  checkout `pull`, `merge`, a fetch of any other remote, refspec or path, and
+  a fetch with any option (such as `--prune`, `--force` or a `+` refspec) are
+  refused naming the reason, and any seat the session holds turns this off
+  and the rules for a seated session apply.
 - Creating an item's worktree without a seat. A session that holds no seat at
   all may run `git worktree add -b <id> <path> origin/main`, with or without
   `-C <checkout>`, in this repository's main checkout or in the registered
@@ -177,7 +188,8 @@ Always and never:
   anything other than exactly the item id, is refused naming the reason. A
   push to `<prefix><id>` is guarded as a push to `<id>`.
   The order is:
-  1. `git -C <checkout> fetch origin main` (the sync allowance above);
+  1. `git -C <checkout> fetch origin main` (the sync allowance above, in
+     this repository's main checkout or the registered checkout);
   2. `git worktree add -b <id> <path> origin/main` (or `-b <prefix><id>`);
   3. `satelle story seat <id> --location local:<path> --base origin/main --session <session>`.
 

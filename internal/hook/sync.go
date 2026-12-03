@@ -84,7 +84,8 @@ func (g Gate) syncVerdict(s SyncDest) Verdict {
 		return allow
 	}
 	v.Reason += fmt.Sprintf(" satelle: git %s at %s is allowed without a seat only for a session holding no seat, in this repository's main checkout, "+
-		"on main tracking origin/main, with a clean tree, and for merge only when origin/main is the commit origin's main holds; here %s.", s.Sub, s.Dir, failed)
+		"on main tracking origin/main, with a clean tree, and for merge only when origin/main is the commit origin's main holds; "+
+		"or, for git fetch origin main only, at the root of the registered checkout of a repository this repository registers (not a linked worktree); here %s.", s.Sub, s.Dir, failed)
 	return v
 }
 
@@ -95,7 +96,10 @@ func (g Gate) syncFailure(dir, sub string) string {
 	tree := gitRootOf(CanonicalPath(dir))
 	root := filepath.Clean(g.Root)
 	if tree == "" || (tree != CanonicalPath(root) && !g.sameRepo(root, tree)) {
-		return "the directory is not in this repository"
+		if tree == "" || !slices.Contains(g.checkouts(), tree) {
+			return "the directory is not in this repository or the root of a registered checkout"
+		}
+		return registeredSyncFailure(dir, tree, sub)
 	}
 	r := gitfacts.Repo{Dir: tree}
 	if linked, err := r.IsLinked(); err != nil || linked {
@@ -122,6 +126,19 @@ func (g Gate) syncFailure(dir, sub string) string {
 	}
 	if head, err := r.RemoteHead(syncRemote, syncMergeRef, syncRemoteWait); err != nil || head != c {
 		return "origin/main is not the commit origin's main holds (or origin could not be read); run git -C " + dir + " fetch origin main first"
+	}
+	return ""
+}
+
+func registeredSyncFailure(dir, tree, sub string) string {
+	if sub != "fetch" {
+		return "git " + sub + " in the registered checkout " + tree + " is not allowed without a seat; there only git -C " + tree + " fetch origin main is"
+	}
+	if CanonicalPath(dir) != tree {
+		return "the -C path is not the root of the registered checkout " + tree
+	}
+	if linked, err := (gitfacts.Repo{Dir: tree}).IsLinked(); err != nil || linked {
+		return "the directory is not the registered checkout's main checkout"
 	}
 	return ""
 }

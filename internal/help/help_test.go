@@ -643,6 +643,34 @@ func TestEditGateTopicDocumentsWorktreeAllowance(t *testing.T) {
 	}
 }
 
+func TestEditGateTopicDocumentsRegisteredFetch(t *testing.T) {
+	gate, ok := Get("edit-gate")
+	if !ok {
+		t.Fatal("no edit-gate topic")
+	}
+	body := strings.Join(strings.Fields(gate.Body), " ")
+	i := strings.Index(body, "Syncing main without a seat")
+	j := strings.Index(body, "Creating an item's worktree without a seat")
+	if i < 0 || j < i {
+		t.Fatal("edit-gate lacks the sync allowance before the worktree allowance")
+	}
+	sync := body[i:j]
+	for _, want := range []string{"registered checkout", "`git -C <checkout> fetch origin main`", "not a linked worktree", "`--prune`", "`--force`", "`pull`"} {
+		if !strings.Contains(sync, want) {
+			t.Errorf("sync allowance lacks %q", want)
+		}
+	}
+	k := strings.Index(body[j:], "The order is:")
+	if k < 0 {
+		t.Fatal("worktree allowance does not give its order")
+	}
+	order := body[j+k:]
+	step2 := strings.Index(order, "git worktree add -b <id>")
+	if step2 < 0 || !strings.Contains(order[:step2], "registered checkout") {
+		t.Errorf("the order's fetch step does not name the registered checkout: %q", order[:max(step2, 0)])
+	}
+}
+
 func TestConfigurationDocumentsRecreatePrefixes(t *testing.T) {
 	c, ok := Get("configuration")
 	if !ok {
