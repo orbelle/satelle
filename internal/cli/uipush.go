@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -152,25 +153,39 @@ func openRecord(r repo) (*ledger.Store, *cache.Cache, error) {
 	return led, ch, nil
 }
 
-func signedInUser() *mirror.User {
+func signedInCredential() (hosted.Credential, bool) {
 	gc, err := config.LoadGlobal()
 	if err != nil {
-		return nil
+		return hosted.Credential{}, false
 	}
 	c, err := hosted.FileStore{}.Load(hosted.ConfiguredServer(gc))
-	if err != nil || c.DisplayName+c.Email == "" {
+	if err != nil {
+		return hosted.Credential{}, false
+	}
+	return c, true
+}
+
+func signedInUser() *mirror.User {
+	c, ok := signedInCredential()
+	if !ok || c.DisplayName+c.Email == "" {
 		return nil
 	}
 	return &mirror.User{Name: c.DisplayName, Email: c.Email}
 }
 
+func signedInAccount() (identity, principal string) {
+	c, ok := signedInCredential()
+	if !ok {
+		return "", ""
+	}
+	identity = c.Email
+	if identity == "" {
+		identity = c.DisplayName
+	}
+	return identity, strings.TrimSpace(c.PrincipalID)
+}
+
 func signedInIdentity() string {
-	u := signedInUser()
-	if u == nil {
-		return ""
-	}
-	if u.Email != "" {
-		return u.Email
-	}
-	return u.Name
+	identity, _ := signedInAccount()
+	return identity
 }

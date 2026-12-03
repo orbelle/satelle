@@ -561,3 +561,136 @@ func TestAttachmentOriginRoundTrips(t *testing.T) {
 		t.Fatalf("attachment origin %+v, want %+v", atts[1].Origin, o)
 	}
 }
+
+func authoredLedger(t *testing.T, dir string) *ledger.Store {
+	t.Helper()
+	l, err := ledger.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Origin = &ledger.Origin{Machine: "m", Role: "session", Worktree: "/w", Identity: "ada@example.com", Principal: "usr_1"}
+	l.Append("a", item.KindCreated, "me", item.Fields{Kind: ptr("k"), Title: ptr("A"), Status: ptr("s0")})
+	l.Origin = &ledger.Origin{Machine: "m", Role: "performer", Harness: "claude", Worktree: "/w", Identity: "ada@example.com", Principal: "usr_1"}
+	l.Append("a", item.KindUpdated, "me", item.Fields{Title: ptr("A2")})
+	l.Origin = &ledger.Origin{Machine: "m", Role: "session", Worktree: "/w", Identity: "bob@example.com", Principal: "usr_2"}
+	l.Append("b", item.KindCreated, "me", item.Fields{Kind: ptr("k"), Title: ptr("B"), Status: ptr("s1")})
+	l.Origin = nil
+	l.Append("c", item.KindCreated, "me", item.Fields{Kind: ptr("k"), Title: ptr("C"), Status: ptr("s0")})
+	return l
+}
+
+func wantAuthors() map[string][]item.Author {
+	return map[string][]item.Author{
+		"a": {{Principal: "usr_1", Identity: "ada@example.com", Harnesses: []string{"claude"}, Roles: []string{"performer", "session"}}},
+		"b": {{Principal: "usr_2", Identity: "bob@example.com", Harnesses: []string{}, Roles: []string{"session"}}},
+	}
+}
+
+func TestAuthorsFoldIntoTheCache(t *testing.T) {
+	dir := t.TempDir()
+	l := authoredLedger(t, dir)
+	c, err := Open(filepath.Join(dir, "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Sync(l); err != nil {
+		t.Fatal(err)
+	}
+	all, err := c.Authors("")
+	if err != nil || !reflect.DeepEqual(all, wantAuthors()) {
+		t.Fatalf("Authors(\"\") = %+v (%v)", all, err)
+	}
+	one, err := c.Authors("a")
+	if err != nil || !reflect.DeepEqual(one, map[string][]item.Author{"a": wantAuthors()["a"]}) {
+		t.Fatalf("Authors(a) = %+v (%v)", one, err)
+	}
+	if err := c.Rebuild(l); err != nil {
+		t.Fatal(err)
+	}
+	if all, _ := c.Authors(""); !reflect.DeepEqual(all, wantAuthors()) {
+		t.Fatalf("after rebuild %+v", all)
+	}
+}
+
+func TestPrincipalQueryFiltersWithinOtherFilters(t *testing.T) {
+	dir := t.TempDir()
+	l := authoredLedger(t, dir)
+	l.Origin = &ledger.Origin{Machine: "m", Role: "session", Worktree: "/w", Identity: "bob@example.com", Principal: "usr_2"}
+	l.Append("a", item.KindUpdated, "me", item.Fields{Category: ptr("cat")})
+	c, err := Open(filepath.Join(dir, "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Sync(l); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(q Query) []string {
+		items, err := c.Items(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, it := range items {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		q    Query
+		want []string
+	}{
+		{Query{Principal: "usr_1"}, []string{"a"}},
+		{Query{Principal: "usr_2"}, []string{"a", "b"}},
+		{Query{Principal: "usr_2", Status: "s1"}, []string{"b"}},
+		{Query{Principal: "usr_2", Category: "cat"}, []string{"a"}},
+		{Query{Principal: "usr_3"}, []string{}},
+	} {
+		if got := ids(tc.q); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%+v: %v, want %v", tc.q, got, tc.want)
+		}
+	}
+}
+
+func TestV6CacheMigratesAndRefillsAuthors(t *testing.T) {
+	dir := t.TempDir()
+	l := authoredLedger(t, dir)
+	path := filepath.Join(dir, "cache.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v6 []string
+	for _, line := range strings.Split(schema, "\n") {
+		if !strings.Contains(line, "authors") {
+			v6 = append(v6, line)
+		}
+	}
+	if _, err := db.Exec(strings.Join(v6, "\n") + "\nPRAGMA user_version = 6;"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		size, _ := l.Size(id)
+		if _, err := db.Exec(`INSERT INTO files (item, offset) VALUES (?, ?)`, id, size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+
+	c, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Sync(l); err != nil {
+		t.Fatal(err)
+	}
+	var version int
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 7 || schemaVersion != 7 {
+		t.Fatalf("user_version %d (%v), schemaVersion %d", version, err, schemaVersion)
+	}
+	if all, err := c.Authors(""); err != nil || !reflect.DeepEqual(all, wantAuthors()) {
+		t.Fatalf("authors after migration %+v (%v)", all, err)
+	}
+}

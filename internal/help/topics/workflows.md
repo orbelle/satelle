@@ -608,6 +608,23 @@ attachment's origin beside its actor;
 `satelle ledger list <id> --json --session <session>` shows every event's
 origin in its payload.
 
+Origin also carries `principal`, the `principal_id` of the credential stored at
+login, read with no network call like identity. satelle.dev checks a pushed
+event against the pushing account with it. With no stored credential origin
+holds neither identity nor principal. Events written before principal existed
+carry none and still verify and fold.
+
+`satelle story get <id> --json --session <session>` and
+`satelle story list --json --session <session>` carry `authors`: each distinct
+principal and identity pair from the item's events, with the harnesses and
+roles it wrote under. `satelle story board --json --session <session>` carries
+them on each story.
+
+`satelle story list --mine --session <session>` and
+`satelle story board --mine --session <session>` show only items with an event
+whose origin principal is the signed-in account's; `--open`, `--status` and the
+other filters apply within that set. Without a satelle login, `--mine` refuses.
+
 ### What a performer and a judge receive
 
 Each dispatched performer gets its skill and the item (title, body, criteria).

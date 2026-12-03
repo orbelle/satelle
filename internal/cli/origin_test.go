@@ -90,6 +90,9 @@ func TestCLIEventsCarryOrigin(t *testing.T) {
 				if _, ok := keys["identity"]; ok {
 					t.Fatalf("%s names an identity with no stored credential: %+v", e.Kind, o)
 				}
+				if _, ok := keys["principal"]; ok {
+					t.Fatalf("%s names a principal with no stored credential: %+v", e.Kind, o)
+				}
 			}
 			if seen < 2 {
 				t.Fatalf("%d created/updated events", seen)
@@ -155,12 +158,53 @@ func TestSyncServiceEventsCarrySyncOrigin(t *testing.T) {
 
 func signInAs(t *testing.T, email, name string) {
 	t.Helper()
+	signInWithPrincipal(t, email, name, "")
+}
+
+func signInWithPrincipal(t *testing.T, email, name, principal string) {
+	t.Helper()
 	gc, err := config.LoadGlobal()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := (hosted.FileStore{}).Save(hosted.Credential{ServerURL: hosted.ConfiguredServer(gc), AccessToken: "t", RefreshToken: "r", Email: email, DisplayName: name}); err != nil {
+	if err := (hosted.FileStore{}).Save(hosted.Credential{ServerURL: hosted.ConfiguredServer(gc), AccessToken: "t", RefreshToken: "r", Email: email, DisplayName: name, PrincipalID: principal}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCLIEventsCarrySignedInPrincipal(t *testing.T) {
+	cases := []struct{ worker, role string }{
+		{"", ledger.RoleSession},
+		{"performer", ledger.RolePerformer},
+		{"judge", ledger.RoleJudge},
+	}
+	for _, c := range cases {
+		t.Run(c.role, func(t *testing.T) {
+			isolate(t)
+			t.Setenv(config.WorkerEnv, c.worker)
+			must(t, "init")
+			signInWithPrincipal(t, "ada@example.com", "Ada", "usr_1")
+			id := createID(t, "story", "create", "--title", "traced", "--criteria", "c")
+			must(t, "story", "set", id, "--title", "traced again")
+			if err := os.WriteFile("plan.md", []byte("p\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			must(t, "story", "attach", id, "--name", "plan", "--file", "plan.md")
+			_, evs := readChain(t, id)
+			seen := map[string]bool{}
+			for _, e := range evs {
+				if e.Kind != item.KindCreated && e.Kind != item.KindUpdated && e.Kind != item.KindAttachmentAdd {
+					continue
+				}
+				seen[e.Kind] = true
+				if _, o := eventOrigin(t, e); o.Principal != "usr_1" || o.Identity != "ada@example.com" || o.Role != c.role {
+					t.Fatalf("%s origin %+v, want principal usr_1 identity ada@example.com role %s", e.Kind, o, c.role)
+				}
+			}
+			if len(seen) != 3 {
+				t.Fatalf("event kinds seen %v", seen)
+			}
+		})
 	}
 }
 
@@ -227,7 +271,7 @@ func TestCLIEventsCarrySignedInIdentity(t *testing.T) {
 func TestSyncServiceEventsKeepSignedInIdentity(t *testing.T) {
 	isolate(t)
 	must(t, "init")
-	signInAs(t, "ada@example.com", "Ada")
+	signInWithPrincipal(t, "ada@example.com", "Ada", "usr_1")
 	id := createID(t, "story", "create", "--title", "synced", "--criteria", "c")
 	r, err := findRepo("")
 	if err != nil {
@@ -250,8 +294,8 @@ func TestSyncServiceEventsKeepSignedInIdentity(t *testing.T) {
 		t.Fatal("the sync pass opened no kernel")
 	}
 	_, evs := readChain(t, id)
-	if _, o := eventOrigin(t, evs[len(evs)-1]); o.Role != ledger.RoleSync || o.Identity != "ada@example.com" {
-		t.Fatalf("sync origin %+v, want role sync identity ada@example.com", o)
+	if _, o := eventOrigin(t, evs[len(evs)-1]); o.Role != ledger.RoleSync || o.Identity != "ada@example.com" || o.Principal != "usr_1" {
+		t.Fatalf("sync origin %+v, want role sync identity ada@example.com principal usr_1", o)
 	}
 }
 

@@ -192,7 +192,7 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 		k.CapacityCooldown, _ = gc.Judge.Cooldown()
 	}
 	harness, _ := sessionMeta(home, sessionFromEnv())
-	k.Identity = signedInIdentity()
+	k.Identity, k.Principal = signedInAccount()
 	if err := k.SetOrigin(k.Machine, ledger.EnvRole(config.WorkerFromEnv()), harness); err != nil {
 		k.Close()
 		return nil, err

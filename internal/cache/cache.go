@@ -35,11 +35,14 @@ CREATE TABLE IF NOT EXISTS seats (
 CREATE TABLE IF NOT EXISTS attachments (
 	item TEXT, name TEXT, sha256 TEXT, size INTEGER, media_type TEXT, at TEXT, actor TEXT, origin TEXT);
 CREATE INDEX IF NOT EXISTS attachments_item ON attachments(item);
+CREATE TABLE IF NOT EXISTS authors (item TEXT, principal TEXT, identity TEXT, harnesses TEXT, roles TEXT);
+CREATE INDEX IF NOT EXISTS authors_principal ON authors(principal);
+CREATE INDEX IF NOT EXISTS authors_item ON authors(item);
 `
 
-const schemaVersion = 6
+const schemaVersion = 7
 
-var tables = []string{"files", "items", "item_tags", "events", "seats", "attachments"}
+var tables = []string{"files", "items", "item_tags", "events", "seats", "attachments", "authors"}
 
 type SchemaTooNewError struct {
 	Path   string
@@ -186,7 +189,7 @@ func (c *Cache) syncItem(l *ledger.Store, id string, reset bool) error {
 		return err
 	}
 	if offset == 0 {
-		for _, t := range []string{"events", "items", "item_tags", "seats", "attachments"} {
+		for _, t := range []string{"events", "items", "item_tags", "seats", "attachments", "authors"} {
 			col := "item"
 			if t == "items" {
 				col = "id"
@@ -212,7 +215,7 @@ func (c *Cache) syncItem(l *ledger.Store, id string, reset bool) error {
 }
 
 func writeFolds(tx *sql.Tx, id string, all []ledger.Event) error {
-	for _, t := range []string{"item_tags", "seats", "attachments"} {
+	for _, t := range []string{"item_tags", "seats", "attachments", "authors"} {
 		if _, err := tx.Exec(`DELETE FROM `+t+` WHERE item = ?`, id); err != nil {
 			return err
 		}
@@ -257,6 +260,13 @@ func writeFolds(tx *sql.Tx, id string, all []ledger.Event) error {
 			return err
 		}
 	}
+	for _, a := range item.FoldAuthors(all) {
+		harnesses, _ := json.Marshal(a.Harnesses)
+		roles, _ := json.Marshal(a.Roles)
+		if _, err := tx.Exec(`INSERT INTO authors VALUES (?,?,?,?,?)`, id, a.Principal, a.Identity, string(harnesses), string(roles)); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -277,7 +287,7 @@ func parseTS(s string) time.Time {
 }
 
 type Query struct {
-	ID, Kind, Status, Tag, Category, Parent, Workflow string
+	ID, Kind, Status, Tag, Category, Parent, Workflow, Principal string
 }
 
 func (c *Cache) Items(q Query) ([]item.Item, error) {
@@ -296,6 +306,7 @@ func (c *Cache) Items(q Query) ([]item.Item, error) {
 	add("parent = ?", q.Parent)
 	add("workflow = ?", q.Workflow)
 	add("id IN (SELECT item FROM item_tags WHERE tag = ?)", q.Tag)
+	add("id IN (SELECT item FROM authors WHERE principal = ?)", q.Principal)
 	sqlText := `SELECT id, kind, title, body, criteria, status, tags, parent, category, workflow, assignees, inputs, trigger, base, repo, created_at, updated_at FROM items`
 	if len(where) > 0 {
 		sqlText += " WHERE " + strings.Join(where, " AND ")
@@ -417,6 +428,30 @@ func (c *Cache) Attachments(itemID string) ([]item.Attachment, error) {
 			}
 		}
 		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (c *Cache) Authors(itemID string) (map[string][]item.Author, error) {
+	rows, err := c.db.Query(`SELECT item, principal, identity, harnesses, roles FROM authors WHERE (? = '' OR item = ?) ORDER BY rowid`, itemID, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]item.Author{}
+	for rows.Next() {
+		var id, harnesses, roles string
+		a := item.Author{Harnesses: []string{}, Roles: []string{}}
+		if err := rows.Scan(&id, &a.Principal, &a.Identity, &harnesses, &roles); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(harnesses), &a.Harnesses); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(roles), &a.Roles); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], a)
 	}
 	return out, rows.Err()
 }

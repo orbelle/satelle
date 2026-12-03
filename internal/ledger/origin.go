@@ -8,11 +8,12 @@ import (
 )
 
 type Origin struct {
-	Machine  string `json:"machine"`
-	Role     string `json:"role"`
-	Harness  string `json:"harness,omitempty"`
-	Worktree string `json:"worktree"`
-	Identity string `json:"identity,omitempty"`
+	Machine   string `json:"machine"`
+	Role      string `json:"role"`
+	Harness   string `json:"harness,omitempty"`
+	Worktree  string `json:"worktree"`
+	Identity  string `json:"identity,omitempty"`
+	Principal string `json:"principal,omitempty"`
 }
 
 const OriginKey = "origin"

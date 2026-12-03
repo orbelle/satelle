@@ -97,6 +97,9 @@ func TestPreOriginChainVerifiesAndFolds(t *testing.T) {
 	if PriorStatus(evs) != "backlog" {
 		t.Fatalf("prior status %q", PriorStatus(evs))
 	}
+	if authors := FoldAuthors(evs); authors == nil || len(authors) != 0 {
+		t.Fatalf("authors %+v", authors)
+	}
 }
 
 func TestOriginDoesNotChangeAnyFold(t *testing.T) {

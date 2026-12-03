@@ -193,6 +193,7 @@ func TestOriginIsNotReadOutsideItsWriters(t *testing.T) {
 		"uipush/client.go":       true,
 		"item/seat.go":           true,
 		"cache/cache.go":         true,
+		"item/authors.go":        true,
 	}
 	gitRemote := map[string]bool{
 		"reporeg/reporeg.go":  true,
@@ -253,5 +254,19 @@ func TestOriginWithoutIdentityIsUnchanged(t *testing.T) {
 	}
 	if want := `{"machine":"m1","role":"performer","worktree":"/w","identity":"ada@example.com"}`; string(b) != want {
 		t.Fatalf("origin %s, want %s", b, want)
+	}
+	b, err = json.Marshal(Origin{Machine: "m1", Role: RolePerformer, Worktree: "/w", Identity: "ada@example.com", Principal: "usr_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"machine":"m1","role":"performer","worktree":"/w","identity":"ada@example.com","principal":"usr_1"}`; string(b) != want {
+		t.Fatalf("origin %s, want %s", b, want)
+	}
+	b, err = json.Marshal(Origin{Machine: "m1", Role: RoleSession, Worktree: "/w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "principal") || strings.Contains(string(b), "identity") {
+		t.Fatalf("origin with no credential %s carries identity or principal", b)
 	}
 }

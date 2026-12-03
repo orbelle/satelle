@@ -365,6 +365,14 @@ func itemGetCmd(kind string) *cobra.Command {
 				return err
 			}
 			users, working := itemAssignees(it, seats)
+			byItem, err := k.Cache.Authors(it.ID)
+			if err != nil {
+				return err
+			}
+			authors := byItem[it.ID]
+			if authors == nil {
+				authors = []item.Author{}
+			}
 			if *asJSON {
 				return writeJSON(out, struct {
 					item.Item
@@ -374,9 +382,13 @@ func itemGetCmd(kind string) *cobra.Command {
 					Attachments []item.Attachment `json:"attachments"`
 					Seats       []item.Seat       `json:"seats"`
 					Held        *item.Hold        `json:"held,omitempty"`
-				}{it, it.Target(), users, working, atts, seats, held})
+					Authors     []item.Author     `json:"authors"`
+				}{it, it.Target(), users, working, atts, seats, held, authors})
 			}
 			printItem(out, it, users, working, repoText(k, it))
+			for _, a := range authors {
+				fmt.Fprintf(out, "authors    %s\n", authorText(a))
+			}
 			if held != nil {
 				fmt.Fprintf(out, "held       after %d rejected rounds leaving %s; dissent %s; accepted %s\n",
 					held.Rounds, held.State, dissentKeys(*held), orNone(held.Accepted))
@@ -437,6 +449,18 @@ func repoText(k *kernel.Kernel, it item.Item) string {
 	return text
 }
 
+func authorText(a item.Author) string {
+	who := a.Identity
+	if a.Principal != "" {
+		who = strings.TrimSpace(who + " (" + a.Principal + ")")
+	}
+	text := who + " as " + strings.Join(a.Roles, ", ")
+	if len(a.Harnesses) > 0 {
+		text += " via " + strings.Join(a.Harnesses, ", ")
+	}
+	return text
+}
+
 func printItem(w io.Writer, it item.Item, users, working []string, repo string) {
 	fmt.Fprintf(w, "%s  %s\n", it.ID, it.Title)
 	fmt.Fprintf(w, "kind       %s\nstatus     %s\nworkflow   %s\n", it.Kind, it.Status, it.Workflow)
@@ -476,11 +500,17 @@ func printItem(w io.Writer, it item.Item, users, working []string, repo string) 
 func itemListCmd(kind string) *cobra.Command {
 	var q cache.Query
 	var asJSON, onlyOpen *bool
+	var mine func() (string, error)
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: fmt.Sprintf("List %s items", kind),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			principal, err := mine()
+			if err != nil {
+				return err
+			}
+			q.Principal = principal
 			k, err := openReadKernel()
 			if err != nil {
 				return err
@@ -511,8 +541,27 @@ func itemListCmd(kind string) *cobra.Command {
 	fl.StringVar(&q.Parent, "parent", "", "only children of this item")
 	fl.StringVar(&q.Workflow, "workflow", "", "only items under this workflow")
 	onlyOpen = openFlag(cmd)
+	mine = mineFlag(cmd)
 	asJSON = jsonFlag(cmd)
 	return cmd
+}
+
+func mineFlag(cmd *cobra.Command) func() (string, error) {
+	var on bool
+	cmd.Flags().BoolVar(&on, "mine", false, "only items with an event written under the signed-in satelle account's principal")
+	return func() (string, error) {
+		if !on {
+			return "", nil
+		}
+		identity, principal := signedInAccount()
+		if principal != "" {
+			return principal, nil
+		}
+		if identity != "" {
+			return "", fmt.Errorf("--mine needs a satelle login (the stored credential carries no principal id): run satelle login")
+		}
+		return "", fmt.Errorf("--mine needs a satelle login: run satelle login")
+	}
 }
 
 func openFlag(cmd *cobra.Command) *bool {
@@ -538,12 +587,13 @@ func listedItems(k *kernel.Kernel, kind string, q cache.Query, onlyOpen bool) ([
 
 type listRow struct {
 	item.Item
-	Repo      string   `json:"repo"`
-	Assignees []string `json:"assignees"`
-	Working   []string `json:"working"`
-	Start     bool     `json:"start,omitempty"`
-	Terminal  bool     `json:"terminal,omitempty"`
-	Park      bool     `json:"park,omitempty"`
+	Repo      string        `json:"repo"`
+	Assignees []string      `json:"assignees"`
+	Working   []string      `json:"working"`
+	Authors   []item.Author `json:"authors"`
+	Start     bool          `json:"start,omitempty"`
+	Terminal  bool          `json:"terminal,omitempty"`
+	Park      bool          `json:"park,omitempty"`
 }
 
 func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
@@ -555,10 +605,17 @@ func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
 	for _, s := range seats {
 		byItem[s.Item] = append(byItem[s.Item], s)
 	}
+	authors, err := k.Cache.Authors("")
+	if err != nil {
+		return nil, err
+	}
 	rows := []listRow{}
 	for _, it := range items {
 		users, working := itemAssignees(it, byItem[it.ID])
-		row := listRow{Item: it, Repo: it.Target(), Assignees: users, Working: working}
+		row := listRow{Item: it, Repo: it.Target(), Assignees: users, Working: working, Authors: authors[it.ID]}
+		if row.Authors == nil {
+			row.Authors = []item.Author{}
+		}
 		if w, err := k.Resolver().ItemWorkflow(it); err == nil {
 			row.Start = w.StartState() == it.Status
 			row.Terminal = itemTerminal(it, k.Resolver())

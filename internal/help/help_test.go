@@ -806,3 +806,24 @@ func TestJudgeAnswerRuleDocumented(t *testing.T) {
 		t.Errorf("the workflows topic still holds the old judge answer rule")
 	}
 }
+
+func TestWhoWroteAnEventDocumentsPrincipalAuthorsAndMine(t *testing.T) {
+	top, ok := Get("workflows")
+	if !ok {
+		t.Fatal("no workflows topic")
+	}
+	start := strings.Index(top.Body, "### Who wrote an event")
+	if start < 0 {
+		t.Fatal("the workflows topic has no Who wrote an event section")
+	}
+	sec := top.Body[start+len("### Who wrote an event"):]
+	if end := strings.Index(sec, "\n### "); end >= 0 {
+		sec = sec[:end]
+	}
+	sec = strings.Join(strings.Fields(sec), " ")
+	for _, want := range []string{"`principal`", "`principal_id`", "no network call", "`authors`", "harnesses and roles", "`satelle story list --mine --session <session>`", "`satelle story board --mine --session <session>`", "`--mine` refuses", "satelle login"} {
+		if !strings.Contains(sec, want) {
+			t.Errorf("Who wrote an event does not say %q:\n%s", want, sec)
+		}
+	}
+}

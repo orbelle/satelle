@@ -294,6 +294,7 @@ func TestSetOriginRefusesAnUnknownRole(t *testing.T) {
 func TestSetOriginCarriesIdentity(t *testing.T) {
 	k, dir := originKernel(t)
 	k.Identity = " ada@example.com "
+	k.Principal = " usr_1 "
 	if err := k.SetOrigin("m1", ledger.RolePerformer, "h"); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +304,7 @@ func TestSetOriginCarriesIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	wt := strings.TrimPrefix(LocalLocation(dir), LocationLocal)
-	want := ledger.Origin{Machine: "m1", Role: ledger.RolePerformer, Harness: "h", Worktree: wt, Identity: "ada@example.com"}
+	want := ledger.Origin{Machine: "m1", Role: ledger.RolePerformer, Harness: "h", Worktree: wt, Identity: "ada@example.com", Principal: "usr_1"}
 	if o, ok := payloadOrigin(t, evs[0]); !ok || o != want {
 		t.Fatalf("origin %+v, want %+v", o, want)
 	}
@@ -317,7 +318,7 @@ func TestSetOriginCarriesIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o, _ := payloadOrigin(t, evs[len(evs)-1]); o.Role != ledger.RoleSync || o.Identity != "ada@example.com" {
-		t.Fatalf("re-set origin %+v, want role sync identity ada@example.com", o)
+	if o, _ := payloadOrigin(t, evs[len(evs)-1]); o.Role != ledger.RoleSync || o.Identity != "ada@example.com" || o.Principal != "usr_1" {
+		t.Fatalf("re-set origin %+v, want role sync identity ada@example.com principal usr_1", o)
 	}
 }

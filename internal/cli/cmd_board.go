@@ -10,6 +10,7 @@ import (
 
 func boardCmd(kind string) *cobra.Command {
 	var asJSON, onlyOpen *bool
+	var mine func() (string, error)
 	cmd := &cobra.Command{
 		Use:   "board",
 		Short: fmt.Sprintf("List %s items as a board, one column per phase", kind),
@@ -27,7 +28,9 @@ by default, and the grouped or working switch, each kept per space. Active
 hides a story in a terminal state, and a story in its workflow's start state
 unless its working list is non-empty; all shows every story. The start state is
 the state marked start = true and a terminal state one marked terminal = true in
-the workflow files (--open leaves out the terminal ones); the working list is
+the workflow files (--open leaves out the terminal ones; --mine keeps only
+items with an event written under the signed-in account's principal, and
+--open applies within that set); the working list is
 the working field of --json. Install and refresh
 remove the retired satelle board top and satelle board bottom looks satelle
 wrote unchanged.
@@ -45,12 +48,16 @@ prints, which carries start, terminal and park: true when the story is in its
 workflow's start state, a terminal state or a park state.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			principal, err := mine()
+			if err != nil {
+				return err
+			}
 			k, err := openReadKernel()
 			if err != nil {
 				return err
 			}
 			defer k.Close()
-			items, err := listedItems(k, kind, cache.Query{}, *onlyOpen)
+			items, err := listedItems(k, kind, cache.Query{Principal: principal}, *onlyOpen)
 			if err != nil {
 				return err
 			}
@@ -95,6 +102,7 @@ workflow's start state, a terminal state or a park state.`,
 		},
 	}
 	onlyOpen = openFlag(cmd)
+	mine = mineFlag(cmd)
 	asJSON = jsonFlag(cmd)
 	return cmd
 }

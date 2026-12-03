@@ -67,6 +67,7 @@ type Kernel struct {
 	Redact           func(string) string
 	Machine, Host    string
 	Identity         string
+	Principal        string
 	User             func() string
 	Sessions         SessionOwner
 	SessionMeta      func(session string) (harness, model string)

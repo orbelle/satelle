@@ -16,7 +16,7 @@ func TestIdentityOriginVerifiesAndSyncs(t *testing.T) {
 	must(t, "project", "create", "shared", "--bind", "--server", srv.URL)
 	id := createID(t, "story", "create", "--title", "before sign-in", "--criteria", "c")
 	_, before := readChain(t, id)
-	signInAs(t, "ada@example.com", "Ada")
+	signInWithPrincipal(t, "ada@example.com", "Ada", "usr_1")
 	must(t, "story", "set", id, "--title", "after sign-in")
 	if err := os.WriteFile("plan.md", []byte("p\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -45,13 +45,14 @@ func TestIdentityOriginVerifiesAndSyncs(t *testing.T) {
 		}
 		keys, o := eventOrigin(t, e)
 		_, has := keys["identity"]
+		_, hasPrincipal := keys["principal"]
 		switch {
-		case i < len(before) && has:
-			t.Fatalf("pre-sign-in %s carries identity %q", e.Kind, o.Identity)
+		case i < len(before) && (has || hasPrincipal):
+			t.Fatalf("pre-sign-in %s carries identity %q principal %q", e.Kind, o.Identity, o.Principal)
 		case i < len(before):
 			without++
-		case o.Identity != "ada@example.com":
-			t.Fatalf("signed-in %s identity %q", e.Kind, o.Identity)
+		case o.Identity != "ada@example.com" || o.Principal != "usr_1":
+			t.Fatalf("signed-in %s identity %q principal %q", e.Kind, o.Identity, o.Principal)
 		default:
 			with++
 		}
