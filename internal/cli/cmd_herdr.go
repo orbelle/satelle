@@ -58,9 +58,10 @@ list: its title, id, repo, state, description, criteria, workflow progress,
 attachment names and its most recent ledger events, from 'satelle story get',
 'satelle story route' and 'satelle ledger list'. The detail refreshes when the
 list does, on a ledger change. Back returns to the list with its view, folded
-groups, filter, switch and scroll position as they were. The copy action on
-each story row, and in the detail, copies the story id; selecting a story never
-copies it.
+groups, filter, switch and scroll position as they were. A click on a story's
+id, in a row or in the detail, copies the id, and the id reads copied for a
+moment; a click anywhere else on the row opens its detail. There is no copy
+button.
 
 'satelle update' (through 'satelle agents refresh') refreshes the look and the
 panel where satelle installed them, and never adds them to a machine that did
@@ -98,6 +99,11 @@ and a zero count muted, and its stories under it newest updated first; a row
 whose state is not named as its phase shows its state. Selecting a group folds
 or unfolds it, kept per space. The working view lists every story newest
 updated first with its phase and state.
+
+Selecting a story opens its detail over the list, and Back returns to the list.
+A click on a story's id, in a row or in the detail, copies the id, and the id
+reads copied for a moment; a click anywhere else on the row opens its detail.
+There is no copy button.
 
 Over the v1.0.228 look, with its separate block of phase counts across the
 top, install replaces layouts/satelle.json when satelle wrote it and it is

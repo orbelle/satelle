@@ -577,7 +577,7 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 	for _, want := range []string{"herdr-app", "stories panel", "satelle herdr install --session <session>", "mods/satelle/main.js",
 		"layouts/satelle.json", "~/.config/herdr-app", "Linux", "macOS", "Windows", "HERDR_APP_HOME", "herdr.home", "satelle update",
 		"layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json", "satelle board top", "satelle board bottom",
-		"highlighted", "retired", "satelle agents refresh", "story get", "copy action"} {
+		"highlighted", "retired", "satelle agents refresh", "story get", "There is no copy button"} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}

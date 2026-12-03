@@ -479,8 +479,9 @@ their criteria and description, and each workflow step with its gates'
 results and reviewers. Selecting a story opens its detail in the panel, over the
 list (title, id, repo, state, description, criteria, workflow progress,
 attachment names and recent ledger events), refreshed with the list; Back
-returns to the list as it was. The copy action on a story row copies its id;
-selecting a story never copies it. Its footer
+returns to the list as it was. A click on a story's id, in a row or in the
+detail, copies the id, and the id reads copied for a moment; a click anywhere
+else on the row opens its detail. There is no copy button. Its footer
 shows the satelle version that its `version` command prints on that machine,
 re-read on each refresh, or "unknown" when it cannot be read.
 

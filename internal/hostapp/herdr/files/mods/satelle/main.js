@@ -392,12 +392,11 @@ export default class Satelle extends View {
           .hover((st) => st.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { cx.stop_propagation(); this.closeStory(cx); }).child("← Back"))
         .child(div().flex_1().min_w(0).font_semibold().child(s.title ?? id))
-        .child(div().id("detail-state").px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(s.status ?? ""))
-        .child(this.copyChip("detail-copy", id, t)))
+        .child(div().id("detail-state").px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(s.status ?? "")))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("satelle-detail-body").absolute().inset_0().overflow_y_scroll().px(12).py(10).gap(10)
           .child(h_flex().flex_wrap().gap(4).items_center().text_size(10)
-            .child(div().pr(4).text_color(t.dim).child(id))
+            .child(div().pr(4).child(this.idLink("detail-id", id, t)))
             .children(this.chips(s, t, true)))
           .child(this.section(s, "progress", "Progress", true, t, () => this.progress(s, t)))
           .child(this.section(s, "criteria", "Criteria (" + criteria.length + ")", true, t, () =>
@@ -464,13 +463,13 @@ export default class Satelle extends View {
     cx.timer.after(1500, (cx) => { if (this.copied === id) { this.copied = null; cx.notify(); } });
   }
 
-  copyChip(id, story, t) {
+  idLink(elId, story, t) {
     const done = this.copied === story;
-    return div().id(id).flex_none().px(5).py(1).rounded(4).border_1().border_color(done ? t.ansi2 : t.border).text_size(10).cursor_pointer()
-      .text_color(done ? t.ansi2 : t.muted).hover((st) => st.bg(t.raised).text_color(t.foreground))
+    return div().id(elId).flex_none().py(1).text_size(10).cursor_pointer().text_color(done ? t.ansi2 : t.dim)
+      .hover((st) => (typeof st.underline === "function" ? st.underline() : st).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); this.copy(story, cx); })
-      .child(done ? "copied" : "copy");
+      .child(done ? "copied" : story);
   }
 
   row(s, t, kids, root, group) {
@@ -485,8 +484,7 @@ export default class Satelle extends View {
             .when(Boolean(phase), (e) => e.child(div().id("row-phase-" + s.id).py(1).flex_none().text_size(10).text_color(t.muted).child(phase)))
             .when(group === undefined || s.status !== group, (e) => e.child(div().id("state-" + s.id).px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(s.status))))
           .child(h_flex().flex_wrap().gap(4).text_size(10).children(this.chips(s, t, root))))
-        .child(div().flex_none().py(1).text_size(10).text_color(t.dim).child(s.id))
-        .child(this.copyChip("copy-" + s.id, s.id, t)))
+        .child(this.idLink("id-" + s.id, s.id, t)))
       .when(kids.length > 0, (e) => e.child(v_flex().id("children-" + s.id).ml(7).pl(9).border_l(1).border_color(t.border).gap(2).children(kids)));
   }
 
