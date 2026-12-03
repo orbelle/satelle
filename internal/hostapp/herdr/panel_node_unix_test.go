@@ -31,6 +31,18 @@ export function el() {
       if (k === "children") return (cs) => { for (const c of cs ?? []) add(c); return p; };
       if (k === "when") return (c, f) => (c ? f(p) : p);
       if (k === "on_click") return (f) => { node.click = f; return p; };
+      if (k === "cursor_pointer") return () => { node.pointer = true; return p; };
+      if (k === "hover") return (f) => {
+        if (typeof f === "function") {
+          const st = new Proxy(function () {}, { get(_, m) {
+            if (m === "then") return undefined;
+            if (m === "underline") return () => { node.underline = true; return st; };
+            return () => st;
+          } });
+          f(st);
+        }
+        return p;
+      };
       return () => p;
     },
   });
@@ -96,14 +108,15 @@ const storeFile = process.env.STORE_FILE;
 const store = storeFile && fs.existsSync(storeFile) ? JSON.parse(fs.readFileSync(storeFile, "utf8")) : JSON.parse(process.env.STORE_SEED || "{}");
 globalThis.__shared = store;
 const put = (k, v) => { store[k] = v; };
-const pending = new Set(), intervals = [], timers = [];
+const pending = new Set(), intervals = [], timers = [], afters = [];
 const cx = {
   spawn(fn) { const p = Promise.resolve().then(() => fn(cx)); pending.add(p); p.finally(() => pending.delete(p)).catch(() => {}); return p; },
   notify() {}, stop_propagation() {}, write_to_clipboard(v) { (globalThis.__clip ??= []).push(v); },
-  timer: { every(ms, fn) { intervals.push(ms); timers.push({ ms, fn }); }, after() {} },
+  timer: { every(ms, fn) { intervals.push(ms); timers.push({ ms, fn }); }, after(ms, fn) { afters.push({ ms, fn }); } },
   focus_handle: () => ({ focus() {} }),
 };
 const settle = async () => { while (pending.size) await Promise.allSettled([...pending]); };
+const fire = async () => { for (const a of afters.splice(0)) a.fn(cx); await settle(); };
 const text = (n) => typeof n === "string" ? n : n && n.kids ? n.kids.map(text).join("") : "";
 const find = (n, pred, out = []) => { if (n && n.kids) { if (pred(n)) out.push(n); for (const k of n.kids) find(k, pred, out); } return out; };
 const counted = (root, prefix) => find(root, (n) => typeof n.id === "string" && n.id.startsWith(prefix)).map((n) => ({ id: n.id, text: text(n),
@@ -156,7 +169,10 @@ const snap = (view, label) => {
     attachments: find(root, (n) => typeof n.id === "string" && n.id.startsWith("attachment-")).map((n) => n.id),
     events: find(root, (n) => typeof n.id === "string" && n.id.startsWith("event-")).map((n) => ({ id: n.id, text: text(n) })),
     clipboard: [...(globalThis.__clip ?? [])],
-    copyLabels: find(root, (n) => typeof n.id === "string" && n.id.startsWith("copy-")).map((n) => ({ id: n.id, text: text(n) })),
+    ids: find(root, (n) => typeof n.id === "string" && (n.id.startsWith("id-") || n.id === "detail-id")).map((n) => ({ id: n.id, text: text(n),
+      pointer: Boolean(n.pointer), underline: Boolean(n.underline), click: Boolean(n.click) })),
+    copyControls: [...find(root, (n) => typeof n.id === "string" && n.id.includes("copy")).map((n) => n.id),
+      ...find(root, (n) => n.kids.some((k) => k === "copy")).map((n) => "<" + text(n) + ">")],
     steps: counted(root, "step-"),
     gates: counted(root, "gate-"),
     store: { ...store },
@@ -226,10 +242,18 @@ const scenarios = {
     await click(view, "detail-back");
     out.snaps.push(snap(view));
   },
-  async copy(view) {
-    await click(view, "copy-sto_b");
+  async "id-copy"(view) {
+    await click(view, "id-sto_b");
+    out.snaps.push(snap(view));
+    await fire();
     out.snaps.push(snap(view));
     await click(view, "story-sto_b");
+    out.snaps.push(snap(view));
+    await click(view, "detail-id");
+    out.snaps.push(snap(view));
+    await fire();
+    out.snaps.push(snap(view));
+    await click(view, "detail-back");
     out.snaps.push(snap(view));
   },
   async "detail-refresh"(view) {
@@ -358,7 +382,16 @@ type panelSnap struct {
 	Attachments  []string                     `json:"attachments"`
 	Events       []panelText                  `json:"events"`
 	Clipboard    []string                     `json:"clipboard"`
-	CopyLabels   []panelText                  `json:"copyLabels"`
+	IDs          []panelID                    `json:"ids"`
+	CopyControls []string                     `json:"copyControls"`
+}
+
+type panelID struct {
+	ID        string `json:"id"`
+	Text      string `json:"text"`
+	Pointer   bool   `json:"pointer"`
+	Underline bool   `json:"underline"`
+	Click     bool   `json:"click"`
 }
 
 type panelText struct {
@@ -1218,31 +1251,105 @@ func TestPanelBackKeepsTheListState(t *testing.T) {
 	}
 }
 
-func TestPanelCopyIsItsOwnAction(t *testing.T) {
-	r := runPanel(t, detailCase("copy"))
-	if len(r.Snaps) != 3 {
-		t.Fatalf("driver rendered %d times, want 3", len(r.Snaps))
+type idCopyCase struct {
+	name, view string
+	c          panelCase
+}
+
+func idCopyCases() []idCopyCase {
+	working := detailCase("id-copy")
+	working.seed = `{"view:s1":"working"}`
+	return []idCopyCase{
+		{name: "grouped", c: detailCase("id-copy"), view: "view-grouped"},
+		{name: "working", c: working, view: "view-working"},
 	}
-	copied, opened := r.Snaps[1], r.Snaps[2]
-	if !slices.Equal(copied.Clipboard, []string{"sto_b"}) || copied.Details != 0 {
-		t.Errorf("after copy: clipboard %v, %d detail views; want [sto_b] and no detail", copied.Clipboard, copied.Details)
+}
+
+func runIDCopy(t *testing.T, c idCopyCase) panelRun {
+	t.Helper()
+	r := runPanel(t, c.c)
+	if len(r.Snaps) != 7 {
+		t.Fatalf("driver rendered %d times, want 7", len(r.Snaps))
 	}
-	label := ""
-	for _, c := range copied.CopyLabels {
-		if c.ID == "copy-sto_b" {
-			label = c.Text
+	return r
+}
+
+func idOf(s panelSnap, id string) (panelID, bool) {
+	for _, e := range s.IDs {
+		if e.ID == id {
+			return e, true
 		}
 	}
-	if label != "copied" {
-		t.Errorf("copy-sto_b label = %q, want copied", label)
+	return panelID{}, false
+}
+
+func wantIDText(t *testing.T, label string, s panelSnap, id, text string) {
+	t.Helper()
+	e, ok := idOf(s, id)
+	if !ok || e.Text != text {
+		t.Errorf("%s: %s = %+v (found %v), want it to read %q", label, id, e, ok, text)
 	}
-	for _, c := range r.Snaps[0].CopyLabels {
-		if c.Text != "copy" {
-			t.Errorf("%s label = %q, want copy", c.ID, c.Text)
-		}
+}
+
+func wantIDLink(t *testing.T, label string, s panelSnap, id, text string) {
+	t.Helper()
+	e, ok := idOf(s, id)
+	if !ok || !e.Pointer || !e.Underline || !e.Click || e.Text != text {
+		t.Errorf("%s: %s = %+v (found %v), want a clickable %q with a pointer cursor and a hover underline", label, id, e, ok, text)
 	}
-	if !slices.Equal(opened.Clipboard, []string{"sto_b"}) || opened.Details != 1 {
-		t.Errorf("after selecting: clipboard %v, %d detail views; want the clipboard unchanged and the detail open", opened.Clipboard, opened.Details)
+}
+
+func TestPanelIDClickCopiesWithoutOpening(t *testing.T) {
+	for _, c := range idCopyCases() {
+		t.Run(c.name, func(t *testing.T) {
+			r := runIDCopy(t, c)
+			s := r.Snaps[0]
+			if s.ViewChip != c.view || s.Details != 0 || len(s.CopyControls) != 0 {
+				t.Errorf("list: view %q, %d detail views, copy controls %v; want %s, none, none", s.ViewChip, s.Details, s.CopyControls, c.view)
+			}
+			if len(s.Stories) == 0 {
+				t.Fatal("list: no story rows")
+			}
+			for _, st := range s.Stories {
+				id := strings.TrimPrefix(st.ID, "story-")
+				wantIDLink(t, "list", s, "id-"+id, id)
+			}
+			for i := 1; i <= 2; i++ {
+				if s := r.Snaps[i]; !slices.Equal(s.Clipboard, []string{"sto_b"}) || s.Details != 0 {
+					t.Errorf("snap %d: clipboard %v, %d detail views; want [sto_b] and no detail", i, s.Clipboard, s.Details)
+				}
+			}
+			wantIDText(t, "after the id click", r.Snaps[1], "id-sto_b", "copied")
+			wantIDText(t, "after the moment", r.Snaps[2], "id-sto_b", "sto_b")
+			d := r.Snaps[3]
+			if len(d.CopyControls) != 0 {
+				t.Errorf("detail: copy controls %v, want none", d.CopyControls)
+			}
+			wantIDLink(t, "detail", d, "detail-id", "sto_b")
+			if s := r.Snaps[4]; !slices.Equal(s.Clipboard, []string{"sto_b", "sto_b"}) || s.Details != 1 {
+				t.Errorf("after the detail id click: clipboard %v, %d detail views; want [sto_b sto_b] and the detail still open", s.Clipboard, s.Details)
+			}
+			wantIDText(t, "after the detail id click", r.Snaps[4], "detail-id", "copied")
+			if s := r.Snaps[5]; s.Details != 1 {
+				t.Errorf("after the detail moment: %d detail views, want the detail still open", s.Details)
+			}
+			wantIDText(t, "after the detail moment", r.Snaps[5], "detail-id", "sto_b")
+		})
+	}
+}
+
+func TestPanelRowClickOpensTheDetail(t *testing.T) {
+	for _, c := range idCopyCases() {
+		t.Run(c.name, func(t *testing.T) {
+			r := runIDCopy(t, c)
+			if s := r.Snaps[3]; s.Details != 1 || s.State != "in_progress" || !slices.Equal(s.Clipboard, []string{"sto_b"}) {
+				t.Errorf("after the row click: %d detail views in state %q, clipboard %v; want the detail open in in_progress and the clipboard unchanged",
+					s.Details, s.State, s.Clipboard)
+			}
+			if s := r.Snaps[6]; s.Details != 0 || s.Lists != 1 || s.ViewChip != c.view {
+				t.Errorf("after Back: %d detail views, %d lists, view %q; want none, 1, %s", s.Details, s.Lists, s.ViewChip, c.view)
+			}
+		})
 	}
 }
 

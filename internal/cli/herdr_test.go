@@ -466,9 +466,27 @@ func TestHerdrHelpDescribesTheDetailView(t *testing.T) {
 	isolate(t)
 	out := strings.Join(strings.Fields(must(t, "herdr", "--help")), " ")
 	for _, want := range []string{"opens its detail", "satelle story get", "attachment names", "recent ledger events",
-		"Back returns to the list", "scroll position", "copy action", "never copies"} {
+		"Back returns to the list", "scroll position", "There is no copy button"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("herdr --help lacks %q", want)
+		}
+	}
+}
+
+func TestHerdrHelpDescribesTheIDClick(t *testing.T) {
+	isolate(t)
+	for _, args := range [][]string{{"herdr", "--help"}, {"herdr", "install", "--help"}, {"help", "agents"}} {
+		out := strings.Join(strings.Fields(must(t, args...)), " ")
+		for _, want := range []string{"click on a story's id", "copies the id", "reads copied for a moment",
+			"click anywhere else on the row opens its detail", "There is no copy button"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v lacks %q", args, want)
+			}
+		}
+		for _, old := range []string{"copy action", "never copies"} {
+			if strings.Contains(out, old) {
+				t.Errorf("%v still says %q", args, old)
+			}
 		}
 	}
 }
