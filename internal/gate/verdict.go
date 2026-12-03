@@ -2,6 +2,7 @@ package gate
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -19,16 +20,27 @@ func ParseVerdict(text string) Verdict {
 	return v
 }
 
+func keepVerdict(raw json.RawMessage) bool {
+	var c Verdict
+	return json.Unmarshal(raw, &c) == nil && (c.Verdict == Accept || c.Verdict == Reject)
+}
+
 func parseVerdict(text string) (Verdict, bool) {
-	var v Verdict
-	if _, ok := agent.LastObjectLenient(text, "notes", func(raw json.RawMessage) bool {
-		var c Verdict
-		if json.Unmarshal(raw, &c) != nil || (c.Verdict != Accept && c.Verdict != Reject) {
-			return false
+	if raw, end, ok := agent.FencedObject(text, "notes", keepVerdict); ok {
+		var fv Verdict
+		_ = json.Unmarshal(raw, &fv)
+		if later, ok := agent.LastObjectLenient(text[end:], "notes", keepVerdict); ok {
+			var lv Verdict
+			_ = json.Unmarshal(later, &lv)
+			if lv.Verdict != fv.Verdict {
+				return Verdict{Verdict: Reject, Notes: fmt.Sprintf("conflicting verdicts in the judge's answer: the last fenced json block says %q and a later verdict object says %q", fv.Verdict, lv.Verdict)}, false
+			}
 		}
-		v = c
-		return true
-	}); ok {
+		return fv, true
+	}
+	if raw, ok := agent.LastObjectLenient(text, "notes", keepVerdict); ok {
+		var v Verdict
+		_ = json.Unmarshal(raw, &v)
 		return v, true
 	}
 	snippet := strings.TrimSpace(text)
