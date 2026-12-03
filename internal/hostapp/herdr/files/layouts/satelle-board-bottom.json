@@ -120,6 +120,22 @@
               }
             },
             {
+              "id": "stories",
+              "type": "block",
+              "size": {
+                "px": 460
+              },
+              "min": 280,
+              "max": 1000,
+              "resizable": true,
+              "content": {
+                "mod": "satelle",
+                "props": {
+                  "board": true
+                }
+              }
+            },
+            {
               "id": "panel",
               "type": "column",
               "children": [
@@ -157,17 +173,16 @@
           "gap": 8
         },
         {
-          "id": "stories",
+          "id": "stories-toolbar",
           "type": "block",
           "size": {
-            "px": 320
+            "px": 44
           },
-          "min": 200,
-          "max": 800,
+          "resizable": false,
           "content": {
             "mod": "satelle",
             "props": {
-              "board": true
+              "toolbar": true
             }
           }
         },
@@ -190,7 +205,10 @@
           "content": {
             "mod": "satelle",
             "props": {
-              "watch": "stories"
+              "watch": [
+                "stories",
+                "stories-toolbar"
+              ]
             }
           }
         }
@@ -212,5 +230,5 @@
     12,
     16
   ],
-  "preview": "layouts/satelle.svg"
+  "preview": "layouts/satelle-board-bottom.svg"
 }

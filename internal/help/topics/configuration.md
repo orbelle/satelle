@@ -86,7 +86,7 @@ its `commands` key.
       subject = "<subject>"
       bytes = <bytes>
 
-      [board]                     # optional: the kanban board's columns, see Board phases below
+      [board]                     # optional: the board's phases, see Board phases below
       phases = []                 # phase names, left to right; a workflow state joins one with phase = "<name>"
 
       [items]
@@ -145,16 +145,24 @@ its `commands` key.
 
   Board phases: a workflow state names the phase it belongs to with
   `phase = "<name>"` in its workflow file, and `[board] phases` orders the
-  columns of the kanban board that `satelle story board --session <session>` prints and the herdr
-  stories panel shows when placed as a tab or across the bottom. Each listed
-  phase is a column, in list order, kept when empty; a story goes in the
-  column of its current state's phase. A story whose state declares no phase,
-  or a phase not in the list, sits in a last column named `other`, shown only
-  when it holds a story. With no `[board] phases` at all, the board shows one
+  columns that `satelle story board --session <session>` prints and the phases of the phase toolbar
+  in herdr's satelle board top and satelle board bottom looks (chosen under
+  herdr's Settings, Look). Each listed phase is a column, in list order, kept
+  when empty; a story goes in the column of its current state's phase. A story
+  whose state declares no phase, or a phase not in the list, sits in a last
+  column named `other`, shown only when it holds a story. With no
+  `[board] phases` at all, the board shows one
   column per state, in workflow order: the main path from the start state,
-  then the remaining states. `[board]` is decoded strictly; a blank entry, an
-  entry listed twice and the entry `other` are refused, as is a blank `phase`
-  on a state. The panel placed right keeps the list.
+  then the remaining states.
+  `[board]` is decoded strictly; a blank entry, an entry listed twice and the
+  entry `other` are refused, as is a blank `phase` on a state. The toolbar
+  shows each phase with the count of its stories after the story filter (id,
+  title, status and tag) and the one switch, active or all: active hides the
+  stories in their workflow's start state or in a terminal state (the states
+  `start = true` and `terminal = true` mark, terminal being what
+  `satelle story list --open --session <session>` leaves out), all shows every story. Selecting a
+  phase lists only its stories in the stories list on the right. herdr's
+  satelle look shows the stories list on the right without the toolbar.
 
   `[repo] provision_exclude` lists the paths `satelle repo provision <name> --session <session>`
   leaves out of a registered target's checkout, through a non-cone sparse

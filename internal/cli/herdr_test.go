@@ -59,12 +59,7 @@ func panelPath(home, rel string) string { return filepath.Join(home, filepath.Fr
 
 func assertShipped(t *testing.T, home string, skip ...string) {
 	t.Helper()
-	assertPlaced(t, home, herdr.DefaultPlacement, skip...)
-}
-
-func assertPlaced(t *testing.T, home string, p herdr.Placement, skip ...string) {
-	t.Helper()
-	for _, f := range herdr.PlacementFiles(p) {
+	for _, f := range herdr.Files() {
 		if contains(skip, f.Rel) {
 			continue
 		}
@@ -109,7 +104,7 @@ func ageInstall(t *testing.T, home string) {
 	}
 }
 
-func TestHerdrInstallWritesTheFourFiles(t *testing.T) {
+func TestHerdrInstallWritesTheThreeLooks(t *testing.T) {
 	home := isolateHerdr(t, true)
 	write := func(rel, body string) {
 		if err := os.MkdirAll(filepath.Dir(panelPath(home, rel)), 0o755); err != nil {
@@ -150,6 +145,108 @@ func TestHerdrInstallWritesTheFourFiles(t *testing.T) {
 		}
 		t.Errorf("install added %v, want %v", added, want)
 	}
+	if n := len(herdr.Files()); n != 8 {
+		t.Errorf("install ships %d files, want 8", n)
+	}
+	if n := strings.Count(out, "wrote "); n != 8 {
+		t.Errorf("install wrote %d files, want 8:\n%s", n, out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "placement") {
+			t.Errorf("install printed a placement line: %s", line)
+		}
+	}
+
+	again := must(t, "herdr", "install")
+	for _, f := range herdr.Files() {
+		if !strings.Contains(again, "current "+panelPath(home, f.Rel)+"\n") {
+			t.Errorf("second install does not name %s current:\n%s", f.Rel, again)
+		}
+	}
+	board := panelPath(home, "layouts/satelle-board-top.json")
+	write("layouts/satelle-board-top.json", "hand edited")
+	left := must(t, "herdr", "install")
+	if !strings.Contains(left, "left "+board+": changed outside satelle; 'satelle herdr install --force' replaces it\n") {
+		t.Errorf("install does not name the edited board layout:\n%s", left)
+	}
+}
+
+func recordRetiredBoard(t *testing.T, home, body string) []string {
+	t.Helper()
+	recPath := filepath.Join(config.GlobalDir(), herdr.RecordName)
+	var rec map[string]map[string]map[string]string
+	b, err := os.ReadFile(recPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, rel := range []string{"layouts/satelle-board.json", "layouts/satelle-board.svg"} {
+		old := []byte("v1.0.222 " + rel)
+		p := panelPath(home, rel)
+		if err := os.WriteFile(p, old, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := sha256.Sum256(old)
+		rec["homes"][filepath.Clean(home)][rel] = hex.EncodeToString(s[:])
+		paths = append(paths, p)
+	}
+	if body != "" {
+		if err := os.WriteFile(paths[0], []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _ := json.Marshal(rec)
+	if err := os.WriteFile(recPath, out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return paths
+}
+
+func TestHerdrInstallRemovesTheRetiredBoardLook(t *testing.T) {
+	t.Run("install", func(t *testing.T) {
+		home := isolateHerdr(t, true)
+		must(t, "herdr", "install")
+		paths := recordRetiredBoard(t, home, "")
+		out := must(t, "herdr", "install")
+		for _, p := range paths {
+			if !strings.Contains(out, "removed "+p+"\n") {
+				t.Errorf("install does not name %s removed:\n%s", p, out)
+			}
+			if _, err := os.Stat(p); err == nil {
+				t.Errorf("install left %s", p)
+			}
+		}
+	})
+	t.Run("refresh", func(t *testing.T) {
+		home := isolateHerdr(t, true)
+		must(t, "herdr", "install")
+		paths := recordRetiredBoard(t, home, "")
+		out := must(t, "agents", "refresh")
+		for _, p := range paths {
+			if !strings.Contains(out, "herdr panel: removed "+p+"\n") {
+				t.Errorf("refresh does not name %s removed:\n%s", p, out)
+			}
+		}
+	})
+	t.Run("changed", func(t *testing.T) {
+		home := isolateHerdr(t, true)
+		must(t, "herdr", "install")
+		paths := recordRetiredBoard(t, home, "hand edited")
+		out := must(t, "herdr", "install")
+		if !strings.Contains(out, "left "+paths[0]+": changed outside satelle; satelle no longer ships it; 'satelle herdr install --force' removes it\n") {
+			t.Errorf("install does not name the edited retired layout:\n%s", out)
+		}
+		if b, _ := os.ReadFile(paths[0]); string(b) != "hand edited" {
+			t.Error("install touched an edited retired layout")
+		}
+		out = must(t, "herdr", "install", "--force")
+		if !strings.Contains(out, "removed "+paths[0]+"\n") {
+			t.Errorf("install --force does not remove the edited retired layout:\n%s", out)
+		}
+	})
 }
 
 func TestHerdrRefreshUpdatesAnInstalledPanel(t *testing.T) {
@@ -187,27 +284,34 @@ func TestHerdrRefreshLeavesAMachineThatNeverAsked(t *testing.T) {
 }
 
 func TestHerdrChangedOutsideSatelleIsLeft(t *testing.T) {
-	for _, args := range [][]string{{"herdr", "install"}, {"agents", "refresh"}} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			home := isolateHerdr(t, true)
-			must(t, "herdr", "install")
-			ageInstall(t, home)
-			edited := panelPath(home, "layouts/satelle.json")
-			if err := os.WriteFile(edited, []byte("hand edited"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			out := must(t, args...)
-			if b, _ := os.ReadFile(edited); string(b) != "hand edited" {
-				t.Errorf("%v replaced a file changed outside satelle", args)
-			}
-			if !strings.Contains(out, "left "+edited+": changed outside satelle; 'satelle herdr install --force' replaces it") {
-				t.Errorf("%v output does not name the edited file:\n%s", args, out)
-			}
-			assertShipped(t, home, "layouts/satelle.json")
-			must(t, "herdr", "install", "--force")
-			assertShipped(t, home)
-		})
+	for _, layout := range []string{"layouts/satelle.json", "layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json"} {
+		for _, args := range [][]string{{"herdr", "install"}, {"agents", "refresh"}} {
+			t.Run(layout+"/"+strings.Join(args, " "), func(t *testing.T) {
+				changedOutsideIsLeft(t, layout, args)
+			})
+		}
 	}
+}
+
+func changedOutsideIsLeft(t *testing.T, layout string, args []string) {
+	t.Helper()
+	home := isolateHerdr(t, true)
+	must(t, "herdr", "install")
+	ageInstall(t, home)
+	edited := panelPath(home, layout)
+	if err := os.WriteFile(edited, []byte("hand edited"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := must(t, args...)
+	if b, _ := os.ReadFile(edited); string(b) != "hand edited" {
+		t.Errorf("%v replaced a file changed outside satelle", args)
+	}
+	if !strings.Contains(out, "left "+edited+": changed outside satelle; 'satelle herdr install --force' replaces it") {
+		t.Errorf("%v output does not name the edited file:\n%s", args, out)
+	}
+	assertShipped(t, home, layout)
+	must(t, "herdr", "install", "--force")
+	assertShipped(t, home)
 }
 
 func TestHerdrInstallRecordsANonDefaultHome(t *testing.T) {
@@ -273,79 +377,88 @@ func TestHerdrInstallWithoutHome(t *testing.T) {
 	}
 }
 
-func TestHerdrInstallPlacement(t *testing.T) {
-	for _, p := range herdr.Placements() {
-		t.Run(string(p), func(t *testing.T) {
+func TestHerdrInstallRefusesPlacement(t *testing.T) {
+	for _, v := range []string{"tab", "bottom", "right", "left"} {
+		t.Run(v, func(t *testing.T) {
 			home := isolateHerdr(t, true)
-			out := must(t, "herdr", "install", "--placement", string(p))
-			assertPlaced(t, home, p)
-			if !strings.Contains(out, "placement "+string(p)+"\n") {
-				t.Errorf("install output does not name the placement:\n%s", out)
+			before := snapshot(t, home)
+			out, err := run(t, "", "herdr", "install", "--placement", v)
+			if err == nil || !strings.Contains(err.Error(), "unknown flag: --placement") {
+				t.Fatalf("install --placement %s: %v\n%s", v, err, out)
+			}
+			if after := snapshot(t, home); len(after) != len(before) {
+				t.Errorf("a refused install wrote into herdr's home: %v", after)
+			}
+			if _, err := os.Stat(filepath.Join(config.GlobalDir(), herdr.RecordName)); err == nil {
+				t.Error("a refused install wrote a record")
 			}
 		})
 	}
-	t.Run("default", func(t *testing.T) {
-		home := isolateHerdr(t, true)
-		out := must(t, "herdr", "install")
-		assertShipped(t, home)
-		if !strings.Contains(out, "placement right\n") {
-			t.Errorf("install without the flag is not right:\n%s", out)
-		}
-	})
-	t.Run("unknown", func(t *testing.T) {
-		home := isolateHerdr(t, true)
-		out, err := run(t, "", "herdr", "install", "--placement", "left")
-		if err == nil || ExitCodeOf(err) != ExitError {
-			t.Fatalf("install --placement left: %v\n%s", err, out)
-		}
-		for _, want := range []string{"tab", "bottom", "right"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("refusal does not name %s: %s", want, err)
-			}
-		}
-		if got := snapshot(t, home); len(got) != 1 {
-			t.Errorf("a refused install wrote into herdr's home: %v", got)
-		}
-		if _, err := os.Stat(filepath.Join(config.GlobalDir(), herdr.RecordName)); err == nil {
-			t.Error("a refused install wrote a record")
-		}
-	})
-	t.Run("move", func(t *testing.T) {
-		home := isolateHerdr(t, true)
-		must(t, "herdr", "install", "--placement", "bottom")
-		out := must(t, "herdr", "install", "--placement", "tab")
-		if strings.Contains(out, "left ") {
-			t.Errorf("moving placement left a file:\n%s", out)
-		}
-		assertPlaced(t, home, herdr.PlacementTab)
-	})
 }
 
-func TestHerdrRefreshKeepsPlacement(t *testing.T) {
+func TestHerdrRefreshDropsARecordedPlacement(t *testing.T) {
 	for _, args := range [][]string{{"agents", "refresh"}, {"update"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			home := isolateHerdr(t, true)
-			must(t, "herdr", "install", "--placement", "tab")
-			ageInstall(t, home)
+			entry := map[string]string{}
+			for _, rel := range []string{"mods/satelle/main.js", "mods/satelle/mod.json", "layouts/satelle.json", "layouts/satelle.svg"} {
+				old := []byte("v1.0.217 bottom " + rel)
+				if err := os.MkdirAll(filepath.Dir(panelPath(home, rel)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(panelPath(home, rel), old, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				s := sha256.Sum256(old)
+				entry[rel] = hex.EncodeToString(s[:])
+			}
+			rec, _ := json.Marshal(map[string]any{
+				"homes":      map[string]map[string]string{filepath.Clean(home): entry},
+				"placements": map[string]string{filepath.Clean(home): "bottom"},
+			})
+			recPath := filepath.Join(config.GlobalDir(), herdr.RecordName)
+			if err := os.MkdirAll(filepath.Dir(recPath), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(recPath, rec, 0o644); err != nil {
+				t.Fatal(err)
+			}
 			if args[0] == "update" {
 				fakeInstall(t, false)
 				releaseServer(t, "v"+buildinfo.Version, nil, nil, "")
 			}
 			out := must(t, args...)
-			assertPlaced(t, home, herdr.PlacementTab)
-			if !strings.Contains(out, "refreshed herdr panel: "+panelPath(home, "layouts/satelle.json")+"\n") {
-				t.Errorf("%v did not refresh the layout:\n%s", args, out)
+			assertShipped(t, home)
+			for _, rel := range []string{"layouts/satelle.json", "layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json"} {
+				if !strings.Contains(out, "refreshed herdr panel: "+panelPath(home, rel)+"\n") {
+					t.Errorf("%v did not refresh %s:\n%s", args, rel, out)
+				}
+			}
+			if b, _ := os.ReadFile(recPath); strings.Contains(string(b), "placements") {
+				t.Errorf("the record still holds the placement:\n%s", b)
 			}
 		})
 	}
 }
 
-func TestHerdrHelpDescribesPlacements(t *testing.T) {
-	for _, args := range [][]string{{"herdr", "--help"}, {"herdr", "install", "--help"}} {
-		out := must(t, args...)
-		for _, want := range []string{"--placement", "tab", "bottom", "right", "default"} {
+func TestHelpDescribesTheBoardLooks(t *testing.T) {
+	isolate(t)
+	for _, args := range [][]string{
+		{"herdr", "--help"}, {"herdr", "install", "--help"},
+		{"help", "agents"}, {"help", "configuration"}, {"help", "workflows"},
+		{"story", "board", "--help"},
+	} {
+		out := strings.Join(strings.Fields(must(t, args...)), " ")
+		for _, want := range []string{"satelle board top", "satelle board bottom", "toolbar", "count", "filter", "active or all",
+			"start state", "terminal state", "--open", "Settings, Look", "stories list"} {
 			if !strings.Contains(out, want) {
-				t.Errorf("%v lacks %q:\n%s", args, want, out)
+				t.Errorf("%v lacks %q", args, want)
+			}
+		}
+		lower := strings.ToLower(out)
+		for _, bad := range []string{"--placement", "placement tab", "placement bottom", "placement right", "as a tab", "own herdr tab", "across the bottom", "placed right", "kanban"} {
+			if strings.Contains(lower, bad) {
+				t.Errorf("%v still mentions %q", args, bad)
 			}
 		}
 	}

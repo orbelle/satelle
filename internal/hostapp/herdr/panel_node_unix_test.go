@@ -61,7 +61,9 @@ const panelHerdr = `import { execFile } from "node:child_process";
 export const spaces = () => globalThis.__spaces ?? [];
 export const panes = () => [];
 export const focused = () => null;
-export const props = () => ({ folder: process.env.PANEL_FOLDER, story: process.env.PANEL_STORY || undefined, watch: process.env.PANEL_WATCH || undefined, board: process.env.PANEL_BOARD === "1" });
+const watch = process.env.PANEL_WATCH || undefined;
+export const props = () => ({ folder: process.env.PANEL_FOLDER, story: process.env.PANEL_STORY || undefined, watch: watch && watch.startsWith("[") ? JSON.parse(watch) : watch,
+  board: process.env.PANEL_BOARD === "1", toolbar: process.env.PANEL_TOOLBAR === "1" });
 export const checking = () => false;
 export const theme = () => new Proxy({}, { get: (_, k) => k });
 export const run = (cmd, args) => { (globalThis.__runs ??= []).push({ cmd, id: args?.id }); };
@@ -81,11 +83,11 @@ import fs from "node:fs";
 const storeFile = process.env.STORE_FILE;
 const store = storeFile && fs.existsSync(storeFile) ? JSON.parse(fs.readFileSync(storeFile, "utf8")) : JSON.parse(process.env.STORE_SEED || "{}");
 globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } };
-const pending = new Set(), intervals = [];
+const pending = new Set(), intervals = [], timers = [];
 const cx = {
   spawn(fn) { const p = Promise.resolve().then(() => fn(cx)); pending.add(p); p.finally(() => pending.delete(p)).catch(() => {}); return p; },
   notify() {}, stop_propagation() {}, write_to_clipboard() {},
-  timer: { every(ms) { intervals.push(ms); }, after() {} },
+  timer: { every(ms, fn) { intervals.push(ms); timers.push({ ms, fn }); }, after() {} },
   focus_handle: () => ({ focus() {} }),
 };
 const settle = async () => { while (pending.size) await Promise.allSettled([...pending]); };
@@ -93,10 +95,21 @@ const text = (n) => typeof n === "string" ? n : n && n.kids ? n.kids.map(text).j
 const find = (n, pred, out = []) => { if (n && n.kids) { if (pred(n)) out.push(n); for (const k of n.kids) find(k, pred, out); } return out; };
 const counted = (root, prefix) => find(root, (n) => typeof n.id === "string" && n.id.startsWith(prefix)).map((n) => ({ id: n.id, text: text(n),
   counts: n.kids.filter((k) => k && k.kids && /^\(\d+\)$/.test(text(k))).map((k) => ({ text: text(k), color: k.color })) }));
+const tick = async (ms) => { for (const t of timers) if (t.ms === ms) t.fn(cx); await settle(); };
+const click = async (view, id) => {
+  const hit = find(view.render(cx).__node, (n) => n.id === id);
+  if (hit.length !== 1 || !hit[0].click) throw new Error("no " + id + " to click");
+  hit[0].click({}, cx);
+  await settle();
+};
 const snap = (view) => {
   const root = view.render(cx).__node;
   const footer = find(root, (n) => n.id === "satelle-footer");
   return {
+    root: root.id,
+    mode: view.mode,
+    phases: find(root, (n) => typeof n.id === "string" && n.id.startsWith("phase-") && !n.id.startsWith("phase-count-")).map((n) => ({ id: n.id, selected: Boolean(n.bg),
+      count: find(n, (k) => k.id === "phase-count-" + n.id.slice("phase-".length)).map(text).join("") })),
     footer: footer.length === 1 ? text(footer[0]) : null,
     footers: footer.length,
     stories: find(root, (n) => typeof n.id === "string" && n.id.startsWith("story-")).map((n) => ({ id: n.id, text: text(n) })),
@@ -128,11 +141,10 @@ const scenarios = {
     out.snaps.push(snap(view));
     await enter(view, "s2");
     out.snaps.push(snap(view));
-    view.setMode("done", cx);
+    view.setMode("all", cx);
     await settle();
     await enter(view, "s1");
     out.snaps.push(snap(view));
-    view.setMode("backlog", cx);
     await enter(view, "s2");
     out.snaps.push(snap(view));
     await enter(view, "s1");
@@ -141,13 +153,12 @@ const scenarios = {
     out.snaps.push(snap(view));
   },
   async clear(view) {
-    view.setMode("backlog", cx);
+    view.setMode("all", cx);
+    await settle();
     out.snaps.push(snap(view));
     view.input.__type("epic:remotes", cx);
     out.snaps.push(snap(view));
-    const btn = find(view.render(cx).__node, (n) => n.id === "satelle-filter-clear");
-    if (btn.length !== 1 || !btn[0].click) throw new Error("no satelle-filter-clear button to click");
-    btn[0].click({}, cx);
+    await click(view, "satelle-filter-clear");
     out.snaps.push(snap(view));
   },
   async "all-mode"(view) {
@@ -156,8 +167,30 @@ const scenarios = {
     out.snaps.push(snap(view));
   },
   async "restart-set"(view) {
-    view.setMode("backlog", cx);
+    view.setMode("all", cx);
     view.input.__type("epic:remotes", cx);
+    out.snaps.push(snap(view));
+  },
+  async toolbar(view) {
+    await click(view, "mode-all");
+    out.snaps.push(snap(view));
+    for (const words of ["epic:remotes", "sto_b", "build story", "in_progress"]) {
+      view.input.__type(words, cx);
+      out.snaps.push(snap(view));
+    }
+  },
+  async "pick-build"(view) {
+    await click(view, "phase-build");
+    out.snaps.push(snap(view));
+  },
+  async follow(view) {
+    localStorage.setItem("phase:s1", "design");
+    await tick(300);
+    out.snaps.push(snap(view));
+    localStorage.setItem("mode:s1", "all");
+    await tick(300);
+    view.render(cx);
+    await settle();
     out.snaps.push(snap(view));
   },
 };
@@ -208,8 +241,11 @@ esac
 `
 
 type panelSnap struct {
-	Footer  *string `json:"footer"`
-	Footers int     `json:"footers"`
+	Root    string       `json:"root"`
+	Mode    string       `json:"mode"`
+	Phases  []panelPhase `json:"phases"`
+	Footer  *string      `json:"footer"`
+	Footers int          `json:"footers"`
 	Stories []struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
@@ -229,6 +265,12 @@ type panelSnap struct {
 	Store   map[string]string    `json:"store"`
 	Steps   []panelStep          `json:"steps"`
 	Gates   []panelStep          `json:"gates"`
+}
+
+type panelPhase struct {
+	ID       string `json:"id"`
+	Count    string `json:"count"`
+	Selected bool   `json:"selected"`
 }
 
 type panelColumn struct {
@@ -288,6 +330,7 @@ type panelCase struct {
 	runtime     string
 	runtimeCode string
 	board       string
+	toolbar     bool
 }
 
 const panelChecking = "export const checking = () => false;\n"
@@ -373,8 +416,11 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile, "FAKE_CHILDREN=" + childrenFile,
 		"PANEL_WATCH=" + c.watch, "FAKE_RUNTIME=" + c.runtime, "FAKE_RUNTIME_CODE=" + orDefault(c.runtimeCode, "0"),
 		"FAKE_BOARD=" + boardFile, "FAKE_LOG=" + logFile}
-	if c.board != "" {
+	if c.board != "" && !c.toolbar {
 		cmd.Env = append(cmd.Env, "PANEL_BOARD=1")
+	}
+	if c.toolbar {
+		cmd.Env = append(cmd.Env, "PANEL_TOOLBAR=1")
 	}
 	stdout, err := cmd.Output()
 	if err != nil {
@@ -462,7 +508,8 @@ func TestPanelFooterUnknownVersionKeepsStories(t *testing.T) {
 	})
 }
 
-const spaceStories = `[{"id":"sto_a","title":"Story A","status":"plan","tags":["epic:remotes"],"updated_at":"2026-01-02T00:00:00Z"},` +
+const spaceStories = `[{"id":"sto_n","title":"Story N","status":"queued","start":true,"updated_at":"2026-01-03T00:00:00Z"},` +
+	`{"id":"sto_a","title":"Story A","status":"plan","tags":["epic:remotes"],"updated_at":"2026-01-02T00:00:00Z"},` +
 	`{"id":"sto_b","title":"Story B","status":"plan","updated_at":"2026-01-01T00:00:00Z"}]`
 
 func storyIDs(s panelSnap) string {
@@ -503,6 +550,10 @@ func TestPanelCheckingShowsSample(t *testing.T) {
 	if got := footerOf(t, s); got != "satelle 0.0.0 (sample)" {
 		t.Errorf("footer = %q, want %q", got, "satelle 0.0.0 (sample)")
 	}
+	r = runPanel(t, panelCase{checking: "true", board: boardColumns, toolbar: true})
+	if ids, counts, _ := phaseCounts(r.Snaps[0]); ids != "phase-sample" || counts != "1" {
+		t.Errorf("checking toolbar: phases %s counts %s, want the sample phase holding the sample story", ids, counts)
+	}
 }
 
 func wantSpace(t *testing.T, label string, s panelSnap, chip, filter, stories string) {
@@ -529,11 +580,11 @@ func runSpaces(t *testing.T, seed string) panelRun {
 
 func TestPanelChipFollowsSpace(t *testing.T) {
 	r := runSpaces(t, "")
-	wantSpace(t, "s2 after s1 set backlog", r.Snaps[4], "mode-done", "", "")
-	wantSpace(t, "back to s1", r.Snaps[5], "mode-backlog", "epic:remotes", "")
+	wantSpace(t, "s2 set all", r.Snaps[4], "mode-all", "", "sto_n,sto_a,sto_b")
+	wantSpace(t, "back to s1", r.Snaps[5], "mode-active", "epic:remotes", "sto_a")
 	store := r.Snaps[6].Store
-	if store["mode:s1"] != "backlog" || store["mode:s2"] != "done" {
-		t.Errorf("store = %v, want mode:s1=backlog and mode:s2=done", store)
+	if store["mode:s2"] != "all" || store["mode:s1"] == "all" {
+		t.Errorf("store = %v, want mode:s2=all and s1 left active", store)
 	}
 	if _, ok := store["mode"]; ok {
 		t.Errorf("store = %v, has a global mode key", store)
@@ -568,14 +619,18 @@ func TestPanelSpaceStateSurvivesRestart(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "store.json")
 	runPanel(t, panelCase{scenario: "restart-set", storeFile: file, stories: spaceStories})
 	r := runPanel(t, panelCase{scenario: "restart-read", storeFile: file, stories: spaceStories})
-	wantSpace(t, "s1 after restart", r.Snaps[0], "mode-backlog", "epic:remotes", "")
-	if r.Snaps[0].Store["mode:s1"] != "backlog" || r.Snaps[0].Store["filter:s1"] != "epic:remotes" {
+	wantSpace(t, "s1 after restart", r.Snaps[0], "mode-all", "epic:remotes", "sto_a")
+	if r.Snaps[0].Store["mode:s1"] != "all" || r.Snaps[0].Store["filter:s1"] != "epic:remotes" {
 		t.Errorf("persisted store = %v", r.Snaps[0].Store)
+	}
+	for _, legacy := range []string{"backlog", "done"} {
+		r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"mode:s1":"` + legacy + `"}`, stories: spaceStories})
+		wantSpace(t, "stored mode "+legacy, r.Snaps[0], "mode-active", "", "sto_a,sto_b")
 	}
 }
 
-const backlogStories = `[{"id":"sto_c","title":"Story C","status":"backlog","tags":["epic:remotes"],"updated_at":"2026-01-03T00:00:00Z"},` +
-	`{"id":"sto_d","title":"Story D","status":"backlog","updated_at":"2026-01-02T00:00:00Z"},` +
+const backlogStories = `[{"id":"sto_c","title":"Story C","status":"backlog","start":true,"tags":["epic:remotes"],"updated_at":"2026-01-03T00:00:00Z"},` +
+	`{"id":"sto_d","title":"Story D","status":"backlog","start":true,"updated_at":"2026-01-02T00:00:00Z"},` +
 	`{"id":"sto_e","title":"Story E","status":"plan","tags":["epic:remotes"],"updated_at":"2026-01-01T00:00:00Z"}]`
 
 func runClear(t *testing.T) panelRun {
@@ -602,18 +657,19 @@ func TestPanelClearAllShowsWithFilterText(t *testing.T) {
 
 func TestPanelClearAllEmptiesFilterKeepsChip(t *testing.T) {
 	r := runClear(t)
-	wantSpace(t, "typed epic:remotes on backlog", r.Snaps[2], "mode-backlog", "epic:remotes", "sto_c")
-	wantSpace(t, "after clear all", r.Snaps[3], "mode-backlog", "", "sto_c,sto_d")
+	wantSpace(t, "active hides the start state", r.Snaps[0], "mode-active", "", "sto_e")
+	wantSpace(t, "typed epic:remotes on all", r.Snaps[2], "mode-all", "epic:remotes", "sto_c,sto_e")
+	wantSpace(t, "after clear all", r.Snaps[3], "mode-all", "", "sto_c,sto_d,sto_e")
 	store := r.Snaps[3].Store
-	if store["filter:s1"] != "" || store["mode:s1"] != "backlog" {
-		t.Errorf("store = %v, want filter:s1 empty and mode:s1=backlog", store)
+	if store["filter:s1"] != "" || store["mode:s1"] != "all" {
+		t.Errorf("store = %v, want filter:s1 empty and mode:s1=all", store)
 	}
 }
 
 const treeStories = `[{"id":"sto_c1","title":"Child One","status":"implement","repo":"satelle-web","parent":"sto_p","updated_at":"2026-01-06T00:00:00Z"},` +
 	`{"id":"sto_s","title":"Standalone","status":"plan","repo":"satelle-web","updated_at":"2026-01-05T00:00:00Z"},` +
 	`{"id":"sto_p","title":"Parent","status":"plan","repo":"self","updated_at":"2026-01-03T00:00:00Z"},` +
-	`{"id":"sto_c2","title":"Child Two","status":"backlog","parent":"sto_p","updated_at":"2026-01-02T00:00:00Z"},` +
+	`{"id":"sto_c2","title":"Child Two","status":"backlog","start":true,"parent":"sto_p","updated_at":"2026-01-02T00:00:00Z"},` +
 	`{"id":"sto_o","title":"Orphan","status":"implement","repo":"satelle-web","parent":"sto_gone","updated_at":"2026-01-01T00:00:00Z"}]`
 
 func TestPanelListsChildrenUnderParentWithRepo(t *testing.T) {
@@ -824,6 +880,13 @@ func TestPanelWatcherShowsForMappedTarget(t *testing.T) {
 			t.Errorf("watcher runs = %+v, want one layout.show for w1", r.Runs)
 		}
 	})
+	t.Run("one watcher shows both board blocks", func(t *testing.T) {
+		r := runPanel(t, panelCase{watch: `["w1","w2"]`, runtime: runtime})
+		want := []panelCall{{Cmd: "layout.show", ID: "w1"}, {Cmd: "layout.show", ID: "w2"}}
+		if !slices.Equal(r.Runs, want) {
+			t.Errorf("watcher runs = %+v, want %+v", r.Runs, want)
+		}
+	})
 	t.Run("runtime path fails", func(t *testing.T) {
 		r := runPanel(t, panelCase{watch: "w1", runtimeCode: "1"})
 		if n := shows(r); n != 0 {
@@ -842,49 +905,142 @@ func TestPanelWatcherShowsForMappedTarget(t *testing.T) {
 }
 
 const boardColumns = `{"columns":[` +
-	`{"name":"design","stories":[{"id":"sto_d","title":"Design story","status":"plan","repo":"self","updated_at":"2026-01-03T00:00:00Z"}]},` +
-	`{"name":"build","stories":[{"id":"sto_b","title":"Build story","status":"in_progress","repo":"web","updated_at":"2026-01-02T00:00:00Z"}]},` +
-	`{"name":"ship","stories":[]},` +
-	`{"name":"other","stories":[{"id":"sto_o","title":"Other story","status":"blocked","updated_at":"2026-01-01T00:00:00Z"}]}]}`
+	`{"name":"design","stories":[` +
+	`{"id":"sto_d1","title":"Design one","status":"plan","repo":"self","tags":["epic:remotes"],"updated_at":"2026-01-05T00:00:00Z"},` +
+	`{"id":"sto_d2","title":"Design two","status":"queued","start":true,"updated_at":"2026-01-04T00:00:00Z"}]},` +
+	`{"name":"build","stories":[{"id":"sto_b","title":"Build story","status":"in_progress","repo":"web","updated_at":"2026-01-03T00:00:00Z"}]},` +
+	`{"name":"ship","stories":[{"id":"sto_s","title":"Shipped story","status":"gone","terminal":true,"updated_at":"2026-01-02T00:00:00Z"}]},` +
+	`{"name":"other","stories":[{"id":"sto_o","title":"Other story","status":"stuck","park":true,"updated_at":"2026-01-01T00:00:00Z"}]}]}`
 
-func TestPanelBoardShowsPhaseColumns(t *testing.T) {
-	r := runPanel(t, panelCase{version: "satelle 1.0.0", board: boardColumns})
+func phaseCounts(s panelSnap) (ids, counts, selected string) {
+	var i, c, sel []string
+	for _, p := range s.Phases {
+		i, c = append(i, p.ID), append(c, p.Count)
+		if p.Selected {
+			sel = append(sel, p.ID)
+		}
+	}
+	return strings.Join(i, ","), strings.Join(c, ","), strings.Join(sel, ",")
+}
+
+func boardCalls(r panelRun) (open, all int) {
+	for _, c := range r.Calls {
+		switch c {
+		case "story board --json --open":
+			open++
+		case "story board --json":
+			all++
+		}
+	}
+	return open, all
+}
+
+func TestPanelToolbarShowsPhasesCountsFilterAndSwitch(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "toolbar", board: boardColumns, toolbar: true})
+	if len(r.Snaps) != 6 {
+		t.Fatalf("driver rendered %d times, want 6", len(r.Snaps))
+	}
+	ids, counts, sel := phaseCounts(r.Snaps[0])
+	if ids != "phase-design,phase-build,phase-ship,phase-other" {
+		t.Fatalf("phase chips = %s, want design, build, ship, other in board order", ids)
+	}
+	if counts != "1,1,0,1" || sel != "" || r.Snaps[0].Chip != "mode-active" {
+		t.Errorf("active: counts %s, selected %q, switch %q; want 1,1,0,1, none, mode-active", counts, sel, r.Snaps[0].Chip)
+	}
+	if _, counts, _ = phaseCounts(r.Snaps[1]); counts != "2,1,1,1" || r.Snaps[1].Chip != "mode-all" {
+		t.Errorf("all: counts %s, switch %q; want 2,1,1,1 and mode-all", counts, r.Snaps[1].Chip)
+	}
+	if open, all := boardCalls(r); open == 0 || all == 0 {
+		t.Errorf("calls = %v, want story board --json --open for active and story board --json for all", r.Calls)
+	}
+	for i, c := range []struct{ filter, counts string }{
+		{"epic:remotes", "1,0,0,0"}, {"sto_b", "0,1,0,0"}, {"build story", "0,1,0,0"}, {"in_progress", "0,1,0,0"},
+	} {
+		s := r.Snaps[2+i]
+		if _, counts, _ := phaseCounts(s); counts != c.counts || s.Filter != c.filter {
+			t.Errorf("filter %q: counts %s (box %q), want %s", c.filter, counts, s.Filter, c.counts)
+		}
+	}
+	if r.Snaps[5].Store["mode:s1"] != "all" || r.Snaps[5].Store["filter:s1"] != "in_progress" {
+		t.Errorf("store = %v, want the switch and the filter kept per space", r.Snaps[5].Store)
+	}
+}
+
+func TestPanelToolbarRoleDrawsNoStoryRows(t *testing.T) {
+	r := runPanel(t, panelCase{version: "satelle 1.0.0", board: boardColumns, toolbar: true})
 	s := r.Snaps[0]
-	var ids []string
-	for _, c := range s.Columns {
-		ids = append(ids, c.ID)
+	if s.Root != "satelle-toolbar" {
+		t.Errorf("root = %q, want satelle-toolbar", s.Root)
 	}
-	if got := strings.Join(ids, ","); got != "column-design,column-build,column-ship,column-other" {
-		t.Fatalf("columns = %s, want design, build, ship, other left to right", got)
+	if len(s.Stories) != 0 || s.List != "" || s.Footers != 0 || len(s.Columns) != 0 || s.Cards != 0 {
+		t.Errorf("toolbar drew stories %+v, list %q, %d footers, %d columns, %d cards", s.Stories, s.List, s.Footers, len(s.Columns), s.Cards)
 	}
-	want := map[string][]string{
-		"column-design": {"card-sto_d", "sto_d", "Design story", "repo:self", "plan"},
-		"column-build":  {"card-sto_b", "sto_b", "Build story", "repo:web", "in_progress"},
-		"column-other":  {"card-sto_o", "sto_o", "Other story", "repo:self", "blocked"},
-	}
-	for _, c := range s.Columns {
-		w, ok := want[c.ID]
-		if !ok {
-			if len(c.Cards) != 0 {
-				t.Errorf("%s holds %d cards, want none", c.ID, len(c.Cards))
-			}
-			continue
-		}
-		if len(c.Cards) != 1 || c.Cards[0].ID != w[0] {
-			t.Errorf("%s cards = %+v, want %s", c.ID, c.Cards, w[0])
-			continue
-		}
-		for _, part := range w[1:] {
-			if !strings.Contains(c.Cards[0].Text, part) {
-				t.Errorf("%s text = %q, lacks %q", w[0], c.Cards[0].Text, part)
-			}
+	for _, c := range r.Calls {
+		if strings.HasPrefix(c, "story list") || strings.HasPrefix(c, "version") {
+			t.Errorf("toolbar ran %q", c)
 		}
 	}
-	if len(s.Stories) != 0 || s.List != "" {
-		t.Errorf("board placement also drew the list: stories %+v", s.Stories)
+}
+
+func TestPanelPhaseSelectionDrivesTheList(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "store.json")
+	bar := func(scenario string) panelSnap {
+		r := runPanel(t, panelCase{scenario: scenario, storeFile: file, board: boardColumns, toolbar: true})
+		return r.Snaps[len(r.Snaps)-1]
 	}
-	if !slices.ContainsFunc(r.Calls, func(c string) bool { return strings.HasPrefix(c, "story board --json") }) {
-		t.Errorf("calls = %v, want story board --json", r.Calls)
+	list := func() panelSnap {
+		r := runPanel(t, panelCase{scenario: "still", storeFile: file, board: boardColumns, version: "satelle 1.0.0"})
+		return r.Snaps[0]
+	}
+	s := bar("pick-build")
+	if _, _, sel := phaseCounts(s); sel != "phase-build" || s.Store["phase:s1"] != "build" {
+		t.Fatalf("after picking build: selected %q, store %v", sel, s.Store)
+	}
+	s = list()
+	if got := storyIDs(s); got != "sto_b" {
+		t.Errorf("list with build picked = %q, want sto_b", got)
+	}
+	if len(s.Stories) == 1 && (!strings.Contains(s.Stories[0].Text, "repo:web") || !strings.Contains(s.Stories[0].Text, "in_progress")) {
+		t.Errorf("row = %q, want today's list form with its chips", s.Stories[0].Text)
+	}
+	if s.Root != "satelle" || len(s.Columns) != 0 || s.Cards != 0 || footerOf(t, s) != "satelle 1.0.0" {
+		t.Errorf("board list root %q drew %d columns and %d cards", s.Root, len(s.Columns), s.Cards)
+	}
+	if len(s.Phases) != 0 || s.Chip != "" {
+		t.Errorf("board list drew the toolbar's controls: phases %v, chip %q", s.Phases, s.Chip)
+	}
+	s = bar("pick-build")
+	if _, _, sel := phaseCounts(s); sel != "" || s.Store["phase:s1"] != "" {
+		t.Fatalf("picking build again: selected %q, store %v", sel, s.Store)
+	}
+	if got := storyIDs(list()); got != "sto_d1,sto_b,sto_o" {
+		t.Errorf("list with no phase picked = %q, want every phase active allows", got)
+	}
+	bar("all-mode")
+	if got := storyIDs(list()); got != "sto_d1,sto_d2,sto_b,sto_s,sto_o" {
+		t.Errorf("list with all = %q, want every story", got)
+	}
+}
+
+func TestPanelListFollowsToolbar(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "follow", board: boardColumns})
+	if len(r.Snaps) != 3 {
+		t.Fatalf("driver rendered %d times, want 3", len(r.Snaps))
+	}
+	if got := storyIDs(r.Snaps[0]); got != "sto_d1,sto_b,sto_o" {
+		t.Errorf("before = %q", got)
+	}
+	if got := storyIDs(r.Snaps[1]); got != "sto_d1" {
+		t.Errorf("after the toolbar picked design = %q, want sto_d1", got)
+	}
+	if got := storyIDs(r.Snaps[2]); got != "sto_d1,sto_d2" || r.Snaps[2].Mode != "all" {
+		t.Errorf("after the toolbar switched to all = %q (mode %q), want sto_d1,sto_d2", got, r.Snaps[2].Mode)
+	}
+	if !slices.Contains(r.Intervals, 300) {
+		t.Errorf("intervals = %v, want the 300ms toolbar poll", r.Intervals)
+	}
+	if open, all := boardCalls(r); open == 0 || all == 0 {
+		t.Errorf("calls = %v, want a reload without --open after the switch", r.Calls)
 	}
 }
 
@@ -893,6 +1049,9 @@ func TestPanelWithoutBoardKeepsTheList(t *testing.T) {
 	s := r.Snaps[0]
 	if got := storyIDs(s); got != "sto_a,sto_b" {
 		t.Errorf("stories = %q, want the list", got)
+	}
+	if s.Root != "satelle" || len(s.Phases) != 0 || s.Chip != "mode-active" {
+		t.Errorf("list look: root %q, phases %v, chip %q; want satelle, no toolbar, mode-active", s.Root, s.Phases, s.Chip)
 	}
 	if len(s.Columns) != 0 || s.Cards != 0 {
 		t.Errorf("list placement drew %d columns and %d cards", len(s.Columns), s.Cards)

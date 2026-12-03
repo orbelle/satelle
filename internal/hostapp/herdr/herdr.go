@@ -30,47 +30,26 @@ type File struct {
 	Body []byte
 }
 
-var order = []string{"mods/satelle/main.js", "mods/satelle/mod.json", "layouts/satelle.json", "layouts/satelle.svg"}
-
-type Placement string
-
-const (
-	PlacementTab    Placement = "tab"
-	PlacementBottom Placement = "bottom"
-	PlacementRight  Placement = "right"
-)
-
-const DefaultPlacement = PlacementRight
-
-func Placements() []Placement {
-	return []Placement{PlacementTab, PlacementBottom, PlacementRight}
+var order = []string{
+	"mods/satelle/main.js",
+	"mods/satelle/mod.json",
+	"layouts/satelle.json",
+	"layouts/satelle.svg",
+	"layouts/satelle-board-top.json",
+	"layouts/satelle-board-top.svg",
+	"layouts/satelle-board-bottom.json",
+	"layouts/satelle-board-bottom.svg",
 }
 
-func ParsePlacement(s string) (Placement, error) {
-	if strings.TrimSpace(s) == "" {
-		return DefaultPlacement, nil
-	}
-	for _, p := range Placements() {
-		if string(p) == s {
-			return p, nil
-		}
-	}
-	return "", fmt.Errorf("%q: want tab, bottom or right", s)
+var retired = []string{
+	"layouts/satelle-board.json",
+	"layouts/satelle-board.svg",
 }
 
-func source(rel string, p Placement) string {
-	if p != PlacementRight && strings.HasPrefix(rel, "layouts/") {
-		return path.Join("files", "placements", string(p), path.Base(rel))
-	}
-	return path.Join("files", rel)
-}
-
-func Files() []File { return PlacementFiles(DefaultPlacement) }
-
-func PlacementFiles(p Placement) []File {
+func Files() []File {
 	out := make([]File, len(order))
 	for i, rel := range order {
-		b, err := shipped.ReadFile(source(rel, p))
+		b, err := shipped.ReadFile(path.Join("files", rel))
 		if err != nil {
 			panic(fmt.Sprintf("herdr: embedded %s: %v", rel, err))
 		}
@@ -131,8 +110,8 @@ type Kept struct {
 
 type Result struct {
 	Written, Current []string
+	Removed          []string
 	Kept             []Kept
-	Placement        Placement
 	NotInstalled     bool
 	HomeGone         bool
 }
@@ -140,17 +119,17 @@ type Result struct {
 const (
 	ReasonChanged = "changed outside satelle"
 	ReasonMissing = "removed outside satelle"
+	ReasonRetired = "changed outside satelle; satelle no longer ships it"
 )
 
 type record struct {
-	Homes      map[string]map[string]string `json:"homes"`
-	Placements map[string]Placement         `json:"placements,omitempty"`
+	Homes map[string]map[string]string `json:"homes"`
 }
 
 func recordPath(satelleHome string) string { return filepath.Join(satelleHome, RecordName) }
 
 func loadRecord(satelleHome string) (record, error) {
-	rec := record{Homes: map[string]map[string]string{}, Placements: map[string]Placement{}}
+	rec := record{Homes: map[string]map[string]string{}}
 	b, err := os.ReadFile(recordPath(satelleHome))
 	if errors.Is(err, fs.ErrNotExist) {
 		return rec, nil
@@ -163,9 +142,6 @@ func loadRecord(satelleHome string) (record, error) {
 	}
 	if rec.Homes == nil {
 		rec.Homes = map[string]map[string]string{}
-	}
-	if rec.Placements == nil {
-		rec.Placements = map[string]Placement{}
 	}
 	return rec, nil
 }
@@ -193,11 +169,11 @@ func homeKey(home string) string {
 	return filepath.Clean(home)
 }
 
-func Install(home, satelleHome string, force bool, p Placement) (Result, error) {
+func Install(home, satelleHome string, force bool) (Result, error) {
 	if st, err := os.Stat(home); err != nil || !st.IsDir() {
 		return Result{}, ErrNoHome
 	}
-	return apply(home, satelleHome, force, false, p)
+	return apply(home, satelleHome, force, false)
 }
 
 func Refresh(home, satelleHome string) (Result, error) {
@@ -211,14 +187,10 @@ func Refresh(home, satelleHome string) (Result, error) {
 	if st, err := os.Stat(home); err != nil || !st.IsDir() {
 		return Result{HomeGone: true}, nil
 	}
-	p := rec.Placements[homeKey(home)]
-	if p == "" {
-		p = DefaultPlacement
-	}
-	return apply(home, satelleHome, false, true, p)
+	return apply(home, satelleHome, false, true)
 }
 
-func apply(home, satelleHome string, force, refresh bool, p Placement) (Result, error) {
+func apply(home, satelleHome string, force, refresh bool) (Result, error) {
 	rec, err := loadRecord(satelleHome)
 	if err != nil {
 		return Result{}, err
@@ -226,9 +198,9 @@ func apply(home, satelleHome string, force, refresh bool, p Placement) (Result, 
 	key := homeKey(home)
 	was := rec.Homes[key]
 	now := map[string]string{}
-	res := Result{Placement: p}
+	var res Result
 	var errs []error
-	for _, f := range PlacementFiles(p) {
+	for _, f := range Files() {
 		p := filepath.Join(key, filepath.FromSlash(f.Rel))
 		want := sum(f.Body)
 		have, err := os.ReadFile(p)
@@ -241,7 +213,7 @@ func apply(home, satelleHome string, force, refresh bool, p Placement) (Result, 
 			errs = append(errs, err)
 			keep(now, was, f.Rel)
 			continue
-		case err != nil && refresh && !force:
+		case err != nil && refresh && !force && held(was, f.Rel):
 			res.Kept = append(res.Kept, Kept{p, ReasonMissing})
 			keep(now, was, f.Rel)
 			continue
@@ -263,8 +235,32 @@ func apply(home, satelleHome string, force, refresh bool, p Placement) (Result, 
 		now[f.Rel] = want
 		res.Written = append(res.Written, p)
 	}
+	for _, rel := range retired {
+		if !held(was, rel) {
+			continue
+		}
+		p := filepath.Join(key, filepath.FromSlash(rel))
+		have, err := os.ReadFile(p)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			errs = append(errs, err)
+			keep(now, was, rel)
+			continue
+		case !force && sum(have) != was[rel]:
+			res.Kept = append(res.Kept, Kept{p, ReasonRetired})
+			keep(now, was, rel)
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			errs = append(errs, err)
+			keep(now, was, rel)
+			continue
+		}
+		res.Removed = append(res.Removed, p)
+	}
 	rec.Homes[key] = now
-	rec.Placements[key] = p
 	if err := saveRecord(satelleHome, rec); err != nil {
 		errs = append(errs, fmt.Errorf("record %s: %w", recordPath(satelleHome), err))
 	}
@@ -275,4 +271,9 @@ func keep(now, was map[string]string, rel string) {
 	if h, ok := was[rel]; ok {
 		now[rel] = h
 	}
+}
+
+func held(was map[string]string, rel string) bool {
+	_, ok := was[rel]
+	return ok
 }

@@ -128,3 +128,45 @@ func TestHerdrHelpDescribesTheBoard(t *testing.T) {
 		}
 	}
 }
+
+func TestStoryRowsCarryWorkflowFlags(t *testing.T) {
+	ids := boardSetup(t, `["think", "make"]`)
+	shipped := createID(t, "story", "create", "--title", "story at shipped", "--workflow", "phased")
+	for _, step := range []string{"making", "checking", "shipped"} {
+		must(t, "story", "set", shipped, "--status", step)
+	}
+	ids["shipped"] = shipped
+	want := map[string][2]bool{"idea": {true, false}, "making": {false, false}, "checking": {false, false}, "shipped": {false, true}}
+	check := func(label string, rows map[string]map[string]any) {
+		t.Helper()
+		for state, w := range want {
+			row := rows[ids[state]]
+			if row == nil {
+				t.Errorf("%s: no row for the story at %s", label, state)
+				continue
+			}
+			start, hasStart := row["start"]
+			terminal, hasTerminal := row["terminal"]
+			if (start == true) != w[0] || (terminal == true) != w[1] || hasStart != w[0] || hasTerminal != w[1] {
+				t.Errorf("%s: story at %s start=%v terminal=%v, want start %v terminal %v", label, state, start, terminal, w[0], w[1])
+			}
+			if _, ok := row["park"]; ok {
+				t.Errorf("%s: story at %s carries park", label, state)
+			}
+		}
+	}
+	_, _, board := readBoard(t)
+	check("story board --json", board)
+	var list []map[string]any
+	if err := json.Unmarshal([]byte(must(t, "story", "list", "--json")), &list); err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]map[string]any{}
+	for _, r := range list {
+		listed[r["id"].(string)] = r
+	}
+	check("story list --json", listed)
+	if _, _, open := readBoard(t, "--open"); open[shipped] != nil || open[ids["idea"]] == nil {
+		t.Errorf("story board --json --open: shipped %v, idea %v; want the terminal story left out and the start story kept", open[shipped], open[ids["idea"]])
+	}
+}

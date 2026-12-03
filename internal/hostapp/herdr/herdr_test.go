@@ -3,31 +3,63 @@ package herdr
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestEmbeddedFilesMatchShipped(t *testing.T) {
 	var rels []string
+	bodies := map[string][]byte{}
 	for _, f := range Files() {
 		rels = append(rels, f.Rel)
+		bodies[f.Rel] = f.Body
 		if len(f.Body) == 0 {
 			t.Errorf("%s is empty", f.Rel)
 		}
 	}
-	if got := strings.Join(rels, ","); got != "mods/satelle/main.js,mods/satelle/mod.json,layouts/satelle.json,layouts/satelle.svg" {
+	if got := strings.Join(rels, ","); got != "mods/satelle/main.js,mods/satelle/mod.json,layouts/satelle.json,layouts/satelle.svg,"+
+		"layouts/satelle-board-top.json,layouts/satelle-board-top.svg,layouts/satelle-board-bottom.json,layouts/satelle-board-bottom.svg" {
 		t.Fatalf("shipped files = %s", got)
 	}
-	layout := string(Files()[2].Body)
-	for _, want := range []string{`"mod": "satelle"`, `"preview": "layouts/satelle.svg"`} {
-		if !strings.Contains(layout, want) {
-			t.Errorf("layouts/satelle.json lacks %s", want)
+	previews := map[string]string{
+		"layouts/satelle.json":              "layouts/satelle.svg",
+		"layouts/satelle-board-top.json":    "layouts/satelle-board-top.svg",
+		"layouts/satelle-board-bottom.json": "layouts/satelle-board-bottom.svg",
+	}
+	for layout, preview := range previews {
+		root := parseLayout(t, layout, bodies[layout])
+		if root["preview"] != preview {
+			t.Errorf("%s preview = %v, want %s", layout, root["preview"], preview)
+		}
+		stories, _ := layoutNode(t, root, "stories")
+		if c, _ := stories["content"].(map[string]any); c["mod"] != "satelle" {
+			t.Errorf("%s stories content = %v", layout, stories["content"])
 		}
 	}
+	svgs := []string{"layouts/satelle.svg", "layouts/satelle-board-top.svg", "layouts/satelle-board-bottom.svg"}
+	for i, a := range svgs {
+		for _, b := range svgs[i+1:] {
+			if bytes.Equal(bodies[a], bodies[b]) {
+				t.Errorf("%s and %s are one preview image", a, b)
+			}
+		}
+	}
+}
+
+func parseLayout(t *testing.T, rel string, body []byte) map[string]any {
+	t.Helper()
+	var root map[string]any
+	if err := json.Unmarshal(body, &root); err != nil {
+		t.Fatalf("%s: %v", rel, err)
+	}
+	return root
 }
 
 func TestResolveHome(t *testing.T) {
@@ -71,14 +103,14 @@ func TestInstallAndRefreshRule(t *testing.T) {
 	}
 	taken := filepath.Join(home, "layouts", "satelle.svg")
 	write(t, taken, []byte("someone else's"))
-	res, err := Install(home, sat, false, PlacementRight)
-	if err != nil || len(res.Written) != 3 || len(res.Kept) != 1 || res.Kept[0].Path != taken {
+	res, err := Install(home, sat, false)
+	if err != nil || len(res.Written) != 7 || len(res.Kept) != 1 || res.Kept[0].Path != taken {
 		t.Fatalf("install over a taken name = %+v, %v", res, err)
 	}
 	if b, _ := os.ReadFile(taken); string(b) != "someone else's" {
 		t.Fatal("install replaced a taken name satelle never wrote")
 	}
-	if res, _ = Install(home, sat, true, PlacementRight); len(res.Written) != 1 || len(res.Current) != 3 {
+	if res, _ = Install(home, sat, true); len(res.Written) != 1 || len(res.Current) != 7 {
 		t.Fatalf("install --force = %+v", res)
 	}
 	main := filepath.Join(home, "mods", "satelle", "main.js")
@@ -92,7 +124,7 @@ func TestInstallAndRefreshRule(t *testing.T) {
 	if _, err := os.Stat(main); err == nil {
 		t.Fatal("refresh put back a file removed outside satelle")
 	}
-	if res, _ = Install(home, sat, false, PlacementRight); len(res.Written) != 1 || res.Written[0] != main {
+	if res, _ = Install(home, sat, false); len(res.Written) != 1 || res.Written[0] != main {
 		t.Fatalf("install after a removal = %+v", res)
 	}
 	if b, _ := os.ReadFile(main); !bytes.Equal(b, Files()[0].Body) {
@@ -104,7 +136,7 @@ func TestInstallAndRefreshRule(t *testing.T) {
 	if res, _ = Refresh(home, sat); !res.HomeGone {
 		t.Fatalf("refresh of a gone home = %+v", res)
 	}
-	if res, err = Install(home, sat, false, PlacementRight); err != ErrNoHome {
+	if res, err = Install(home, sat, false); err != ErrNoHome {
 		t.Fatalf("install into a missing home = %+v, %v", res, err)
 	}
 	if _, err := os.Stat(home); err == nil {
@@ -170,158 +202,313 @@ func countID(n map[string]any, id string) int {
 	return c
 }
 
-func TestParsePlacement(t *testing.T) {
-	if p, err := ParsePlacement(""); err != nil || p != PlacementRight {
-		t.Errorf("ParsePlacement(\"\") = %q, %v; want right", p, err)
-	}
-	for _, want := range Placements() {
-		if p, err := ParsePlacement(string(want)); err != nil || p != want {
-			t.Errorf("ParsePlacement(%q) = %q, %v", want, p, err)
+func panelBlocks(n map[string]any) int {
+	c := 0
+	if content, _ := n["content"].(map[string]any); content["mod"] == "satelle" {
+		if props, _ := content["props"].(map[string]any); props["watch"] == nil {
+			c++
 		}
 	}
-	_, err := ParsePlacement("left")
-	if err == nil {
-		t.Fatal("ParsePlacement(left) accepted")
+	kids, _ := n["children"].([]any)
+	for _, k := range kids {
+		c += panelBlocks(k.(map[string]any))
 	}
-	for _, want := range []string{"tab", "bottom", "right"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("refusal %q does not name %s", err, want)
-		}
-	}
+	return c
 }
 
-func TestPlacementLayouts(t *testing.T) {
-	shippedRight, err := shipped.ReadFile("files/layouts/satelle.json")
-	if err != nil {
-		t.Fatal(err)
+func TestLooks(t *testing.T) {
+	bodies := map[string][]byte{}
+	for _, f := range Files() {
+		bodies[f.Rel] = f.Body
 	}
-	for _, p := range Placements() {
-		t.Run(string(p), func(t *testing.T) {
-			files := PlacementFiles(p)
-			var rels []string
-			for _, f := range files {
-				rels = append(rels, f.Rel)
-			}
-			if got := strings.Join(rels, ","); got != strings.Join(order, ",") {
-				t.Fatalf("rel paths = %s", got)
-			}
-			body := files[2].Body
-			var root map[string]any
-			if err := json.Unmarshal(body, &root); err != nil {
-				t.Fatalf("layouts/satelle.json: %v", err)
-			}
-			if root["preview"] != "layouts/satelle.svg" {
-				t.Errorf("preview = %v", root["preview"])
-			}
+	work := map[string]string{
+		"layouts/satelle-board-top.json":    "tabs,stories-toolbar,work-body,status,satelle-watch",
+		"layouts/satelle-board-bottom.json": "tabs,work-body,stories-toolbar,status,satelle-watch",
+	}
+	for _, layout := range []string{"layouts/satelle.json", "layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json"} {
+		t.Run(layout, func(t *testing.T) {
+			root := parseLayout(t, layout, bodies[layout])
 			if n := countID(root, "stories"); n != 1 {
 				t.Fatalf("%d stories nodes, want 1", n)
 			}
 			stories, parent := layoutNode(t, root, "stories")
-			if c, _ := stories["content"].(map[string]any); c["mod"] != "satelle" {
-				t.Errorf("stories content = %v", stories["content"])
+			lo, okLo := stories["min"].(float64)
+			hi, okHi := stories["max"].(float64)
+			if !okLo || !okHi || lo >= hi {
+				t.Errorf("stories min %v max %v", stories["min"], stories["max"])
+			}
+			if stories["resizable"] != true {
+				t.Errorf("stories resizable = %v, want true", stories["resizable"])
+			}
+			if parent["id"] != "work-body" || strings.Join(childIDs(parent), ",") != "main,stories,panel" {
+				t.Errorf("stories under %v among %v, want the list on the right of the panes", parent["id"], childIDs(parent))
 			}
 			props, hasProps := stories["content"].(map[string]any)["props"].(map[string]any)
-			if board := p != PlacementRight; board != (hasProps && props["board"] == true) {
-				t.Errorf("stories props = %v, want board %v", props, board)
-			}
-			if p == PlacementRight && hasProps {
-				t.Errorf("right: stories carries props %v", props)
-			}
 			watch, _ := layoutNode(t, root, "satelle-watch")
 			if watch == nil {
 				t.Fatal("no satelle-watch block")
 			}
-			if props, _ := watch["content"].(map[string]any)["props"].(map[string]any); props["watch"] != "stories" {
-				t.Errorf("satelle-watch props = %v", props)
+			wp, _ := watch["content"].(map[string]any)["props"].(map[string]any)
+			if layout == "layouts/satelle.json" {
+				if hasProps {
+					t.Errorf("list: stories carries props %v", props)
+				}
+				if wp["watch"] != "stories" {
+					t.Errorf("satelle-watch props = %v", wp)
+				}
+				if countID(root, "stories-toolbar") != 0 {
+					t.Error("list: carries a toolbar")
+				}
+				if n := panelBlocks(root); n != 1 {
+					t.Errorf("%d stories panel blocks, want 1", n)
+				}
+				return
 			}
-			switch p {
-			case PlacementRight:
-				if !bytes.Equal(body, shippedRight) {
-					t.Error("the right layout is not today's layout")
-				}
-				if parent["id"] != "work-body" || strings.Join(childIDs(parent), ",") != "main,stories,panel" {
-					t.Errorf("right: stories under %v among %v", parent["id"], childIDs(parent))
-				}
-			case PlacementBottom:
-				if parent["id"] != "work" || strings.Join(childIDs(parent), ",") != "tabs,work-body,stories,status,satelle-watch" {
-					t.Errorf("bottom: stories under %v among %v", parent["id"], childIDs(parent))
-				}
-				wb, _ := layoutNode(t, root, "work-body")
-				if countID(wb, "stories") != 0 {
-					t.Error("bottom: stories still beside the panes")
-				}
-			case PlacementTab:
-				if parent["type"] != "stack" || parent["active"] != "main" || fmt.Sprint(parent["header"]) != "map[content:tabs height:28]" || strings.Join(childIDs(parent), ",") != "main,stories" {
-					t.Errorf("tab: stories in %v", parent)
-				}
-				wb, _ := layoutNode(t, root, "work-body")
-				if ids := childIDs(wb); len(ids) == 0 || ids[0] != parent["id"] {
-					t.Errorf("tab: the stack is not the first child of work-body: %v", ids)
-				}
+			if !hasProps || props["board"] != true {
+				t.Errorf("board: stories props = %v", props)
+			}
+			if got, _ := json.Marshal(wp["watch"]); string(got) != `["stories","stories-toolbar"]` {
+				t.Errorf("satelle-watch watch = %s, want both blocks", got)
+			}
+			if n := countID(root, "stories-toolbar"); n != 1 {
+				t.Fatalf("%d stories-toolbar nodes, want 1", n)
+			}
+			bar, barParent := layoutNode(t, root, "stories-toolbar")
+			if tp, _ := bar["content"].(map[string]any)["props"].(map[string]any); bar["content"].(map[string]any)["mod"] != "satelle" || tp["toolbar"] != true {
+				t.Errorf("toolbar content = %v", bar["content"])
+			}
+			if barParent["id"] != "work" || strings.Join(childIDs(barParent), ",") != work[layout] {
+				t.Errorf("toolbar under %v among %v, want %s", barParent["id"], childIDs(barParent), work[layout])
+			}
+			if n := panelBlocks(root); n != 2 {
+				t.Errorf("%d panel blocks, want the list and the toolbar", n)
 			}
 		})
 	}
 }
 
-func TestRefreshKeepsPlacement(t *testing.T) {
+func legacyRecord(t *testing.T, home, sat string) {
+	t.Helper()
+	entry := map[string]string{}
+	for _, rel := range order[:4] {
+		old := []byte("v1.0.217 bottom " + rel)
+		write(t, filepath.Join(home, filepath.FromSlash(rel)), old)
+		entry[rel] = sum(old)
+	}
+	key := homeKey(home)
+	b, _ := json.Marshal(map[string]any{
+		"homes":      map[string]map[string]string{key: entry},
+		"placements": map[string]string{key: "bottom"},
+	})
+	write(t, recordPath(sat), b)
+}
+
+func TestRefreshDropsRecordedPlacement(t *testing.T) {
 	home, sat := t.TempDir(), t.TempDir()
-	if res, err := Install(home, sat, false, PlacementBottom); err != nil || res.Placement != PlacementBottom {
-		t.Fatalf("install bottom = %+v, %v", res, err)
+	legacyRecord(t, home, sat)
+	res, err := Refresh(home, sat)
+	if err != nil || len(res.Written) != 8 || len(res.Kept) != 0 {
+		t.Fatalf("refresh = %+v, %v", res, err)
+	}
+	for _, f := range Files() {
+		if b, _ := os.ReadFile(filepath.Join(home, filepath.FromSlash(f.Rel))); !bytes.Equal(b, f.Body) {
+			t.Errorf("refresh did not write the shipped %s", f.Rel)
+		}
+	}
+	raw, err := os.ReadFile(recordPath(sat))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "placements") {
+		t.Errorf("the record still holds the placement:\n%s", raw)
+	}
+	rec, err := loadRecord(sat)
+	if err != nil || len(rec.Homes[homeKey(home)]) != 8 {
+		t.Errorf("record after refresh = %+v, %v", rec, err)
+	}
+}
+
+func TestRefreshWritesANewlyShippedFile(t *testing.T) {
+	home, sat := t.TempDir(), t.TempDir()
+	if _, err := Install(home, sat, false); err != nil {
+		t.Fatal(err)
 	}
 	rec, err := loadRecord(sat)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := homeKey(home)
-	for _, f := range PlacementFiles(PlacementBottom) {
-		old := []byte("older " + f.Rel)
-		write(t, filepath.Join(home, filepath.FromSlash(f.Rel)), old)
-		rec.Homes[key][f.Rel] = sum(old)
+	board := []string{"layouts/satelle-board-top.json", "layouts/satelle-board-top.svg"}
+	for _, rel := range board {
+		delete(rec.Homes[key], rel)
+		if err := os.Remove(filepath.Join(home, filepath.FromSlash(rel))); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := saveRecord(sat, rec); err != nil {
 		t.Fatal(err)
 	}
 	res, err := Refresh(home, sat)
-	if err != nil || len(res.Written) != 4 || res.Placement != PlacementBottom {
-		t.Fatalf("refresh = %+v, %v", res, err)
+	if err != nil || len(res.Written) != 2 || len(res.Kept) != 0 {
+		t.Fatalf("refresh of a record without the board = %+v, %v", res, err)
 	}
-	for _, f := range PlacementFiles(PlacementBottom) {
-		if b, _ := os.ReadFile(filepath.Join(home, filepath.FromSlash(f.Rel))); !bytes.Equal(b, f.Body) {
-			t.Errorf("refresh did not keep the bottom %s", f.Rel)
+	for i, rel := range board {
+		if want := filepath.Join(key, filepath.FromSlash(rel)); res.Written[i] != want {
+			t.Errorf("written[%d] = %s, want %s", i, res.Written[i], want)
 		}
 	}
-	if rec, _ = loadRecord(sat); rec.Placements[key] != PlacementBottom {
-		t.Errorf("recorded placement after refresh = %q", rec.Placements[key])
-	}
 
-	legacy := filepath.Join(t.TempDir(), "legacy")
-	entry := map[string]string{}
-	for _, f := range Files() {
-		old := []byte("older " + f.Rel)
-		write(t, filepath.Join(legacy, filepath.FromSlash(f.Rel)), old)
-		entry[f.Rel] = sum(old)
+	gone := filepath.Join(home, "layouts", "satelle-board-top.json")
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
 	}
-	homes := map[string]map[string]string{homeKey(legacy): entry}
-	b, _ := json.Marshal(map[string]any{"homes": homes})
-	write(t, recordPath(sat), b)
-	if res, err = Refresh(legacy, sat); err != nil || res.Placement != PlacementRight {
-		t.Fatalf("legacy refresh = %+v, %v", res, err)
+	res, err = Refresh(home, sat)
+	if err != nil || len(res.Written) != 0 || len(res.Kept) != 1 || res.Kept[0].Path != gone || res.Kept[0].Reason != ReasonMissing {
+		t.Fatalf("refresh with a removed board layout = %+v, %v", res, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(legacy, "layouts", "satelle.json")); !bytes.Equal(b, Files()[2].Body) {
-		t.Error("a record with no placement did not refresh the right layout")
+	if _, err := os.Stat(gone); err == nil {
+		t.Error("refresh put back a board layout removed outside satelle")
 	}
 }
 
-func TestInstallMovesBetweenPlacements(t *testing.T) {
-	home, sat := t.TempDir(), t.TempDir()
-	if _, err := Install(home, sat, false, PlacementBottom); err != nil {
+func retiredRecord(t *testing.T, home, sat string, bodies map[string]string) {
+	t.Helper()
+	if _, err := Install(home, sat, false); err != nil {
 		t.Fatal(err)
 	}
-	res, err := Install(home, sat, false, PlacementTab)
-	if err != nil || len(res.Kept) != 0 || len(res.Written) != 2 {
-		t.Fatalf("install tab over bottom = %+v, %v", res, err)
+	rec, err := loadRecord(sat)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(home, "layouts", "satelle.json")); !bytes.Equal(b, PlacementFiles(PlacementTab)[2].Body) {
-		t.Error("install tab did not write the tab layout")
+	for _, rel := range retired {
+		old := []byte("v1.0.222 " + rel)
+		write(t, filepath.Join(home, filepath.FromSlash(rel)), old)
+		rec.Homes[homeKey(home)][rel] = sum(old)
+		if b, ok := bodies[rel]; ok {
+			write(t, filepath.Join(home, filepath.FromSlash(rel)), []byte(b))
+		}
+	}
+	if err := saveRecord(sat, rec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstallRetiresTheOldBoardLook(t *testing.T) {
+	paths := func(home string) []string {
+		var out []string
+		for _, rel := range retired {
+			out = append(out, filepath.Join(homeKey(home), filepath.FromSlash(rel)))
+		}
+		return out
+	}
+	gone := func(t *testing.T, home, sat string, res Result) {
+		t.Helper()
+		if strings.Join(res.Removed, ",") != strings.Join(paths(home), ",") {
+			t.Errorf("removed = %v, want %v", res.Removed, paths(home))
+		}
+		for _, p := range paths(home) {
+			if _, err := os.Stat(p); err == nil {
+				t.Errorf("%s is still there", p)
+			}
+		}
+		rec, _ := loadRecord(sat)
+		for _, rel := range retired {
+			if _, ok := rec.Homes[homeKey(home)][rel]; ok {
+				t.Errorf("the record still holds %s", rel)
+			}
+		}
+	}
+	for name, apply := range map[string]func(home, sat string) (Result, error){
+		"install": func(home, sat string) (Result, error) { return Install(home, sat, false) },
+		"refresh": Refresh,
+	} {
+		t.Run(name+" removes an unchanged one", func(t *testing.T) {
+			home, sat := t.TempDir(), t.TempDir()
+			retiredRecord(t, home, sat, nil)
+			res, err := apply(home, sat)
+			if err != nil || len(res.Kept) != 0 {
+				t.Fatalf("%s = %+v, %v", name, res, err)
+			}
+			gone(t, home, sat, res)
+			if res, _ = apply(home, sat); len(res.Removed) != 0 {
+				t.Errorf("a second %s removed %v", name, res.Removed)
+			}
+		})
+	}
+	t.Run("a changed one is left until --force", func(t *testing.T) {
+		home, sat := t.TempDir(), t.TempDir()
+		retiredRecord(t, home, sat, map[string]string{"layouts/satelle-board.json": "hand edited"})
+		edited := filepath.Join(homeKey(home), "layouts", "satelle-board.json")
+		for _, apply := range []func() (Result, error){func() (Result, error) { return Install(home, sat, false) }, func() (Result, error) { return Refresh(home, sat) }} {
+			res, err := apply()
+			if err != nil || len(res.Kept) != 1 || res.Kept[0] != (Kept{edited, ReasonRetired}) {
+				t.Fatalf("result = %+v, %v; want the edited board layout kept as retired", res, err)
+			}
+			if b, _ := os.ReadFile(edited); string(b) != "hand edited" {
+				t.Fatal("the edited board layout was touched")
+			}
+		}
+		res, err := Install(home, sat, true)
+		if err != nil || len(res.Removed) != 1 || res.Removed[0] != edited {
+			t.Fatalf("install --force = %+v, %v", res, err)
+		}
+		if _, err := os.Stat(edited); err == nil {
+			t.Error("install --force left the edited board layout")
+		}
+	})
+	t.Run("one satelle never wrote is untouched", func(t *testing.T) {
+		home, sat := t.TempDir(), t.TempDir()
+		theirs := filepath.Join(home, "layouts", "satelle-board.json")
+		write(t, theirs, []byte("someone else's"))
+		for _, force := range []bool{false, true} {
+			res, err := Install(home, sat, force)
+			if err != nil || len(res.Removed) != 0 || len(res.Kept) != 0 {
+				t.Fatalf("install force=%v = %+v, %v", force, res, err)
+			}
+		}
+		if b, _ := os.ReadFile(theirs); string(b) != "someone else's" {
+			t.Error("install touched a satelle-board.json satelle never wrote")
+		}
+	})
+}
+
+func stringLiterals(src string) []string {
+	var out []string
+	for _, m := range regexp.MustCompile(`"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'`).FindAllStringSubmatch(src, -1) {
+		out = append(out, m[1]+m[2])
+	}
+	for _, m := range regexp.MustCompile("`([^`]*)`").FindAllStringSubmatch(src, -1) {
+		for _, part := range regexp.MustCompile(`\$\{[^}]*\}`).Split(m[1], -1) {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+func TestEmbeddedPanelNamesNoStateOrPhase(t *testing.T) {
+	flows := substratetest.Glob(t, ".satelle/workflows/*.toml")
+	if len(flows) == 0 {
+		t.Fatal("no workflow files")
+	}
+	names := map[string]string{"design": "a panel fixture phase", "build": "a panel fixture phase", "ship": "a panel fixture phase"}
+	for _, f := range flows {
+		var w struct {
+			States map[string]any `toml:"states"`
+		}
+		if _, err := toml.DecodeFile(f, &w); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		for name := range w.States {
+			names[name] = "a state in " + filepath.Base(f)
+		}
+	}
+	if len(names) < 6 {
+		t.Fatalf("read only %v from the workflow files", names)
+	}
+	main := string(Files()[0].Body)
+	for _, lit := range stringLiterals(main) {
+		if why, ok := names[lit]; ok {
+			t.Errorf("embedded main.js writes %q, %s", lit, why)
+		}
 	}
 }
