@@ -89,10 +89,12 @@ state with no phase, or one the list does not name, goes in the column `other`.
 A blank phase is refused. The working view lists every story newest updated
 first with its phase and state. The stories panel on the right holds the
 filter, the grouped or working switch and the active or all switch, which
-reads the state marks, not names: active hides the
-stories in their workflow's start state (`start = true`) or in a terminal state
-(`terminal = true`, what `satelle story list --open --session <session>` leaves out); all shows every
-story. The retired satelle board top and satelle board bottom looks are
+reads the state marks, not names: active hides a story in a terminal state, and
+a story in its workflow's start state unless its working list is non-empty; all
+shows every story. The start state is the one marked `start = true` and a
+terminal state one marked `terminal = true`, what
+`satelle story list --open --session <session>` leaves out; the working list is the `working`
+field of `satelle story board --json --session <session>`. The retired satelle board top and satelle board bottom looks are
 removed by `satelle herdr install --session <session>` when satelle wrote them unchanged.
 
 ## Gates

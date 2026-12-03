@@ -157,10 +157,12 @@ its `commands` key.
   entry `other` are refused, as is a blank `phase` on a state. The stories
   panel on the right holds the story filter (id, title, status and tag, an epic
   id included), the active or all switch and a grouped or working switch, each
-  kept per space: active hides the stories in their workflow's start state or in a
-  terminal state (the states `start = true` and `terminal = true` mark,
-  terminal being what `satelle story list --open --session <session>` leaves out), all shows every
-  story. The grouped view, the default, shows each phase as a group with the
+  kept per space: active hides a story in a terminal state, and a story in its
+  workflow's start state unless its working list is non-empty; all shows every
+  story. The start state is the state marked `start = true` and a terminal
+  state one marked `terminal = true`, terminal being what
+  `satelle story list --open --session <session>` leaves out; the working list is the `working`
+  field of `satelle story board --json --session <session>`. The grouped view, the default, shows each phase as a group with the
   count of its stories after the filter and the switch, such as plan [2], a
   count above zero highlighted in the theme accent and a zero count muted, and
   its stories under it newest updated first; a row whose state is not named as

@@ -491,6 +491,24 @@ func TestHerdrHelpDescribesTheIDClick(t *testing.T) {
 	}
 }
 
+func TestHelpStatesTheActiveRule(t *testing.T) {
+	isolate(t)
+	const rule = "active hides a story in a terminal state, and a story in its workflow's start state unless its working list is non-empty; all shows every story"
+	for _, args := range [][]string{
+		{"herdr", "--help"}, {"herdr", "install", "--help"},
+		{"story", "board", "--help"},
+		{"help", "agents"}, {"help", "configuration"}, {"help", "workflows"},
+	} {
+		out := strings.ToLower(strings.Join(strings.Fields(must(t, args...)), " "))
+		if !strings.Contains(out, rule) {
+			t.Errorf("%v does not state the active rule %q", args, rule)
+		}
+		if strings.Contains(out, "hides the stories in their workflow's start state") {
+			t.Errorf("%v still states the retired active rule", args)
+		}
+	}
+}
+
 func TestHelpDescribesTheOneLook(t *testing.T) {
 	isolate(t)
 	for _, args := range [][]string{
