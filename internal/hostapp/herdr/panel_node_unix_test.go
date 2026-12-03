@@ -94,11 +94,11 @@ const storeFile = process.env.STORE_FILE;
 const store = storeFile && fs.existsSync(storeFile) ? JSON.parse(fs.readFileSync(storeFile, "utf8")) : JSON.parse(process.env.STORE_SEED || "{}");
 globalThis.__shared = store;
 const put = (k, v) => { store[k] = v; };
-const pending = new Set(), intervals = [], timers = [];
+const pending = new Set(), intervals = [];
 const cx = {
   spawn(fn) { const p = Promise.resolve().then(() => fn(cx)); pending.add(p); p.finally(() => pending.delete(p)).catch(() => {}); return p; },
   notify() {}, stop_propagation() {}, write_to_clipboard() {},
-  timer: { every(ms, fn) { intervals.push(ms); timers.push({ ms, fn }); }, after() {} },
+  timer: { every(ms) { intervals.push(ms); }, after() {} },
   focus_handle: () => ({ focus() {} }),
 };
 const settle = async () => { while (pending.size) await Promise.allSettled([...pending]); };
@@ -106,7 +106,6 @@ const text = (n) => typeof n === "string" ? n : n && n.kids ? n.kids.map(text).j
 const find = (n, pred, out = []) => { if (n && n.kids) { if (pred(n)) out.push(n); for (const k of n.kids) find(k, pred, out); } return out; };
 const counted = (root, prefix) => find(root, (n) => typeof n.id === "string" && n.id.startsWith(prefix)).map((n) => ({ id: n.id, text: text(n),
   counts: n.kids.filter((k) => k && k.kids && /^\(\d+\)$/.test(text(k))).map((k) => ({ text: text(k), color: k.color })) }));
-const tick = async (ms) => { for (const t of timers) if (t.ms === ms) t.fn(cx); await settle(); };
 const click = async (view, id) => {
   const hit = find(view.render(cx).__node, (n) => n.id === id);
   if (hit.length !== 1 || !hit[0].click) throw new Error("no " + id + " to click");
