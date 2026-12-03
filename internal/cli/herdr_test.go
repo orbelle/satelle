@@ -481,15 +481,15 @@ func TestHelpDescribesTheOneLook(t *testing.T) {
 		{"story", "board", "--help"},
 	} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
-		for _, want := range []string{"satelle look", "toolbar", "count", "highlighted", "accent", "filter", "active or all",
-			"start state", "terminal state", "--open", "stories list", "satelle board top", "satelle board bottom", "retired"} {
+		for _, want := range []string{"satelle look", "stories panel", "grouped", "working", "newest updated first", "[2]", "count", "highlighted", "accent", "filter", "active or all",
+			"start state", "terminal state", "--open", "satelle board top", "satelle board bottom", "retired"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q", args, want)
 			}
 		}
 		lower := strings.ToLower(out)
 		for _, bad := range []string{"--placement", "placement tab", "placement bottom", "placement right", "as a tab", "own herdr tab", "across the bottom", "placed right", "kanban",
-			"three looks", "three layouts", "chooses one", "at the top or the bottom"} {
+			"three looks", "three layouts", "chooses one", "at the top or the bottom", "toolbar"} {
 			if strings.Contains(lower, bad) {
 				t.Errorf("%v still mentions %q", args, bad)
 			}

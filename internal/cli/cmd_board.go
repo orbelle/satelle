@@ -14,17 +14,21 @@ func boardCmd(kind string) *cobra.Command {
 		Use:   "board",
 		Short: fmt.Sprintf("List %s items as a board, one column per phase", kind),
 		Long: `board lists the items as columns, one per phase. Its phases, in order, are
-the phase toolbar across the top of herdr's satelle look, beside the stories
-list on the right. The toolbar shows each phase with the count of its stories
-after the list's filter and switch, a count above zero highlighted in the theme
-accent and a zero count muted. The stories list holds the story filter (id,
-title, status and tag, an epic id included) and one switch, active or all,
-active by default. Active hides the stories in their workflow's start state or
-in a terminal state, the states start = true and terminal = true mark in the
-workflow files (--open leaves out the terminal ones); all shows every story.
-Selecting a phase lists only its stories in the stories list; selecting it
-again lists them all. Install and refresh remove the retired satelle board top
-and satelle board bottom looks satelle wrote unchanged.
+the groups of the grouped view in the one stories panel of herdr's satelle
+look, on the right of the panes. The grouped view, the default, shows each
+phase with the count of its stories after the filter and the switch, such as
+plan [2], a count above zero highlighted in the theme accent and a zero count
+muted, and its stories under it newest updated first; a row whose state is not
+named as its phase shows its state, so approved reads under release. Selecting
+a group folds or unfolds it. The working view lists every story newest updated
+first with its phase and state. The stories panel holds the story filter (id,
+title, status and tag, an epic id included), the active or all switch, active
+by default, and the grouped or working switch, each kept per space. Active
+hides the stories in their workflow's start state or in a terminal state, the
+states start = true and terminal = true mark in the workflow files (--open
+leaves out the terminal ones); all shows every story. Install and refresh
+remove the retired satelle board top and satelle board bottom looks satelle
+wrote unchanged.
 
 A workflow state names its phase with phase = "<name>" in its workflow file;
 the column order is the [board] phases list in .satelle/satelle.toml. Each

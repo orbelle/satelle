@@ -87,20 +87,6 @@
           "window_drag": true
         },
         {
-          "id": "stories-toolbar",
-          "type": "block",
-          "size": {
-            "px": 44
-          },
-          "resizable": false,
-          "content": {
-            "mod": "satelle",
-            "props": {
-              "toolbar": true
-            }
-          }
-        },
-        {
           "id": "work-body",
           "type": "row",
           "children": [
@@ -206,8 +192,7 @@
             "mod": "satelle",
             "props": {
               "watch": [
-                "stories",
-                "stories-toolbar"
+                "stories"
               ]
             }
           }

@@ -145,8 +145,8 @@ its `commands` key.
 
   Board phases: a workflow state names the phase it belongs to with
   `phase = "<name>"` in its workflow file, and `[board] phases` orders the
-  columns that `satelle story board --session <session>` prints and the phases of the phase toolbar
-  across the top of herdr's satelle look. Each listed phase is a column, in list order, kept
+  columns that `satelle story board --session <session>` prints and the groups of the grouped view
+  in the stories panel of herdr's satelle look. Each listed phase is a column, in list order, kept
   when empty; a story goes in the column of its current state's phase. A story
   whose state declares no phase, or a phase not in the list, sits in a last
   column named `other`, shown only when it holds a story. With no
@@ -154,16 +154,18 @@ its `commands` key.
   column per state, in workflow order: the main path from the start state,
   then the remaining states.
   `[board]` is decoded strictly; a blank entry, an entry listed twice and the
-  entry `other` are refused, as is a blank `phase` on a state. The toolbar
-  shows each phase with the count of its stories after the stories list's
-  filter and switch, a count above zero highlighted in the theme accent and a
-  zero count muted. The stories list on the right holds the story filter (id,
-  title, status and tag, an epic id included) and the one switch,
-  active or all: active hides the stories in their workflow's start state or in a
+  entry `other` are refused, as is a blank `phase` on a state. The stories
+  panel on the right holds the story filter (id, title, status and tag, an epic
+  id included), the active or all switch and a grouped or working switch, each
+  kept per space: active hides the stories in their workflow's start state or in a
   terminal state (the states `start = true` and `terminal = true` mark,
   terminal being what `satelle story list --open --session <session>` leaves out), all shows every
-  story. Selecting a phase lists only its stories in the stories list;
-  selecting it again lists them all. The satelle look is the one look
+  story. The grouped view, the default, shows each phase as a group with the
+  count of its stories after the filter and the switch, such as plan [2], a
+  count above zero highlighted in the theme accent and a zero count muted, and
+  its stories under it newest updated first; a row whose state is not named as
+  its phase shows its state. Selecting a group folds or unfolds it. The working
+  view lists every story newest updated first with its phase and state. The satelle look is the one look
   `satelle herdr install --session <session>` writes; it removes the retired satelle board top and
   satelle board bottom looks it wrote unchanged.
 

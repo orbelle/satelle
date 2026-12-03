@@ -769,14 +769,19 @@ func TestTopicsDocumentTheBoard(t *testing.T) {
 		bodies[top.Name] = top.Body
 	}
 	for topic, wants := range map[string][]string{
-		"agents":        {"phase toolbar", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted"},
-		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "active or all", "highlighted"},
-		"workflows":     {"phase = \"<name>\"", "[board] phases", "active or all", "highlighted"},
+		"agents":        {"grouped view", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted"},
+		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "active or all", "highlighted", "grouped"},
+		"workflows":     {"phase = \"<name>\"", "[board] phases", "active or all", "highlighted", "grouped"},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(bodies[topic], want) {
 				t.Errorf("%s topic lacks %q", topic, want)
 			}
+		}
+	}
+	for name, body := range bodies {
+		if strings.Contains(strings.ToLower(body), "toolbar") {
+			t.Errorf("the %s topic still describes a toolbar", name)
 		}
 	}
 }

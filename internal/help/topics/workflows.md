@@ -79,13 +79,17 @@ it.
 A state may name the board phase it belongs to, `phase = "<name>"`:
 `satelle story board --session <session>` puts a story in the column of its current state's
 phase, columns ordered by `[board] phases` in `satelle.toml`
-(`satelle help configuration --session <session>`), and the phase toolbar across the top of herdr's
-satelle look lists those phases with the count of their stories after the
-stories list's filter (id, title, status and tag) and switch, a count above
-zero highlighted in the theme accent and a zero count muted. A state with no
-phase, or one the list does not name, goes in the column `other`. A blank phase
-is refused. The stories list on the right holds the filter and the one switch,
-active or all, which reads the state marks, not names: active hides the
+(`satelle help configuration --session <session>`), and the grouped view of the stories panel in
+herdr's satelle look lists those phases as groups with the count of their
+stories after the filter (id, title, status and tag) and the switch, such as
+plan [2], a count above zero highlighted in the theme accent and a zero count
+muted, and the stories under each newest updated first; a row whose state is
+not named as its phase shows its state, so approved reads under release. A
+state with no phase, or one the list does not name, goes in the column `other`.
+A blank phase is refused. The working view lists every story newest updated
+first with its phase and state. The stories panel on the right holds the
+filter, the grouped or working switch and the active or all switch, which
+reads the state marks, not names: active hides the
 stories in their workflow's start state (`start = true`) or in a terminal state
 (`terminal = true`, what `satelle story list --open --session <session>` leaves out); all shows every
 story. The retired satelle board top and satelle board bottom looks are

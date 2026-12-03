@@ -490,30 +490,33 @@ per repo). It writes these files under herdr's home and names each one:
 - `mods/satelle/main.js` and `mods/satelle/mod.json` (the panel)
 - `layouts/satelle.json` and `layouts/satelle.svg` (the satelle look and its preview)
 
-The satelle look has a phase toolbar across the top of the work area and the
-resizable stories list on the right of the panes, child stories under their
-parent. It is the one look satelle writes; the retired satelle board top and
+The satelle look has one stories panel, resizable, on the right of the panes,
+child stories under their parent. It is the one look satelle writes; the retired satelle board top and
 satelle board bottom looks (`layouts/satelle-board-top.json`,
 `layouts/satelle-board-top.svg`, `layouts/satelle-board-bottom.json` and
 `layouts/satelle-board-bottom.svg`) are removed, as below.
 
-The phase toolbar comes from `satelle story board --session <session>`. It lists each phase, left to
-right in the order of the `[board] phases` list in `.satelle/satelle.toml`,
-with the count of its stories after the list's filter and switch. A count above
-zero is highlighted in the theme accent; a zero count is muted. A workflow state
-names its phase with `phase = "<name>"` in its workflow file; a story whose
-current state declares no phase, or a phase not in the list, counts under a
-last phase named `other`. With no `[board] phases`, there is one phase per
-state, in workflow order. The stories list holds the story filter, which
-matches id, title, status and tag (an epic id included), and one switch, active
-or all, active by default; the toolbar holds neither. Active hides the stories
-in their workflow's start state (the state marked `start = true`) or in a
-terminal state (`terminal = true`, the states
-`satelle story list --open --session <session>` leaves out); all shows every story. The states
-come from the workflow files: the panel writes no state or phase name, and no
-colour of its own, only herdr's theme tokens. Selecting a phase lists only that
-phase's stories in the stories list; selecting it again lists every phase the
-switch allows. The rows of
+The stories panel holds the story filter, which matches id, title, status and
+tag (an epic id included), the active or all switch, active by default, and a
+grouped or working switch, grouped by default; each is kept per space. Active
+hides the stories in their workflow's start state (the state marked
+`start = true`) or in a terminal state (`terminal = true`, the states
+`satelle story list --open --session <session>` leaves out); all shows every story.
+
+The grouped view comes from `satelle story board --session <session>`. It lists each phase, top to
+bottom in the order of the `[board] phases` list in `.satelle/satelle.toml`,
+as a group with the count of its stories after the filter and the switch, such
+as plan [2]. A count above zero is highlighted in the theme accent; a zero count
+is muted. Its stories are listed under it, newest updated first, and a row
+whose state is not named as its phase shows its state, so approved reads under
+release. Selecting a group folds or unfolds it; the folded groups are kept per
+space. A workflow state names its phase with `phase = "<name>"` in its workflow
+file; a story whose current state declares no phase, or a phase not in the
+list, counts under a last phase named `other`. With no `[board] phases`, there
+is one phase per state, in workflow order. The working view lists every story
+newest updated first with its phase and state. The states come from the
+workflow files: the panel writes no state or phase name, and no colour of its
+own, only herdr's theme tokens. The rows of
 `story list --json` and `story board --json` carry `start`, `terminal` and
 `park`, true for a story in its workflow's start, terminal or park state. See `satelle help configuration --session <session>`.
 

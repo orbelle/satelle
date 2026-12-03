@@ -5,6 +5,7 @@ package herdr
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,7 +65,7 @@ export const panes = () => [];
 export const focused = () => null;
 const watch = process.env.PANEL_WATCH || undefined;
 export const props = () => ({ folder: process.env.PANEL_FOLDER, story: process.env.PANEL_STORY || undefined, watch: watch && watch.startsWith("[") ? JSON.parse(watch) : watch,
-  board: process.env.PANEL_BOARD === "1", toolbar: process.env.PANEL_TOOLBAR === "1" });
+  board: process.env.PANEL_BOARD === "1" });
 export const checking = () => false;
 export const shared = (k) => (globalThis.__shared ??= {})[k];
 export const setShared = (k, v) => { (globalThis.__shared ??= {})[k] = v; };
@@ -121,9 +122,14 @@ const snap = (view, label) => {
     view: label ?? "",
     root: root.id,
     mode: view.mode,
-    phases: find(root, (n) => typeof n.id === "string" && n.id.startsWith("phase-") && !n.id.startsWith("phase-count-")).map((n) => ({ id: n.id, selected: Boolean(n.bg),
-      count: find(n, (k) => k.id === "phase-count-" + n.id.slice("phase-".length)).map(text).join(""),
-      countColor: find(n, (k) => k.id === "phase-count-" + n.id.slice("phase-".length)).map((k) => k.color).join("") })),
+    groups: find(root, (n) => typeof n.id === "string" && n.id.startsWith("grouped-")).map((n) => {
+      const name = n.id.slice("grouped-".length), head = find(n, (k) => k.id === "group-" + name)[0], count = find(n, (k) => k.id === "group-count-" + name)[0];
+      return { id: "group-" + name, text: head ? text(head) : "", count: count ? text(count) : "", countColor: count?.color ?? "", folded: Boolean(head) && text(head).startsWith("▸"),
+        rows: find(n, (k) => typeof k.id === "string" && k.id.startsWith("story-")).map((k) => k.id.slice("story-".length)) };
+    }),
+    headers: find(root, (n) => typeof n.id === "string" && n.id.startsWith("group-") && !n.id.startsWith("group-count-")).length,
+    states: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("state-")).map((n) => [n.id.slice("state-".length), text(n)])),
+    phasesOf: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("row-phase-")).map((n) => [n.id.slice("row-phase-".length), text(n)])),
     footer: footer.length === 1 ? text(footer[0]) : null,
     footers: footer.length,
     stories: find(root, (n) => typeof n.id === "string" && n.id.startsWith("story-")).map((n) => ({ id: n.id, text: text(n) })),
@@ -140,6 +146,8 @@ const snap = (view, label) => {
     filter: view.input.value(),
     filterBoxes: find(root, (n) => n.id === "satelle-filter").length,
     switches: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-")).length,
+    viewChip: find(root, (n) => typeof n.id === "string" && n.id.startsWith("view-") && n.bg).map((n) => n.id).join(","),
+    viewSwitches: find(root, (n) => typeof n.id === "string" && n.id.startsWith("view-")).length,
     clear: find(root, (n) => n.id === "satelle-filter-clear").map(text),
     detail: find(root, (n) => n.id === "satelle-detail").map(text)[0] ?? null,
     details: find(root, (n) => n.id === "satelle-detail").length,
@@ -199,16 +207,6 @@ const scenarios = {
     view.input.__type("epic:remotes", cx);
     out.snaps.push(snap(view));
   },
-  async toolbar(view) {
-    put("mode:s1", "all");
-    await rendered(view);
-    out.snaps.push(snap(view));
-    for (const words of ["epic:remotes", "sto_b", "build story", "in_progress"]) {
-      put("filter:s1", words);
-      await rendered(view);
-      out.snaps.push(snap(view));
-    }
-  },
   async "list-controls"(view) {
     for (const words of ["sto_ep", "build", "plan", "epic:remotes"]) {
       view.input.__type(words, cx);
@@ -216,10 +214,6 @@ const scenarios = {
     }
     view.input.__type("", cx);
     await click(view, "mode-all");
-    out.snaps.push(snap(view));
-  },
-  async "pick-build"(view) {
-    await click(view, "phase-build");
     out.snaps.push(snap(view));
   },
   async "open-back"(view) {
@@ -246,45 +240,39 @@ const scenarios = {
     await tick(20000);
     out.snaps.push(snap(view));
   },
-  async follow(view) {
-    put("phase:s1", "design");
+  async grouped(view) {
+    view.input.__type("approved", cx);
     out.snaps.push(snap(view));
-    put("mode:s1", "all");
-    await rendered(view);
+    view.input.__type("", cx);
+    await click(view, "mode-all");
     out.snaps.push(snap(view));
   },
-  async pair(_view, { toolbar, board }) {
-    const both = async () => { await rendered(toolbar, board); out.snaps.push(snap(toolbar, "toolbar"), snap(board, "board")); };
-    board.input.__type("epic:remotes", cx);
-    await both();
-    board.input.__type("", cx);
-    await click(board, "mode-all");
-    await both();
-    await click(board, "mode-active");
-    await both();
-    await click(toolbar, "phase-build");
-    out.snaps.push(snap(board, "board"), snap(toolbar, "toolbar"));
-    await click(toolbar, "phase-build");
-    out.snaps.push(snap(board, "board"), snap(toolbar, "toolbar"));
-    await click(toolbar, "phase-build");
-    board.input.__type("sto_b", cx);
-    await enter(toolbar, "s2", board);
-    out.snaps.push(snap(toolbar, "toolbar"), snap(board, "board"));
-    await click(board, "mode-all");
-    await rendered(toolbar);
-    await enter(toolbar, "s1", board);
-    out.snaps.push(snap(toolbar, "toolbar"), snap(board, "board"));
+  async views(view) {
+    await click(view, "view-working");
+    out.snaps.push(snap(view));
+    await enter(view, "s2");
+    out.snaps.push(snap(view));
+    await enter(view, "s1");
+    out.snaps.push(snap(view));
+  },
+  async fold(view) {
+    await click(view, "group-plan");
+    out.snaps.push(snap(view));
+    await enter(view, "s2");
+    out.snaps.push(snap(view));
+    await enter(view, "s1");
+    out.snaps.push(snap(view));
+    await click(view, "group-plan");
+    out.snaps.push(snap(view));
+  },
+  async "fold-set"(view) {
+    await click(view, "group-plan");
+    out.snaps.push(snap(view));
   },
 };
 const out = { snaps: [], intervals, threw: false, sameView: false };
 try {
   if (process.env.SCENARIO) globalThis.__spaces = [{ id: "s1", active: true, tabs: [] }, { id: "s2", active: false, tabs: [] }];
-  const views = {};
-  for (const copy of (process.env.COPIES || "").split(",").filter(Boolean)) {
-    const { default: Copy } = await import("./main-" + copy + ".mjs");
-    views[copy] = new Copy();
-    views[copy].init({}, cx);
-  }
   const view = new Satelle();
   view.init({}, cx);
   await settle();
@@ -299,7 +287,7 @@ try {
     out.snaps.push(snap(view));
     out.sameView = before === view;
   }
-  await scenarios[process.env.SCENARIO]?.(view, views);
+  await scenarios[process.env.SCENARIO]?.(view);
   if (storeFile) fs.writeFileSync(storeFile, JSON.stringify(store));
 } catch (e) {
   if (e !== "watcher") { out.threw = true; out.error = String(e && e.stack || e); }
@@ -330,13 +318,16 @@ esac
 `
 
 type panelSnap struct {
-	View    string       `json:"view"`
-	Root    string       `json:"root"`
-	Mode    string       `json:"mode"`
-	Phases  []panelPhase `json:"phases"`
-	Footer  *string      `json:"footer"`
-	Footers int          `json:"footers"`
-	Stories []struct {
+	View     string            `json:"view"`
+	Root     string            `json:"root"`
+	Mode     string            `json:"mode"`
+	Groups   []panelGroup      `json:"groups"`
+	Headers  int               `json:"headers"`
+	States   map[string]string `json:"states"`
+	PhasesOf map[string]string `json:"phasesOf"`
+	Footer   *string           `json:"footer"`
+	Footers  int               `json:"footers"`
+	Stories  []struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
 	} `json:"stories"`
@@ -344,28 +335,30 @@ type panelSnap struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
 	} `json:"kids"`
-	Columns     []panelColumn                `json:"columns"`
-	Cards       int                          `json:"cards"`
-	Nested      map[string]string            `json:"nested"`
-	Rails       map[string]panelRail         `json:"rails"`
-	List        string                       `json:"list"`
-	Chip        string                       `json:"chip"`
-	Filter      string                       `json:"filter"`
-	FilterBoxes int                          `json:"filterBoxes"`
-	Switches    int                          `json:"switches"`
-	Clear       []string                     `json:"clear"`
-	Store       map[string]string            `json:"store"`
-	Local       map[string]map[string]string `json:"local"`
-	Steps       []panelStep                  `json:"steps"`
-	Gates       []panelStep                  `json:"gates"`
-	Detail      *string                      `json:"detail"`
-	Details     int                          `json:"details"`
-	State       string                       `json:"state"`
-	Lists       int                          `json:"lists"`
-	Attachments []string                     `json:"attachments"`
-	Events      []panelText                  `json:"events"`
-	Clipboard   []string                     `json:"clipboard"`
-	CopyLabels  []panelText                  `json:"copyLabels"`
+	Columns      []panelColumn                `json:"columns"`
+	Cards        int                          `json:"cards"`
+	Nested       map[string]string            `json:"nested"`
+	Rails        map[string]panelRail         `json:"rails"`
+	List         string                       `json:"list"`
+	Chip         string                       `json:"chip"`
+	Filter       string                       `json:"filter"`
+	FilterBoxes  int                          `json:"filterBoxes"`
+	Switches     int                          `json:"switches"`
+	ViewChip     string                       `json:"viewChip"`
+	ViewSwitches int                          `json:"viewSwitches"`
+	Clear        []string                     `json:"clear"`
+	Store        map[string]string            `json:"store"`
+	Local        map[string]map[string]string `json:"local"`
+	Steps        []panelStep                  `json:"steps"`
+	Gates        []panelStep                  `json:"gates"`
+	Detail       *string                      `json:"detail"`
+	Details      int                          `json:"details"`
+	State        string                       `json:"state"`
+	Lists        int                          `json:"lists"`
+	Attachments  []string                     `json:"attachments"`
+	Events       []panelText                  `json:"events"`
+	Clipboard    []string                     `json:"clipboard"`
+	CopyLabels   []panelText                  `json:"copyLabels"`
 }
 
 type panelText struct {
@@ -373,11 +366,13 @@ type panelText struct {
 	Text string `json:"text"`
 }
 
-type panelPhase struct {
-	ID         string `json:"id"`
-	Count      string `json:"count"`
-	CountColor string `json:"countColor"`
-	Selected   bool   `json:"selected"`
+type panelGroup struct {
+	ID         string   `json:"id"`
+	Text       string   `json:"text"`
+	Count      string   `json:"count"`
+	CountColor string   `json:"countColor"`
+	Folded     bool     `json:"folded"`
+	Rows       []string `json:"rows"`
 }
 
 type panelColumn struct {
@@ -437,12 +432,10 @@ type panelCase struct {
 	runtime     string
 	runtimeCode string
 	board       string
-	toolbar     bool
 	storyJSON   string
 	nextStory   string
 	nextLedger  string
 	shared      string
-	copies      []string
 }
 
 const panelChecking = "export const checking = () => false;\n"
@@ -477,11 +470,6 @@ func herdrStub(t *testing.T, c panelCase) string {
 		t.Fatalf("unknown shared %q", c.shared)
 	}
 	return stub
-}
-
-func herdrCopy(copy string) string {
-	return `export * from "./herdr.mjs";` + "\n" +
-		`export const props = () => ({ folder: process.env.PANEL_FOLDER, ` + copy + `: true });` + "\n"
 }
 
 func runPanel(t *testing.T, c panelCase) panelRun {
@@ -534,10 +522,6 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		boardFile:                           orDefault(c.board, `{"columns":[]}`),
 		storyFile:                           orDefault(c.storyJSON, "{}"),
 	}
-	for _, copy := range c.copies {
-		files[filepath.Join(dir, "main-"+copy+".mjs")] = strings.Replace(main, `from "./herdr.mjs"`, `from "./herdr-`+copy+`.mjs"`, 1)
-		files[filepath.Join(dir, "herdr-"+copy+".mjs")] = herdrCopy(copy)
-	}
 	for name, body := range files {
 		if err := os.WriteFile(name, []byte(body), 0o755); err != nil {
 			t.Fatal(err)
@@ -558,13 +542,9 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		"SCENARIO=" + c.scenario, "STORE_FILE=" + c.storeFile, "STORE_SEED=" + c.seed,
 		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile, "FAKE_CHILDREN=" + childrenFile,
 		"PANEL_WATCH=" + c.watch, "FAKE_RUNTIME=" + c.runtime, "FAKE_RUNTIME_CODE=" + orDefault(c.runtimeCode, "0"),
-		"FAKE_BOARD=" + boardFile, "FAKE_LOG=" + logFile, "FAKE_STORY=" + storyFile, "NEXT_STORY=" + c.nextStory, "NEXT_LEDGER=" + c.nextLedger,
-		"COPIES=" + strings.Join(c.copies, ",")}
-	if c.board != "" && !c.toolbar {
+		"FAKE_BOARD=" + boardFile, "FAKE_LOG=" + logFile, "FAKE_STORY=" + storyFile, "NEXT_STORY=" + c.nextStory, "NEXT_LEDGER=" + c.nextLedger}
+	if c.board != "" {
 		cmd.Env = append(cmd.Env, "PANEL_BOARD=1")
-	}
-	if c.toolbar {
-		cmd.Env = append(cmd.Env, "PANEL_TOOLBAR=1")
 	}
 	stdout, err := cmd.Output()
 	if err != nil {
@@ -695,7 +675,7 @@ func noLocalState(t *testing.T, label string, s panelSnap) {
 	t.Helper()
 	for scope, kept := range s.Local {
 		for k := range kept {
-			for _, kind := range []string{"phase:", "filter:", "mode:"} {
+			for _, kind := range []string{"phase:", "filter:", "mode:", "view:", "folded:"} {
 				if strings.HasPrefix(k, kind) {
 					t.Errorf("%s: localStorage scope %s holds %s=%q, want the state only in herdr's shared store", label, scope, k, kept[k])
 				}
@@ -716,9 +696,13 @@ func TestPanelCheckingShowsSample(t *testing.T) {
 	if got := footerOf(t, s); got != "satelle 0.0.0 (sample)" {
 		t.Errorf("footer = %q, want %q", got, "satelle 0.0.0 (sample)")
 	}
-	r = runPanel(t, panelCase{checking: "true", board: boardColumns, toolbar: true})
-	if ids, counts, _ := phaseCounts(r.Snaps[0]); ids != "phase-sample" || counts != "1" {
-		t.Errorf("checking toolbar: phases %s counts %s, want the sample phase holding the sample story", ids, counts)
+	r = runPanel(t, panelCase{checking: "true", board: phaseColumns})
+	s = r.Snaps[0]
+	if len(s.Groups) != 1 || s.Groups[0].ID != "group-sample" || s.Groups[0].Count != "[1]" || strings.Join(s.Groups[0].Rows, ",") != "sto_sample" {
+		t.Errorf("checking grouped: groups %+v, want group-sample [1] holding the sample story", s.Groups)
+	}
+	if s.States["sto_sample"] != "middle" {
+		t.Errorf("checking grouped: states %v, want the sample row labelled middle under the sample phase", s.States)
 	}
 }
 
@@ -1070,25 +1054,6 @@ func TestPanelWatcherShowsForMappedTarget(t *testing.T) {
 	})
 }
 
-const boardColumns = `{"columns":[` +
-	`{"name":"design","stories":[` +
-	`{"id":"sto_d1","title":"Design one","status":"plan","repo":"self","tags":["epic:remotes"],"updated_at":"2026-01-05T00:00:00Z"},` +
-	`{"id":"sto_d2","title":"Design two","status":"queued","start":true,"updated_at":"2026-01-04T00:00:00Z"}]},` +
-	`{"name":"build","stories":[{"id":"sto_b","title":"Build story","status":"in_progress","repo":"web","updated_at":"2026-01-03T00:00:00Z"}]},` +
-	`{"name":"ship","stories":[{"id":"sto_s","title":"Shipped story","status":"gone","terminal":true,"updated_at":"2026-01-02T00:00:00Z"}]},` +
-	`{"name":"other","stories":[{"id":"sto_o","title":"Other story","status":"stuck","park":true,"updated_at":"2026-01-01T00:00:00Z"}]}]}`
-
-func phaseCounts(s panelSnap) (ids, counts, selected string) {
-	var i, c, sel []string
-	for _, p := range s.Phases {
-		i, c = append(i, p.ID), append(c, p.Count)
-		if p.Selected {
-			sel = append(sel, p.ID)
-		}
-	}
-	return strings.Join(i, ","), strings.Join(c, ","), strings.Join(sel, ",")
-}
-
 func boardCalls(r panelRun) (open, all int) {
 	for _, c := range r.Calls {
 		switch c {
@@ -1101,50 +1066,6 @@ func boardCalls(r panelRun) (open, all int) {
 	return open, all
 }
 
-func phaseColors(s panelSnap) string {
-	var c []string
-	for _, p := range s.Phases {
-		c = append(c, p.CountColor)
-	}
-	return strings.Join(c, ",")
-}
-
-func TestPanelToolbarFollowsListWithHighlightedCounts(t *testing.T) {
-	r := runPanel(t, panelCase{scenario: "toolbar", board: boardColumns, toolbar: true})
-	if len(r.Snaps) != 6 {
-		t.Fatalf("driver rendered %d times, want 6", len(r.Snaps))
-	}
-	ids, counts, sel := phaseCounts(r.Snaps[0])
-	if ids != "phase-design,phase-build,phase-ship,phase-other" {
-		t.Fatalf("phase chips = %s, want design, build, ship, other in board order", ids)
-	}
-	if counts != "1,1,0,1" || sel != "" || phaseColors(r.Snaps[0]) != "accent,accent,muted,accent" {
-		t.Errorf("active: counts %s (%s), selected %q; want 1,1,0,1 (accent,accent,muted,accent), none", counts, phaseColors(r.Snaps[0]), sel)
-	}
-	if _, counts, _ = phaseCounts(r.Snaps[1]); counts != "2,1,1,1" || phaseColors(r.Snaps[1]) != "accent,accent,accent,accent" {
-		t.Errorf("after the list's switch to all: counts %s (%s), want 2,1,1,1 all accent", counts, phaseColors(r.Snaps[1]))
-	}
-	if open, all := boardCalls(r); open == 0 || all == 0 {
-		t.Errorf("calls = %v, want story board --json --open for active and story board --json for all", r.Calls)
-	}
-	for i, c := range []struct{ filter, counts, colors string }{
-		{"epic:remotes", "1,0,0,0", "accent,muted,muted,muted"},
-		{"sto_b", "0,1,0,0", "muted,accent,muted,muted"},
-		{"build story", "0,1,0,0", "muted,accent,muted,muted"},
-		{"in_progress", "0,1,0,0", "muted,accent,muted,muted"},
-	} {
-		s := r.Snaps[2+i]
-		if _, counts, _ := phaseCounts(s); counts != c.counts || phaseColors(s) != c.colors || s.Filter != c.filter {
-			t.Errorf("list filter %q: counts %s (%s, box %q), want %s (%s)", c.filter, counts, phaseColors(s), s.Filter, c.counts, c.colors)
-		}
-	}
-	for i, s := range r.Snaps {
-		if s.FilterBoxes != 0 || s.Switches != 0 {
-			t.Errorf("snap %d: the toolbar drew %d filter boxes and %d switch pills, want neither", i, s.FilterBoxes, s.Switches)
-		}
-	}
-}
-
 const listControlColumns = `{"columns":[` +
 	`{"name":"design","stories":[` +
 	`{"id":"sto_d1","title":"Design one","status":"plan","repo":"self","tags":["epic:remotes"],"updated_at":"2026-01-05T00:00:00Z"},` +
@@ -1155,13 +1076,14 @@ const listControlColumns = `{"columns":[` +
 	`{"name":"other","stories":[{"id":"sto_o","title":"Other story","status":"stuck","park":true,"updated_at":"2026-01-01T00:00:00Z"}]}]}`
 
 func TestPanelBoardListHoldsFilterAndSwitch(t *testing.T) {
-	r := runPanel(t, panelCase{scenario: "list-controls", board: listControlColumns, version: "satelle 1.0.0"})
+	r := runPanel(t, panelCase{scenario: "list-controls", board: listControlColumns, seed: `{"view:s1":"working"}`, version: "satelle 1.0.0"})
 	if len(r.Snaps) != 6 {
 		t.Fatalf("driver rendered %d times, want 6", len(r.Snaps))
 	}
 	s := r.Snaps[0]
-	if s.Root != "satelle" || s.FilterBoxes != 1 || s.Switches != 2 || s.Chip != "mode-active" {
-		t.Errorf("board list: root %q, %d filter boxes, %d switch pills, chip %q; want satelle, 1, 2, mode-active", s.Root, s.FilterBoxes, s.Switches, s.Chip)
+	if s.Root != "satelle" || s.FilterBoxes != 1 || s.Switches != 2 || s.Chip != "mode-active" || s.ViewSwitches != 2 || s.ViewChip != "view-working" {
+		t.Errorf("board list: root %q, %d filter boxes, %d switch pills, chip %q, %d view pills, view %q; want satelle, 1, 2, mode-active, 2, view-working",
+			s.Root, s.FilterBoxes, s.Switches, s.Chip, s.ViewSwitches, s.ViewChip)
 	}
 	if got := storyIDs(s); got != "sto_k,sto_d1,sto_b,sto_o" {
 		t.Errorf("active = %q, want the start and terminal stories hidden", got)
@@ -1182,96 +1104,14 @@ func TestPanelBoardListHoldsFilterAndSwitch(t *testing.T) {
 	}
 }
 
-func TestPanelToolbarRoleDrawsNoStoryRows(t *testing.T) {
-	r := runPanel(t, panelCase{version: "satelle 1.0.0", board: boardColumns, toolbar: true})
-	s := r.Snaps[0]
-	if s.Root != "satelle-toolbar" {
-		t.Errorf("root = %q, want satelle-toolbar", s.Root)
-	}
-	if s.FilterBoxes != 0 || s.Switches != 0 {
-		t.Errorf("toolbar drew %d filter boxes and %d switch pills, want neither", s.FilterBoxes, s.Switches)
-	}
-	if len(s.Stories) != 0 || s.List != "" || s.Footers != 0 || len(s.Columns) != 0 || s.Cards != 0 {
-		t.Errorf("toolbar drew stories %+v, list %q, %d footers, %d columns, %d cards", s.Stories, s.List, s.Footers, len(s.Columns), s.Cards)
-	}
-	for _, c := range r.Calls {
-		if strings.HasPrefix(c, "story list") || strings.HasPrefix(c, "version") {
-			t.Errorf("toolbar ran %q", c)
-		}
-	}
-}
-
-func TestPanelPhaseSelectionDrivesTheList(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "store.json")
-	bar := func(scenario string) panelSnap {
-		r := runPanel(t, panelCase{scenario: scenario, storeFile: file, board: boardColumns, toolbar: true})
-		return r.Snaps[len(r.Snaps)-1]
-	}
-	list := func() panelSnap {
-		r := runPanel(t, panelCase{scenario: "still", storeFile: file, board: boardColumns, version: "satelle 1.0.0"})
-		return r.Snaps[0]
-	}
-	s := bar("pick-build")
-	if _, _, sel := phaseCounts(s); sel != "phase-build" || s.Store["phase:s1"] != "build" {
-		t.Fatalf("after picking build: selected %q, store %v", sel, s.Store)
-	}
-	s = list()
-	if got := storyIDs(s); got != "sto_b" {
-		t.Errorf("list with build picked = %q, want sto_b", got)
-	}
-	if len(s.Stories) == 1 && (!strings.Contains(s.Stories[0].Text, "repo:web") || !strings.Contains(s.Stories[0].Text, "in_progress")) {
-		t.Errorf("row = %q, want today's list form with its chips", s.Stories[0].Text)
-	}
-	if s.Root != "satelle" || len(s.Columns) != 0 || s.Cards != 0 || footerOf(t, s) != "satelle 1.0.0" {
-		t.Errorf("board list root %q drew %d columns and %d cards", s.Root, len(s.Columns), s.Cards)
-	}
-	if len(s.Phases) != 0 || s.Chip != "mode-active" || s.FilterBoxes != 1 {
-		t.Errorf("board list: phases %v, chip %q, %d filter boxes; want no phase chips and the list's own filter and switch", s.Phases, s.Chip, s.FilterBoxes)
-	}
-	noLocalState(t, "after picking build", s)
-	s = bar("pick-build")
-	if _, _, sel := phaseCounts(s); sel != "" || s.Store["phase:s1"] != "" {
-		t.Fatalf("picking build again: selected %q, store %v", sel, s.Store)
-	}
-	if got := storyIDs(list()); got != "sto_d1,sto_b,sto_o" {
-		t.Errorf("list with no phase picked = %q, want every phase active allows", got)
-	}
-	runPanel(t, panelCase{scenario: "all-mode", storeFile: file, board: boardColumns, version: "satelle 1.0.0"})
-	if got := storyIDs(list()); got != "sto_d1,sto_d2,sto_b,sto_s,sto_o" {
-		t.Errorf("list with all = %q, want every story", got)
-	}
-}
-
-func TestPanelListFollowsToolbar(t *testing.T) {
-	r := runPanel(t, panelCase{scenario: "follow", board: boardColumns})
-	if len(r.Snaps) != 3 {
-		t.Fatalf("driver rendered %d times, want 3", len(r.Snaps))
-	}
-	if got := storyIDs(r.Snaps[0]); got != "sto_d1,sto_b,sto_o" {
-		t.Errorf("before = %q", got)
-	}
-	if got := storyIDs(r.Snaps[1]); got != "sto_d1" {
-		t.Errorf("after the toolbar picked design = %q, want sto_d1", got)
-	}
-	if got := storyIDs(r.Snaps[2]); got != "sto_d1,sto_d2" || r.Snaps[2].Mode != "all" {
-		t.Errorf("after the toolbar switched to all = %q (mode %q), want sto_d1,sto_d2", got, r.Snaps[2].Mode)
-	}
-	if slices.Contains(r.Intervals, 300) {
-		t.Errorf("intervals = %v, want no 300ms poll: herdr re-renders every copy on setShared", r.Intervals)
-	}
-	if open, all := boardCalls(r); open == 0 || all == 0 {
-		t.Errorf("calls = %v, want a reload without --open after the switch", r.Calls)
-	}
-}
-
 func TestPanelWithoutBoardKeepsTheList(t *testing.T) {
 	r := runPanel(t, panelCase{version: "satelle 1.0.0", stories: spaceStories})
 	s := r.Snaps[0]
 	if got := storyIDs(s); got != "sto_a,sto_b" {
 		t.Errorf("stories = %q, want the list", got)
 	}
-	if s.Root != "satelle" || len(s.Phases) != 0 || s.Chip != "mode-active" {
-		t.Errorf("list look: root %q, phases %v, chip %q; want satelle, no toolbar, mode-active", s.Root, s.Phases, s.Chip)
+	if s.Root != "satelle" || len(s.Groups) != 0 || s.ViewSwitches != 0 || s.Chip != "mode-active" {
+		t.Errorf("list look: root %q, groups %v, %d view pills, chip %q; want satelle, no groups, no view switch, mode-active", s.Root, s.Groups, s.ViewSwitches, s.Chip)
 	}
 	if len(s.Columns) != 0 || s.Cards != 0 {
 		t.Errorf("list placement drew %d columns and %d cards", len(s.Columns), s.Cards)
@@ -1305,7 +1145,7 @@ func detailLedger(n int) string {
 }
 
 func detailCase(scenario string) panelCase {
-	return panelCase{scenario: scenario, board: listControlColumns, seed: `{"phase:s1":"build"}`, version: "satelle 1.0.0",
+	return panelCase{scenario: scenario, board: listControlColumns, version: "satelle 1.0.0",
 		storyJSON: detailStory("in_progress", "plan", "review"), route: detailRoute, ledger: detailLedger(12)}
 }
 
@@ -1357,8 +1197,8 @@ func TestPanelBackKeepsTheListState(t *testing.T) {
 		t.Fatalf("driver rendered %d times, want 4", len(r.Snaps))
 	}
 	before, back := r.Snaps[1], r.Snaps[3]
-	if got := storyIDs(before); got != "sto_k,sto_b" {
-		t.Fatalf("list before = %q, want build's sto_k,sto_b under filter sto_ and all", got)
+	if got := storyIDs(before); got != "sto_d1,sto_d2,sto_k,sto_b,sto_s,sto_o" {
+		t.Fatalf("list before = %q, want every story grouped by phase under filter sto_ and all", got)
 	}
 	if back.Details != 0 {
 		t.Errorf("after Back: %d detail views, want none", back.Details)
@@ -1366,7 +1206,7 @@ func TestPanelBackKeepsTheListState(t *testing.T) {
 	if back.Chip != before.Chip || back.Filter != before.Filter || storyIDs(back) != storyIDs(before) {
 		t.Errorf("after Back: chip %q filter %q stories %q, want %q %q %q", back.Chip, back.Filter, storyIDs(back), before.Chip, before.Filter, storyIDs(before))
 	}
-	for _, k := range []string{"phase:s1", "mode:s1", "filter:s1"} {
+	for _, k := range []string{"view:s1", "folded:s1", "mode:s1", "filter:s1"} {
 		if back.Store[k] != before.Store[k] {
 			t.Errorf("after Back: store[%s] = %q, want %q", k, back.Store[k], before.Store[k])
 		}
@@ -1448,56 +1288,194 @@ func TestPanelDetailRefreshesFromTheLedger(t *testing.T) {
 	}
 }
 
-func TestPanelToolbarAndListShareState(t *testing.T) {
-	r := runPanel(t, panelCase{scenario: "pair", board: boardColumns, version: "satelle 1.0.0", copies: []string{"toolbar", "board"}})
-	if len(r.Snaps) != 15 {
-		t.Fatalf("driver rendered %d times, want 15", len(r.Snaps))
+const phaseColumns = `{"columns":[` +
+	`{"name":"queue","stories":[{"id":"sto_q","title":"Queued one","status":"queued","start":true,"updated_at":"2026-01-01T06:00:00Z"}]},` +
+	`{"name":"plan","stories":[` +
+	`{"id":"sto_p1","title":"Plan one","status":"plan","updated_at":"2026-01-02T00:00:00Z"},` +
+	`{"id":"sto_p2","title":"Plan two","status":"plan","updated_at":"2026-01-04T00:00:00Z"}]},` +
+	`{"name":"release","stories":[` +
+	`{"id":"sto_ap","title":"Approved one","status":"approved","updated_at":"2026-01-05T00:00:00Z"},` +
+	`{"id":"sto_rl","title":"Releasing one","status":"release","updated_at":"2026-01-03T00:00:00Z"},` +
+	`{"id":"sto_sh","title":"Shipped one","status":"shipped","terminal":true,"updated_at":"2026-01-06T00:00:00Z"}]},` +
+	`{"name":"other","stories":[{"id":"sto_pk","title":"Parked one","status":"park","park":true,"updated_at":"2026-01-01T00:00:00Z"}]}]}`
+
+type wantGroup struct{ id, count, color, rows string }
+
+func wantGroups(t *testing.T, label string, s panelSnap, want []wantGroup) {
+	t.Helper()
+	if len(s.Groups) != len(want) {
+		t.Fatalf("%s: groups = %+v, want %d", label, s.Groups, len(want))
 	}
-	at := func(i int, view string) panelSnap {
-		t.Helper()
-		if r.Snaps[i].View != view {
-			t.Fatalf("snap %d is of %q, want %q", i, r.Snaps[i].View, view)
+	for i, w := range want {
+		g := s.Groups[i]
+		if g.ID != w.id || g.Count != w.count || g.CountColor != w.color || strings.Join(g.Rows, ",") != w.rows {
+			t.Errorf("%s: group %d = %s %s (%s) rows %q, want %s %s (%s) rows %q", label, i, g.ID, g.Count, g.CountColor, strings.Join(g.Rows, ","), w.id, w.count, w.color, w.rows)
 		}
-		return r.Snaps[i]
+	}
+}
+
+func TestPanelGroupedHeadersCountAndOrder(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "grouped", board: phaseColumns, version: "satelle 1.0.0"})
+	if len(r.Snaps) != 3 {
+		t.Fatalf("driver rendered %d times, want 3", len(r.Snaps))
+	}
+	active := r.Snaps[0]
+	if active.ViewChip != "view-grouped" {
+		t.Errorf("default view = %q, want view-grouped", active.ViewChip)
+	}
+	wantGroups(t, "active", active, []wantGroup{
+		{"group-queue", "[0]", "muted", ""},
+		{"group-plan", "[2]", "accent", "sto_p2,sto_p1"},
+		{"group-release", "[2]", "accent", "sto_ap,sto_rl"},
+		{"group-other", "[1]", "accent", "sto_pk"},
+	})
+	if want := map[string]string{"sto_ap": "approved", "sto_pk": "park"}; !maps.Equal(active.States, want) {
+		t.Errorf("active: state labels = %v, want %v: a state named as its phase shows no label", active.States, want)
+	}
+	if len(active.PhasesOf) != 0 {
+		t.Errorf("active: phase labels on rows = %v, want none in the grouped view", active.PhasesOf)
+	}
+	wantGroups(t, "filter approved", r.Snaps[1], []wantGroup{
+		{"group-queue", "[0]", "muted", ""},
+		{"group-plan", "[0]", "muted", ""},
+		{"group-release", "[1]", "accent", "sto_ap"},
+		{"group-other", "[0]", "muted", ""},
+	})
+	all := r.Snaps[2]
+	wantGroups(t, "all", all, []wantGroup{
+		{"group-queue", "[1]", "accent", "sto_q"},
+		{"group-plan", "[2]", "accent", "sto_p2,sto_p1"},
+		{"group-release", "[3]", "accent", "sto_sh,sto_ap,sto_rl"},
+		{"group-other", "[1]", "accent", "sto_pk"},
+	})
+	if all.States["sto_sh"] != "shipped" || all.States["sto_q"] != "queued" {
+		t.Errorf("all: state labels = %v, want shipped under release and queued under queue", all.States)
+	}
+	if open, every := boardCalls(r); open == 0 || every == 0 {
+		t.Errorf("calls = %v, want story board --json --open for active and story board --json for all", r.Calls)
+	}
+}
+
+func TestPanelViewSwitchFollowsSpace(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "store.json")
+	r := runPanel(t, panelCase{scenario: "views", storeFile: file, board: phaseColumns})
+	if len(r.Snaps) != 4 {
+		t.Fatalf("driver rendered %d times, want 4", len(r.Snaps))
+	}
+	first := r.Snaps[0]
+	if first.ViewChip != "view-grouped" || first.ViewSwitches != 2 || first.FilterBoxes != 1 || first.Switches != 2 {
+		t.Errorf("first: view %q, %d view pills, %d filter boxes, %d mode pills; want view-grouped, 2, 1, 2", first.ViewChip, first.ViewSwitches, first.FilterBoxes, first.Switches)
 	}
 	for _, c := range []struct {
-		label, counts string
-		i             int
-	}{
-		{"the list filtered epic:remotes", "1,0,0,0", 1},
-		{"the list switched to all", "2,1,1,1", 3},
-		{"the list switched back to active", "1,1,0,1", 5},
-	} {
-		if _, counts, _ := phaseCounts(at(c.i, "toolbar")); counts != c.counts {
-			t.Errorf("toolbar after %s: counts %s, want %s", c.label, counts, c.counts)
+		label, view string
+		groups      bool
+		i           int
+	}{{"s1 picked working", "view-working", false, 1}, {"s2", "view-grouped", true, 2}, {"back to s1", "view-working", false, 3}} {
+		s := r.Snaps[c.i]
+		if s.ViewChip != c.view || (s.Headers > 0) != c.groups {
+			t.Errorf("%s: view %q with %d group headers, want %s", c.label, s.ViewChip, s.Headers, c.view)
 		}
 	}
-	if open, all := boardCalls(r); open == 0 || all == 0 {
-		t.Errorf("calls = %v, want the toolbar to reload without --open after the list's switch to all", r.Calls)
+	if r.Snaps[1].Store["view:s1"] != "working" {
+		t.Errorf("store = %v, want view:s1=working", r.Snaps[1].Store)
 	}
-	if got := storyIDs(at(7, "board")); got != "sto_b" {
-		t.Errorf("list after the toolbar picked build = %q, want sto_b", got)
+	if _, ok := r.Snaps[3].Store["view:s2"]; ok {
+		t.Errorf("store = %v, want nothing written for s2", r.Snaps[3].Store)
 	}
-	if _, _, sel := phaseCounts(at(8, "toolbar")); sel != "phase-build" {
-		t.Errorf("toolbar after picking build: selected %q, want phase-build", sel)
+	noLocalState(t, "views", r.Snaps[3])
+	r = runPanel(t, panelCase{scenario: "restart-read", storeFile: file, board: phaseColumns})
+	if r.Snaps[0].ViewChip != "view-working" {
+		t.Errorf("after restart: view %q, want view-working", r.Snaps[0].ViewChip)
 	}
-	if got := storyIDs(at(9, "board")); got != "sto_d1,sto_b,sto_o" {
-		t.Errorf("list after the toolbar picked build again = %q, want every active story", got)
+	r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"view:s1":"bogus"}`, board: phaseColumns})
+	if r.Snaps[0].ViewChip != "view-grouped" || r.Snaps[0].Headers != 4 {
+		t.Errorf("stored bogus view: view %q with %d headers, want view-grouped with 4", r.Snaps[0].ViewChip, r.Snaps[0].Headers)
 	}
-	if _, _, sel := phaseCounts(at(10, "toolbar")); sel != "" {
-		t.Errorf("toolbar after picking build again: selected %q, want none", sel)
+}
+
+func groupOf(t *testing.T, s panelSnap, id string) panelGroup {
+	t.Helper()
+	for _, g := range s.Groups {
+		if g.ID == id {
+			return g
+		}
 	}
-	if _, _, sel := phaseCounts(at(11, "toolbar")); sel != "" {
-		t.Errorf("toolbar in s2: selected %q, want none", sel)
+	t.Fatalf("no %s among %+v", id, s.Groups)
+	return panelGroup{}
+}
+
+func TestPanelGroupFoldsPerSpace(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "fold", board: phaseColumns})
+	if len(r.Snaps) != 5 {
+		t.Fatalf("driver rendered %d times, want 5", len(r.Snaps))
 	}
-	wantSpace(t, "list in s2", at(12, "board"), "mode-active", "", "sto_d1,sto_b,sto_o")
-	if _, _, sel := phaseCounts(at(13, "toolbar")); sel != "phase-build" {
-		t.Errorf("toolbar back in s1: selected %q, want phase-build", sel)
+	for _, c := range []struct {
+		label  string
+		folded bool
+		rows   string
+		i      int
+	}{
+		{"before", false, "sto_p2,sto_p1", 0},
+		{"after selecting plan", true, "", 1},
+		{"s2", false, "sto_p2,sto_p1", 2},
+		{"back to s1", true, "", 3},
+		{"selecting plan again", false, "sto_p2,sto_p1", 4},
+	} {
+		g := groupOf(t, r.Snaps[c.i], "group-plan")
+		if g.Folded != c.folded || strings.Join(g.Rows, ",") != c.rows || g.Count != "[2]" {
+			t.Errorf("%s: plan folded %v rows %q count %s, want folded %v rows %q count [2]", c.label, g.Folded, strings.Join(g.Rows, ","), g.Count, c.folded, c.rows)
+		}
+		if rl := groupOf(t, r.Snaps[c.i], "group-release"); rl.Folded || len(rl.Rows) != 2 {
+			t.Errorf("%s: release %+v, want it open with its rows", c.label, rl)
+		}
 	}
-	last := at(14, "board")
-	wantSpace(t, "list back in s1", last, "mode-active", "sto_b", "sto_b")
-	if _, ok := last.Store["phase:s2"]; ok || last.Store["phase:s1"] != "build" || last.Store["mode:s2"] != "all" || last.Store["filter:s1"] != "sto_b" {
-		t.Errorf("shared store = %v, want phase:s1=build, filter:s1=sto_b, mode:s2=all and no phase:s2", last.Store)
+	if got := r.Snaps[1].Store["folded:s1"]; got != `["plan"]` {
+		t.Errorf("after folding: folded:s1 = %q, want [\"plan\"]", got)
 	}
-	noLocalState(t, "paired copies", last)
+	if got := r.Snaps[4].Store["folded:s1"]; got != "[]" {
+		t.Errorf("after unfolding: folded:s1 = %q, want []", got)
+	}
+	noLocalState(t, "fold", r.Snaps[4])
+
+	file := filepath.Join(t.TempDir(), "store.json")
+	runPanel(t, panelCase{scenario: "fold-set", storeFile: file, board: phaseColumns})
+	r = runPanel(t, panelCase{scenario: "restart-read", storeFile: file, board: phaseColumns})
+	if g := groupOf(t, r.Snaps[0], "group-plan"); !g.Folded || len(g.Rows) != 0 {
+		t.Errorf("after restart: plan %+v, want it folded", g)
+	}
+	r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"folded:s1":"not json"}`, board: phaseColumns})
+	for _, g := range r.Snaps[0].Groups {
+		if g.Folded {
+			t.Errorf("stored bad fold: %s folded, want every group open", g.ID)
+		}
+	}
+}
+
+func TestPanelWorkingViewNewestFirst(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "all-mode", seed: `{"view:s1":"working"}`, board: phaseColumns})
+	if len(r.Snaps) != 2 {
+		t.Fatalf("driver rendered %d times, want 2", len(r.Snaps))
+	}
+	phase := map[string]string{"sto_q": "queue", "sto_p1": "plan", "sto_p2": "plan", "sto_ap": "release", "sto_rl": "release", "sto_sh": "release", "sto_pk": "other"}
+	state := map[string]string{"sto_q": "queued", "sto_p1": "plan", "sto_p2": "plan", "sto_ap": "approved", "sto_rl": "release", "sto_sh": "shipped", "sto_pk": "park"}
+	for _, c := range []struct {
+		label, order string
+		s            panelSnap
+	}{
+		{"active", "sto_ap,sto_p2,sto_rl,sto_p1,sto_pk", r.Snaps[0]},
+		{"all", "sto_sh,sto_ap,sto_p2,sto_rl,sto_p1,sto_q,sto_pk", r.Snaps[1]},
+	} {
+		if got := storyIDs(c.s); got != c.order {
+			t.Errorf("%s: stories = %q, want %q newest updated first across phases", c.label, got, c.order)
+		}
+		if c.s.Headers != 0 || len(c.s.Groups) != 0 {
+			t.Errorf("%s: %d group headers, want none in the working view", c.label, c.s.Headers)
+		}
+		for _, st := range c.s.Stories {
+			id := strings.TrimPrefix(st.ID, "story-")
+			if c.s.PhasesOf[id] != phase[id] || c.s.States[id] != state[id] {
+				t.Errorf("%s: %s shows phase %q state %q, want %q %q", c.label, id, c.s.PhasesOf[id], c.s.States[id], phase[id], state[id])
+			}
+		}
+	}
 }

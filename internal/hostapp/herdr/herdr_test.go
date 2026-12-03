@@ -221,30 +221,105 @@ func TestLooks(t *testing.T) {
 	if parent["id"] != "work-body" || strings.Join(childIDs(parent), ",") != "main,stories,panel" {
 		t.Errorf("stories under %v among %v, want the list on the right of the panes", parent["id"], childIDs(parent))
 	}
-	if props, _ := stories["content"].(map[string]any)["props"].(map[string]any); props["board"] != true {
-		t.Errorf("stories props = %v, want board", props)
+	if props, _ := stories["content"].(map[string]any)["props"].(map[string]any); props["board"] != true || props["toolbar"] != nil {
+		t.Errorf("stories props = %v, want board and no toolbar", props)
 	}
-	if n := countID(root, "stories-toolbar"); n != 1 {
-		t.Fatalf("%d stories-toolbar nodes, want 1", n)
+	if n := countID(root, "stories-toolbar"); n != 0 {
+		t.Errorf("%d stories-toolbar nodes, want none: the stories panel holds the phases", n)
 	}
-	bar, barParent := layoutNode(t, root, "stories-toolbar")
-	if tp, _ := bar["content"].(map[string]any)["props"].(map[string]any); bar["content"].(map[string]any)["mod"] != "satelle" || tp["toolbar"] != true {
-		t.Errorf("toolbar content = %v", bar["content"])
+	if n := toolbarProps(root); n != 0 {
+		t.Errorf("%d blocks carry a toolbar prop, want none", n)
 	}
-	if want := "tabs,stories-toolbar,work-body,status,satelle-watch"; barParent["id"] != "work" || strings.Join(childIDs(barParent), ",") != want {
-		t.Errorf("toolbar under %v among %v, want %s: the toolbar across the top of the work area", barParent["id"], childIDs(barParent), want)
+	work, _ := layoutNode(t, root, "work")
+	if want := "tabs,work-body,status,satelle-watch"; work == nil || strings.Join(childIDs(work), ",") != want {
+		t.Errorf("work children = %v, want %s", childIDs(work), want)
 	}
 	watch, _ := layoutNode(t, root, "satelle-watch")
 	if watch == nil {
 		t.Fatal("no satelle-watch block")
 	}
 	wp, _ := watch["content"].(map[string]any)["props"].(map[string]any)
-	if got, _ := json.Marshal(wp["watch"]); string(got) != `["stories","stories-toolbar"]` {
-		t.Errorf("satelle-watch watch = %s, want both blocks", got)
+	if got, _ := json.Marshal(wp["watch"]); string(got) != `["stories"]` {
+		t.Errorf("satelle-watch watch = %s, want the stories panel", got)
 	}
-	if n := panelBlocks(root); n != 2 {
-		t.Errorf("%d panel blocks, want the list and the toolbar", n)
+	if n := panelBlocks(root); n != 1 {
+		t.Errorf("%d panel blocks, want the one stories panel", n)
 	}
+}
+
+func toolbarProps(n map[string]any) int {
+	c := 0
+	if content, _ := n["content"].(map[string]any); content != nil {
+		if props, _ := content["props"].(map[string]any); props["toolbar"] != nil {
+			c++
+		}
+	}
+	kids, _ := n["children"].([]any)
+	for _, k := range kids {
+		c += toolbarProps(k.(map[string]any))
+	}
+	return c
+}
+
+func TestInstallReplacesTheToolbarLook(t *testing.T) {
+	old, err := os.ReadFile(filepath.Join("testdata", "satelle-v1.0.228.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(old, []byte(`"stories-toolbar"`)) {
+		t.Fatal("the v1.0.228 fixture has no stories-toolbar block")
+	}
+	var shipped []byte
+	for _, f := range Files() {
+		if f.Rel == "layouts/satelle.json" {
+			shipped = f.Body
+		}
+	}
+	setup := func(t *testing.T, body []byte) (home, sat, p string) {
+		t.Helper()
+		home, sat = t.TempDir(), t.TempDir()
+		if _, err := Install(home, sat, false); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := loadRecord(sat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p = filepath.Join(homeKey(home), "layouts", "satelle.json")
+		rec.Homes[homeKey(home)]["layouts/satelle.json"] = sum(old)
+		if err := saveRecord(sat, rec); err != nil {
+			t.Fatal(err)
+		}
+		write(t, p, body)
+		return home, sat, p
+	}
+	t.Run("unchanged is replaced", func(t *testing.T) {
+		home, sat, p := setup(t, old)
+		res, err := Install(home, sat, false)
+		if err != nil || len(res.Kept) != 0 || len(res.Written) != 1 || res.Written[0] != p {
+			t.Fatalf("install = %+v, %v; want the v1.0.228 look rewritten", res, err)
+		}
+		if b, _ := os.ReadFile(p); !bytes.Equal(b, shipped) {
+			t.Error("the layout is not the shipped one-panel look")
+		}
+	})
+	t.Run("changed is left and named", func(t *testing.T) {
+		edited := append(bytes.Clone(old), []byte("\n")...)
+		home, sat, p := setup(t, edited)
+		res, err := Install(home, sat, false)
+		if err != nil || len(res.Written) != 0 || len(res.Kept) != 1 || res.Kept[0] != (Kept{p, ReasonChanged}) {
+			t.Fatalf("install = %+v, %v; want the edited look kept as changed", res, err)
+		}
+		if b, _ := os.ReadFile(p); !bytes.Equal(b, edited) {
+			t.Fatal("install touched the edited look")
+		}
+		if res, err = Install(home, sat, true); err != nil || len(res.Written) != 1 || res.Written[0] != p {
+			t.Fatalf("install --force = %+v, %v", res, err)
+		}
+		if b, _ := os.ReadFile(p); !bytes.Equal(b, shipped) {
+			t.Error("install --force did not write the shipped look")
+		}
+	})
 }
 
 func legacyRecord(t *testing.T, home, sat string) {
@@ -458,7 +533,10 @@ func TestEmbeddedPanelNamesNoStateOrPhase(t *testing.T) {
 	if len(flows) == 0 {
 		t.Fatal("no workflow files")
 	}
-	names := map[string]string{"design": "a panel fixture phase", "build": "a panel fixture phase", "ship": "a panel fixture phase"}
+	names := map[string]string{}
+	for _, n := range []string{"design", "build", "ship", "queue", "plan", "release", "approved", "shipped", "park"} {
+		names[n] = "a panel fixture phase or state"
+	}
 	for _, f := range flows {
 		var w struct {
 			States map[string]any `toml:"states"`
@@ -481,10 +559,22 @@ func TestEmbeddedPanelNamesNoStateOrPhase(t *testing.T) {
 	}
 }
 
+func TestEmbeddedPanelReadsNoToolbar(t *testing.T) {
+	main := string(Files()[0].Body)
+	if regexp.MustCompile(`(?i)toolbar`).MatchString(main) {
+		t.Error("embedded main.js still names a toolbar; the stories panel holds the phase groups")
+	}
+	for _, want := range []string{`"grouped"`, `"working"`, `"view:"`, `"folded:"`} {
+		if !strings.Contains(main, want) {
+			t.Errorf("embedded main.js lacks %s", want)
+		}
+	}
+}
+
 func TestEmbeddedPanelKeepsNoStateInLocalStorage(t *testing.T) {
 	main := string(Files()[0].Body)
 	if strings.Contains(main, "localStorage") {
-		t.Error("embedded main.js uses localStorage, which herdr scopes per mod and props, so the toolbar and the list would not share their state")
+		t.Error("embedded main.js uses localStorage, which herdr scopes per mod and props, so the state would not follow the space across copies")
 	}
 	if !strings.Contains(main, "setShared(") {
 		t.Error("embedded main.js does not write its state through herdr's setShared")
