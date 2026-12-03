@@ -264,3 +264,99 @@ func TestGateMainSyncMerge(t *testing.T) {
 	gittest.Git(t, f.main, "config", "remote.origin.url", filepath.Join(f.base, "missing.git"))
 	wantRefused(t, g, merge, f.main, seatReason, notOrigin)
 }
+
+func registeredSyncGate(t *testing.T) (syncFixture, syncFixture, Gate) {
+	t.Helper()
+	f, reg := newSyncFixture(t), newSyncFixture(t)
+	g := seatlessGate(f.main)
+	g.Checkouts = func() []string { return []string{reg.main} }
+	return f, reg, g
+}
+
+func TestGateRegisteredSyncFetch(t *testing.T) {
+	f, reg, g := registeredSyncGate(t)
+	pushed := reg.pushUpstream(t, "upstream")
+	fetch := "git -C " + reg.main + " fetch origin main"
+
+	wantAllowed(t, g, fetch, f.main)
+	wantAllowed(t, g, fetch, reg.main)
+	wantAllowed(t, g, "git -C"+reg.main+" fetch origin main", f.main)
+	gittest.Git(t, f.base, strings.Fields(fetch)[1:]...)
+	if up := gittest.Git(t, reg.main, "rev-parse", "origin/main"); up != pushed {
+		t.Fatalf("registered origin/main at %s, want the pushed %s", up, pushed)
+	}
+
+	gittest.Git(t, reg.main, "checkout", "-q", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(reg.main, "a.txt"), []byte("dirty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantAllowed(t, g, fetch, f.main)
+}
+
+func TestGateRegisteredSyncRefusals(t *testing.T) {
+	f, reg, g := registeredSyncGate(t)
+	reg.pushUpstream(t, "upstream")
+	gittest.Git(t, reg.main, "fetch", "-q", "origin", "main")
+	const fence = "another repository's working tree"
+	expand := func(c string) string { return strings.NewReplacer("<reg>", reg.main, "<base>", reg.base).Replace(c) }
+
+	for _, c := range []string{
+		"git -C <reg> pull --ff-only",
+		"git -C <reg> pull --ff-only origin main",
+		"git -C <reg> merge --ff-only origin/main",
+	} {
+		wantRefused(t, g, expand(c), f.main, fence, "is not allowed without a seat; there only git -C "+reg.main+" fetch origin main is")
+	}
+
+	for _, c := range []string{
+		"git -C <reg> fetch --prune origin main",
+		"git -C <reg> fetch --force origin main",
+		"git -C <reg> fetch origin +main:refs/remotes/origin/main",
+		"git -C <reg> fetch origin main:main",
+		"git -C <reg> fetch origin feature",
+		"git -C <reg> fetch upstream main",
+		"git -C <reg> fetch <base>/origin.git main",
+		"git -C <reg> fetch --all",
+		"git -C <reg> fetch origin",
+		"git -c k=v -C <reg> fetch origin main",
+		"git -C <reg> --no-pager fetch origin main",
+		"bash -c 'git -C <reg> fetch origin main'",
+	} {
+		v := wantRefused(t, g, expand(c), f.main, fence)
+		if strings.Contains(v.Reason, "is allowed without a seat only") {
+			t.Errorf("%q: reason %q, want it judged as before", c, v.Reason)
+		}
+	}
+
+	sub := filepath.Join(reg.main, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wantRefused(t, g, "git -C "+sub+" fetch origin main", f.main, fence, "not the root of the registered checkout "+reg.main)
+
+	wt := filepath.Join(reg.base, "wt")
+	gittest.Git(t, reg.main, "worktree", "add", "-q", "-b", "wtb", wt)
+	wantRefused(t, g, "git -C "+wt+" fetch origin main", f.main, fence, "not in this repository or the root of a registered checkout")
+	foreign := newSyncFixture(t)
+	wantRefused(t, g, "git -C "+foreign.main+" fetch origin main", f.main, fence, "not in this repository or the root of a registered checkout")
+
+	fetch := "git -C " + reg.main + " fetch origin main"
+	const seated = "this session holds a seat"
+	held := g
+	held.NoSeats = func() bool { return false }
+	wantRefused(t, held, fetch, f.main, fence, seated)
+	off := g
+	off.NoSeats = nil
+	wantRefused(t, off, fetch, f.main, fence, seated)
+
+	target := held
+	target.Targets = func() []Target { return []Target{{Tree: reg.main, Grant: Grant{Tree: true}}} }
+	wantAllowed(t, target, fetch, f.main)
+	attach := held
+	attach.Targets = func() []Target {
+		return []Target{{Tree: reg.main, Grant: Grant{AttachOnly: true, Item: "sto_1", State: "st-plan"}}}
+	}
+	if v := wantRefused(t, attach, fetch, f.main); !v.AttachOnly {
+		t.Errorf("attachments-only target seat: verdict %+v, want AttachOnly", v)
+	}
+}

@@ -127,3 +127,20 @@ func TestHookGateWorktreeAddStaleItem(t *testing.T) {
 
 	wantGate(t, f.ctl, "Bash", "", add("sto_ffffffff"), false, "no item sto_ffffffff")
 }
+
+func TestHookGateRegisteredFetchThenWorktree(t *testing.T) {
+	f := seatedTargetFix(t)
+	withOriginMain(t, f.a)
+	tmp := canonical(t.TempDir())
+	ida := createID(t, "story", "create", "--title", "t", "--workflow", "planned", "--repo", "a")
+
+	fetch := "git -C " + f.a + " fetch origin main"
+	wantGate(t, f.ctl, "Bash", "", fetch, true)
+	wantGate(t, f.ctl, "Bash", "", "git -C "+f.a+" worktree add -b "+ida+" "+filepath.Join(tmp, "wta")+" origin/main", true)
+
+	wantGate(t, f.ctl, "Bash", "", "git -C "+f.a+" pull --ff-only", false, "only git -C "+f.a+" fetch origin main is")
+	wantGate(t, f.ctl, "Bash", "", "git -C "+f.a+" fetch --prune origin main", false, "another repository's working tree")
+
+	seatOnTarget(t, "b", "st-build")
+	wantGate(t, f.ctl, "Bash", "", fetch, false, "repo b at")
+}
