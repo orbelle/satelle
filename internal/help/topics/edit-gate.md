@@ -85,7 +85,13 @@ Always and never:
   is no longer linked to the checkout, or is held by another item's seat
   refuses every edit until it is re-seated, and so does a seat on an item
   whose live seats are at different checkouts, until all but one are
-  released: the tree a seat edits is always the tree its item's gates judge. An attachments-only seat at a
+  released: the tree a seat edits is always the tree its item's gates judge.
+  A gated move for an item seated on another machine, at a linked worktree
+  there, is refused on this machine before any gate runs, naming that seat's
+  machine, host and worktree, and never reported as a moved checkout: present
+  the move on that machine, or release that seat first. A move with no gates
+  runs on any machine. Checks still always receive `SATELLE_WORKTREE` and
+  `SATELLE_BASE` from the seated tree. An attachments-only seat at a
   worktree refuses this repository (`edit_exempt_paths` included) as well as
   the worktree. A tree-edit seat on an item that targets another repository does
   not open this repository, by hook or by `satelle pack`; an attachments-only

@@ -740,6 +740,29 @@ func TestWorkflowsDocumentsOriginIdentity(t *testing.T) {
 	}
 }
 
+func TestTopicsDocumentSeatOnAnotherMachine(t *testing.T) {
+	for _, topic := range []string{"edit-gate", "workflows"} {
+		top, ok := Get(topic)
+		if !ok {
+			t.Fatalf("no %s topic", topic)
+		}
+		flat := strings.ToLower(strings.Join(strings.Fields(top.Body), " "))
+		for _, want := range []string{
+			"seated on another machine",
+			"present the move on that machine",
+			"release that seat first",
+			"a move with no gates runs on any machine",
+			"satelle_worktree",
+			"satelle_base",
+			"from the seated tree",
+		} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("the %s topic lacks %q", topic, want)
+			}
+		}
+	}
+}
+
 func TestTopicsDocumentTheBoard(t *testing.T) {
 	bodies := map[string]string{}
 	for _, top := range List() {

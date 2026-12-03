@@ -11,6 +11,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/reporeg"
+	"github.com/bobmcallan/satelle/internal/seatlife"
 )
 
 const (
@@ -27,6 +28,7 @@ const (
 	CheckoutNotLinked        = "not a linked worktree"
 	CheckoutHeld             = "worktree held"
 	CheckoutSplit            = "seats at different checkouts"
+	CheckoutElsewhere        = "seated on another machine"
 )
 
 type worktree struct {
@@ -36,11 +38,15 @@ type worktree struct {
 
 type TargetCheckoutError struct {
 	Item, Target, State, Path, Top, Seated, Found string
+	Kind, Session, Machine, Host                  string
 }
 
 func (e *TargetCheckoutError) Error() string {
 	path := reporeg.PathLiteral(e.Path)
 	lead := "item " + e.Item + " targets repo " + reporeg.Literal(e.Target)
+	if e.State == CheckoutElsewhere {
+		return lead + e.elsewhere(path)
+	}
 	var what string
 	switch e.State {
 	case CheckoutGitTooOld:
@@ -86,6 +92,19 @@ func (e *TargetCheckoutError) Error() string {
 		what = ", whose checkout " + path + " is " + e.State
 	}
 	return lead + what + "; satelle will not judge it against another repository (satelle doctor names the fix)"
+}
+
+func (e *TargetCheckoutError) elsewhere(path string) string {
+	host := "an unnamed host"
+	if e.Host != "" {
+		host = reporeg.PathLiteral(e.Host)
+	}
+	session := reporeg.PathLiteral(e.Session)
+	return ", whose live seat (session " + session + ") is at the linked worktree " + path +
+		" on another machine, " + host + " (machine " + reporeg.PathLiteral(e.Machine) + ")" +
+		"; satelle does not read that worktree from here and runs no gate on this machine: present the move on " + host +
+		", or release that seat first (satelle " + reporeg.Literal(e.Kind) + " release " + e.Item + " --session " + session + ")" +
+		"; a move with no gates runs on any machine"
 }
 
 func resolved(p string) (string, error) {
@@ -348,19 +367,40 @@ func (k *Kernel) worktreeOf(it item.Item, events []ledger.Event) (worktree, erro
 	if err != nil || wt.target == reporeg.Self {
 		return wt, err
 	}
-	rec, err := LiveCheckout(it, events)
+	rec, seats, err := liveSeats(it, events)
 	if err != nil {
 		return worktree{}, err
 	}
 	if rec != "" && rec != wt.dir {
+		if s, ok := k.seatElsewhere(seats); ok {
+			return worktree{}, &TargetCheckoutError{Item: it.ID, Kind: it.Kind, Target: wt.target, State: CheckoutElsewhere, Path: rec, Session: s.Session, Machine: s.Machine, Host: s.Host}
+		}
 		return k.linkedWorktree(it.ID, wt, rec)
 	}
 	return wt, nil
 }
 
+func (k *Kernel) seatElsewhere(seats []item.Seat) (item.Seat, bool) {
+	if k.Machine == "" || len(seats) == 0 {
+		return item.Seat{}, false
+	}
+	for _, s := range seats {
+		if st, _ := seatlife.Classify(k.Machine, s, seatlife.Record{}, false); st != seatlife.Elsewhere {
+			return item.Seat{}, false
+		}
+	}
+	return seats[0], true
+}
+
 func LiveCheckout(it item.Item, events []ledger.Event) (string, error) {
+	rec, _, err := liveSeats(it, events)
+	return rec, err
+}
+
+func liveSeats(it item.Item, events []ledger.Event) (string, []item.Seat, error) {
 	var rec string
 	var at []string
+	var seats []item.Seat
 	split, unrecorded := false, false
 	for _, s := range item.FoldSeats(events) {
 		if s.Checkout == "" {
@@ -372,12 +412,13 @@ func LiveCheckout(it item.Item, events []ledger.Event) (string, error) {
 			rec = s.Checkout
 		}
 		split = split || s.Checkout != rec
+		seats = append(seats, s)
 	}
 	switch {
 	case split:
-		return "", &TargetCheckoutError{Item: it.ID, Target: it.Target(), State: CheckoutSplit, Found: strings.Join(at, ", ")}
+		return "", nil, &TargetCheckoutError{Item: it.ID, Target: it.Target(), State: CheckoutSplit, Found: strings.Join(at, ", ")}
 	case rec == "" && unrecorded:
-		return "", &TargetCheckoutError{Item: it.ID, Target: it.Target(), State: CheckoutNotRecorded}
+		return "", nil, &TargetCheckoutError{Item: it.ID, Target: it.Target(), State: CheckoutNotRecorded}
 	}
-	return rec, nil
+	return rec, seats, nil
 }

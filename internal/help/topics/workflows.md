@@ -177,7 +177,14 @@ another item's seat is refused, and nothing is judged until the item is
 re-seated. The tree judged is the checkout of the item's live seats; a
 released seat is never judged, an item with no live seat is judged at the
 mapped checkout, and live seats at different checkouts are refused, naming
-each, until all but one are released. satelle
+each, until all but one are released. When the item's live seat is at a
+linked worktree on another machine (a seat records the machine and host it was
+bound on), satelle does not read that worktree from this machine: a gated move
+for an item seated on another machine is refused here before any gate runs,
+naming the seat's machine, host and worktree, never as a moved checkout; present
+the move on that machine, or release that seat first. A move with no gates runs
+on any machine. Gates still always run in the seated tree, so every check still
+receives `SATELLE_WORKTREE` and `SATELLE_BASE` from the seated tree. satelle
 guarantees the value holds only the characters `A-Z a-z 0-9 . _ / + @ -`
 (`[A-Za-z0-9._/+@-]`); a checkout at any other path is refused before a check
 runs. satelle reads a target checkout only with git 2.44 or later and only when
