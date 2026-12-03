@@ -27,6 +27,8 @@ type Gate struct {
 	Checkouts      func() []string
 	WorktreeItem   func(WorktreeAdd) string
 	BranchPrefixes []string
+	DataCommands   []string
+	IsProgram      func(string) bool
 }
 
 type Target struct {
@@ -124,7 +126,8 @@ func (g Gate) Bash(command, cwd string) Verdict {
 	if isFile == nil {
 		isFile = isRegularFile
 	}
-	t := ScanBash(command, cwd, g.Root, func(p string) bool { return isFile(native(p)) })
+	t := ScanBashWith(command, cwd, g.Root, func(p string) bool { return isFile(native(p)) },
+		DataCommands{Names: g.DataCommands, IsProgram: g.IsProgram})
 	if t.OperatorRecord {
 		return Verdict{Reason: OperatorRecordDenied}
 	}

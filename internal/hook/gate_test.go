@@ -667,6 +667,14 @@ func TestGateRefusesOperatorRecord(t *testing.T) {
 	if unread == 0 {
 		t.Error("no data case is an unread line naming git; the fail-closed pin is not exercised")
 	}
+	brief := listedProseCases[0]
+	if v := g.Bash(brief, root); v.Reason != OperatorRecordDenied {
+		t.Errorf("%q without data_commands: %+v", brief, v)
+	}
+	g.DataCommands, g.IsProgram = []string{"hc"}, proseStub
+	if v := g.Bash(brief, root); v.Reason == OperatorRecordDenied {
+		t.Errorf("%q with hc in data_commands: %+v", brief, v)
+	}
 }
 
 func TestUnderTemp(t *testing.T) {

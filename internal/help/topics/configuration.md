@@ -62,6 +62,7 @@ its `commands` key.
       inject = [".satelle/skills/satelle-workflow-standard.md"]   # files the session needs once, printed at session start
       refresh = true              # false: update and the sync pass leave the harness hook files
       context_env = []            # environment variable names whose values the session-start and prompt context print as env NAME: value; no credential, GIT_* or SATELLE_* name
+      data_commands = []          # further commands (for example hc) whose arguments the operator-verb scan reads as data when they are one line of plain prose; the operator verb itself stays refused
 
       [review]                    # optional: a gate's reviewers by the item's tier
       tier_tag = "risk"           # the tag key whose value is the item's tier (risk:low)
@@ -117,10 +118,35 @@ its `commands` key.
   prefix in any letter case, or one containing TOKEN, SECRET, KEY, PASSWORD,
   CREDENTIAL or AUTH. A part's `satelle.toml` cannot set the key.
 
+  `[hook] data_commands` lists further commands (for example `hc`) whose
+  arguments the PreToolUse operator-verb scan reads as data, as it does for
+  `echo`, `printf`, `grep`, `cat`, `head`, `tail`, `wc` and satelle; the
+  compiled list is unchanged. When a listed command's arguments name satelle,
+  they are read as data only as one line of plain prose: each argument is one
+  whole quoted string or one whole bare word, never quotes glued to other text
+  (`-c'…'`, `''-e`); no argument is an option (`-e`, `"-e"`, `--model`), quoted
+  or not; the argument that names satelle is a quoted sentence of at least
+  three words that starts with a letter, uses only letters, digits, `-` and `_`
+  inside its words with at most one trailing `. , : ?`, and has satelle as a
+  plain word after its second word; there are no shell characters
+  (`; & | < > ( ) { } $`, backtick, backslash, `! =`), no runner words,
+  versioned or not (shells and restricted shells, interpreters such as perl5 or
+  python3.12, env, sudo, ssh, sed, awk, find -exec and the rest), and no
+  sentence that starts with a program; and there is no heredoc, pipe,
+  here-string, command substitution or background `&`. Anything else is
+  refused as for any other command, and the way through is a file
+  (`-F <file>`); the operator verb itself stays refused, and
+  `satelle <kind> record` is refused for every session.
+  `satelle validate --session <session>` refuses an entry that is not a plain
+  command name (letters, digits and `. _ + -`, no path), that is satelle or a
+  command already read as data (in any letter case), or that names a runner
+  (with or without a version suffix) or a shell builtin. A part's
+  `satelle.toml` cannot set the key.
+
   Board phases: a workflow state names the phase it belongs to with
   `phase = "<name>"` in its workflow file, and `[board] phases` orders the
-  columns of the kanban board that `satelle story board --session <session>` prints and the herdr
-  stories panel shows when placed as a tab or across the bottom. Each listed
+  columns of the kanban board that `satelle story board --session <session>` prints and herdr's
+  satelle board look shows (chosen under herdr's Settings, Look). Each listed
   phase is a column, in list order, kept when empty; a story goes in the
   column of its current state's phase. A story whose state declares no phase,
   or a phase not in the list, sits in a last column named `other`, shown only
@@ -128,7 +154,7 @@ its `commands` key.
   column per state, in workflow order: the main path from the start state,
   then the remaining states. `[board]` is decoded strictly; a blank entry, an
   entry listed twice and the entry `other` are refused, as is a blank `phase`
-  on a state. The panel placed right keeps the list.
+  on a state. herdr's satelle look shows the stories list on the right.
 
   `[repo] provision_exclude` lists the paths `satelle repo provision <name> --session <session>`
   leaves out of a registered target's checkout, through a non-cone sparse

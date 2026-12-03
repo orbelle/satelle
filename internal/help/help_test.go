@@ -576,7 +576,7 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 	sec := helpSection(t, "agents", "## herdr panel")
 	for _, want := range []string{"herdr-app", "stories panel", "satelle herdr install --session <session>", "mods/satelle/main.js",
 		"layouts/satelle.json", "~/.config/herdr-app", "Linux", "macOS", "Windows", "HERDR_APP_HOME", "herdr.home", "satelle update",
-		"--placement tab", "--placement bottom", "--placement right", "default", "satelle agents refresh"} {
+		"layouts/satelle-board.json", "satelle board", "Settings, Look", "satelle agents refresh"} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}
@@ -666,6 +666,40 @@ func TestPartInjectSharedFallbackDocumented(t *testing.T) {
 	for _, want := range []string{"read from the part first and then from the shared `.satelle/`", "the allowed entry forms are unchanged", "An entry held in neither place"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the configuration topic lacks %q", want)
+		}
+	}
+}
+
+func TestDataCommandsDocumented(t *testing.T) {
+	for topic, wants := range map[string][]string{
+		"configuration": {"data_commands", "one line of plain prose", "-F <file>", "the operator verb itself stays refused"},
+		"edit-gate":     {"[hook] data_commands", "are read as data too", "The operator verb itself stays refused"},
+	} {
+		c, ok := Get(topic)
+		if !ok {
+			t.Fatalf("no %s topic", topic)
+		}
+		body := strings.Join(strings.Fields(c.Body), " ")
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("the %s topic lacks %q", topic, want)
+			}
+		}
+	}
+}
+
+func TestWorkflowsDocumentsOriginIdentity(t *testing.T) {
+	top, ok := Get("workflows")
+	if !ok {
+		t.Fatal("no workflows topic")
+	}
+	flat := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{
+		"origin names the machine, the role and harness of the writer and the signed-in identity",
+		"an agent session under the same credential carries the same identity",
+	} {
+		if !strings.Contains(strings.ToLower(flat), want) {
+			t.Errorf("the workflows topic lacks %q", want)
 		}
 	}
 }

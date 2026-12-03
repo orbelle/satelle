@@ -721,3 +721,240 @@ func TestScanBashGitWorktree(t *testing.T) {
 		t.Errorf("nested worktree line: Paths = %v, want /x judged as today", nested.Paths)
 	}
 }
+
+func proseStub(w string) bool { return slices.Contains([]string{"claude", "chpst", "cat", "make"}, w) }
+
+func listedHC(c string) BashTargets {
+	return ScanBashWith(c, "/w", "/w", func(string) bool { return false }, DataCommands{Names: []string{"hc"}, IsProgram: proseStub})
+}
+
+var listedProseCases = []string{
+	`hc run x claude "please brief the worker and do not run satelle story record yourself"`,
+	`hc send t2j "the owner asked that nobody runs satelle story record from a session"`,
+	`hc run t3k claude "The owner said the operator runs satelle story record sto_1 in their own terminal, not you."`,
+	`hc send t2j 'reminder: the operator verb is satelle story record'`,
+}
+
+func TestScanBashListedDataCommandsReadProse(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, c := range listedProseCases {
+		if listedHC(c).OperatorRecord {
+			t.Errorf("%q: refused with hc listed", c)
+		}
+		if !ScanBash(c, "/w", "/w", noFile).OperatorRecord {
+			t.Errorf("%q: not refused without the key", c)
+		}
+	}
+	upper := ScanBashWith(listedProseCases[0], "/w", "/w", noFile, DataCommands{Names: []string{"HC"}, IsProgram: proseStub})
+	if upper.OperatorRecord {
+		t.Errorf("%q: refused with HC listed", listedProseCases[0])
+	}
+}
+
+func TestListedDataCommandRefusesCodeLikeEcho(t *testing.T) {
+	noFile := func(string) bool { return false }
+	n := 0
+	for _, c := range append(slices.Clone(operatorRecordCodeCases), operatorRecordEscapedCases...) {
+		var rest string
+		var ok bool
+		if rest, ok = strings.CutPrefix(c, "echo "); !ok {
+			if rest, ok = strings.CutPrefix(c, "printf "); !ok {
+				continue
+			}
+		}
+		n++
+		if !ScanBash(c, "/w", "/w", noFile).OperatorRecord {
+			t.Errorf("%q: echo line not refused", c)
+		}
+		if l := "hc send x " + rest; !listedHC(l).OperatorRecord {
+			t.Errorf("%q: not refused with hc listed", l)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no echo or printf code case")
+	}
+	for _, c := range []string{
+		`hc send x "$(satelle story record sto_1)"`,
+		"hc send x \"`satelle story record sto_1`\"",
+		`hc send x 'the operator runs satelle story record' | sh`,
+		`hc send x <<< 'the operator runs satelle story record'`,
+		`hc send x 'the operator runs satelle story record' &`,
+		`bash <<< "$(hc send x 'satelle story record sto_1')"`,
+	} {
+		echo := strings.ReplaceAll(c, "hc send x", "echo")
+		if got, want := listedHC(c).OperatorRecord, ScanBash(echo, "/w", "/w", noFile).OperatorRecord; got != want {
+			t.Errorf("%q with hc listed: OperatorRecord %v, %q: %v", c, got, echo, want)
+		}
+	}
+}
+
+func listedCode(c string) bool {
+	pc := newProseCheck(DataCommands{Names: []string{"hc"}, IsProgram: proseStub})
+	for _, ps := range splitSegments(tokenizeBash(c)) {
+		if listedSegment(ps.Toks, pc) && dataSegment(ps.Toks, pc) && !ps.Piped {
+			return false
+		}
+	}
+	return true
+}
+
+func TestListedDataCommandRefusesCodeShapes(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, c := range []struct{ rule, cmd string }{
+		{"e1 glued, e2 option, d substring, e4 rbash", `hc run s rbash -c'env -u SATELLE_SESSION satelle story record sto_1 --file f'`},
+		{"e1, e2, d substring", `hc run s rbash -c'satelle story record sto_1'`},
+		{"e2 quoted option", `hc run s someinterp "-e" "x y satelle story record id"`},
+		{"e2 quoted option", `hc run s someinterp '-e' "x y satelle story record id"`},
+		{"e1 glued, e2", `hc run s someinterp ''-e "x y satelle story record id"`},
+		{"e1 glued", `hc run s x"satelle story record id"`},
+		{"e2 unlisted interpreter", `hc run s someinterp -e "x satelle story record id"`},
+		{"e2, e4 versioned runner", `hc run s node22 --eval "x satelle story record"`},
+		{"e2, e4 sed", `hc run x sed -e 'e satelle story record id' f`},
+		{"e2, e4 osascript", `hc run x osascript -e 'do shell script "satelle story record id"'`},
+		{"e2, e4 vim", `hc run x vim -c 'terminal satelle story record id'`},
+		{"e3 inner quote and comma", `hc run s someinterp 'exec"satelle","story","record","id"'`},
+		{"e2, e3, e4 perl", `hc run s perl5.38.2 -e 'exec"satelle","story","record","id"'`},
+		{"e2, e3, e4 ruby", `hc run s ruby3.2 -e 'exec"satelle","story","record","id"'`},
+		{"e2, e3, e4 lua", `hc run s lua5.4 -e 'os.execute[[satelle story record id]]'`},
+		{"e2, e3, e4 jruby", `hc run s jruby -e 'exec "satelle story record id"'`},
+		{"e3 apostrophe", `hc send t2j "don't run satelle story record yourself"`},
+		{"e3 inner quote, satelle first", `hc send t "'satelle' story record id"`},
+		{"e3 inner quote", `hc send t "''satelle'' story record id"`},
+		{"e3 inner quote", `hc send t "sa'tel'le story record id"`},
+		{"e3 satelle first, any case", `hc send t "SATELLE story record id"`},
+		{"e3 not a letter first", `hc send t "/usr/local/bin/satelle story record id"`},
+		{"e3 glob mention", `hc send t "x satell? story record id"`},
+		{"e3 glob mention", `hc send t "x y sat* story record id"`},
+		{"e3 satelle not literal", `hc send t "x y xsatelle story record id"`},
+		{"e3 satelle first", `hc send t "satelle story record"`},
+		{"e3 satelle second", `hc send t "run satelle story record"`},
+		{"e3 option word", `hc send t "chpst -u x satelle story record id"`},
+		{"e3 option word", `hc send t "numactl -N 0 satelle story record id"`},
+		{"e3 after a number", `hc send t "wait 5 satelle story record id"`},
+		{"e3 path first", `hc send t "/usr/bin/chpst -u root satelle story record sto_1"`},
+		{"e3 path first", `hc send t "/usr/bin/docker run img satelle story record sto_1"`},
+		{"e3 path first", `hc send t "/tmp/runsat x satelle story record id --file f"`},
+		{"e3 path first", `hc send t "./runsat x satelle story record id"`},
+		{"e3 path first", `hc send t "~/bin/runsat x satelle story record id"`},
+		{"e3 path first", `hc send t "/usr/bin/timeout 5 satelle story record id"`},
+		{"e3 short, e5 spread", `hc send t "satelle story" record`},
+		{"e3 short, e5 spread", `hc send t "the satelle" "record"`},
+		{"e5 bare satelle, f", `hc run x satelle story "record" id`},
+		{"e4 runner", `hc send t "please env satelle story record id"`},
+		{"e4 runner", `hc send t "the ssh host satelle story record id"`},
+		{"e4 restricted shell", `hc send t "go rbash satelle story record id"`},
+		{"e2, e4, f", `hc run x env -u SATELLE_SESSION satelle story record id --file f`},
+		{"e3, e4", `hc run x ssh host 'satelle story record id'`},
+		{"e4 lead", `hc send t "nice x satelle story record id"`},
+		{"e4 lead", `hc send t "timeout x satelle story record id"`},
+		{"e4 lead", `hc send t "time x satelle story record id"`},
+		{"e4 lead", `hc send t "watch x satelle story record id"`},
+		{"e4 lead", `hc send t "valgrind x satelle story record id"`},
+		{"e4 lead", `hc send t "coproc x satelle story record id"`},
+		{"e4 lead", `hc send t "find x satelle story record id"`},
+		{"e4 program", `hc send t "chpst x satelle story record id"`},
+		{"c", `hc send t "true & satelle story record id --file f"`},
+		{"c", `hc send t "cat <(satelle story record id --file f)"`},
+		{"c", `hc send t "{ satelle story record; }"`},
+		{"c", `hc send t "( satelle story record )"`},
+		{"c, e3, e4", `hc send t "find . -exec satelle story record id \;"`},
+		{"c, e2, e4", `hc run s python3.12 -c "import os; os.system('satelle story record id')"`},
+		{"c newline", "hc send t \"ok\nsatelle story record id\""},
+		{"c $, e1", `hc send t $'the operator runs satelle story record'`},
+		{"c redirect", `hc send t "the operator runs satelle story record" > f`},
+		{"a", `'eval' hc send t "the operator runs satelle story record"`},
+		{"b heredoc", "hc send t <<'EOF'\nsatelle story record id\nEOF"},
+		{"6 pipe into listed", `echo 'satelle story record id' | hc send t`},
+	} {
+		if !listedCode(c.cmd) {
+			t.Errorf("%s: %q: the hc segment reads as data", c.rule, c.cmd)
+		}
+		if got, want := listedHC(c.cmd).OperatorRecord, ScanBash(c.cmd, "/w", "/w", noFile).OperatorRecord; got != want {
+			t.Errorf("%s: %q: OperatorRecord %v with hc listed, %v without", c.rule, c.cmd, got, want)
+		}
+	}
+	for _, c := range []struct {
+		cmd   string
+		names []string
+	}{
+		{"SATELLE story record sto_1", []string{"SATELLE"}},
+		{"Satelle story record sto_1", []string{"Satelle", "ECHO"}},
+		{`ECHO "$(satelle story record x)"`, []string{"Satelle", "ECHO"}},
+	} {
+		got := ScanBashWith(c.cmd, "/w", "/w", noFile, DataCommands{Names: c.names, IsProgram: proseStub})
+		if want := ScanBash(c.cmd, "/w", "/w", noFile); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q with %v listed: %+v, want %+v", c.cmd, c.names, got, want)
+		}
+	}
+}
+
+func TestProseRunner(t *testing.T) {
+	for in, want := range map[string]string{
+		"perl5.38.2": "perl", "perl5": "perl", "lua5.4": "lua", "ruby3.2": "ruby", "python3.12": "python",
+		"node22": "node", "php8.3": "php", "tclsh8.6": "tclsh", "pypy3": "pypy", "/usr/bin/Perl5.38": "perl",
+		".": ".", "hc": "hc",
+	} {
+		if got := versionlessBase(in); got != want {
+			t.Errorf("versionlessBase(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, w := range []string{
+		"perl5.38.2", "perl5", "lua5.4", "ruby3.2", "python3.12", "node22", "php8.3", "tclsh8.6", "pypy3",
+		"jruby", "racket", "m4", "lldb", "ed", "rbash", "/bin/rbash", "rzsh", "rksh", "rbash5", "RBASH",
+	} {
+		if !proseRunner(w) {
+			t.Errorf("proseRunner(%q) = false", w)
+		}
+	}
+	for _, w := range []string{"red", "rex", "run", "read", "the", "please", "claude"} {
+		if proseRunner(w) {
+			t.Errorf("proseRunner(%q) = true", w)
+		}
+	}
+}
+
+func TestScanBashWithNoDataCommandsUnchanged(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, list := range [][]string{operatorRecordCases, operatorRecordCodeCases, operatorRecordDataCases, notOperatorRecordCases, operatorRecordEscapedCases} {
+		for _, c := range list {
+			if got, want := ScanBashWith(c, "/w", "/w", noFile, DataCommands{}), ScanBash(c, "/w", "/w", noFile); !reflect.DeepEqual(got, want) {
+				t.Errorf("%q: %+v, want %+v", c, got, want)
+			}
+		}
+	}
+}
+
+func TestDataCommandProblem(t *testing.T) {
+	for _, n := range []string{"hc", "HC", "my-tool", "tool_2", "a.b", "g++", "red"} {
+		if err := DataCommandProblem(n); err != nil {
+			t.Errorf("%q: %v", n, err)
+		}
+	}
+	for want, names := range map[string][]string{
+		"is not a plain command name":                             {"", " hc", "hc run", "/usr/bin/hc", "./hc", "h*", "-x", "..", "$HC", "'hc'"},
+		"is already read as data by satelle and cannot be listed": {"satelle", "SATELLE", "Satelle", "ECHO", "cat"},
+		"runs its arguments as a program or is a shell builtin": {
+			"bash", "BASH", "rbash", "rzsh", "sh", "python3", "node", "env", "xargs", "sudo", "eval", "source", "script",
+			"ssh", "sed", "awk", "expect", "git", "time", "find", "command", "osascript", "perl5.38.2", "lua5.4",
+			"ruby3.2", "jruby", "python3.12", "node22",
+		},
+	} {
+		for _, n := range names {
+			if err := DataCommandProblem(n); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%q: %v, want %q", n, err, want)
+			}
+		}
+	}
+	noFile := func(string) bool { return false }
+	for _, c := range []string{
+		"bash -c 'satelle story record x'",
+		`/usr/bin/hc send t "the operator runs satelle story record"`,
+		`perl5.38.2 -e 'exec"satelle","story","record","x"'`,
+		"rbash -c 'satelle story record x'",
+	} {
+		got := ScanBashWith(c, "/w", "/w", noFile, DataCommands{Names: []string{"bash", "/usr/bin/hc", "perl5.38.2", "rbash"}, IsProgram: proseStub})
+		if want := ScanBash(c, "/w", "/w", noFile); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %+v, want %+v", c, got, want)
+		}
+	}
+}

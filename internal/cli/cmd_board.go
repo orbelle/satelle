@@ -13,8 +13,9 @@ func boardCmd(kind string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "board",
 		Short: fmt.Sprintf("List %s items as a kanban board, one column per phase", kind),
-		Long: `board lists the items as columns, the way the herdr stories panel shows them
-when placed as a tab or across the bottom.
+		Long: `board lists the items as columns, the way herdr's satelle board look shows them
+(the operator chooses it or the satelle look, the stories list on the right,
+under herdr's Settings, Look).
 
 A workflow state names its phase with phase = "<name>" in its workflow file;
 the column order is the [board] phases list in .satelle/satelle.toml. Each

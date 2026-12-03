@@ -91,54 +91,33 @@
           "type": "row",
           "children": [
             {
-              "id": "work-stack",
-              "type": "stack",
-              "header": {
-                "content": "tabs",
-                "height": 28
-              },
-              "children": [
-                {
-                  "id": "main",
-                  "type": "block",
-                  "content": {
-                    "tab": "active",
-                    "pane": {
-                      "header": {
-                        "content": {
-                          "mod": "pane"
-                        },
-                        "reveal": "always",
-                        "height": 30,
-                        "position": "top"
-                      },
-                      "background": "background",
-                      "border": {
-                        "width": 1,
-                        "color": "border"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "accent"
-                      },
-                      "radius": 10,
-                      "gap": 8,
-                      "lone": true
-                    }
-                  }
-                },
-                {
-                  "id": "stories",
-                  "type": "block",
-                  "content": {
-                    "mod": "satelle",
-                    "props": {
-                      "board": true
-                    }
-                  }
+              "id": "main",
+              "type": "block",
+              "content": {
+                "tab": "active",
+                "pane": {
+                  "header": {
+                    "content": {
+                      "mod": "pane"
+                    },
+                    "reveal": "always",
+                    "height": 30,
+                    "position": "top"
+                  },
+                  "background": "background",
+                  "border": {
+                    "width": 1,
+                    "color": "border"
+                  },
+                  "focus": {
+                    "width": 1,
+                    "color": "accent"
+                  },
+                  "radius": 10,
+                  "gap": 8,
+                  "lone": true
                 }
-              ],
-              "active": "main"
+              }
             },
             {
               "id": "panel",
@@ -176,6 +155,22 @@
           ],
           "padding": 8,
           "gap": 8
+        },
+        {
+          "id": "stories",
+          "type": "block",
+          "size": {
+            "px": 320
+          },
+          "min": 200,
+          "max": 800,
+          "resizable": true,
+          "content": {
+            "mod": "satelle",
+            "props": {
+              "board": true
+            }
+          }
         },
         {
           "id": "status",
@@ -218,5 +213,5 @@
     12,
     16
   ],
-  "preview": "layouts/satelle.svg"
+  "preview": "layouts/satelle-board.svg"
 }

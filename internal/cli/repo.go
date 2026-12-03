@@ -192,6 +192,7 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 		k.CapacityCooldown, _ = gc.Judge.Cooldown()
 	}
 	harness, _ := sessionMeta(home, sessionFromEnv())
+	k.Identity = signedInIdentity()
 	if err := k.SetOrigin(k.Machine, ledger.EnvRole(config.WorkerFromEnv()), harness); err != nil {
 		k.Close()
 		return nil, err
@@ -230,11 +231,8 @@ func sessionMeta(home, session string) (harness, model string) {
 }
 
 func seatUser(host string) string {
-	if u := signedInUser(); u != nil {
-		if u.Email != "" {
-			return u.Email
-		}
-		return u.Name
+	if id := signedInIdentity(); id != "" {
+		return id
 	}
 	u := osUser()
 	if u == "" {

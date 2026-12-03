@@ -469,8 +469,8 @@ file is not locked against agent edits by default; a repo that wants that sets
 ## herdr panel
 
 herdr-app (herdr.dev) is a desktop app for terminals and coding agents.
-satelle ships a stories panel for it, with a `satelle` layout that places the
-panel and shows it only while the focused folder is a
+satelle ships a stories panel for it, with two layouts, the satelle and
+satelle board looks, that place the panel and show it only while the focused folder is a
 satelle repo, or a checkout a control repository maps (or a linked worktree of
 it), where it lists the control repository's stories. The panel is read-only:
 it runs satelle's `story list`, `story board`, `story route`, `ledger list`,
@@ -484,24 +484,24 @@ re-read on each refresh, or "unknown" when it cannot be read.
 per repo). It writes these files under herdr's home and names each one:
 
 - `mods/satelle/main.js` and `mods/satelle/mod.json` (the panel)
-- `layouts/satelle.json` and `layouts/satelle.svg` (the layout and its preview)
+- `layouts/satelle.json` and `layouts/satelle.svg` (the satelle look and its preview)
+- `layouts/satelle-board.json` and `layouts/satelle-board.svg` (the satelle board
+  look and its preview)
 
-`--placement` says where the layout places the panel: `--placement tab` opens
-it as its own herdr tab beside the panes, `--placement bottom` places it full
-width below the panes, and `--placement right` places it beside the focused
-pane, the default when the flag is absent. The install records the placement,
-and `satelle update --session <session>` and
-`satelle agents refresh --session <session>` keep it.
+The install always writes both looks, and both show the same stories through
+the same panel: satelle, the stories list on the right of the panes, and
+satelle board, a kanban board full width at the bottom. The operator chooses
+one under herdr's Settings, Look; satelle never picks it, so only one story
+window shows.
 
-Placed as a tab or across the bottom, the panel shows a kanban board from
+The satelle board look shows a kanban board from
 `satelle story board --session <session>`: one column per phase, left to right in the order of the
 `[board] phases` list in `.satelle/satelle.toml`, each story a card showing its
 id, title, repo and current state. A workflow state names its phase with
 `phase = "<name>"` in its workflow file; a story whose current state declares
 no phase, or a phase not in the list, sits in a last column named `other`.
 With no `[board] phases`, the board has one column per state, in workflow
-order. Placed right, the panel keeps the list, child stories under their
-parent. See `satelle help configuration --session <session>`.
+order. The satelle look shows the list, child stories under their parent. See `satelle help configuration --session <session>`.
 
 herdr's home is `~/.config/herdr-app` on Linux, macOS and Windows
 (`%USERPROFILE%\.config\herdr-app`), by herdr's documentation. `HERDR_APP_HOME`
@@ -512,7 +512,8 @@ non-default `HERDR_APP_HOME` records that folder there, so a later refresh
 started without the variable finds it. A home that does not exist is refused
 and nothing is written.
 
-`satelle update --session <session>` refreshes the panel, through `satelle agents refresh --session <session>`, where
-it was installed, and never adds it to a machine that did not ask. A herdr
+`satelle update --session <session>` refreshes the panel and both layouts, through
+`satelle agents refresh --session <session>`, where they were installed, and never adds
+them to a machine that did not ask. A herdr
 outcome never fails update. A panel file changed outside satelle is left and
 named; `satelle herdr install --force --session <session>` replaces it.

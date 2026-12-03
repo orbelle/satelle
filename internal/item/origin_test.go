@@ -100,7 +100,7 @@ func TestPreOriginChainVerifiesAndFolds(t *testing.T) {
 }
 
 func TestOriginDoesNotChangeAnyFold(t *testing.T) {
-	o := ledger.Origin{Machine: "m1", Role: ledger.RoleJudge, Harness: "h1", Worktree: "/w"}
+	o := ledger.Origin{Machine: "m1", Role: ledger.RoleJudge, Harness: "h1", Worktree: "/w", Identity: "ada@example.com"}
 	plain := buildChain(t, nil)
 	origined := buildChain(t, func(raw json.RawMessage) json.RawMessage {
 		out, err := ledger.WithOrigin(raw, &o)
@@ -129,7 +129,14 @@ func TestOriginDoesNotChangeAnyFold(t *testing.T) {
 		if !reflect.DeepEqual(FoldSeats(a), FoldSeats(b)) {
 			t.Fatalf("FoldSeats differs at %d", n)
 		}
-		if !reflect.DeepEqual(FoldAttachments(a), FoldAttachments(b)) {
+		attsB := FoldAttachments(b)
+		for i := range attsB {
+			if attsB[i].Origin == nil || *attsB[i].Origin != o {
+				t.Fatalf("attachment %d origin %+v, want %+v", i, attsB[i].Origin, o)
+			}
+			attsB[i].Origin = nil
+		}
+		if !reflect.DeepEqual(FoldAttachments(a), attsB) {
 			t.Fatalf("FoldAttachments differs at %d", n)
 		}
 		if !reflect.DeepEqual(FoldQueue(a), FoldQueue(b)) {

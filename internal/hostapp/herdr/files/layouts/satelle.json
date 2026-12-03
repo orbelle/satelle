@@ -127,6 +127,7 @@
               },
               "min": 280,
               "max": 1000,
+              "resizable": true,
               "content": {
                 "mod": "satelle"
               }
