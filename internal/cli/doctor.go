@@ -27,6 +27,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/seatlife"
 	"github.com/bobmcallan/satelle/internal/substrate"
 	"github.com/bobmcallan/satelle/internal/syncstate"
@@ -238,7 +239,11 @@ func checkConfig(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 		for _, line := range strings.Split(err.Error(), "\n") {
 			if line = strings.TrimSpace(line); line != "" {
 				if local := machineFile(line); local != "" {
-					out = append(out, doctorIssue{Check: "config", Problem: line, Fix: "edit .satelle/" + local + " (this machine's file)"})
+					fix := "edit .satelle/" + local + " (this machine's file)"
+					if shared := reporeg.LocalFilePath(in.r.DataDir); local == kernel.ReposLocalFile && shared != filepath.Join(in.r.DataDir, kernel.ReposLocalFile) {
+						fix = "edit " + show(shared) + " (this machine's file, shared by every worktree)"
+					}
+					out = append(out, doctorIssue{Check: "config", Problem: line, Fix: fix})
 					continue
 				}
 				out = append(out, doctorIssue{Check: "config", Problem: line, Fix: "satelle validate", Resolve: resolveFixItem})

@@ -175,15 +175,22 @@ func RuntimeDir(repoRoot string) string {
 }
 
 func RuntimeDirEnv(repoRoot string, env []string) string {
+	rt, _ := RuntimeIdentityEnv(repoRoot, env)
+	return rt
+}
+
+func RuntimeIdentityEnv(repoRoot string, env []string) (runtime, common string) {
 	root := strings.TrimSpace(repoRoot)
 	if root == "" {
 		root = "."
 	}
 	identity, base, ok := gitCommonIdentityEnv(root, env)
-	if !ok {
+	if ok {
+		common = identity
+	} else {
 		identity, base = pathIdentity(root)
 	}
-	return filepath.Join(GlobalDir(), keyFromIdentity(identity, base))
+	return filepath.Join(GlobalDir(), keyFromIdentity(identity, base)), common
 }
 
 func GitLookupEnv(environ, withhold []string) []string {
@@ -411,7 +418,7 @@ func WriteRepoPathMarker(runtimeDir, repoRoot string, env []string) error {
 		common, _, ok = gitCommonIdentity(repoRoot)
 	}
 	if ok {
-		root = mainCheckoutRoot(repoRoot, common)
+		root = MainCheckoutRoot(repoRoot, common)
 	}
 	abs, err := filepath.Abs(root)
 	if err != nil {
@@ -440,7 +447,7 @@ func CanonicalRepoRoot(repoRoot string) string {
 	if !ok {
 		return root
 	}
-	return mainCheckoutRoot(root, common)
+	return MainCheckoutRoot(root, common)
 }
 
 func CanonicalRepoRootEnv(repoRoot string, env []string) string {
@@ -452,10 +459,10 @@ func CanonicalRepoRootEnv(repoRoot string, env []string) string {
 	if !ok {
 		return root
 	}
-	return mainCheckoutRoot(root, common)
+	return MainCheckoutRoot(root, common)
 }
 
-func mainCheckoutRoot(root, common string) string {
+func MainCheckoutRoot(root, common string) string {
 	if filepath.Base(common) != ".git" {
 		return root
 	}

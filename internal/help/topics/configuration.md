@@ -146,8 +146,7 @@ its `commands` key.
   Board phases: a workflow state names the phase it belongs to with
   `phase = "<name>"` in its workflow file, and `[board] phases` orders the
   columns that `satelle story board --session <session>` prints and the phases of the phase toolbar
-  in herdr's satelle board top and satelle board bottom looks (chosen under
-  herdr's Settings, Look). Each listed phase is a column, in list order, kept
+  across the top of herdr's satelle look. Each listed phase is a column, in list order, kept
   when empty; a story goes in the column of its current state's phase. A story
   whose state declares no phase, or a phase not in the list, sits in a last
   column named `other`, shown only when it holds a story. With no
@@ -156,13 +155,17 @@ its `commands` key.
   then the remaining states.
   `[board]` is decoded strictly; a blank entry, an entry listed twice and the
   entry `other` are refused, as is a blank `phase` on a state. The toolbar
-  shows each phase with the count of its stories after the story filter (id,
-  title, status and tag) and the one switch, active or all: active hides the
-  stories in their workflow's start state or in a terminal state (the states
-  `start = true` and `terminal = true` mark, terminal being what
-  `satelle story list --open --session <session>` leaves out), all shows every story. Selecting a
-  phase lists only its stories in the stories list on the right. herdr's
-  satelle look shows the stories list on the right without the toolbar.
+  shows each phase with the count of its stories after the stories list's
+  filter and switch, a count above zero highlighted in the theme accent and a
+  zero count muted. The stories list on the right holds the story filter (id,
+  title, status and tag, an epic id included) and the one switch,
+  active or all: active hides the stories in their workflow's start state or in a
+  terminal state (the states `start = true` and `terminal = true` mark,
+  terminal being what `satelle story list --open --session <session>` leaves out), all shows every
+  story. Selecting a phase lists only its stories in the stories list;
+  selecting it again lists them all. The satelle look is the one look
+  `satelle herdr install --session <session>` writes; it removes the retired satelle board top and
+  satelle board bottom looks it wrote unchanged.
 
   `[repo] provision_exclude` lists the paths `satelle repo provision <name> --session <session>`
   leaves out of a registered target's checkout, through a non-cone sparse
@@ -284,6 +287,28 @@ its `commands` key.
   `[repos.<name>] path = "<absolute path>"`; ignored by git. Both files are
   read as regular files only (a symlink is refused), and no problem satelle
   reports about them quotes a value from them.
+  In a linked worktree of the control repository, satelle reads, and
+  `satelle repo add --session <session>` writes, the main working tree's
+  `.satelle/repos.local.toml` (under the directory that holds git's common
+  directory). The main checkout and every linked worktree therefore share one
+  machine-local repo map. satelle finds it from the worktree's own `.git` file
+  and the gitdir, commondir and back-link git keeps for it. It uses that map
+  only when they name the same common directory git resolved for the command,
+  and a main working tree whose `.git` registers this worktree.
+  An entry whose name this checkout's `repos.toml` does not declare (another
+  worktree's unmerged registration, or an old entry) is not used here. It never
+  makes the configuration invalid; `satelle doctor --session <session>` and
+  `satelle validate --session <session>` note it with its fix, and `repo add`
+  keeps it.
+  A worktree's own `.satelle/repos.local.toml` is stale and never read.
+  `satelle doctor --session <session>` names it with the `rm` command that
+  removes it, and `repo add` refuses while that stale copy is a symlink.
+  `repos.toml` and `.gitignore` stay written in the worktree. A repository that
+  is not a linked worktree, and a worktree of a bare repository, keep their own
+  file.
+  The edit gate still refuses a direct edit of the main checkout's file from a
+  seat at a linked worktree: edit it in an editor without a seat, or map it
+  with `satelle repo add`.
   In a checkout a control repository maps there, or a linked worktree of it,
   when that control repository is one of this machine's projects and the
   checkout's `origin` matches its registration, `satelle status --session <session>` shows the

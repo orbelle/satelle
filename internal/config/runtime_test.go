@@ -1,8 +1,12 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/gittest"
 )
 
 func TestSecretName(t *testing.T) {
@@ -116,5 +120,31 @@ func TestTargetEnvProblem(t *testing.T) {
 		if TargetEnvProblem(n) == nil {
 			t.Errorf("TargetEnvProblem(%q) = nil, want a problem", n)
 		}
+	}
+}
+
+func TestRuntimeIdentityEnv(t *testing.T) {
+	t.Setenv("SATELLE_HOME", t.TempDir())
+	repo := t.TempDir()
+	gittest.Git(t, repo, "init", "-q")
+	gittest.Git(t, repo, "commit", "-q", "--allow-empty", "-m", "one")
+	wt := filepath.Join(t.TempDir(), "wt")
+	gittest.Git(t, repo, "worktree", "add", "-q", wt)
+	env := GitLookupEnv(os.Environ(), nil)
+	rt, common := RuntimeIdentityEnv(wt, env)
+	if rt != RuntimeDirEnv(wt, env) {
+		t.Errorf("runtime = %s, RuntimeDirEnv = %s", rt, RuntimeDirEnv(wt, env))
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(repo, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if common != want {
+		t.Errorf("common = %q, want %q", common, want)
+	}
+	outside := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(outside))
+	if _, common := RuntimeIdentityEnv(outside, GitLookupEnv(os.Environ(), nil)); common != "" {
+		t.Errorf("a directory outside git has common %q, want none", common)
 	}
 }

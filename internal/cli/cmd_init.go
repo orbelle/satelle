@@ -352,6 +352,12 @@ skill, agent, queue or workflow it cannot resolve, is listed under that part
 refused until it resolves. Neither fails the check; satelle doctor reports
 each as a repos issue.
 
+It also lists each entry of this machine's repo map (.satelle/repos.local.toml,
+or in a linked worktree the main working tree's shared one) whose name
+.satelle/repos.toml does not declare, with its fix (under the repo_warnings
+key with --json). Such an entry is not used, and is listed without failing
+the check.
+
 It also lists each line of a part check skill's check block (the first fenced sh
 or check block of a type: check skill under repos/<name>/skills/) that
 reads .satelle/ by a relative path, naming SATELLE_SUBSTRATE_DIR as the way to
@@ -397,6 +403,10 @@ substrate_budget key with --json. With no budget set nothing is measured.`,
 			unnamed := skillWarnings(r.DataDir, len(problems) == 0)
 			unknown := unknownKeyFindings(r.DataDir)
 			partWarns, partProblems, checkReads := partFindings(r.DataDir)
+			var repoWarns []string
+			if reg, err := reporeg.Load(r.DataDir); err == nil {
+				repoWarns = undeclaredRepoNotes(r.DataDir, reg)
+			}
 			problems = append(problems, kernel.RemoteDefinitionProblems(r.DataDir)...)
 			var budget []kernel.BudgetFinding
 			if len(problems) == 0 {
@@ -427,6 +437,9 @@ substrate_budget key with --json. With no budget set nothing is measured.`,
 				if len(partProblems) > 0 {
 					doc["part_problems"] = partProblems
 				}
+				if len(repoWarns) > 0 {
+					doc["repo_warnings"] = repoWarns
+				}
 				if len(checkReads) > 0 {
 					doc["part_check_reads"] = checkReads
 				}
@@ -444,6 +457,12 @@ substrate_budget key with --json. With no budget set nothing is measured.`,
 					fmt.Fprintf(cmd.OutOrStdout(), "unknown keys in %s (%d):\n", r.DataDir, len(unknown))
 					for _, u := range unknown {
 						fmt.Fprintln(cmd.OutOrStdout(), u.String())
+					}
+				}
+				if len(repoWarns) > 0 {
+					fmt.Fprintf(cmd.OutOrStdout(), "repo map names this checkout's repos.toml does not declare in %s (%d):\n", r.DataDir, len(repoWarns))
+					for _, w := range repoWarns {
+						fmt.Fprintln(cmd.OutOrStdout(), w)
 					}
 				}
 				printPartFindings(cmd.OutOrStdout(), r.DataDir, partWarns, partProblems, checkReads)

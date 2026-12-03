@@ -246,6 +246,19 @@ func TestConfigurationBindingCheckIsGitHubOnly(t *testing.T) {
 	}
 }
 
+func TestConfigurationNamesSharedRepoMap(t *testing.T) {
+	c, ok := Get("configuration")
+	if !ok {
+		t.Fatal("no configuration topic")
+	}
+	body := strings.Join(strings.Fields(c.Body), " ")
+	for _, want := range []string{"main working tree's `.satelle/repos.local.toml`", "linked worktree", "share one machine-local repo map", "does not declare", "satelle validate", "`rm`"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("satelle help configuration lacks %q", want)
+		}
+	}
+}
+
 func TestConfigurationDocumentsSubstrateBudgets(t *testing.T) {
 	sec := helpSection(t, "configuration", "## Substrate budgets")
 	for _, want := range []string{"skill_bytes", "principle_bytes", "gate_bytes", "session_start_bytes", "[[substrate.exception]]", "context_limit_bytes", "satelle substrate report", "removable", "substrate-budget"} {
@@ -564,14 +577,16 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 	for _, want := range []string{"herdr-app", "stories panel", "satelle herdr install --session <session>", "mods/satelle/main.js",
 		"layouts/satelle.json", "~/.config/herdr-app", "Linux", "macOS", "Windows", "HERDR_APP_HOME", "herdr.home", "satelle update",
 		"layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json", "satelle board top", "satelle board bottom",
-		"Settings, Look", "satelle agents refresh"} {
+		"highlighted", "retired", "satelle agents refresh"} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}
 	}
 	for _, line := range strings.Split(sec, "\n") {
-		if strings.HasPrefix(line, "- ") && strings.Contains(line, "layouts/satelle-board.json") {
-			t.Errorf("the herdr panel section still lists the retired board layout as installed: %s", line)
+		for _, old := range []string{"layouts/satelle-board.json", "layouts/satelle-board-top", "layouts/satelle-board-bottom"} {
+			if strings.HasPrefix(line, "- ") && strings.Contains(line, old) {
+				t.Errorf("the herdr panel section still lists the retired %s as installed: %s", old, line)
+			}
 		}
 	}
 }
@@ -703,9 +718,9 @@ func TestTopicsDocumentTheBoard(t *testing.T) {
 		bodies[top.Name] = top.Body
 	}
 	for topic, wants := range map[string][]string{
-		"agents":        {"phase toolbar", "story board", "phase = \"<name>\"", "[board] phases", "`other`"},
-		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "active or all"},
-		"workflows":     {"phase = \"<name>\"", "[board] phases", "active or all"},
+		"agents":        {"phase toolbar", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted"},
+		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "active or all", "highlighted"},
+		"workflows":     {"phase = \"<name>\"", "[board] phases", "active or all", "highlighted"},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(bodies[topic], want) {

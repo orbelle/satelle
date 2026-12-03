@@ -35,15 +35,15 @@ var order = []string{
 	"mods/satelle/mod.json",
 	"layouts/satelle.json",
 	"layouts/satelle.svg",
-	"layouts/satelle-board-top.json",
-	"layouts/satelle-board-top.svg",
-	"layouts/satelle-board-bottom.json",
-	"layouts/satelle-board-bottom.svg",
 }
 
 var retired = []string{
 	"layouts/satelle-board.json",
 	"layouts/satelle-board.svg",
+	"layouts/satelle-board-top.json",
+	"layouts/satelle-board-top.svg",
+	"layouts/satelle-board-bottom.json",
+	"layouts/satelle-board-bottom.svg",
 }
 
 func Files() []File {

@@ -226,25 +226,6 @@ func (k *Kernel) sharesCommon(mapped worktree, dir string) bool {
 	return err == nil && got == want
 }
 
-func gitdirLine(path, base, prefix string) (string, bool) {
-	fi, err := os.Lstat(path)
-	if err != nil || !fi.Mode().IsRegular() {
-		return "", false
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", false
-	}
-	line, ok := strings.CutPrefix(strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r"), prefix)
-	if !ok || line == "" || strings.ContainsAny(line, "\r\n") {
-		return "", false
-	}
-	if !filepath.IsAbs(line) {
-		line = filepath.Join(base, line)
-	}
-	return filepath.Clean(line), true
-}
-
 func (k *Kernel) linkedWorktree(id string, mapped worktree, rec string) (worktree, error) {
 	refuse := func(state string) (worktree, error) {
 		return worktree{}, &TargetCheckoutError{Item: id, Target: mapped.target, State: state, Path: rec}
@@ -278,11 +259,11 @@ func (k *Kernel) linkedWorktree(id string, mapped worktree, rec string) (worktre
 		}
 		return worktree{}, err
 	}
-	g, ok := gitdirLine(filepath.Join(rec, ".git"), rec, "gitdir: ")
+	g, ok := gitfacts.GitdirLine(filepath.Join(rec, ".git"), rec, "gitdir: ")
 	if !ok || g != filepath.Clean(gitDir) || filepath.Dir(g) != filepath.Join(common, "worktrees") {
 		return refuse(CheckoutNotLinked)
 	}
-	if back, ok := gitdirLine(filepath.Join(g, "gitdir"), g, ""); !ok || back != filepath.Join(rec, ".git") {
+	if back, ok := gitfacts.GitdirLine(filepath.Join(g, "gitdir"), g, ""); !ok || back != filepath.Join(rec, ".git") {
 		return refuse(CheckoutNotLinked)
 	}
 	seats, err := k.Cache.Seats("", "")

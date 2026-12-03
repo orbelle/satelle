@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/remotedef"
 	"github.com/bobmcallan/satelle/internal/reporeg"
+	"github.com/bobmcallan/satelle/internal/shq"
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
 )
 
@@ -130,17 +132,50 @@ func branchPrefixIssues(in *doctorInput) []doctorIssue {
 	return out
 }
 
-func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) {
-	if in.cfg == nil {
-		return nil, nil
+func staleLocalIssues(in *doctorInput) []doctorIssue {
+	own := filepath.Join(in.r.DataDir, kernel.ReposLocalFile)
+	shared := reporeg.LocalFilePath(in.r.DataDir)
+	if canonical(own) == canonical(shared) {
+		return nil
 	}
-	out := unregisteredTargets(in)
+	if _, err := os.Lstat(own); err != nil {
+		return nil
+	}
+	return []doctorIssue{{Check: checkReposName,
+		Problem: ".satelle/" + kernel.ReposLocalFile + " in this linked worktree is a stale copy satelle never reads: every worktree reads the machine-local repo map " + show(shared),
+		Fix:     "rm " + shq.Quote(own)}}
+}
+
+func undeclaredRepoNotes(dataDir string, reg reporeg.Registry) []string {
+	if len(reg.Undeclared) == 0 {
+		return nil
+	}
+	at := show(reporeg.LocalFilePath(dataDir))
+	refs := reg.UndeclaredRefs()
+	var out []string
+	for i, name := range slices.Sorted(maps.Keys(reg.Undeclared)) {
+		fix := "remove the entry from that file"
+		if reporeg.ValidName(name) && name != reporeg.Self {
+			fix = "declare it with satelle repo add " + name + " --origin <url> --path <dir> --session <session>, or " + fix
+		}
+		out = append(out, checkReposName+": "+refs[i]+" in the repo map "+at+" names a repository this checkout's .satelle/"+kernel.ReposFile+" does not declare, so it is not used here; fix: "+fix)
+	}
+	return out
+}
+
+func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) {
+	stale := staleLocalIssues(in)
+	if in.cfg == nil {
+		return stale, nil
+	}
+	out := append(stale, unregisteredTargets(in)...)
 	out = append(out, partIssues(in)...)
 	out = append(out, branchPrefixIssues(in)...)
 	if !reporeg.Exists(in.r.DataDir) {
 		return out, nil
 	}
 	reg := in.cfg.Repos
+	undeclared := undeclaredRepoNotes(in.r.DataDir, reg)
 	out = append(out, machineFileIssues(in, checkReposName, kernel.ReposLocalFile, "a machine's checkout paths")...)
 	remap := func(name string) string { return "satelle repo add " + name + " --path <dir>" }
 	for _, name := range declaredNames(reg) {
@@ -169,7 +204,7 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 	out = append(out, unbound...)
 	dup, notes := onboardingIssues(in, reg)
 	out = append(out, dup...)
-	notes = append(unboundNotes, notes...)
+	notes = append(append(unboundNotes, notes...), undeclared...)
 	if m := in.cfg.Doctor.Repos.MaxCount; m != nil && *m > 0 && reg.Declared() > *m {
 		out = append(out, doctorIssue{Check: checkReposName,
 			Problem: fmt.Sprintf("%d repositories registered, over .satelle/%s [repos] max_count = %d", reg.Declared(), kernel.DoctorFile, *m),
