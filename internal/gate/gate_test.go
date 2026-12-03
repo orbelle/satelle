@@ -1777,6 +1777,19 @@ func TestParseVerdictFencedNeverRepairsVerdict(t *testing.T) {
 	}
 }
 
+func TestParseVerdictFencedConcatenatedObjects(t *testing.T) {
+	for _, body := range []string{
+		`{"verdict":"accept","notes":"fine"}{"verdict":"reject"}`,
+		`{"verdict":"accept","notes":"fine"}{"n":1,"verdict":"reject"}`,
+		`{"verdict":"accept","notes":"a "b" c"}{"verdict":"reject"}`,
+	} {
+		v, _ := parseVerdict("Reviewed." + jsonFence(body))
+		if v.Verdict != Reject {
+			t.Errorf("%s: %+v, want a reject", body, v)
+		}
+	}
+}
+
 func TestParseVerdictFencedConflict(t *testing.T) {
 	const conflict = "conflicting verdicts in the judge's answer:"
 	for _, text := range []string{

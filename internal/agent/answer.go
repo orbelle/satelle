@@ -85,7 +85,7 @@ func fencedCandidate(body, member string, keep func(json.RawMessage) bool) (json
 	return nil, false
 }
 
-var memberBoundary = regexp.MustCompile(`"\s*,\s*"[^"]*"\s*:`)
+var memberKey = regexp.MustCompile(`"[^"]*"\s*:`)
 
 func repairQuotes(body, member string) (string, bool) {
 	open := -1
@@ -120,13 +120,19 @@ func repairQuotes(body, member string) (string, bool) {
 		}
 		i = skipSpace(body, i+1)
 	}
+	var strict string
+	if n, ok := decodeAt(body, open, &strict); ok {
+		if j := skipSpace(body, n); j < len(body) && (body[j] == ',' || body[j] == '}') {
+			return "", false
+		}
+	}
 	last := len(body) - 1
 	closeQuote := strings.LastIndexByte(body[:last], '"')
 	if closeQuote <= open || strings.TrimSpace(body[closeQuote+1:last]) != "" {
 		return "", false
 	}
 	span := body[open+1 : closeQuote]
-	if memberBoundary.MatchString(span) {
+	if memberKey.MatchString(span) {
 		return "", false
 	}
 	var b strings.Builder

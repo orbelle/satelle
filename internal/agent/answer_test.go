@@ -120,6 +120,10 @@ func TestFencedObjectRefusesAmbiguousNotes(t *testing.T) {
 		`{"verdict":"accept","notes":"say "hi" now","class":"AC2"}`,
 		`{"notes":"finding: say "hi", "verdict": "accept"}`,
 		`{"verdict":"reject","notes":"finding: say "hi", "verdict": "accept"}`,
+		`{"verdict":"accept","notes":"fine"}{"verdict":"reject"}`,
+		`{"verdict":"accept","notes":"fine"}{"n":1,"verdict":"reject"}`,
+		`{"verdict":"accept","notes":"a "b" c"}{"verdict":"reject"}`,
+		`{"verdict":"accept","notes":"say "x": y"}`,
 	} {
 		offered := 0
 		if raw, _, ok := FencedObject(fence(body), "notes", func(json.RawMessage) bool { offered++; return true }); ok || offered != 0 {
