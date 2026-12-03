@@ -17,6 +17,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/reporeg"
+	"github.com/bobmcallan/satelle/internal/shq"
 )
 
 func reposCmd() *cobra.Command {
@@ -209,13 +210,18 @@ func repoAddCmd() *cobra.Command {
 		Use:   "add <name> --origin <url> --path <dir> [--base <branch>] [--fetch <cmd>] [--tier standard|protected]",
 		Short: "Register a target repository in .satelle/repos.toml and map its checkout here in .satelle/repos.local.toml",
 		Long: "Add records the repository's name, canonical origin and optional base, fetch command and tier in the tracked " +
-			".satelle/repos.toml, and its local checkout path in this machine's git-ignored .satelle/repos.local.toml, adding " +
+			".satelle/repos.toml, and its local checkout path in this machine's git-ignored repo map (.satelle/repos.local.toml), adding " +
 			"repos.local.toml to .satelle/.gitignore when that file lacks it. A name repos.toml already declares maps only this " +
 			"machine's checkout: --origin, when given, must name the same repository, and no other flag may differ from the tracked " +
 			"value. self is the control repository itself and is never declared. A tier is standard or protected; none is standard.\n\n" +
 			"It needs a seat at this worktree on a state whose performer may change the tree, honours [gate] locked_paths for each " +
 			"file it writes, refuses a file that is a symlink or resolves outside the worktree, and writes nothing when a check fails. " +
 			"An operator without a seat edits .satelle/repos.local.toml in an editor.\n\n" +
+			"In a linked worktree of a repository with a main working tree, the map is the main working tree's " +
+			".satelle/repos.local.toml, shared by every worktree. add writes it there, needs a seat at this worktree whose performer " +
+			"may change the tree, honours [gate] locked_paths for this worktree's .satelle/repos.local.toml, and refuses when either " +
+			"file is a symlink or not a regular file. In every checkout, add keeps the map's entries for names this checkout's " +
+			"repos.toml does not declare.\n\n" +
 			"An origin is one of http(s)://HOST[:PORT]/OWNER/REPO with no user, ssh://[USER@]HOST[:PORT]/OWNER/REPO or " +
 			"[USER@]HOST:OWNER/REPO, built from ASCII letters, digits and . _ ~ -; anything else, a credential, query, fragment or " +
 			"percent-encoding included, is refused: register the plain repository URL. IPv6 literals, upper-case schemes, git://, " +
@@ -246,6 +252,26 @@ func refuseIrregular(tree, p string) error {
 	return fmt.Errorf("repo add: %s is not a regular file", filepath.ToSlash(rel))
 }
 
+func refuseSharedWrite(r repo, g hook.Gate, own, shared string) error {
+	judged, err := resolveInTree("repo add", r.Tree, own)
+	if err != nil {
+		return err
+	}
+	if judged != filepath.Join(r.Tree, config.DefaultDataDir, kernel.ReposLocalFile) {
+		return errors.New("repo add: the shared repo map is judged at .satelle/" + kernel.ReposLocalFile + " in this worktree, and that path does not resolve to itself")
+	}
+	if g.Grant == nil {
+		return fmt.Errorf("repo add: writing the shared repo map %s needs a seat at local:%s on an item whose current state's performer may change the tree", show(shared), show(r.Tree))
+	}
+	if gr := g.Grant(r.Tree); !gr.Tree || gr.AttachOnly {
+		return fmt.Errorf("repo add: writing the shared repo map %s needs a seat at local:%s on an item whose current state's performer may change the tree", show(shared), show(r.Tree))
+	}
+	if info, err := os.Lstat(shared); err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("repo add: %s is not a regular file", show(shared))
+	}
+	return nil
+}
+
 func ignoresLocal(p string) bool {
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -260,7 +286,7 @@ func ignoresLocal(p string) bool {
 }
 
 func repoAdd(cmd *cobra.Command, name string, e reporeg.Entry, path string) error {
-	r, check, closeFn, err := treeEditCheck("repo add", true)
+	r, check, g, closeFn, err := treeEditGate("repo add", true)
 	if err != nil {
 		return err
 	}
@@ -270,18 +296,31 @@ func repoAdd(cmd *cobra.Command, name string, e reporeg.Entry, path string) erro
 		return err
 	}
 	trackedPath := filepath.Join(data, kernel.ReposFile)
-	localPath := filepath.Join(data, kernel.ReposLocalFile)
+	own := filepath.Join(data, kernel.ReposLocalFile)
+	shared := reporeg.LocalFilePath(data)
+	sharedOK := canonical(shared) == canonical(own)
 	ignorePath := filepath.Join(data, ignoreFile)
 	needIgnore := !ignoresLocal(ignorePath)
-	writes := []string{trackedPath, localPath}
+	writes := []string{trackedPath, own}
 	if needIgnore {
 		writes = append(writes, ignorePath)
 	}
 	for _, p := range writes {
-		if err := check(p); err != nil {
+		if _, err := resolveInTree("repo add", r.Tree, p); err != nil {
 			return err
 		}
 		if err := refuseIrregular(r.Tree, p); err != nil {
+			if p == own && !sharedOK {
+				return fmt.Errorf("%w; it is a stale copy satelle never reads: rm %s", err, shq.Quote(own))
+			}
+			return err
+		}
+		if err := check(p); err != nil {
+			return err
+		}
+	}
+	if !sharedOK {
+		if err := refuseSharedWrite(r, g, own, shared); err != nil {
 			return err
 		}
 	}
@@ -367,15 +406,27 @@ func repoAdd(cmd *cobra.Command, name string, e reporeg.Entry, path string) erro
 		}
 		fmt.Fprintf(out, "registered %s (%s, tier %s) in .satelle/%s\n", name, showOrigin(tracked.URL), tracked.EffectiveTier(), kernel.ReposFile)
 	}
-	reg.Local[name] = reporeg.Local{Path: dir}
-	body, err := reporeg.RenderLocal(reg.Local)
+	merged := maps.Clone(reg.Undeclared)
+	if merged == nil {
+		merged = map[string]reporeg.Local{}
+	}
+	maps.Copy(merged, reg.Local)
+	merged[name] = reporeg.Local{Path: dir}
+	body, err := reporeg.RenderLocal(merged)
 	if err != nil {
 		return err
 	}
-	if err := reporeg.Write(localPath, body); err != nil {
+	if err := reporeg.Write(shared, body); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "mapped %s to %s in .satelle/%s (this machine's file)\n", name, show(dir), kernel.ReposLocalFile)
+	if sharedOK {
+		fmt.Fprintf(out, "mapped %s to %s in .satelle/%s (this machine's file)\n", name, show(dir), kernel.ReposLocalFile)
+	} else {
+		fmt.Fprintf(out, "mapped %s to %s in %s (this machine's file, shared by every worktree of this repository)\n", name, show(dir), show(shared))
+		if _, err := os.Lstat(own); err == nil {
+			fmt.Fprintf(out, "note: %s is a stale copy satelle never reads; rm %s\n", show(own), shq.Quote(own))
+		}
+	}
 	if needIgnore {
 		if err := appendIgnore(ignorePath); err != nil {
 			return err

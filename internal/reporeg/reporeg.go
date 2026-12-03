@@ -45,8 +45,9 @@ type Local struct {
 }
 
 type Registry struct {
-	Tracked map[string]Entry
-	Local   map[string]Local
+	Tracked    map[string]Entry
+	Local      map[string]Local
+	Undeclared map[string]Local
 }
 
 var nameRule = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
@@ -123,9 +124,6 @@ func pathOK(p string) bool { return p != "" && filepath.IsAbs(p) && !HasUnsafe(p
 func (r Registry) localProblems(name string, l Local) []error {
 	ref := entryRef(name)
 	var errs []error
-	if _, ok := r.Tracked[name]; !ok {
-		errs = append(errs, fmt.Errorf("%s: %s: %s declares no repository of that name", LocalFile, ref, TrackedFile))
-	}
 	switch {
 	case l.Path == "":
 		errs = append(errs, fmt.Errorf("%s: %s: path is required", LocalFile, ref))
@@ -146,6 +144,14 @@ func (r Registry) Problems() []error {
 		errs = append(errs, r.localProblems(name, r.Local[name])...)
 	}
 	return errs
+}
+
+func (r Registry) UndeclaredRefs() []string {
+	out := make([]string, 0, len(r.Undeclared))
+	for _, name := range sortedKeys(r.Undeclared) {
+		out = append(out, entryRef(name))
+	}
+	return out
 }
 
 func (r Registry) EntryOK(name string) bool {
@@ -189,8 +195,8 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 func Exists(dataDir string) bool {
-	for _, f := range []string{TrackedFile, LocalFile} {
-		if _, err := os.Lstat(filepath.Join(dataDir, f)); err == nil {
+	for _, p := range []string{filepath.Join(dataDir, TrackedFile), LocalFilePath(dataDir)} {
+		if _, err := os.Lstat(p); err == nil {
 			return true
 		}
 	}
@@ -203,27 +209,45 @@ func Load(dataDir string) (Registry, error) {
 	var tracked struct {
 		Repos map[string]Entry `toml:"repos"`
 	}
+	trackedOK := true
 	if found, err := decode(dataDir, TrackedFile, &tracked); err != nil {
 		errs = append(errs, err)
+		trackedOK = false
 	} else if found && tracked.Repos != nil {
 		reg.Tracked = tracked.Repos
 	}
 	var local struct {
 		Repos map[string]Local `toml:"repos"`
 	}
-	if found, err := decode(dataDir, LocalFile, &local); err != nil {
+	if found, err := decode(LocalDir(dataDir), LocalFile, &local); err != nil {
 		errs = append(errs, err)
 	} else if found && local.Repos != nil {
 		reg.Local = local.Repos
+		if trackedOK {
+			reg.setUndeclaredAside()
+		}
 	}
 	return reg, errors.Join(errs...)
+}
+
+func (r *Registry) setUndeclaredAside() {
+	for name, l := range r.Local {
+		if _, ok := r.Tracked[name]; ok {
+			continue
+		}
+		if r.Undeclared == nil {
+			r.Undeclared = map[string]Local{}
+		}
+		r.Undeclared[name] = l
+		delete(r.Local, name)
+	}
 }
 
 func LoadLocalQuiet(dataDir string) (map[string]string, bool) {
 	var local struct {
 		Repos map[string]Local `toml:"repos"`
 	}
-	if _, err := decode(dataDir, LocalFile, &local); err != nil {
+	if _, err := decode(LocalDir(dataDir), LocalFile, &local); err != nil {
 		return nil, false
 	}
 	out := map[string]string{}

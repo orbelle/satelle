@@ -228,7 +228,7 @@ func committedAssessment(r repo, harness string, src hook.AutoModeSource, ref st
 }
 
 func partPaths(dataDir string, parts []string) ([]hook.Sourced, error) {
-	if _, err := os.Lstat(filepath.Join(dataDir, kernel.ReposLocalFile)); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(reporeg.LocalFilePath(dataDir)); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	fix := func(err error) error {

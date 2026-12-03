@@ -250,6 +250,28 @@ its `commands` key.
   `[repos.<name>] path = "<absolute path>"`; ignored by git. Both files are
   read as regular files only (a symlink is refused), and no problem satelle
   reports about them quotes a value from them.
+  In a linked worktree of the control repository, satelle reads, and
+  `satelle repo add --session <session>` writes, the main working tree's
+  `.satelle/repos.local.toml` (under the directory that holds git's common
+  directory). The main checkout and every linked worktree therefore share one
+  machine-local repo map. satelle finds it from the worktree's own `.git` file
+  and the gitdir, commondir and back-link git keeps for it. It uses that map
+  only when they name the same common directory git resolved for the command,
+  and a main working tree whose `.git` registers this worktree.
+  An entry whose name this checkout's `repos.toml` does not declare (another
+  worktree's unmerged registration, or an old entry) is not used here. It never
+  makes the configuration invalid; `satelle doctor --session <session>` and
+  `satelle validate --session <session>` note it with its fix, and `repo add`
+  keeps it.
+  A worktree's own `.satelle/repos.local.toml` is stale and never read.
+  `satelle doctor --session <session>` names it with the `rm` command that
+  removes it, and `repo add` refuses while that stale copy is a symlink.
+  `repos.toml` and `.gitignore` stay written in the worktree. A repository that
+  is not a linked worktree, and a worktree of a bare repository, keep their own
+  file.
+  The edit gate still refuses a direct edit of the main checkout's file from a
+  seat at a linked worktree: edit it in an editor without a seat, or map it
+  with `satelle repo add`.
   In a checkout a control repository maps there, or a linked worktree of it,
   when that control repository is one of this machine's projects and the
   checkout's `origin` matches its registration, `satelle status --session <session>` shows the

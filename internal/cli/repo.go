@@ -15,6 +15,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/remote/provider"
 	"github.com/bobmcallan/satelle/internal/remotenode"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/seatlife"
 )
 
@@ -105,7 +106,9 @@ func resolveRepo(start string, environ []string, nodeAware bool) (repo, error) {
 
 func governRepo(substrate, tree string, node *nodeRun, gitEnv []string) (repo, error) {
 	if node == nil {
-		return repo{DataDir: substrate, Tree: canonical(tree), Runtime: config.RuntimeDirEnv(filepath.Dir(substrate), gitEnv), gitEnv: gitEnv}, nil
+		runtime, common := config.RuntimeIdentityEnv(filepath.Dir(substrate), gitEnv)
+		reporeg.Pin(substrate, common)
+		return repo{DataDir: substrate, Tree: canonical(tree), Runtime: runtime, gitEnv: gitEnv}, nil
 	}
 	if err := checkNodeSubstrate(node.stamp); err != nil {
 		return repo{}, err

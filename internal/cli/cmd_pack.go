@@ -203,9 +203,14 @@ func gateRefusal(v hook.Verdict, session string) error {
 }
 
 func treeEditCheck(verb string, prospective bool) (repo, func(string) error, func(), error) {
+	r, check, _, closeFn, err := treeEditGate(verb, prospective)
+	return r, check, closeFn, err
+}
+
+func treeEditGate(verb string, prospective bool) (repo, func(string) error, hook.Gate, func(), error) {
 	r, _, g, session, closeFn, err := editGate(prospective)
 	if err != nil {
-		return repo{}, nil, nil, err
+		return repo{}, nil, hook.Gate{}, nil, err
 	}
 	check := func(p string) error {
 		c, err := resolveInTree(verb, r.Tree, p)
@@ -217,7 +222,7 @@ func treeEditCheck(verb string, prospective bool) (repo, func(string) error, fun
 		}
 		return nil
 	}
-	return r, check, closeFn, nil
+	return r, check, g, closeFn, nil
 }
 
 func provisionGate(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree string, co reporeg.Checkout) (hook.Gate, error) {

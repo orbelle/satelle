@@ -245,12 +245,17 @@ path = "relative/dir"
 		"repos.toml: repos.r: fetch holds a control or format character",
 		"repos.toml: repos.s: tier is not standard or protected",
 		`repos.toml: repos."x\u2028y": a name is`,
-		"repos.local.toml: repos.ghost: repos.toml declares no repository of that name",
 		"repos.local.toml: repos.r: path is not absolute",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("problems lack %q:\n%s", want, got)
 		}
+	}
+	if _, ok := reg.Undeclared["ghost"]; !ok {
+		t.Errorf("Undeclared lacks ghost: %v", reg.Undeclared)
+	}
+	if _, ok := reg.Local["ghost"]; ok || strings.Contains(got, "ghost") {
+		t.Errorf("an undeclared name stays in Local or in Problems:\n%s", got)
 	}
 	for _, leak := range []string{"\u2028", "\u001b", "secret", "relative/dir", "/tmp/ghost", "github.com"} {
 		if strings.Contains(got, leak) {

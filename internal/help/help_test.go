@@ -246,6 +246,19 @@ func TestConfigurationBindingCheckIsGitHubOnly(t *testing.T) {
 	}
 }
 
+func TestConfigurationNamesSharedRepoMap(t *testing.T) {
+	c, ok := Get("configuration")
+	if !ok {
+		t.Fatal("no configuration topic")
+	}
+	body := strings.Join(strings.Fields(c.Body), " ")
+	for _, want := range []string{"main working tree's `.satelle/repos.local.toml`", "linked worktree", "share one machine-local repo map", "does not declare", "satelle validate", "`rm`"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("satelle help configuration lacks %q", want)
+		}
+	}
+}
+
 func TestConfigurationDocumentsSubstrateBudgets(t *testing.T) {
 	sec := helpSection(t, "configuration", "## Substrate budgets")
 	for _, want := range []string{"skill_bytes", "principle_bytes", "gate_bytes", "session_start_bytes", "[[substrate.exception]]", "context_limit_bytes", "satelle substrate report", "removable", "substrate-budget"} {
