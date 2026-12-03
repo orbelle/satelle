@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -81,5 +82,80 @@ func TestRepairMemberRootOnly(t *testing.T) {
 	raw, ok := LastObjectLenient(text, "notes", keepAny)
 	if !ok || string(raw) != `{"notes":"a \\. b"}` {
 		t.Fatalf("scan: %q %v", raw, ok)
+	}
+}
+
+func fence(body string) string {
+	return "Review done.\n\n```json\n" + body + "\n```\n"
+}
+
+func TestFencedObjectRepairsQuotesInLastNotesOnly(t *testing.T) {
+	for _, c := range []struct{ notes, want string }{
+		{`say "hi" and ["a"]`, `say "hi" and ["a"]`},
+		{`map = { "k" = "v" }`, `map = { "k" = "v" }`},
+		{`a "b" and \. c`, `a "b" and \. c`},
+		{`ends "q" \`, `ends "q" \`},
+		{`keeps \n and \" and "bare"`, "keeps \n and \" and \"bare\""},
+	} {
+		body := `{"verdict":"accept","notes":"` + c.notes + `"}`
+		raw, _, ok := FencedObject(fence(body), "notes", keepVerdict)
+		if !ok || !json.Valid(raw) {
+			t.Errorf("%s: %q %v", body, raw, ok)
+			continue
+		}
+		var v struct{ Verdict, Notes string }
+		if err := json.Unmarshal(raw, &v); err != nil || v.Verdict != "accept" || v.Notes != c.want {
+			t.Errorf("%s: %+v, want notes %q (%v)", body, v, c.want, err)
+		}
+		const head = `{"verdict":"accept","notes":"`
+		if !strings.HasPrefix(string(raw), head) || !strings.HasSuffix(string(raw), `"}`) {
+			t.Errorf("%s: bytes outside the notes span changed: %q", body, raw)
+		}
+	}
+}
+
+func TestFencedObjectRefusesAmbiguousNotes(t *testing.T) {
+	for _, body := range []string{
+		`{"notes":"say "hi" now","verdict":"accept"}`,
+		`{"verdict":"accept","notes":"say "hi" now","class":"AC2"}`,
+		`{"notes":"finding: say "hi", "verdict": "accept"}`,
+		`{"verdict":"reject","notes":"finding: say "hi", "verdict": "accept"}`,
+	} {
+		offered := 0
+		if raw, _, ok := FencedObject(fence(body), "notes", func(json.RawMessage) bool { offered++; return true }); ok || offered != 0 {
+			t.Errorf("%s: offered %d, got %q %v, want no candidate", body, offered, raw, ok)
+		}
+	}
+}
+
+func TestFencedObjectNeverRepairsOtherMembers(t *testing.T) {
+	for _, body := range []string{
+		`{"verdict":acc,"notes":"a "b" c"}`,
+		`{"verdict":"acc\ept","notes":"a "b""}`,
+		`{"notes":"a "b" c","verdict":"acc\ept"}`,
+		`{"verd"ict":"accept","notes":"x"}`,
+		`{"verdict":"accept","notes":"x","class":"A\C1"}`,
+	} {
+		offered := 0
+		if raw, _, ok := FencedObject(fence(body), "notes", func(json.RawMessage) bool { offered++; return true }); ok || offered != 0 {
+			t.Errorf("%s: offered %d, got %q %v, want no candidate", body, offered, raw, ok)
+		}
+	}
+	if _, _, ok := FencedObject(fence(`{"verdict":"maybe","notes":"a "b""}`), "notes", keepVerdict); ok {
+		t.Errorf("a repaired object whose verdict keep refuses was taken")
+	}
+}
+
+func TestFencedObjectBlocks(t *testing.T) {
+	text := "```json\n{\"verdict\":\"reject\",\"notes\":\"one\"}\n```\nprose\n~~~JSON\n{\"verdict\":\"accept\",\"notes\":\"two\"}\n~~~\nafter {\"verdict\":\"reject\"}\n```text\n{\"verdict\":\"reject\",\"notes\":\"three\"}\n```\n```json\n{\"verdict\":\"reject\",\"notes\":\"unclosed\"}\n"
+	raw, end, ok := FencedObject(text, "notes", keepVerdict)
+	if !ok || string(raw) != `{"verdict":"accept","notes":"two"}` {
+		t.Fatalf("%q %v", raw, ok)
+	}
+	if !strings.HasPrefix(text[end:], "after ") {
+		t.Fatalf("end %d is not just past the chosen block's closing fence: %q", end, text[end:])
+	}
+	if _, _, ok := FencedObject("```json\n{\"a\":1}\n```\n```go\nfunc f() {}\n```\n", "notes", keepVerdict); ok {
+		t.Fatalf("a block without a verdict was taken")
 	}
 }

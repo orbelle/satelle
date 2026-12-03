@@ -708,3 +708,24 @@ func TestTopicsDocumentTheBoard(t *testing.T) {
 		}
 	}
 }
+
+func TestJudgeAnswerRuleDocumented(t *testing.T) {
+	top, ok := Get("workflows")
+	if !ok {
+		t.Fatal("no workflows topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{
+		"The last fenced `json` block holding a verdict object counts first",
+		"disagrees with it makes the answer a reject",
+		"Else the last such object in its answer counts",
+		"an answer without one is a reject",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the workflows topic lacks %q", want)
+		}
+	}
+	if strings.Contains(body, `"..."}`+"`; the last such object") {
+		t.Errorf("the workflows topic still holds the old judge answer rule")
+	}
+}

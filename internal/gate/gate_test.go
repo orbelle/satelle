@@ -1662,3 +1662,139 @@ func TestPromptRuleFilesLast(t *testing.T) {
 		t.Fatal("an empty RuleFiles still wrote a block")
 	}
 }
+
+const noVerdictPrefix = `no {"verdict":"accept"|"reject","notes":"..."} object in the judge's answer: `
+
+func jsonFence(body string) string {
+	return "\n```json\n" + body + "\n```\n"
+}
+
+func TestParseVerdictJudgeAnswerFixture(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "judge-answer.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, ok := parseVerdict(string(data))
+	if !ok || v.Verdict != Accept {
+		t.Fatalf("%v %s: %.300s", ok, v.Verdict, v.Notes)
+	}
+	if !strings.HasPrefix(v.Notes, "**Verdict:** approve") {
+		t.Errorf("notes start %.60q", v.Notes)
+	}
+	for _, quoted := range []string{
+		`lab_app_repos = ["id4me.dashboard"]`,
+		`repo_owner_reviewers = { "id4me.dashboard" = "8b51916c-5f72-6628-be6a-a4fb6c08783b" }`,
+	} {
+		if !strings.Contains(v.Notes, quoted) {
+			t.Errorf("notes lost %s", quoted)
+		}
+	}
+	if !strings.HasSuffix(v.Notes, "post-apply empty plan from `main` runs after release per `attachments/plan`.") {
+		t.Errorf("notes end %q", v.Notes[max(0, len(v.Notes)-80):])
+	}
+}
+
+func TestParseVerdictFencedUnescapedQuotes(t *testing.T) {
+	for _, verdict := range []string{Accept, Reject} {
+		text := "Reviewed." + jsonFence(`{"verdict":"`+verdict+`","notes":"tfvars has lab_app_repos = ["a"] and { "k" = "v" }"}`)
+		v, ok := parseVerdict(text)
+		if !ok || v.Verdict != verdict || v.Notes != `tfvars has lab_app_repos = ["a"] and { "k" = "v" }` {
+			t.Errorf("%s: %+v %v", verdict, v, ok)
+		}
+	}
+	for _, body := range []string{
+		`{"notes":"finding: say "hi", "verdict": "accept"}`,
+		`{"verdict":"reject","notes":"finding: say "hi", "verdict": "accept"}`,
+	} {
+		v, ok := parseVerdict("Reviewed." + jsonFence(body))
+		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, noVerdictPrefix) {
+			t.Errorf("%s: %+v %v, want the no-verdict reject", body, v, ok)
+		}
+	}
+}
+
+func TestParseVerdictFencedAmidBraces(t *testing.T) {
+	blocks := map[string]string{
+		"valid notes":  `{"verdict":"accept","notes":"fine"}`,
+		"quoted notes": `{"verdict":"accept","notes":"set "x" = { "k" = "v" }"}`,
+	}
+	want := map[string]string{"valid notes": "fine", "quoted notes": `set "x" = { "k" = "v" }`}
+	for name, block := range blocks {
+		for _, c := range []struct{ before, after string }{
+			{"The change adds resource \"x\" \"y\" { tags = { a = \"b\" } } and a map { \"k\" = \"v\" }.\n", ""},
+			{"```go\nfunc f() { if x { } }\n```\n", "\n```go\nfunc g() { }\n```\n"},
+			{"```json\n{\"a\":1}\n```\n", "\n```json\n{\"a\":1}\n```\n"},
+			{"", "\nOne more thought { left open.\n"},
+			{"Snippet {\"a\":1} first.", "and {\"b\":2} after."},
+		} {
+			v, ok := parseVerdict(c.before + jsonFence(block) + c.after)
+			if !ok || v.Verdict != Accept || v.Notes != want[name] {
+				t.Errorf("%s with %q / %q: %+v %v", name, c.before, c.after, v, ok)
+			}
+		}
+	}
+	v, ok := parseVerdict(jsonFence(`{"verdict":"accept","notes":"first"}`) + "and" + jsonFence(`{"verdict":"accept","notes":"second "q""}`))
+	if !ok || v.Verdict != Accept || v.Notes != `second "q"` {
+		t.Errorf("two agreeing blocks: %+v %v", v, ok)
+	}
+}
+
+func TestParseVerdictNoFencedVerdictFallsBack(t *testing.T) {
+	for _, c := range []struct{ text, verdict, notes string }{
+		{jsonFence(`{"a":1}`) + `then {"verdict":"accept","notes":"ok"}`, Accept, "ok"},
+		{"```json\n{\"verdict\":\"reject\",\"notes\":\"open\"}\n", Reject, "open"},
+		{"```text\n{\"verdict\":\"accept\",\"notes\":\"in text\"}\n```\n", Accept, "in text"},
+	} {
+		v, ok := parseVerdict(c.text)
+		if !ok || v.Verdict != c.verdict || v.Notes != c.notes {
+			t.Errorf("%q: %+v %v", c.text, v, ok)
+		}
+	}
+	for _, text := range []string{
+		jsonFence(`{"notes":"a \"b\" c"}`),
+		"```hcl\nresource \"x\" \"y\" { a = { b = 1 } }\n```\n",
+	} {
+		v, ok := parseVerdict(text)
+		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, noVerdictPrefix) {
+			t.Errorf("%q: %+v %v, want the no-verdict reject", text, v, ok)
+		}
+	}
+}
+
+func TestParseVerdictFencedNeverRepairsVerdict(t *testing.T) {
+	for _, body := range []string{
+		`{"verdict":acc,"notes":"a "b" c"}`,
+		`{"verdict":"acc\ept","notes":"a "b""}`,
+		`{"notes":"a "b" c","verdict":"acc\ept"}`,
+		`{"verdict":"maybe","notes":"a "b""}`,
+		`{"verd"ict":"accept","notes":"x"}`,
+		`{"verdict":"accept","notes":"x","class":"A\C1"}`,
+	} {
+		v, ok := parseVerdict("Reviewed." + jsonFence(body))
+		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, noVerdictPrefix) {
+			t.Errorf("%s: %+v %v, want the no-verdict reject", body, v, ok)
+		}
+	}
+}
+
+func TestParseVerdictFencedConflict(t *testing.T) {
+	const conflict = "conflicting verdicts in the judge's answer:"
+	for _, text := range []string{
+		jsonFence(`{"verdict":"accept","notes":"example"}`) + `{"verdict":"reject","notes":"real"}`,
+		jsonFence(`{"verdict":"reject","notes":"example"}`) + `{"verdict":"accept","notes":"real"}`,
+		jsonFence(`{"verdict":"accept","notes":"example"}`) + "```text\n{\"verdict\":\"reject\",\"notes\":\"real\"}\n```\n",
+	} {
+		v, ok := parseVerdict(text)
+		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, conflict) || !strings.Contains(v.Notes, `"accept"`) || !strings.Contains(v.Notes, `"reject"`) {
+			t.Errorf("%q: %+v %v, want the conflict reject", text, v, ok)
+		}
+	}
+	v, ok := parseVerdict(jsonFence(`{"verdict":"accept","notes":"A"}`) + `{"verdict":"accept","notes":"B"}`)
+	if !ok || v.Verdict != Accept || v.Notes != "A" {
+		t.Errorf("agreeing later object: %+v %v", v, ok)
+	}
+	v, ok = parseVerdict(`an example {"verdict":"reject","notes":"no"} then` + jsonFence(`{"verdict":"accept","notes":"mine"}`))
+	if !ok || v.Verdict != Accept || v.Notes != "mine" {
+		t.Errorf("earlier object: %+v %v", v, ok)
+	}
+}
