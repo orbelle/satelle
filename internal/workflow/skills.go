@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/mdfence"
 )
 
 const (
@@ -267,7 +268,7 @@ func (s Skill) dirPathProblems() []error {
 	for _, line := range strings.Split(s.Body, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if fenceCount > 0 {
-			if fenceClose(trimmed, fenceCh, fenceCount) {
+			if mdfence.Close(trimmed, fenceCh, fenceCount) {
 				fenceCh, fenceCount, inShell = 0, 0, false
 				continue
 			}
@@ -278,7 +279,7 @@ func (s Skill) dirPathProblems() []error {
 			}
 			continue
 		}
-		if ch, n, lang, ok := fenceOpen(trimmed); ok {
+		if ch, n, lang, ok := mdfence.Open(trimmed); ok {
 			fenceCh, fenceCount = ch, n
 			inShell = shellFence(lang)
 			continue
@@ -301,40 +302,6 @@ func cutSkillsPrefix(s string) (string, bool) {
 
 func hasPlaceholder(s string) bool {
 	return strings.ContainsAny(s, "<>$*?[{")
-}
-
-func fenceOpen(trimmed string) (byte, int, string, bool) {
-	if len(trimmed) < 3 {
-		return 0, 0, "", false
-	}
-	ch := trimmed[0]
-	if ch != '`' && ch != '~' {
-		return 0, 0, "", false
-	}
-	n := 0
-	for n < len(trimmed) && trimmed[n] == ch {
-		n++
-	}
-	if n < 3 {
-		return 0, 0, "", false
-	}
-	rest := strings.TrimSpace(trimmed[n:])
-	if ch == '`' && strings.ContainsRune(rest, '`') {
-		return 0, 0, "", false
-	}
-	lang := rest
-	if i := strings.IndexAny(rest, " \t"); i >= 0 {
-		lang = rest[:i]
-	}
-	return ch, n, lang, true
-}
-
-func fenceClose(trimmed string, ch byte, minCount int) bool {
-	n := 0
-	for n < len(trimmed) && trimmed[n] == ch {
-		n++
-	}
-	return n >= minCount && strings.TrimSpace(trimmed[n:]) == ""
 }
 
 func backtickSpans(s string) []string {
@@ -833,7 +800,7 @@ func ShellBlockLines(text string) []ShellLine {
 	for i, line := range strings.Split(text, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if fenceCount > 0 {
-			if fenceClose(trimmed, fenceCh, fenceCount) {
+			if mdfence.Close(trimmed, fenceCh, fenceCount) {
 				fenceCh, fenceCount, inShell = 0, 0, false
 				sc = heredocScanner{}
 				continue
@@ -845,7 +812,7 @@ func ShellBlockLines(text string) []ShellLine {
 			}
 			continue
 		}
-		if ch, n, lang, ok := fenceOpen(trimmed); ok {
+		if ch, n, lang, ok := mdfence.Open(trimmed); ok {
 			fenceCh, fenceCount = ch, n
 			inShell = shellFence(lang)
 		}
@@ -1027,12 +994,12 @@ func commandsIn(text string, fenced bool) []Command {
 		if fenced {
 			trimmed := strings.TrimSpace(line)
 			if fenceCount == 0 {
-				if ch, n, lang, ok := fenceOpen(trimmed); ok {
+				if ch, n, lang, ok := mdfence.Open(trimmed); ok {
 					fenceCh, fenceCount, inShell = ch, n, commandFence(lang)
 				}
 				continue
 			}
-			if fenceClose(trimmed, fenceCh, fenceCount) {
+			if mdfence.Close(trimmed, fenceCh, fenceCount) {
 				fenceCh, fenceCount, inShell = 0, 0, false
 				sc, contLine = heredocScanner{}, 0
 				cont.Reset()

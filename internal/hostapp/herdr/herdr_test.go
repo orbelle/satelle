@@ -481,6 +481,16 @@ func TestEmbeddedPanelNamesNoStateOrPhase(t *testing.T) {
 	}
 }
 
+func TestEmbeddedPanelKeepsNoStateInLocalStorage(t *testing.T) {
+	main := string(Files()[0].Body)
+	if strings.Contains(main, "localStorage") {
+		t.Error("embedded main.js uses localStorage, which herdr scopes per mod and props, so the toolbar and the list would not share their state")
+	}
+	if !strings.Contains(main, "setShared(") {
+		t.Error("embedded main.js does not write its state through herdr's setShared")
+	}
+}
+
 func TestEmbeddedPanelWritesNoColourLiteral(t *testing.T) {
 	main := string(Files()[0].Body)
 	hex := regexp.MustCompile(`^#[0-9a-fA-F]{3,8}$`)

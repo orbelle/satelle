@@ -4,6 +4,9 @@ import * as herdr from "herdr";
 
 const { spaces, panes, focused, exec, run, watchFolder, theme, props } = herdr;
 const checking = () => typeof herdr.checking === "function" && Boolean(herdr.checking());
+const memory = {};
+const shared = (k) => typeof herdr.shared === "function" ? herdr.shared(k) : memory[k];
+const setShared = (k, v) => { if (typeof herdr.setShared === "function") herdr.setShared(k, v); else memory[k] = v; };
 
 const MODES = ["active", "all"];
 const MAX_ROWS = 200;
@@ -129,7 +132,6 @@ export default class Satelle extends View {
     if (props()?.story) this.open = props().story;
     this.refresh(cx);
     cx.timer.every(20000, (cx) => this.refresh(cx));
-    if (phased()) cx.timer.every(300, (cx) => { if (this.pull()) cx.notify(); });
   }
 
   detect(cx) {
@@ -223,8 +225,8 @@ export default class Satelle extends View {
   }
 
   stored(id) {
-    const mode = localStorage.getItem("mode:" + id);
-    return { mode: MODES.includes(mode) ? mode : "active", filter: localStorage.getItem("filter:" + id) ?? "", phase: localStorage.getItem("phase:" + id) ?? "" };
+    const mode = shared("mode:" + id);
+    return { mode: MODES.includes(mode) ? mode : "active", filter: shared("filter:" + id) ?? "", phase: shared("phase:" + id) ?? "" };
   }
 
   enterSpace(id) {
@@ -242,18 +244,18 @@ export default class Satelle extends View {
   }
 
   setMode(mode, cx) {
-    this.mode = mode; localStorage.setItem("mode:" + this.space, mode);
+    this.mode = mode; setShared("mode:" + this.space, mode);
     if (mode !== this.loadedMode) this.refresh(cx);
     cx.notify();
   }
 
   setFilter(value, cx) {
-    this.filter = value; localStorage.setItem("filter:" + this.space, value);
+    this.filter = value; setShared("filter:" + this.space, value);
     cx.notify();
   }
 
   setPhase(phase, cx) {
-    this.phase = phase; localStorage.setItem("phase:" + this.space, phase);
+    this.phase = phase; setShared("phase:" + this.space, phase);
     cx.notify();
   }
 
@@ -525,7 +527,7 @@ export default class Satelle extends View {
     if (this.watcher) { if (!checking()) this.detect(cx); return div(); }
     if (!checking()) {
       if (spaceId() !== this.space) this.enterSpace(spaceId());
-      else if (phased()) this.pull();
+      else this.pull();
       if (key() !== this.context) this.open = null;
       if (key() !== this.context || this.mode !== this.loadedMode) this.refresh(cx);
     }
