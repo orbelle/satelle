@@ -17,6 +17,7 @@ func (k *Kernel) SetOrigin(machine, role, harness string) error {
 		Role:     role,
 		Harness:  strings.TrimSpace(harness),
 		Worktree: strings.TrimPrefix(LocalLocation(k.Dir), LocationLocal),
+		Identity: strings.TrimSpace(k.Identity),
 	}
 	return nil
 }

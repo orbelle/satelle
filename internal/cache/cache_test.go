@@ -530,3 +530,34 @@ func TestItemRepoRoundTrips(t *testing.T) {
 		t.Fatalf("b %+v %v %v", b, ok, err)
 	}
 }
+
+func TestAttachmentOriginRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	l, _ := ledger.Open(dir)
+	c, err := Open(filepath.Join(dir, "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	l.Append("a", item.KindCreated, "me", item.Fields{Kind: ptr("k1"), Title: ptr("A")})
+	l.Append("a", item.KindAttachmentAdd, "me", item.Attachment{Name: "before", SHA256: "aa", Size: 1, MediaType: "text/plain"})
+	o := ledger.Origin{Machine: "m1", Role: ledger.RoleSession, Harness: "h1", Worktree: "/w", Identity: "ada@example.com"}
+	l.Origin = &o
+	l.Append("a", item.KindAttachmentAdd, "me", item.Attachment{Name: "after", SHA256: "bb", Size: 1, MediaType: "text/plain"})
+	if err := c.Sync(l); err != nil {
+		t.Fatal(err)
+	}
+	atts, err := c.Attachments("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(atts) != 2 {
+		t.Fatalf("attachments %+v", atts)
+	}
+	if atts[0].Origin != nil {
+		t.Fatalf("pre-origin attachment origin %+v, want none", atts[0].Origin)
+	}
+	if atts[1].Origin == nil || *atts[1].Origin != o {
+		t.Fatalf("attachment origin %+v, want %+v", atts[1].Origin, o)
+	}
+}

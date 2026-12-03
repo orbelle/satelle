@@ -192,7 +192,14 @@ func TestOriginDoesNotChangeKernelReads(t *testing.T) {
 	same("attemptsLeaving", attemptsLeaving(it.Status, with), attemptsLeaving(it.Status, without))
 	same("rejections", rejections(it, with), rejections(it, without))
 	same("FoldSeats", item.FoldSeats(with[:3]), item.FoldSeats(without[:3]))
-	same("FoldAttachments", item.FoldAttachments(with), item.FoldAttachments(without))
+	attsWith := item.FoldAttachments(with)
+	for i := range attsWith {
+		if attsWith[i].Origin == nil {
+			t.Fatalf("attachment %d carries no origin", i)
+		}
+		attsWith[i].Origin = nil
+	}
+	same("FoldAttachments", attsWith, item.FoldAttachments(without))
 	_, rec, _, err := k.taskRun(run.ID)
 	if err != nil || !reflect.DeepEqual(rec.Inputs, []string{it.ID}) {
 		t.Fatalf("taskRun %v %v", rec.Inputs, err)
@@ -281,5 +288,36 @@ func TestSetOriginRefusesAnUnknownRole(t *testing.T) {
 	}
 	if k.Ledger.Origin.Role != ledger.Roles()[len(ledger.Roles())-1] {
 		t.Fatalf("a refused SetOrigin changed the origin to %+v", k.Ledger.Origin)
+	}
+}
+
+func TestSetOriginCarriesIdentity(t *testing.T) {
+	k, dir := originKernel(t)
+	k.Identity = " ada@example.com "
+	if err := k.SetOrigin("m1", ledger.RolePerformer, "h"); err != nil {
+		t.Fatal(err)
+	}
+	it := mustCreate(t, k, item.Fields{Kind: ptr("story"), Title: ptr("t"), Criteria: ptr([]string{"c"})})
+	evs, err := k.Ledger.Read(it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := strings.TrimPrefix(LocalLocation(dir), LocationLocal)
+	want := ledger.Origin{Machine: "m1", Role: ledger.RolePerformer, Harness: "h", Worktree: wt, Identity: "ada@example.com"}
+	if o, ok := payloadOrigin(t, evs[0]); !ok || o != want {
+		t.Fatalf("origin %+v, want %+v", o, want)
+	}
+	if err := k.SetOrigin("m1", ledger.RoleSync, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Update(it.ID, item.Fields{Body: ptr("b")}, "me"); err != nil {
+		t.Fatal(err)
+	}
+	evs, err = k.Ledger.Read(it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, _ := payloadOrigin(t, evs[len(evs)-1]); o.Role != ledger.RoleSync || o.Identity != "ada@example.com" {
+		t.Fatalf("re-set origin %+v, want role sync identity ada@example.com", o)
 	}
 }

@@ -191,6 +191,8 @@ func TestOriginIsNotReadOutsideItsWriters(t *testing.T) {
 		"push/publisher.go":      true,
 		"remotenode/fetch.go":    true,
 		"uipush/client.go":       true,
+		"item/seat.go":           true,
+		"cache/cache.go":         true,
 	}
 	gitRemote := map[string]bool{
 		"reporeg/reporeg.go":  true,
@@ -234,5 +236,22 @@ func TestOriginIsNotReadOutsideItsWriters(t *testing.T) {
 	}
 	if len(hits) > 0 {
 		t.Fatalf("the origin is named outside its writers (it is provenance, never an authorisation fact):\n%s", strings.Join(hits, "\n"))
+	}
+}
+
+func TestOriginWithoutIdentityIsUnchanged(t *testing.T) {
+	b, err := json.Marshal(Origin{Machine: "m1", Role: RolePerformer, Harness: "h1", Worktree: "/w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"machine":"m1","role":"performer","harness":"h1","worktree":"/w"}`; string(b) != want {
+		t.Fatalf("origin %s, want %s", b, want)
+	}
+	b, err = json.Marshal(Origin{Machine: "m1", Role: RolePerformer, Worktree: "/w", Identity: "ada@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"machine":"m1","role":"performer","worktree":"/w","identity":"ada@example.com"}`; string(b) != want {
+		t.Fatalf("origin %s, want %s", b, want)
 	}
 }

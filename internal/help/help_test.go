@@ -657,6 +657,22 @@ func TestPartInjectSharedFallbackDocumented(t *testing.T) {
 	}
 }
 
+func TestWorkflowsDocumentsOriginIdentity(t *testing.T) {
+	top, ok := Get("workflows")
+	if !ok {
+		t.Fatal("no workflows topic")
+	}
+	flat := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{
+		"origin names the machine, the role and harness of the writer and the signed-in identity",
+		"an agent session under the same credential carries the same identity",
+	} {
+		if !strings.Contains(strings.ToLower(flat), want) {
+			t.Errorf("the workflows topic lacks %q", want)
+		}
+	}
+}
+
 func TestTopicsDocumentTheBoard(t *testing.T) {
 	bodies := map[string]string{}
 	for _, top := range List() {

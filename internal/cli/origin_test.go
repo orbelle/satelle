@@ -3,10 +3,12 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hook"
+	"github.com/bobmcallan/satelle/internal/hosted"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
@@ -85,6 +87,9 @@ func TestCLIEventsCarryOrigin(t *testing.T) {
 				if _, ok := keys["harness"]; ok {
 					t.Fatalf("%s names a harness with every caller marker cleared: %+v", e.Kind, o)
 				}
+				if _, ok := keys["identity"]; ok {
+					t.Fatalf("%s names an identity with no stored credential: %+v", e.Kind, o)
+				}
 			}
 			if seen < 2 {
 				t.Fatalf("%d created/updated events", seen)
@@ -145,5 +150,159 @@ func TestSyncServiceEventsCarrySyncOrigin(t *testing.T) {
 	}
 	if _, o := eventOrigin(t, last); o.Role != ledger.RoleSync || o.Machine != machine || o.Worktree != canonical(r.Tree) {
 		t.Fatalf("sync origin %+v", o)
+	}
+}
+
+func signInAs(t *testing.T, email, name string) {
+	t.Helper()
+	gc, err := config.LoadGlobal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (hosted.FileStore{}).Save(hosted.Credential{ServerURL: hosted.ConfiguredServer(gc), AccessToken: "t", RefreshToken: "r", Email: email, DisplayName: name}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCLIEventsCarrySignedInIdentity(t *testing.T) {
+	cases := []struct{ worker, role string }{
+		{"", ledger.RoleSession},
+		{"performer", ledger.RolePerformer},
+		{"judge", ledger.RoleJudge},
+	}
+	creds := []struct{ email, name, want string }{
+		{"ada@example.com", "Ada", "ada@example.com"},
+		{"", "Ada", "Ada"},
+	}
+	for _, c := range cases {
+		for _, cr := range creds {
+			for _, session := range []string{"", "s"} {
+				t.Run(c.role+"/"+cr.want+"/session="+session, func(t *testing.T) {
+					isolate(t)
+					t.Setenv(config.WorkerEnv, c.worker)
+					must(t, "init")
+					signInAs(t, cr.email, cr.name)
+					var flags []string
+					if session != "" {
+						flags = []string{"--session", session}
+					}
+					id := createID(t, append([]string{"story", "create", "--title", "traced", "--criteria", "c"}, flags...)...)
+					must(t, append([]string{"story", "set", id, "--title", "traced again"}, flags...)...)
+					if err := os.WriteFile("plan.md", []byte("p\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					must(t, append([]string{"story", "attach", id, "--name", "plan", "--file", "plan.md"}, flags...)...)
+					r, evs := readChain(t, id)
+					machine, _ := config.ReadMachineID(config.GlobalDir())
+					wantActor := session
+					if wantActor == "" {
+						wantActor = actor()
+					}
+					seen := map[string]bool{}
+					for _, e := range evs {
+						if e.Kind != item.KindCreated && e.Kind != item.KindUpdated && e.Kind != item.KindAttachmentAdd {
+							continue
+						}
+						seen[e.Kind] = true
+						_, o := eventOrigin(t, e)
+						if o.Identity != cr.want {
+							t.Fatalf("%s origin identity %q, want %q", e.Kind, o.Identity, cr.want)
+						}
+						if o.Machine != machine || o.Role != c.role || o.Worktree != canonical(r.Tree) || o.Harness != "" {
+							t.Fatalf("%s origin %+v, want machine %s role %s worktree %s", e.Kind, o, machine, c.role, canonical(r.Tree))
+						}
+						if e.Actor != wantActor {
+							t.Fatalf("%s actor %q, want %q", e.Kind, e.Actor, wantActor)
+						}
+					}
+					if len(seen) != 3 {
+						t.Fatalf("event kinds seen %v", seen)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestSyncServiceEventsKeepSignedInIdentity(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	signInAs(t, "ada@example.com", "Ada")
+	id := createID(t, "story", "create", "--title", "synced", "--criteria", "c")
+	r, err := findRepo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var appended *ledger.Event
+	fix := func(k *kernel.Kernel, _ string, _ func(string) bool) []string {
+		if k == nil || appended != nil {
+			return nil
+		}
+		e, err := k.Ledger.Append(id, "note", "satelle", map[string]string{"why": "sync"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		appended = &e
+		return nil
+	}
+	syncRepo(context.Background(), r, fix, nil)
+	if appended == nil {
+		t.Fatal("the sync pass opened no kernel")
+	}
+	_, evs := readChain(t, id)
+	if _, o := eventOrigin(t, evs[len(evs)-1]); o.Role != ledger.RoleSync || o.Identity != "ada@example.com" {
+		t.Fatalf("sync origin %+v, want role sync identity ada@example.com", o)
+	}
+}
+
+func TestAttachmentsJSONShowOrigin(t *testing.T) {
+	isolate(t)
+	names, _ := hook.CallerMarkers()
+	if len(names) == 0 {
+		t.Skip("no caller markers")
+	}
+	t.Setenv(names[0], "1")
+	harness := hook.Caller()
+	must(t, "init")
+	signInAs(t, "ada@example.com", "Ada")
+	id := createID(t, "story", "create", "--title", "attached", "--criteria", "c")
+	if err := os.WriteFile("plan.md", []byte("p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	must(t, "story", "attach", id, "--name", "plan", "--file", "plan.md")
+	var atts []map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(must(t, "story", "attachments", id, "--json")), &atts); err != nil {
+		t.Fatal(err)
+	}
+	if len(atts) != 1 {
+		t.Fatalf("%d attachments", len(atts))
+	}
+	if _, ok := atts[0]["actor"]; !ok {
+		t.Fatalf("attachment entry has no actor: %v", atts[0])
+	}
+	var o ledger.Origin
+	if err := json.Unmarshal(atts[0]["origin"], &o); err != nil {
+		t.Fatalf("attachment origin %s: %v", atts[0]["origin"], err)
+	}
+	machine, _ := config.ReadMachineID(config.GlobalDir())
+	if o.Machine != machine || o.Role != ledger.RoleSession || o.Harness != harness || o.Identity != "ada@example.com" {
+		t.Fatalf("attachment origin %+v, want machine %s role session harness %s identity ada@example.com", o, machine, harness)
+	}
+	var evs []ledger.Event
+	if err := json.Unmarshal([]byte(must(t, "ledger", "list", id, "--json")), &evs); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range evs {
+		if e.Kind != item.KindAttachmentAdd {
+			continue
+		}
+		found = true
+		if _, lo := eventOrigin(t, e); lo != o {
+			t.Fatalf("ledger list origin %+v, want %+v", lo, o)
+		}
+	}
+	if !found {
+		t.Fatal("ledger list shows no attachment.added")
 	}
 }
