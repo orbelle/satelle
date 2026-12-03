@@ -35,6 +35,13 @@ var order = []string{
 	"mods/satelle/mod.json",
 	"layouts/satelle.json",
 	"layouts/satelle.svg",
+	"layouts/satelle-board-top.json",
+	"layouts/satelle-board-top.svg",
+	"layouts/satelle-board-bottom.json",
+	"layouts/satelle-board-bottom.svg",
+}
+
+var retired = []string{
 	"layouts/satelle-board.json",
 	"layouts/satelle-board.svg",
 }
@@ -103,6 +110,7 @@ type Kept struct {
 
 type Result struct {
 	Written, Current []string
+	Removed          []string
 	Kept             []Kept
 	NotInstalled     bool
 	HomeGone         bool
@@ -111,6 +119,7 @@ type Result struct {
 const (
 	ReasonChanged = "changed outside satelle"
 	ReasonMissing = "removed outside satelle"
+	ReasonRetired = "changed outside satelle; satelle no longer ships it"
 )
 
 type record struct {
@@ -225,6 +234,31 @@ func apply(home, satelleHome string, force, refresh bool) (Result, error) {
 		}
 		now[f.Rel] = want
 		res.Written = append(res.Written, p)
+	}
+	for _, rel := range retired {
+		if !held(was, rel) {
+			continue
+		}
+		p := filepath.Join(key, filepath.FromSlash(rel))
+		have, err := os.ReadFile(p)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			errs = append(errs, err)
+			keep(now, was, rel)
+			continue
+		case !force && sum(have) != was[rel]:
+			res.Kept = append(res.Kept, Kept{p, ReasonRetired})
+			keep(now, was, rel)
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			errs = append(errs, err)
+			keep(now, was, rel)
+			continue
+		}
+		res.Removed = append(res.Removed, p)
 	}
 	rec.Homes[key] = now
 	if err := saveRecord(satelleHome, rec); err != nil {

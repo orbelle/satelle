@@ -541,6 +541,9 @@ type listRow struct {
 	Repo      string   `json:"repo"`
 	Assignees []string `json:"assignees"`
 	Working   []string `json:"working"`
+	Start     bool     `json:"start,omitempty"`
+	Terminal  bool     `json:"terminal,omitempty"`
+	Park      bool     `json:"park,omitempty"`
 }
 
 func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
@@ -555,7 +558,13 @@ func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
 	rows := []listRow{}
 	for _, it := range items {
 		users, working := itemAssignees(it, byItem[it.ID])
-		rows = append(rows, listRow{it, it.Target(), users, working})
+		row := listRow{Item: it, Repo: it.Target(), Assignees: users, Working: working}
+		if w, err := k.Resolver().ItemWorkflow(it); err == nil {
+			row.Start = w.StartState() == it.Status
+			row.Terminal = itemTerminal(it, k.Resolver())
+			row.Park = w.States[it.Status].Park
+		}
+		rows = append(rows, row)
 	}
 	return rows, nil
 }

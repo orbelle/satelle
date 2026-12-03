@@ -87,6 +87,20 @@
           "window_drag": true
         },
         {
+          "id": "stories-toolbar",
+          "type": "block",
+          "size": {
+            "px": 44
+          },
+          "resizable": false,
+          "content": {
+            "mod": "satelle",
+            "props": {
+              "toolbar": true
+            }
+          }
+        },
+        {
           "id": "work-body",
           "type": "row",
           "children": [
@@ -116,6 +130,22 @@
                   "radius": 10,
                   "gap": 8,
                   "lone": true
+                }
+              }
+            },
+            {
+              "id": "stories",
+              "type": "block",
+              "size": {
+                "px": 460
+              },
+              "min": 280,
+              "max": 1000,
+              "resizable": true,
+              "content": {
+                "mod": "satelle",
+                "props": {
+                  "board": true
                 }
               }
             },
@@ -157,22 +187,6 @@
           "gap": 8
         },
         {
-          "id": "stories",
-          "type": "block",
-          "size": {
-            "px": 320
-          },
-          "min": 200,
-          "max": 800,
-          "resizable": true,
-          "content": {
-            "mod": "satelle",
-            "props": {
-              "board": true
-            }
-          }
-        },
-        {
           "id": "status",
           "type": "block",
           "content": {
@@ -191,7 +205,10 @@
           "content": {
             "mod": "satelle",
             "props": {
-              "watch": "stories"
+              "watch": [
+                "stories",
+                "stories-toolbar"
+              ]
             }
           }
         }
@@ -213,5 +230,5 @@
     12,
     16
   ],
-  "preview": "layouts/satelle-board.svg"
+  "preview": "layouts/satelle-board-top.svg"
 }

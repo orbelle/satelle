@@ -12,10 +12,18 @@ func boardCmd(kind string) *cobra.Command {
 	var asJSON, onlyOpen *bool
 	cmd := &cobra.Command{
 		Use:   "board",
-		Short: fmt.Sprintf("List %s items as a kanban board, one column per phase", kind),
-		Long: `board lists the items as columns, the way herdr's satelle board look shows them
-(the operator chooses it or the satelle look, the stories list on the right,
-under herdr's Settings, Look).
+		Short: fmt.Sprintf("List %s items as a board, one column per phase", kind),
+		Long: `board lists the items as columns, one per phase. Its phases, in order, are
+the phase toolbar of herdr's satelle board top and satelle board bottom looks: a
+thin toolbar across the work area, at the top or the bottom, beside the stories
+list on the right (the operator chooses one of them, or the satelle look, the
+stories list alone, under herdr's Settings, Look). The toolbar shows each phase
+with the count of its stories after the story filter (id, title, status and
+tag, an epic id included) and one switch, active or all, active by default.
+Active hides the stories in their workflow's start state or in a terminal
+state, the states start = true and terminal = true mark in the workflow files
+(--open leaves out the terminal ones); all shows every story. Selecting a phase
+lists only its stories in the stories list.
 
 A workflow state names its phase with phase = "<name>" in its workflow file;
 the column order is the [board] phases list in .satelle/satelle.toml. Each
@@ -26,7 +34,8 @@ workflow order: the main path from the start state, then the remaining states.
 
 Within a column, items are newest first. --json prints
 {"columns":[{"name":...,"stories":[...]}]}, each story the row story list --json
-prints.`,
+prints, which carries start, terminal and park: true when the story is in its
+workflow's start state, a terminal state or a park state.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			k, err := openReadKernel()
