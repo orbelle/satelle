@@ -455,14 +455,13 @@ export default class Satelle extends View {
     const chips = this.phases.map((p) => this.pill("phase-" + p, p === phase, t)
       .on_click((_e, cx) => this.setPhase(p === phase ? "" : p, cx))
       .child(div().child(p))
-      .child(div().id("phase-count-" + p).px(5).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.dim).child(String(counts[p] ?? 0))));
+      .child(div().id("phase-count-" + p).px(5).rounded(4).border_1().text_size(10)
+        .border_color(counts[p] > 0 ? t.accent : t.border).text_color(counts[p] > 0 ? t.accent : t.muted).child(String(counts[p] ?? 0))));
     const note = this.error || (this.loading && !chips.length ? "Loading phases…" : null);
     return this.frame("satelle-toolbar", t)
       .child(h_flex().size_full().min_w(0).px(8).gap(8).items_center()
         .child(h_flex().id("satelle-phases").flex_1().min_w(0).gap(4).items_center().overflow_x_scroll()
-          .children(note ? [div().px(4).text_size(11).text_color(this.error ? t.blocked : t.dim).child(note)] : chips))
-        .child(div().w(280).flex_none().child(this.filterBox(t)))
-        .child(this.modeSwitch(t)));
+          .children(note ? [div().px(4).text_size(11).text_color(this.error ? t.blocked : t.dim).child(note)] : chips)));
   }
 
   render(cx) {
@@ -495,9 +494,9 @@ export default class Satelle extends View {
         .child(div().flex_1())
         .child(div().id("satelle-refresh").px(6).py(2).flex_none().rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
           .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.refresh(cx)).child(this.loading ? "…" : "Refresh")))
-      .when(!board(), (e) => e.child(v_flex().flex_none().p(8).gap(8).border_b(1).border_color(t.border)
+      .child(v_flex().flex_none().p(8).gap(8).border_b(1).border_color(t.border)
         .child(this.filterBox(t))
-        .child(this.modeSwitch(t))))
+        .child(this.modeSwitch(t)))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("satelle-list").absolute().inset_0().overflow_y_scroll().p(6).gap(2)
           .children(shown)
