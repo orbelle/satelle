@@ -33,11 +33,11 @@ CREATE TABLE IF NOT EXISTS seats (
 	item TEXT, session TEXT, location TEXT, base TEXT, bound_at TEXT,
 	machine TEXT, host TEXT, user TEXT, PRIMARY KEY (item, session));
 CREATE TABLE IF NOT EXISTS attachments (
-	item TEXT, name TEXT, sha256 TEXT, size INTEGER, media_type TEXT, at TEXT, actor TEXT);
+	item TEXT, name TEXT, sha256 TEXT, size INTEGER, media_type TEXT, at TEXT, actor TEXT, origin TEXT);
 CREATE INDEX IF NOT EXISTS attachments_item ON attachments(item);
 `
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 var tables = []string{"files", "items", "item_tags", "events", "seats", "attachments"}
 
@@ -249,7 +249,11 @@ func writeFolds(tx *sql.Tx, id string, all []ledger.Event) error {
 		}
 	}
 	for _, a := range item.FoldAttachments(all) {
-		if _, err := tx.Exec(`INSERT INTO attachments VALUES (?,?,?,?,?,?,?)`, a.Item, a.Name, a.SHA256, a.Size, a.MediaType, ts(a.At), a.Actor); err != nil {
+		origin, err := encodeOrigin(a.Origin)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?)`, a.Item, a.Name, a.SHA256, a.Size, a.MediaType, ts(a.At), a.Actor, origin); err != nil {
 			return err
 		}
 	}
@@ -393,7 +397,7 @@ func (c *Cache) Seats(session, itemID string) ([]item.Seat, error) {
 }
 
 func (c *Cache) Attachments(itemID string) ([]item.Attachment, error) {
-	rows, err := c.db.Query(`SELECT item, name, sha256, size, media_type, at, actor FROM attachments WHERE item = ? ORDER BY rowid`, itemID)
+	rows, err := c.db.Query(`SELECT item, name, sha256, size, media_type, at, actor, origin FROM attachments WHERE item = ? ORDER BY rowid`, itemID)
 	if err != nil {
 		return nil, err
 	}
@@ -401,12 +405,26 @@ func (c *Cache) Attachments(itemID string) ([]item.Attachment, error) {
 	var out []item.Attachment
 	for rows.Next() {
 		var a item.Attachment
-		var at string
-		if err := rows.Scan(&a.Item, &a.Name, &a.SHA256, &a.Size, &a.MediaType, &at, &a.Actor); err != nil {
+		var at, origin string
+		if err := rows.Scan(&a.Item, &a.Name, &a.SHA256, &a.Size, &a.MediaType, &at, &a.Actor, &origin); err != nil {
 			return nil, err
 		}
 		a.At = parseTS(at)
+		if origin != "" {
+			a.Origin = &ledger.Origin{}
+			if err := json.Unmarshal([]byte(origin), a.Origin); err != nil {
+				return nil, err
+			}
+		}
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+func encodeOrigin(o *ledger.Origin) (string, error) {
+	if o == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(o)
+	return string(b), err
 }

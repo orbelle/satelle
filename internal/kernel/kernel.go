@@ -66,6 +66,7 @@ type Kernel struct {
 	CapacityCooldown time.Duration
 	Redact           func(string) string
 	Machine, Host    string
+	Identity         string
 	User             func() string
 	Sessions         SessionOwner
 	SessionMeta      func(session string) (harness, model string)

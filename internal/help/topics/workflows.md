@@ -557,6 +557,24 @@ performer artifacts and the server's attach tool never set it, and
 attachment events), so a raw append can neither forge the record nor move the
 item.
 
+### Who wrote an event
+
+Every event satelle writes carries `origin` in its payload. The origin names
+the machine, the role and harness of the writer and the signed-in identity,
+plus the worktree. The identity is the stored credential's email, else its
+display name, read from the credential stored at login, with no network call;
+with no stored credential origin holds no identity.
+
+`actor` keeps its meaning: the session id when one is named, else the OS user,
+else `cli`. An agent session under the same credential carries the same
+identity, so identity alone does not tell a person from an agent: read
+`actor`, where a session id names an agent session.
+
+`satelle story attachments <id> --json --session <session>` shows each
+attachment's origin beside its actor;
+`satelle ledger list <id> --json --session <session>` shows every event's
+origin in its payload.
+
 ### What a performer and a judge receive
 
 Each dispatched performer gets its skill and the item (title, body, criteria).
