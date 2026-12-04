@@ -171,9 +171,9 @@ function staleness(row, currentState, now) {
   return answeredLongAgo(row, now) && typeof currentState === "string" && currentState === row.state;
 }
 
-function listModel(mine, everyone, asked) {
-  if (asked === ASKED_MINE) return { open: mine, settled: [] };
-  return { open: everyone.filter((r) => !settledStatus(r)), settled: everyone.filter(settledStatus) };
+function listModel(mine, everyone, asked, scope) {
+  const src = asked === ASKED_MINE ? mine : everyone;
+  return { open: src.filter((r) => !settledStatus(r)), settled: scope === "all" ? src.filter(settledStatus) : [] };
 }
 
 const addresseeOf = (row) => Array.isArray(row.addressee) ? row.addressee.filter(Boolean).join(", ") : typeof row.addressee === "string" ? row.addressee : "";
@@ -231,7 +231,7 @@ export default class Satelle extends View {
     this.typed(this.input);
     this.enterSpace(spaceId());
     if (checking()) {
-      this.requestsContext = key(); this.mineRows = [SAMPLE_REQUESTS[0]]; this.everyoneRows = SAMPLE_REQUESTS; this.keepNoteInputs(SAMPLE_REQUESTS); this.waitingCount = 1;
+      this.requestsContext = key(); this.mineRows = [SAMPLE_REQUESTS[0], SAMPLE_REQUESTS[2]]; this.everyoneRows = SAMPLE_REQUESTS; this.keepNoteInputs(SAMPLE_REQUESTS); this.waitingCount = 1;
       this.requestsAt = new Date(0); this.requestsTook = 0; this.selected = this.expanded = SAMPLE_REQUESTS[0].id;
       this.context = key(); this.version = SAMPLE_VERSION; this.stories = [SAMPLE];
       if (board()) { this.phases = [SAMPLE_PHASE]; this.phaseOf = { [SAMPLE.id]: SAMPLE_PHASE }; }
@@ -350,13 +350,13 @@ export default class Satelle extends View {
     this.loadingRequests = true;
     cx.spawn(async (cx) => {
       try {
-        const m = await exec("satelle", [...REQ_LIST, "--open", "--mine"], { cwd, on });
+        const m = await exec("satelle", [...REQ_LIST, "--mine"], { cwd, on });
         const r = await exec("satelle", REQ_LIST, { cwd, on });
         if (key() !== context) return;
         const read = (res) => { if (res.code !== 0) throw new Error(refusalOf(res)); return rowsOf(res.stdout); };
         const take = (res) => { try { return { rows: read(res), error: null }; } catch (e) { return { rows: [], error: String(e.message ?? e) }; } };
         const mine = take(m), everyone = take(r), now = Date.now();
-        this.mineRows = mine.rows; this.mineError = mine.error; this.waitingCount = mine.error ? null : mine.rows.length;
+        this.mineRows = mine.rows; this.mineError = mine.error; this.waitingCount = mine.error ? null : mine.rows.filter((r) => !settledStatus(r)).length;
         this.everyoneRows = everyone.rows; this.everyoneError = everyone.error;
         const all = [...new Map([...mine.rows, ...everyone.rows].map((row) => [row.id, row])).values()];
         this.keepNoteInputs(all); this.keepSelection();
@@ -375,7 +375,7 @@ export default class Satelle extends View {
     });
   }
 
-  viewRows() { return listModel(this.mineRows, this.everyoneRows, this.asked).open; }
+  viewRows() { return listModel(this.mineRows, this.everyoneRows, this.asked, this.reqScope).open; }
 
   keepSelection() {
     const ids = this.viewRows().map((row) => row.id);
@@ -474,10 +474,17 @@ export default class Satelle extends View {
     cx.notify();
   }
 
+  setReqScope(scope, cx) {
+    this.reqScope = scope; setShared("reqscope:" + this.space, scope);
+    this.keepSelection();
+    cx.notify();
+  }
+
   stored(id) {
-    const mode = shared("mode:" + id), view = shared("view:" + id), tab = shared("tab:" + id), asked = shared("asked:" + id);
+    const mode = shared("mode:" + id), view = shared("view:" + id), tab = shared("tab:" + id), asked = shared("asked:" + id), reqScope = shared("reqscope:" + id);
     return { mode: MODES.includes(mode) ? mode : "active", filter: shared("filter:" + id) ?? "", view: VIEWS.includes(view) ? view : GROUPED, mine: shared("mine:" + id) === "on", folded: foldedOf(shared("folded:" + id)),
-      tab: TABS.includes(tab) ? tab : STORIES, asked: ASKED.includes(asked) ? asked : ASKED_MINE };
+      tab: TABS.includes(tab) ? tab : STORIES, asked: ASKED.includes(asked) ? asked : ASKED_MINE,
+      reqScope: MODES.includes(reqScope) ? reqScope : "active" };
   }
 
   enterSpace(id) {
@@ -489,7 +496,7 @@ export default class Satelle extends View {
   pull() {
     const now = this.stored(this.space);
     if (now.mode === this.mode && now.mine === this.mine && now.filter === this.filter && now.view === this.view && foldKey(now.folded) === foldKey(this.folded)
-      && now.tab === this.tab && now.asked === this.asked) return false;
+      && now.tab === this.tab && now.asked === this.asked && now.reqScope === this.reqScope) return false;
     Object.assign(this, now);
     if (!this.typing && this.input.value() !== this.filter) this.input.set_value(this.filter);
     return true;
@@ -747,8 +754,12 @@ export default class Satelle extends View {
       .when(on, (e) => e.bg(t.selected)).hover((st) => st.bg(t.hover));
   }
 
+  modesSwitch(prefix, current, set, t) {
+    return h_flex().flex_none().gap(4).children(MODES.map((m) => this.pill(prefix + m, current === m, t).on_click((_e, cx) => set(m, cx)).child(m)));
+  }
+
   modeSwitch(t) {
-    return h_flex().flex_none().gap(4).children(MODES.map((m) => this.pill("mode-" + m, this.mode === m, t).on_click((_e, cx) => this.setMode(m, cx)).child(m)));
+    return this.modesSwitch("mode-", this.mode, (m, cx) => this.setMode(m, cx), t);
   }
 
   mineSwitch(t) {
@@ -763,6 +774,10 @@ export default class Satelle extends View {
     return h_flex().flex_none().gap(4).children(ASKED.map((a) => this.pill("asked-" + a, this.asked === a, t)
       .on_click((_e, cx) => this.setAsked(a, cx))
       .child((a === ASKED_MINE ? "waiting on you" : a) + (typeof counts[a] === "number" ? " (" + counts[a] + ")" : ""))));
+  }
+
+  reqScopeSwitch(t) {
+    return this.modesSwitch("reqscope-", this.reqScope, (m, cx) => this.setReqScope(m, cx), t);
   }
 
   tabs(t) {
@@ -886,7 +901,7 @@ export default class Satelle extends View {
   }
 
   approvalsView(t) {
-    const { open, settled } = listModel(this.mineRows, this.everyoneRows, this.asked), now = Date.now(), shown = [...open, ...settled];
+    const { open, settled } = listModel(this.mineRows, this.everyoneRows, this.asked, this.reqScope), now = Date.now(), shown = [...open, ...settled];
     const titles = [...new Set(shown.map((row) => row.class_title).filter((x) => typeof x === "string" && x))];
     const counts = { [ASKED_MINE]: this.waitingCount, [ASKED_EVERYONE]: this.everyoneError ? null : this.everyoneRows.filter((row) => !settledStatus(row)).length };
     const error = this.asked === ASKED_MINE ? this.mineError : this.everyoneError;
@@ -899,6 +914,7 @@ export default class Satelle extends View {
             .child(div().id("approvals-badge").flex_none().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(shown.length))))
           .when(titles.length > 0, (e) => e.child(div().id("approvals-subtitle").min_w(0).truncate().text_size(11).text_color(t.dim).child(titles.join(" · ")))))
         .child(this.askedSwitch(t, counts))
+        .child(this.reqScopeSwitch(t))
         .when(Boolean(this.requestsAt), (e) => e.child(div().id("approvals-refreshed").flex_none().text_size(10).text_color(t.dim)
           .child("refreshed " + clock(this.requestsAt) + " (" + (took(this.requestsTook) ?? (this.requestsTook ?? 0) + "ms") + ")"))))
       .when(Boolean(this.banner), (e) => e.child(div().id("approvals-banner").flex_none().px(12).py(4).border_b(1).border_color(t.border).text_size(11).text_color(t.ansi2).child(this.banner)))
