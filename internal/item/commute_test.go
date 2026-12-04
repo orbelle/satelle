@@ -274,6 +274,12 @@ func TestQueueSettingsRewritesOnly(t *testing.T) {
 	withBody := shaped(QueueFileCause+"x", func(f *Fields) { f.Body = &body })
 	withWorkflow := shaped(QueueFileCause+"x", func(f *Fields) { f.Workflow = &wf })
 	noTrigger := shaped(QueueFileCause+"x", func(f *Fields) { f.Trigger = nil })
+	movedTitle, movedTrigger := "q1", Trigger{Workflow: "triage"}
+	withMovedState := ev(t, KindUpdated, struct {
+		rewrite
+		MovedState string `json:"moved_state"`
+	}{rewrite{Fields: Fields{Title: &movedTitle, Inputs: &Selection{}, Trigger: &movedTrigger}, Cause: QueueFileCause + "x"}, "done"})
+	withMovedState.Actor = QueueFileActor
 	if !QueueSettingsRewritesOnly(local, fork, one(shaped(QueueFileCause+"x", func(*Fields) {}))) {
 		t.Fatal("the unedited shape is not re-based")
 	}
@@ -288,6 +294,7 @@ func TestQueueSettingsRewritesOnly(t *testing.T) {
 		"rewrite also sets body":        {local, one(withBody)},
 		"rewrite also sets workflow":    {local, one(withWorkflow)},
 		"rewrite missing trigger":       {local, one(noTrigger)},
+		"rewrite carries moved_state":   {local, one(withMovedState)},
 		"store holds a release":         {local, one(s1(), released(t, "S"))},
 		"store holds an add":            {local, one(added(t, "s9", "c"))},
 		"no store events":               {local, nil},

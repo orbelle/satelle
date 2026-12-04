@@ -1,6 +1,7 @@
 package item
 
 import (
+	"encoding/json"
 	"slices"
 
 	"github.com/bobmcallan/satelle/internal/ledger"
@@ -87,6 +88,8 @@ func settingsOf(it Item) queueSettings {
 	return s
 }
 
+var rewriteKeys = map[string]bool{"title": true, "inputs": true, "trigger": true, "cause": true}
+
 func settingsRewrite(e ledger.Event) (queueSettings, bool) {
 	if e.Kind != KindUpdated || !IsQueueFileEvent(e) {
 		return queueSettings{}, false
@@ -100,6 +103,15 @@ func settingsRewrite(e ledger.Event) (queueSettings, bool) {
 	f.Title, f.Inputs, f.Trigger = nil, nil, nil
 	if f != (Fields{}) {
 		return queueSettings{}, false
+	}
+	var keys map[string]json.RawMessage
+	if e.Decode(&keys) != nil {
+		return queueSettings{}, false
+	}
+	for k := range keys {
+		if !rewriteKeys[k] {
+			return queueSettings{}, false
+		}
 	}
 	return settingsOf(it), true
 }
