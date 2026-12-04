@@ -844,6 +844,14 @@ func TestEditGateTopicNamesTheOperatorScanLimits(t *testing.T) {
 			t.Errorf("the edit-gate topic lacks %q", want)
 		}
 	}
+	_, limits, ok := strings.Cut(top.Body, "## The operator-verb scan's limits")
+	if !ok {
+		t.Fatal("the edit-gate topic has no limits section")
+	}
+	limits, _, _ = strings.Cut(limits, "\n## ")
+	if strings.Contains(limits, ">|") {
+		t.Error("the edit-gate limits still list >|, which the scan now reads as a redirection")
+	}
 }
 
 func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {

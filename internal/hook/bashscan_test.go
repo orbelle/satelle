@@ -315,6 +315,7 @@ var requestAnswerDataCases = []string{
 
 var notRequestAnswerCases = []string{
 	"satelle request list --json",
+	"satelle request list 2>&1",
 	"satelle request list --class answer",
 	"satelle request open sto_1 --class answer --file f --to a@b",
 	"satelle request withdraw req_1",
@@ -443,7 +444,30 @@ func operatorOracleCorpus(noun, verb, id string) []string {
 	add("{satelle," + noun + "," + verb + "} " + id)
 	add("satelle {" + noun + "," + verb + "} " + id)
 	add("satelle " + noun + " {" + verb + ",x}")
+	add("echo x\\>|satelle " + phrase)
+	add("echo x\\>||satelle " + phrase)
+	add("satelle " + noun + " >|f " + verb + " " + id)
+	add("satelle " + noun + " 2>|f " + verb + " " + id)
+	add("echo x\\\\>|f " + phrase)
 	return out
+}
+
+func TestTokenizeBashNoclobber(t *testing.T) {
+	for _, c := range []struct {
+		line string
+		segs int
+	}{
+		{"echo a >|f", 1},
+		{"echo a 2>|f", 1},
+		{"echo x\\>|f", 2},
+		{"echo x\\>||f", 2},
+		{"echo x\\\\>|f", 1},
+		{"echo a | cat", 2},
+	} {
+		if got := len(splitSegments(tokenizeBash(c.line))); got != c.segs {
+			t.Errorf("%q: %d segments, want %d", c.line, got, c.segs)
+		}
+	}
 }
 
 var compoundRecordLines = []string{
