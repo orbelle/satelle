@@ -288,3 +288,75 @@ func TestHelpRequestsDescribesAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestAnswerAckOnARequestWithNoOptions(t *testing.T) {
+	id := answerSetup(t, map[string]string{"approval": "title = \"Approval\"\n", "note": "title = \"Note\"\nanswer = \"text\"\n"})
+	bodies := map[string]string{
+		"plain text":           "Run scripts/break-glass.sh\n",
+		"JSON with no options": `{"question":"Did you run it?","summary":"s","details":"d","command":"scripts/break-glass.sh"}`,
+		"empty options":        `{"question":"Did you run it?","options":[]}`,
+	}
+	for name, body := range bodies {
+		req := openWithBody(t, id, "approval", body, "--to", "ada@example.com")
+		before := countEvents(t, id, item.KindRequestAnswered)
+		if _, err := run(t, "", "request", "answer", req, "--option", "zzz"); err == nil ||
+			!strings.Contains(err.Error(), "--option ack") || !strings.Contains(err.Error(), "--option reject") {
+			t.Errorf("%s: an unlisted option on a request with no options: %v", name, err)
+		}
+		if n := countEvents(t, id, item.KindRequestAnswered); n != before {
+			t.Fatalf("%s: a refused option appended request.answered", name)
+		}
+		out := must(t, "request", "answer", req, "--option", item.Acknowledge)
+		if want := "answered " + req + ": ack (unverified)\n"; out != want {
+			t.Errorf("%s: answer printed %q, want %q", name, out, want)
+		}
+		if p, _ := answeredPayload(t, id); p.Request != req || p.Option != item.Acknowledge || p.Body != "" {
+			t.Errorf("%s: payload %+v", name, p)
+		}
+		if r := requestRow(t, req); r.Status != item.RequestStatusAnswered || r.AnswerOption != item.Acknowledge {
+			t.Errorf("%s: row %+v", name, r)
+		}
+	}
+	text := openWithBody(t, id, "note", "Run scripts/break-glass.sh\n", "--to", "ada@example.com")
+	before := countEvents(t, id, item.KindRequestAnswered)
+	if _, err := run(t, "", "request", "answer", text, "--option", item.Acknowledge); err == nil || !strings.Contains(err.Error(), "free-text") {
+		t.Errorf("ack on a text class: %v", err)
+	}
+	if n := countEvents(t, id, item.KindRequestAnswered); n != before {
+		t.Errorf("ack on a text class appended request.answered")
+	}
+	if r := requestRow(t, text); !r.Open() {
+		t.Errorf("the text request is %s", r.Status)
+	}
+}
+
+func TestRequestAnswerAckRefusedWhenTheBodyListsOptions(t *testing.T) {
+	id := answerSetup(t, map[string]string{"approval": "title = \"Approval\"\n"})
+	req := openWithBody(t, id, "approval", optionsBody, "--to", "ada@example.com")
+	_, err := run(t, "", "request", "answer", req, "--option", item.Acknowledge)
+	if err == nil || !strings.Contains(err.Error(), "has no option ack") || !strings.Contains(err.Error(), "its options: a, b, reject") {
+		t.Errorf("ack on a body with options: %v", err)
+	}
+	if n := countEvents(t, id, item.KindRequestAnswered); n != 0 {
+		t.Errorf("%d request.answered events after the refusal", n)
+	}
+	if r := requestRow(t, req); !r.Open() {
+		t.Errorf("the request is %s", r.Status)
+	}
+	listed := openWithBody(t, id, "approval", `{"question":"q","options":[{"id":"ack"},{"id":"later"}]}`, "--to", "ada@example.com")
+	must(t, "request", "answer", listed, "--option", item.Acknowledge)
+	if r := requestRow(t, listed); r.Status != item.RequestStatusAnswered || r.AnswerOption != item.Acknowledge {
+		t.Errorf("a listed ack option: %+v", r)
+	}
+}
+
+func TestHelpRequestsDescribesAck(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	out := must(t, "help", "requests")
+	for _, want := range []string{"lists no options", "--option ack", "--option reject", "`command`", "does not read `command`"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("satelle help requests does not mention %q", want)
+		}
+	}
+}

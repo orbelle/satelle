@@ -81,7 +81,14 @@ Then exactly one of two shapes:
   entirely and give a top-level `link`: one absolute URL (`https://...`).
   `details` then says exactly what to do there. Such a request shows
   read-only, with no select and no reject all. This is the shape for a class
-  with no `answer` key, which stores any body.
+  with no `answer` key, which stores any body. A request that lists no options
+  is answered `--option ack` when the person has performed it, or
+  `--option reject`.
+
+Either shape may carry the optional string field `command`: the command the
+person runs (a break-glass script, a local command), which a surface may offer
+to copy. It is a convention for surfaces only: the kernel stores the body as
+given and does not read `command`.
 
 A choice a select cannot act on, such as an Azure DevOps vote, is a link
 request, not options. How the tab renders each field is in
@@ -165,8 +172,13 @@ The first answer holds.
   the ids the herdr Approvals tab shows. Reject all is `--option reject` and is
   always valid, whatever the request's options and class. The full body shape
   is under Writing a request.
+- A request whose body lists no options (not JSON, no `question`, or no
+  `options`) is answered `--option ack` (the person performed it) or
+  `--option reject`; the answer is stored as the option `ack`. `ack` is
+  refused when the body lists options that do not include it.
 - A class with `answer = "text"` takes `--text` (not empty); an option class
-  takes `--option` only.
+  takes `--option` only. A text class refuses `--option ack`, as it refuses
+  every option but reject.
 - Refused, appending nothing: a request that is not open (withdrawn, or
   already answered, naming the first answer), an identity outside the
   addressee (naming it, and a role's members), a named session, no satelle
@@ -251,7 +263,8 @@ by other surfaces: fields are added, never renamed.
 - `answered_event`: the `request.answered` event id.
 - `answered_proof`: how the person answering was proven, `terminal` or
   `unverified`.
-- `answer_option`: the option id answered (`reject` for reject all).
+- `answer_option`: the option id answered (`reject` for reject all, `ack`
+  for a request with no options that the person performed).
 - `answer_body`: the free-text answer, under a class with `answer = "text"`.
 
 Each of `answered_event`, `answered_proof`, `answer_option` and `answer_body`

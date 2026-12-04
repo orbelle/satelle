@@ -54,3 +54,27 @@ func TestAnswerRequestMarksTheProof(t *testing.T) {
 		t.Errorf("a terminal class retyped: %+v %v", r, err)
 	}
 }
+
+func TestCheckAnswerAckOnARequestWithNoOptions(t *testing.T) {
+	k, id := answerKernel(t)
+	loose, err := k.OpenRequest(id, "loose", "Run scripts/break-glass.sh\n", []string{"ada@example.com"}, "", "", "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := k.CheckAnswer(loose.ID, item.Acknowledge, "", ""); err != nil {
+		t.Errorf("ack on a request with no options: %v", err)
+	}
+	if _, _, err := k.CheckAnswer(loose.ID, "a", "", ""); err == nil || !strings.Contains(err.Error(), "lists no options") {
+		t.Errorf("an unlisted option on a request with no options: %v", err)
+	}
+	strict, err := k.OpenRequest(id, "strict", `{"question":"Did you run it?"}`, []string{"ada@example.com"}, "", "", "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.AnswerRequest(strict.ID, item.Acknowledge, "", "", false, "me"); err == nil || !strings.Contains(err.Error(), "terminal proof") {
+		t.Errorf("ack under the terminal proof without a retype: %v", err)
+	}
+	if r, err := k.AnswerRequest(strict.ID, item.Acknowledge, "", "", true, "me"); err != nil || r.AnswerOption != item.Acknowledge || r.AnsweredProof != item.AnswerProofTerminal {
+		t.Errorf("ack under the terminal proof retyped: %+v %v", r, err)
+	}
+}
