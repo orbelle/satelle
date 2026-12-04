@@ -17,6 +17,11 @@ func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, sess
 	if !ok {
 		return item.Request{}, k.undeclaredClass(class)
 	}
+	if c.DeclaresOptionAnswer() {
+		if notJSON, missing := item.OptionBodyMissing(body); len(missing) > 0 {
+			return item.Request{}, optionBodyRefusal(class, c.File, notJSON, missing)
+		}
+	}
 	addressee, err := c.Addressee(to, role)
 	if err != nil {
 		return item.Request{}, err
@@ -40,6 +45,23 @@ func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, sess
 	return k.Request(id)
 }
 
+func (k *Kernel) UnplainRequestFields(class, body string) []item.UnplainField {
+	c, ok := k.RequestClasses[class]
+	if !ok || !c.DeclaresOptionAnswer() {
+		return nil
+	}
+	return item.UnplainFields(body)
+}
+
+func optionBodyRefusal(class, file string, notJSON bool, missing []string) error {
+	what := ""
+	if notJSON {
+		what = "the body is not JSON; "
+	}
+	return fmt.Errorf("request class %q declares answer = \"option\" (%s), so its body must be the request contract's JSON with a string question and at least one option; %smissing: %s",
+		class, file, what, strings.Join(missing, ", "))
+}
+
 func (k *Kernel) undeclaredClass(class string) error {
 	where := filepath.Join(".satelle", RequestsDir, "<class>.toml")
 	names := sortedKeys(k.RequestClasses)
@@ -54,6 +76,9 @@ func (k *Kernel) WithdrawRequest(id, session, actor string) (item.Request, error
 	if err != nil {
 		return r, err
 	}
+	if r.Status == item.RequestStatusAnswered {
+		return r, answeredRefusal(r, "it can no longer be withdrawn")
+	}
 	if !r.Open() {
 		return r, fmt.Errorf("request %s was withdrawn at %s", id, r.WithdrawnAt.UTC().Format(time.RFC3339))
 	}
@@ -67,6 +92,9 @@ func (k *Kernel) NoteRequest(id, body, session, actor string) (item.Request, err
 	r, err := k.Request(id)
 	if err != nil {
 		return r, err
+	}
+	if r.Status == item.RequestStatusAnswered {
+		return r, answeredRefusal(r, "a note needs an open request")
 	}
 	if !r.Open() {
 		return r, fmt.Errorf("request %s was withdrawn at %s; a note needs an open request", id, r.WithdrawnAt.UTC().Format(time.RFC3339))
@@ -119,7 +147,11 @@ func (k *Kernel) Requests() ([]item.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows := item.FoldRequests(opened, withdrawn, noted)
+	answered, err := k.Cache.Events("", item.KindRequestAnswered)
+	if err != nil {
+		return nil, err
+	}
+	rows := item.FoldAnswers(item.FoldRequests(opened, withdrawn, noted), answered)
 	items, err := k.Cache.Items(cache.Query{})
 	if err != nil {
 		return nil, err

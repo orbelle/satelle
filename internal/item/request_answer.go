@@ -1,0 +1,108 @@
+package item
+
+import (
+	"encoding/json"
+	"strconv"
+
+	"github.com/bobmcallan/satelle/internal/ledger"
+)
+
+type RequestAnswered struct {
+	Request string `json:"request"`
+	Option  string `json:"option,omitempty"`
+	Body    string `json:"body,omitempty"`
+	Proof   string `json:"proof"`
+	Session string `json:"session"`
+}
+
+func FoldAnswers(rows []Request, answered []ledger.Event) []Request {
+	index := make(map[string]int, len(rows))
+	for i, r := range rows {
+		index[r.ID] = i
+	}
+	for _, e := range answered {
+		p, o, ok := decodeAnswered(e)
+		if !ok {
+			continue
+		}
+		i, ok := index[p.Request]
+		if !ok {
+			continue
+		}
+		r := &rows[i]
+		if r.Item != e.Item || r.AnsweredAt != nil {
+			continue
+		}
+		switch {
+		case r.Open():
+		case r.Status == RequestStatusWithdrawn && r.WithdrawnAt != nil && r.WithdrawnAt.After(e.At):
+			r.WithdrawnAt, r.WithdrawnBy = nil, nil
+		default:
+			continue
+		}
+		at, by := e.At, o.Identity
+		r.Status, r.AnsweredAt, r.AnsweredBy, r.AnsweredOrigin, r.AnsweredEvent = RequestStatusAnswered, &at, &by, &o, e.ID
+		r.AnsweredProof = p.Proof
+		if r.AnsweredProof == "" {
+			r.AnsweredProof = AnswerProofUnverified
+		}
+		r.AnswerOption, r.AnswerBody = p.Option, p.Body
+	}
+	return rows
+}
+
+func RequestOptions(body string) []string {
+	var b struct {
+		Question *string           `json:"question"`
+		Options  []json.RawMessage `json:"options"`
+	}
+	if json.Unmarshal([]byte(body), &b) != nil || b.Question == nil || b.Options == nil {
+		return nil
+	}
+	return optionIDs(b.Options)
+}
+
+func OptionBodyMissing(body string) (notJSON bool, missing []string) {
+	if !json.Valid([]byte(body)) {
+		return true, []string{"question", "options"}
+	}
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(body), &fields)
+	var q *string
+	if raw, ok := fields["question"]; !ok || json.Unmarshal(raw, &q) != nil || q == nil {
+		missing = append(missing, "question")
+	}
+	var opts []json.RawMessage
+	if raw, ok := fields["options"]; !ok || json.Unmarshal(raw, &opts) != nil || len(optionIDs(opts)) == 0 {
+		missing = append(missing, "options")
+	}
+	return false, missing
+}
+
+func optionIDs(entries []json.RawMessage) []string {
+	var out []string
+	for _, raw := range entries {
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			out = append(out, s)
+			continue
+		}
+		var o struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if json.Unmarshal(raw, &o) != nil || len(o.ID) == 0 || string(o.ID) == "null" {
+			continue
+		}
+		if json.Unmarshal(o.ID, &s) == nil {
+			out = append(out, s)
+			continue
+		}
+		var n float64
+		if json.Unmarshal(o.ID, &n) == nil {
+			out = append(out, strconv.FormatFloat(n, 'f', -1, 64))
+			continue
+		}
+		out = append(out, string(o.ID))
+	}
+	return out
+}

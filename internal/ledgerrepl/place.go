@@ -18,7 +18,11 @@ func (r *Replicator) place(ctx context.Context, res *Result, id string) error {
 			return err
 		}
 		it, err := item.Fold(local)
-		if err != nil || it.Workflow != "" {
+		if err != nil {
+			return nil
+		}
+		mv := FindMoved(local)
+		if it.Workflow != "" && !mv.Pending() {
 			return nil
 		}
 		lst, err := r.listOne(ctx, id)
@@ -41,7 +45,11 @@ func (r *Replicator) place(ctx context.Context, res *Result, id string) error {
 			res.Unplaced = append(res.Unplaced, id)
 			return nil
 		}
-		name, start, err := r.Choose.WorkflowFor(it)
+		draft := it
+		if mv.Pending() {
+			draft.Workflow = ""
+		}
+		name, start, err := r.Choose.WorkflowFor(draft)
 		if err != nil {
 			var u interface{ Unplaceable() bool }
 			if errors.As(err, &u) && u.Unplaceable() {
@@ -50,7 +58,7 @@ func (r *Replicator) place(ctx context.Context, res *Result, id string) error {
 			}
 			return fmt.Errorf("place %s: %w", id, err)
 		}
-		f, m := item.Placement(name, it.Status, start)
+		f, m := item.Placement(name, it.Status, r.placeAt(draft, name, start, mv))
 		e1, err := r.Ledger.NewEvent(id, item.KindUpdated, Actor, f, head)
 		if err != nil {
 			return err
@@ -87,6 +95,21 @@ func (r *Replicator) place(ctx context.Context, res *Result, id string) error {
 	}
 	res.Unplaced = append(res.Unplaced, id)
 	return nil
+}
+
+func (r *Replicator) placeAt(it item.Item, name, start string, mv Moved) string {
+	if !mv.Pending() {
+		return start
+	}
+	it.Workflow = name
+	w, err := r.Choose.ItemWorkflow(it)
+	if err != nil {
+		return start
+	}
+	if _, ok := w.States[mv.State]; !ok {
+		return start
+	}
+	return mv.State
 }
 
 func (r *Replicator) listOne(ctx context.Context, id string) (Listing, error) {

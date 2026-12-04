@@ -3,6 +3,7 @@ package ledgerrepl
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 type rules struct{ before func() }
@@ -25,6 +27,18 @@ func (r *rules) WorkflowFor(it item.Item) (string, string, error) {
 		return "bugflow", "triage", nil
 	}
 	return "default", "backlog", nil
+}
+
+func (r *rules) ItemWorkflow(it item.Item) (*workflow.Workflow, error) {
+	states := map[string][]string{"default": {"backlog", "doing"}, "bugflow": {"triage", "fixing"}}[it.Workflow]
+	if states == nil {
+		return nil, fmt.Errorf("workflow %q does not exist", it.Workflow)
+	}
+	w := &workflow.Workflow{Name: it.Workflow, States: map[string]workflow.State{}}
+	for i, s := range states {
+		w.States[s] = workflow.State{Start: i == 0}
+	}
+	return w, nil
 }
 
 type home struct {
@@ -209,5 +223,109 @@ func TestPullLeavesAnUnresolvedPartsItemUnplaced(t *testing.T) {
 	}
 	if n := len(chainOf(t, a, infra)); n != 1 {
 		t.Errorf("the unresolved part's item has %d events", n)
+	}
+}
+
+func migrated(t *testing.T, w *world, withWorkflow bool, state string) string {
+	t.Helper()
+	id := w.srv.SeedItem(w.project, map[string]any{"kind": "story", "title": "migrated"})
+	if withWorkflow {
+		w.srv.SeedEvent(w.project, id, item.KindUpdated, "source", map[string]any{"workflow": "source-flow"})
+		w.srv.SeedEvent(w.project, id, item.KindTransitioned, "source", item.Move{From: "", To: "wip"})
+	}
+	w.srv.SeedEvent(w.project, id, item.KindUpdated, "satelle-server", map[string]any{"moved_state": state, "repo": "satelle"})
+	return id
+}
+
+func checkPlacedAt(t *testing.T, evs []ledger.Event, from, to string) {
+	t.Helper()
+	mv := FindMoved(evs)
+	if mv.At < 0 || len(evs) != mv.At+3 {
+		t.Fatalf("chain of %d events, moved at %d", len(evs), mv.At)
+	}
+	upd, tr := evs[mv.At+1], evs[mv.At+2]
+	var f map[string]any
+	if err := json.Unmarshal(upd.Payload, &f); err != nil || upd.Kind != item.KindUpdated || f["workflow"] != "default" || len(f) != 1 {
+		t.Errorf("placing item.updated = %s %s", upd.Kind, upd.Payload)
+	}
+	var m item.Move
+	if err := json.Unmarshal(tr.Payload, &m); err != nil || tr.Kind != item.KindTransitioned || m.From != from || m.To != to {
+		t.Errorf("placing item.transitioned = %s %s", tr.Kind, tr.Payload)
+	}
+	if upd.Actor != Actor || tr.Actor != Actor {
+		t.Errorf("placing actors = %s, %s", upd.Actor, tr.Actor)
+	}
+	it, err := item.Fold(evs)
+	if err != nil || it.Workflow != "default" || it.Status != to {
+		t.Errorf("folds to %s/%s, %v", it.Workflow, it.Status, err)
+	}
+}
+
+func TestPullPlacesAMigratedChainAtMovedState(t *testing.T) {
+	w := newWorld(t)
+	bare := migrated(t, w, false, "doing")
+	flowed := migrated(t, w, true, "doing")
+	a := w.home(t, &rules{})
+	res, err := a.Pull(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Placed) != 2 {
+		t.Fatalf("placed %v", res.Placed)
+	}
+	for id, from := range map[string]string{bare: "", flowed: "wip"} {
+		evs := chainOf(t, a, id)
+		checkPlacedAt(t, evs, from, "doing")
+		if strings.Join(w.serverHashes(id), ",") != hashes(evs) {
+			t.Errorf("%s: the server's chain is not the local one", id)
+		}
+	}
+}
+
+func TestPullPlacesAnUnknownMovedStateAtStart(t *testing.T) {
+	w := newWorld(t)
+	id := migrated(t, w, true, "nowhere")
+	a := w.home(t, &rules{})
+	res, err := a.Pull(context.Background())
+	if err != nil || len(res.Placed) != 1 {
+		t.Fatalf("placed %v (%v)", res.Placed, err)
+	}
+	evs := chainOf(t, a, id)
+	checkPlacedAt(t, evs, "wip", "backlog")
+	mv := FindMoved(evs)
+	if !mv.Unmoved() || mv.PlacedTo != "backlog" || mv.State != "nowhere" {
+		t.Errorf("moved = %+v", mv)
+	}
+}
+
+func TestPullLeavesPlacedAndUnmigratedChains(t *testing.T) {
+	w := newWorld(t)
+	moved := migrated(t, w, true, "doing")
+	plain := w.srv.SeedItem(w.project, map[string]any{"kind": "story", "title": "flowed"})
+	w.srv.SeedEvent(w.project, plain, item.KindUpdated, "source", map[string]any{"workflow": "source-flow"})
+	w.srv.SeedEvent(w.project, plain, item.KindTransitioned, "source", item.Move{From: "", To: "wip"})
+	a := w.home(t, &rules{})
+	res, err := a.Pull(context.Background())
+	if err != nil || len(res.Placed) != 1 || res.Placed[0] != moved {
+		t.Fatalf("placed %v (%v)", res.Placed, err)
+	}
+	if got := chainOf(t, a, plain); len(got) != 3 || strings.Join(w.serverHashes(plain), ",") != hashes(got) {
+		t.Fatalf("the unmigrated chain changed: %d events", len(got))
+	}
+	before := hashes(chainOf(t, a, moved))
+	res, err = a.Pull(context.Background())
+	if err != nil || len(res.Placed) != 0 || len(res.Unplaced) != 0 {
+		t.Fatalf("second pull placed %v unplaced %v (%v)", res.Placed, res.Unplaced, err)
+	}
+	if hashes(chainOf(t, a, moved)) != before {
+		t.Fatal("the second pull changed the placed chain")
+	}
+	b := w.home(t, &rules{})
+	res, err = b.Pull(context.Background())
+	if err != nil || len(res.Placed) != 0 {
+		t.Fatalf("b placed %v (%v)", res.Placed, err)
+	}
+	if hashes(chainOf(t, b, moved)) != before {
+		t.Fatal("b's chain differs from a's")
 	}
 }

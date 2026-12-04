@@ -494,19 +494,30 @@ the item title; the request id (req_<hex>), which copies on click, asked by,
 and the opening origin's role or harness when the record carries one; a
 recommended pill when the request recommends an option, the class pill, and
 waits on with the addressee. A field the record lacks shows nothing, never a
-guess. A row expands on a click, space or right to its card: the request's
-reasoning in plain words, each option with its cost and a select, the
-recommended option marked and reject all always last, the recommendation,
-technical details folded, the request's notes (read through satelle request
-get when the notes section is opened) and a note box that runs satelle request
-note. Left or a second click closes it; one row is open at a time. A body that
-is not JSON renders as markdown.
+guess. A row expands on a click, space or right to its card, every part a row
+at one left edge: the question on its own row, the request's reasoning in plain
+words, then each option as its own block divided from the next: a header row
+with its name (Option A for id a), a recommended marker on the recommended
+option and its select; its label on the next row; and a Cost row when it has a
+cost; reject all last in the same form on a request with options; then the
+recommendation, technical details folded, the request's notes (read through
+satelle request get when the notes section is opened) and a note box that runs
+satelle request note. Left or a second click closes it; one row is open at a
+time. A request whose body has no options key is shown read-only: its
+question, reasoning and folded details with no select and no reject all, and
+the body's top-level link as Open in browser for an http or https link (any
+other link shown as text that copies on click); it is acted on outside
+satelle. A body that is not JSON renders as markdown.
 
 The header shows a subtitle of the class_title of the classes shown, a count
 badge, the toggles waiting on you (N) and everyone (M) with their counts, kept
-per space, and refreshed HH:MM:SS with the read's duration. Waiting on you
-(`--open --mine`, the default) lists open requests only; everyone adds
-answered and withdrawn requests as dim settled lines. The tab shows N, the
+per space, an active or all switch beside them, active by default and kept per
+space, and refreshed HH:MM:SS with the read's duration. Waiting on you (the
+default) reads satelle request list --mine and everyone satelle request
+list; under active each lists open requests only, and under all each adds its
+answered and withdrawn requests as dim settled lines, so everyone shows
+settled lines only under all. A settled line shows answered with the option,
+by whom and when, or withdrawn, by whom and when. The tab shows N, the
 count of open requests waiting on you, and refreshes on r and every 60
 seconds. Keys: j/k or up/down select, space or right/left expand and collapse,
 r refresh, e toggle; a footer line lists them. Selecting an option runs

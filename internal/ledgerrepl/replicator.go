@@ -9,6 +9,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/cache"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 type Objects interface {
@@ -29,6 +30,7 @@ type Replicator struct {
 
 type Chooser interface {
 	WorkflowFor(it item.Item) (workflow, start string, err error)
+	ItemWorkflow(it item.Item) (*workflow.Workflow, error)
 }
 
 type FileMirrors interface {

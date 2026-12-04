@@ -23,10 +23,10 @@ func requestCmd() *cobra.Command {
 		Long: `A request is a condition on an item that waits on people: a class the
 repository declares in .satelle/requests/<class>.toml, a body, and an
 addressee (identities, or one role the class declares). Opened, withdrawn and
-noted are events on the item's chain; the item's status is untouched. See
-satelle help requests.`,
+noted are events on the item's chain, and so is an answer (request answer, a
+person's word); the item's status is untouched. See satelle help requests.`,
 	}
-	cmd.AddCommand(requestOpenCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd())
+	cmd.AddCommand(requestOpenCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd())
 	return cmd
 }
 
@@ -37,9 +37,22 @@ func requestOpenCmd() *cobra.Command {
 		Use:   "open <item> --class C --file F (--to I ... | --role R)",
 		Short: "Open a request on an item and print its id",
 		Long: `Append request.opened to the item's chain with a new request id, the class,
-the body (the file's bytes, stored as given; --file - reads stdin), the
-addressee and the item's state, and print the id. The class must be declared
-in .satelle/requests/<class>.toml; --role must name a role in its [roles].`,
+the body (the file's bytes; --file - reads stdin), the addressee and the
+item's state, and print the id. The class must be declared in
+.satelle/requests/<class>.toml; --role must name a role in its [roles].
+
+A class declaring answer = "option" needs a JSON body with a string question
+and at least one option, and refuses any other body, naming each missing
+field and appending nothing; any other class stores its body as given.
+
+The body is JSON (question, summary, details, and options or a link); its
+format and lifecycle are in satelle help requests.
+
+Before opening, run the check in satelle help request-writing: does the choice
+need raising at all, and can the operator choose from the question, summary,
+option labels and costs alone? An option class's body whose question,
+summary, or an option label or cost carries a backtick, a path or an item or
+request id still opens, with a warning on stderr naming each such field.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if class == "" || file == "" {
@@ -65,14 +78,22 @@ in .satelle/requests/<class>.toml; --role must name a role in its [roles].`,
 				return err
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), r.ID)
+			printRequestWarnings(cmd, k, class, string(body))
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&class, "class", "", "the request's class, declared in .satelle/requests/<class>.toml")
-	cmd.Flags().StringVar(&file, "file", "", "the request's body (- reads stdin)")
+	cmd.Flags().StringVar(&file, "file", "", "the request's body, JSON as in satelle help requests (- reads stdin)")
 	cmd.Flags().StringArrayVar(&to, "to", nil, "an identity the request is addressed to (repeatable)")
 	cmd.Flags().StringVar(&role, "role", "", "a role the class declares, the request's addressee")
 	return cmd
+}
+
+func printRequestWarnings(cmd *cobra.Command, k *kernel.Kernel, class, body string) {
+	for _, f := range k.UnplainRequestFields(class, body) {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s carries %s; the operator chooses from it without reading details, so move that to details (satelle help request-writing --session <session>)\n",
+			f.Field, strings.Join(f.Finds, ", "))
+	}
 }
 
 func requestWithdrawCmd() *cobra.Command {
@@ -219,7 +240,11 @@ longer declared).`,
 				return writeJSON(cmd.OutOrStdout(), rows)
 			}
 			for _, r := range rows {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s %s %s %s %s\n", r.ID, r.Status, r.Class, r.Item, r.Addressee)
+				line := fmt.Sprintf("%s %s %s %s %s", r.ID, r.Status, r.Class, r.Item, r.Addressee)
+				if r.AnsweredProof != "" {
+					line += " " + r.AnsweredProof
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
 			return nil
 		},
@@ -232,12 +257,5 @@ longer declared).`,
 }
 
 func addressedTo(k *kernel.Kernel, r item.Request, identity string) bool {
-	if r.Addressee.Names(identity) {
-		return true
-	}
-	c, ok := k.RequestClasses[r.Class]
-	if r.Addressee.Role() == "" || !ok {
-		return false
-	}
-	return item.IdentityAddressee(c.Members(r.Addressee.Role())).Names(identity)
+	return k.AddressedTo(r, identity)
 }

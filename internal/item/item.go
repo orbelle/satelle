@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 
@@ -31,7 +32,7 @@ const (
 func Folded(kind string) bool {
 	switch kind {
 	case KindCreated, KindUpdated, KindTransitioned, KindSeatBound, KindSeatReleased, KindAttachmentAdd,
-		KindRequestOpened, KindRequestWithdrawn, KindRequestNoted:
+		KindRequestOpened, KindRequestWithdrawn, KindRequestNoted, KindRequestAnswered:
 		return true
 	}
 	return false
@@ -252,6 +253,8 @@ func PriorStatus(events []ledger.Event) string {
 	}
 	return ""
 }
+
+var IDShape = regexp.MustCompile(`\b[a-z]+_[0-9a-f]{8}\b`)
 
 func NewID(prefix string) string {
 	var b [4]byte
