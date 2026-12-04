@@ -61,7 +61,7 @@ every event on an append-only ledger. Start with 'satelle init' and
 		ledgerCmd(), workflowCmd(), hookCmd(), agentsCmd(),
 		loginCmd(), logoutCmd(), whoamiCmd(), projectCmd(), remoteCmd(), nodeCmd(),
 		serviceCmd(), workspaceCmd(), runtimeCmd(), logsCmd(), updateCmd(), settingsCmd(), upgradeCmd(), githubCmd(),
-		packCmd(), gateCmd(), herdrCmd(), reposCmd(), capacityCmd(), substrateCmd(), requestCmd(),
+		packCmd(), gateCmd(), herdrCmd(), reposCmd(), capacityCmd(), substrateCmd(),
 	)
 	root.SetHelpCommand(helpCmd(root))
 	defaultHelp := root.HelpFunc()

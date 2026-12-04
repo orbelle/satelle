@@ -91,7 +91,7 @@ var sessionCommands = func() [][]string {
 	}
 	return append(out,
 		[]string{"task", "run"}, []string{"queue", "add"}, []string{"queue", "remove"}, []string{"queue", "fire"},
-		[]string{"ledger", "append"}, []string{"request", "open"}, []string{"request", "withdraw"}, []string{"remote", "fire"}, []string{"upgrade"}, []string{"doctor"}, []string{"status"},
+		[]string{"ledger", "append"}, []string{"remote", "fire"}, []string{"upgrade"}, []string{"doctor"}, []string{"status"},
 		[]string{"hook", "gate"}, []string{"hook", "context"}, []string{"hook", "prompt"}, []string{"hook", "stopcheck"},
 	)
 }()

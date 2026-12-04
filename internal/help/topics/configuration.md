@@ -1,8 +1,7 @@
 # Configuration
 
 Everything satelle runs lives in `.satelle/`, in git, owned by you. Process-control
-files and tables (`workflows/*.toml`, `queues/*.toml`, `requests/*.toml` (see
-`satelle help requests --session <session>`), `agents.toml`,
+files and tables (`workflows/*.toml`, `queues/*.toml`, `agents.toml`,
 `agents.local.toml`, `repos.toml`, `repos.local.toml`, and `satelle.toml`'s `[workflows]`, `[gate]`, `[review]`, `[substrate]` and `[board]`
 tables, as well as any top-level key or table `satelle.toml` does not read) are
 decoded strictly and refuse an unknown key. Lenient files (`doctor.toml`,

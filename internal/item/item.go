@@ -30,8 +30,7 @@ const (
 
 func Folded(kind string) bool {
 	switch kind {
-	case KindCreated, KindUpdated, KindTransitioned, KindSeatBound, KindSeatReleased, KindAttachmentAdd,
-		KindRequestOpened, KindRequestWithdrawn:
+	case KindCreated, KindUpdated, KindTransitioned, KindSeatBound, KindSeatReleased, KindAttachmentAdd:
 		return true
 	}
 	return false

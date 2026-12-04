@@ -2,7 +2,6 @@ package help
 
 import (
 	"encoding/json"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -825,27 +824,6 @@ func TestWhoWroteAnEventDocumentsPrincipalAuthorsAndMine(t *testing.T) {
 	for _, want := range []string{"`principal`", "`principal_id`", "no network call", "`authors`", "harnesses and roles", "`satelle story list --mine --session <session>`", "`satelle story board --mine --session <session>`", "`--mine` refuses", "satelle login"} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("Who wrote an event does not say %q:\n%s", want, sec)
-		}
-	}
-}
-
-func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
-	top, ok := Get("requests")
-	if !ok {
-		t.Fatal("no requests topic")
-	}
-	for _, want := range []string{".satelle/requests/<class>.toml", "[roles]", "satelle request open", "satelle request withdraw",
-		"satelle request list", "--mine", "request.opened", "request.withdrawn", "satelle ledger append` refuses"} {
-		if !strings.Contains(top.Body, want) {
-			t.Errorf("the requests topic lacks %q", want)
-		}
-	}
-	for _, typ := range []reflect.Type{reflect.TypeFor[item.Request](), reflect.TypeFor[item.RequestSeat](), reflect.TypeFor[item.RequestOrigin]()} {
-		for f := range typ.Fields() {
-			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-			if name != "" && !strings.Contains(top.Body, "`"+name+"`") {
-				t.Errorf("the requests topic does not document %s's field `%s`", typ.Name(), name)
-			}
 		}
 	}
 }
