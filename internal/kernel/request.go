@@ -45,6 +45,14 @@ func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, sess
 	return k.Request(id)
 }
 
+func (k *Kernel) UnplainRequestFields(class, body string) []item.UnplainField {
+	c, ok := k.RequestClasses[class]
+	if !ok || !c.DeclaresOptionAnswer() {
+		return nil
+	}
+	return item.UnplainFields(body)
+}
+
 func optionBodyRefusal(class, file string, notJSON bool, missing []string) error {
 	what := ""
 	if notJSON {

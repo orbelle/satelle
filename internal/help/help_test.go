@@ -998,3 +998,102 @@ func TestRequestsTopicWritingSection(t *testing.T) {
 		t.Errorf("want one options example and one link example, got %d and %d", withOptions, withLink)
 	}
 }
+
+func exampleBodies(t *testing.T, section string) []string {
+	t.Helper()
+	var blocks, cur []string
+	for line := range strings.SplitSeq(section, "\n") {
+		switch {
+		case cur == nil && line == "    {":
+			cur = []string{line}
+		case cur != nil:
+			cur = append(cur, line)
+			if line == "    }" {
+				blocks = append(blocks, strings.Join(cur, "\n"))
+				cur = nil
+			}
+		}
+	}
+	return blocks
+}
+
+func TestRequestWritingTopic(t *testing.T) {
+	top, ok := Get("request-writing")
+	if !ok {
+		t.Fatal("no request-writing topic")
+	}
+	lower := strings.ToLower(strings.Join(strings.Fields(top.Body), " "))
+	for _, want := range []string{"## does it need raising?", "## is it plain to choose?",
+		"the story and its criteria", "principles", "constitution", "earlier recorded ruling", "a fact the agent can find out",
+		"reversible choice inside the agent's own story", "names in `details` what the agent checked",
+		"what ships, what waits, what breaks, how long", "file paths", "function or flag names", "item or request ids", "or code",
+		"goes only in `details`, which the operator need not read to choose"} {
+		if !strings.Contains(lower, strings.ToLower(want)) {
+			t.Errorf("the request-writing topic lacks %q", want)
+		}
+	}
+	start := strings.Index(top.Body, "## Examples")
+	if start < 0 {
+		t.Fatal("the request-writing topic has no Examples section")
+	}
+	blocks := exampleBodies(t, top.Body[start:])
+	if len(blocks) != 4 {
+		t.Fatalf("the Examples section has %d bodies, want 4", len(blocks))
+	}
+	for _, block := range blocks {
+		if notJSON, missing := item.OptionBodyMissing(block); notJSON || len(missing) > 0 {
+			t.Fatalf("an example is not an option body (notJSON %v, missing %v):\n%s", notJSON, missing, block)
+		}
+	}
+	needsFail, needsPass, plainFail, plainPass := blocks[0], blocks[1], blocks[2], blocks[3]
+	if len(item.UnplainFields(plainFail)) == 0 {
+		t.Errorf("the plain-to-choose failing example passes the open-time check:\n%s", plainFail)
+	}
+	for _, block := range []string{needsFail, needsPass, plainPass} {
+		if got := item.UnplainFields(block); len(got) != 0 {
+			t.Errorf("an example meant to be plain carries %+v:\n%s", got, block)
+		}
+	}
+	details := func(block string) string {
+		var b struct {
+			Details string `json:"details"`
+		}
+		if err := json.Unmarshal([]byte(block), &b); err != nil {
+			t.Fatal(err)
+		}
+		return strings.ToLower(b.Details)
+	}
+	checks := []string{"criteria", "principles", "constitution", "ruling", "fact", "reversible"}
+	for _, c := range checks {
+		if strings.Contains(details(needsFail), c) {
+			t.Errorf("the needs-raising failing example's details name %q", c)
+		}
+		if !strings.Contains(details(needsPass), c) {
+			t.Errorf("the needs-raising rewrite's details lack %q", c)
+		}
+	}
+}
+
+func TestRequestsTopicOpeningPointsToRequestWriting(t *testing.T) {
+	top, ok := Get("requests")
+	if !ok {
+		t.Fatal("no requests topic")
+	}
+	start := strings.Index(top.Body, "## Opening a request")
+	if start < 0 {
+		t.Fatal("no Opening a request section")
+	}
+	section := top.Body[start:]
+	if end := strings.Index(section[1:], "\n## "); end >= 0 {
+		section = section[:end+1]
+	}
+	if !strings.Contains(section, "satelle help request-writing") || !strings.Contains(strings.ToLower(section), "before opening") {
+		t.Errorf("the Opening a request section does not point to satelle help request-writing before opening:\n%s", section)
+	}
+	writing := top.Body[strings.Index(top.Body, "## Writing a request"):]
+	for _, block := range exampleBodies(t, writing) {
+		if got := item.UnplainFields(block); len(got) != 0 {
+			t.Errorf("a requests topic example carries %+v:\n%s", got, block)
+		}
+	}
+}

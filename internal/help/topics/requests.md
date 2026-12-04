@@ -43,6 +43,10 @@ declares the ones it uses, such as decision, approval or action.
 
 ## Opening a request
 
+Before opening, run the check in `satelle help request-writing --session <session>`:
+does the choice need raising at all, and can the operator choose from the
+question, summary, option labels and costs alone?
+
     satelle request open <id> --class <class> --file <file> --to <identity> --session <session>
     satelle request open <id> --class <class> --file <file> --role <role> --session <session>
 
@@ -50,7 +54,9 @@ declares the ones it uses, such as decision, approval or action.
 A class that declares `answer = "option"` needs a JSON body with a string
 `question` and at least one option (the contract under Answering a request);
 any other body is refused, naming each missing field, and nothing is
-appended. Any other class (no `answer` key, or `answer = "text"`) stores its
+appended. Such a body whose question, summary, or an option label or cost
+carries a backtick, a path or an item or request id is opened, with a warning
+naming each such field. Any other class (no `answer` key, or `answer = "text"`) stores its
 body as given. The command appends `request.opened` to the item's
 chain, with a new request id (`req_...`), the class, the body, the addressee
 and the item's state, and prints the id. A class the repository does not
@@ -95,7 +101,7 @@ A choice, with options:
       "details": "Checked internal/session/cache.go:40, which reads one store. Run run_81 timed out on the file store under load.",
       "options": [
         {"id": "redis", "label": "Use Redis", "cost": "one more service to run and back up"},
-        {"id": "file", "label": "Keep the file store", "cost": "timeouts under load, as in run_81"}
+        {"id": "file", "label": "Keep the file store", "cost": "requests time out under load"}
       ],
       "recommended": "redis"
     }
