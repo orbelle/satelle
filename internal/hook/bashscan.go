@@ -1699,10 +1699,6 @@ var shellCompoundWords = map[string]bool{
 	"esac": true, "select": true, "function": true, "coproc": true, "!": true,
 }
 
-func operatorRecordCommand(command string, depth int, pc proseCheck) bool {
-	return operatorCommand(command, depth, pc, recordVerb)
-}
-
 func operatorCommand(command string, depth int, pc proseCheck, v operatorVerb) bool {
 	segs := splitSegments(tokenizeBash(command))
 	data := make([]bool, len(segs))
