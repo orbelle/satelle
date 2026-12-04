@@ -221,6 +221,35 @@ func (s *Server) SeedItem(project string, fields map[string]any) string {
 	return id
 }
 
+func (s *Server) SeedEvent(project, item, kind, actor string, payload any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.project(project)
+	if p == nil {
+		panic(fmt.Sprintf("fakeserver: no project %q", project))
+	}
+	chain := s.chains[p.Id][item]
+	if len(chain) == 0 {
+		panic(fmt.Sprintf("fakeserver: no item %q", item))
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		panic(err)
+	}
+	e := ledger.Event{ID: "evt_" + randHex(8), Item: item, Kind: kind, At: time.Now().UTC(), Actor: actor, Payload: raw, Prev: chain[len(chain)-1].GetHash()}
+	if e.Hash, err = ledger.HashOf(e); err != nil {
+		panic(err)
+	}
+	pe := wire.ToProto(e)
+	pe.Seq = int64(len(chain) + 1)
+	s.chains[p.Id][item] = append(chain, pe)
+	for sub := range s.subs {
+		if sub.project == p.Id {
+			sub.send(pe)
+		}
+	}
+}
+
 func randHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
