@@ -56,10 +56,6 @@ var allow = Verdict{Allow: true}
 const OperatorRecordDenied = "satelle: recording the operator's word is the operator's alone; an agent session may not run `satelle <kind> record`. " +
 	"Ask the operator to run it in their own terminal. (Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
 
-const RequestAnswerDenied = "satelle: answering a request is a person's word; an agent session may not run `satelle request answer`. " +
-	"Ask the person to answer from their own terminal, outside any agent session, or from the herdr Approvals tab. " +
-	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
-
 const CdWriteDenied = "satelle: refused under the edit gate's cd rule: this line holds cd, pushd or popd together with a write " +
 	"(a redirect, a path a command writes, a -C directory, an inline program, or a git command that is not read-only), " +
 	"and the gate does not follow a change of directory for writes. Use an absolute path or git -C <dir> instead. " +
@@ -134,9 +130,6 @@ func (g Gate) Bash(command, cwd string) Verdict {
 		DataCommands{Names: g.DataCommands, IsProgram: g.IsProgram})
 	if t.OperatorRecord {
 		return Verdict{Reason: OperatorRecordDenied}
-	}
-	if t.RequestAnswer {
-		return Verdict{Reason: RequestAnswerDenied}
 	}
 	if t.Unreadable != "" {
 		return Verdict{Reason: unreadReason(t.Unreadable)}

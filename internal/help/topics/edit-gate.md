@@ -226,11 +226,7 @@ Always and never:
   still refuses every path there.
 - A seat on an item in an operator state (`performer = { operator = "<type>" }`)
   allows no edits, and the operator's record verb (`satelle <kind> record`) is
-  refused for every session. A second operator verb, `satelle request answer`
-  (a person's answer to a request, see `satelle help requests --session
-  <session>`), is refused for every session in any state by the same scan,
-  behind the same wrappers and in the same run text, as a best-effort guard
-  whose known limits are listed under *The operator-verb scan's limits*. Each verb is refused as a command word behind any
+  refused for every session. The verb is refused as a command word behind any
   wrapper, and in text a shell or interpreter runs: `-c` programs, heredocs and
   here-strings fed to one, `script -c`, a command substitution, and text piped
   into a command that is not data. Prose given as data to `echo`, `printf`,
@@ -276,33 +272,6 @@ does not read git run by another program (`xargs`, `env`, `bash -c`, a
 script), or git options, configuration or environment that run programs: those
 are level 0's concern, the operator's identity, credential and sandbox
 controls.
-
-## The operator-verb scan's limits
-
-The scan of `satelle <kind> record` and `satelle request answer` is a
-best-effort guard. It reads a line's words and the text a shell or interpreter
-would run; it is not a shell, and it is not complete. Known forms it does not
-follow, for either verb:
-
-1. A flag the scan reads as taking a value standing directly before the noun
-   or the verb (`satelle --json request answer`; for the record verb,
-   `--json` between the kind and `record`): any `--flag` without `=`, and any two-letter `-x`.
-2. An expansion that word-splits or yields the words at run time: `${IFS}`
-   joins (`env${IFS:0:1}-u…`), `$X` or `$@` holding `request answer`, or a
-   substitution whose output is the verb (``satelle request `echo answer` ``).
-3. A here-string whose quoted target holds whitespace (`<<<"x y"`).
-4. A command name built at run time (`S=satelle; $S …`, `eval`).
-5. A script file written and then run.
-6. Text handed to a data command and run later.
-7. An agent harness without satelle's hooks installed.
-
-Redirections and substitutions placed between or around the words are scanned
-like any other word. Because the scan is best-effort, an answer it lets
-through is not proven: a request class's `unverified` proof marks such an
-answer unverified on the ledger and in the list, and the `terminal` proof adds
-a retype of the request id on the controlling terminal. A verified answer
-outside a terminal comes only from sto_d055f1f8: answering on satelle.dev
-under the person's login.
 
 ## The stop check
 

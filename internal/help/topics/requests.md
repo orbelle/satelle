@@ -14,9 +14,6 @@ declares the ones it uses, such as decision, approval or action.
 
     title = "Decision: a choice only a person makes"
 
-    proof = "unverified"          # optional: terminal or unverified
-    answer = "option"             # optional: option or text
-
     [roles]                       # optional
     ops = ["ada@example.com", "bob@example.com"]
 
@@ -27,15 +24,6 @@ declares the ones it uses, such as decision, approval or action.
   `satelle validate --session <session>` lists every problem.
 - A request's addressee is one or more identities, or exactly one role named
   in its class's `[roles]`.
-- `proof` sets how the person answering is proven:
-  - `unverified`, the default: any answer the edit gate lets through. It is
-    marked `unverified` on the ledger (the event's `proof`) and in the list
-    (`answered_proof`).
-  - `terminal`: the person retypes the request id on the controlling
-    terminal, as `satelle story record` does. With no terminal the answer is
-    refused.
-- `answer` sets what an answer carries: `option` (the default), an option id
-  from the body, or `text`, free text.
 
 ## Opening a request
 
@@ -68,43 +56,6 @@ either party (the person addressed or the agent that opened it) may add one.
 The request stays open. A withdrawn request, an unknown id and an empty body
 are refused.
 
-## Answering a request
-
-Run `satelle request answer` with the request id and `--option <option id>`,
-or `--text <text>` under a text class, and no `--session`.
-
-An answer is a person's word, given from their own terminal with no session
-named (SATELLE_SESSION unset, no `--session`), or from the herdr Approvals
-tab, which runs this command. The command appends `request.answered` to the
-chain of the request's item and prints `answered <id>: <option> (<proof>)`.
-The first answer holds.
-
-- Options come from the body's JSON: an object with a string `question` and an
-  `options` list, each entry an id string or an object with an `id`; these are
-  the ids the herdr Approvals tab shows. Reject all is `--option reject` and is
-  always valid, whatever the request's options and class.
-- A class with `answer = "text"` takes `--text` (not empty); an option class
-  takes `--option` only.
-- Refused, appending nothing: a request that is not open (withdrawn, or
-  already answered, naming the first answer), an identity outside the
-  addressee (naming it, and a role's members), a named session, no satelle
-  login, an option the body does not list, and, under the `terminal` proof, a
-  missing terminal or a wrong retype.
-- An answered request can no longer be withdrawn or noted.
-
-The edit gate refuses `satelle request answer` in agent sessions as a
-best-effort guard, at parity with its scan for `satelle story record`; it is
-not complete. Known forms it does not follow: a value-taking flag directly
-before the noun or verb (`satelle --json request answer`), an expansion
-yielding the words at run time (`${IFS}`, `$X`, a substitution such as
-`` `echo answer` ``), a here-string target with whitespace (`<<<"x y"`), a
-command name built at run time (`eval`), a script written then run, text run
-later by a data command, and a harness without satelle's hooks. See
-`satelle help edit-gate --session <session>`. So a local answer outside the
-`terminal` proof is marked unverified; a verified answer outside a terminal
-comes only from sto_d055f1f8, answering on satelle.dev under the person's
-login.
-
 ## Reading a request
 
     satelle request get <request> --json --session <session>
@@ -124,8 +75,7 @@ and `--mine` those addressed to the identity signed in with satelle login: by
 identity, case blind, or by a role whose members include it. Role membership
 is read from the class's file at list time, so editing `[roles]` re-addresses
 open role requests. Without `--json`, each request prints as one line:
-`id status class item addressee`, and an answered request adds its proof
-(`id answered class item addressee unverified`).
+`id status class item addressee`.
 
 ## JSON fields
 
@@ -142,7 +92,7 @@ by other surfaces: fields are added, never renamed.
   declared.
 - `addressee`: a list of identities, or a string naming the role as given.
 - `state`: the item's state when the request was opened.
-- `status`: `open`, `withdrawn` or `answered`.
+- `status`: `open` or `withdrawn`.
 - `body`: the body as given, a string.
 - `opened_at`: when the request was opened.
 - `opened_by`: the identity that opened it; empty when the writer was not
@@ -162,18 +112,6 @@ by other surfaces: fields are added, never renamed.
 - `last_note_by`, `last_note_at`: the identity that wrote the latest note
   (empty when the writer was not signed in) and when; present only when the
   request has notes.
-- `answered_at`, `answered_by`: when and by which identity the request was
-  answered; present only on an answered request.
-- `answered_origin`: the answered event's origin, in the shape of
-  `opened_origin`; present only on an answered request.
-- `answered_event`: the `request.answered` event id.
-- `answered_proof`: how the person answering was proven, `terminal` or
-  `unverified`.
-- `answer_option`: the option id answered (`reject` for reject all).
-- `answer_body`: the free-text answer, under a class with `answer = "text"`.
-
-Each of `answered_event`, `answered_proof`, `answer_option` and `answer_body`
-is present only on an answered request that carries it.
 
 Each note in `satelle request get --json` carries:
 
@@ -186,16 +124,12 @@ Each note in `satelle request get --json` carries:
 ## Events
 
 `request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`),
-`request.withdrawn` (`request`, `session`), `request.noted` (`request`,
-`body`, `session`) and `request.answered` (`request`, `option`, `body`,
-`proof`, `session`; the origin is stamped) sit on the item's chain, and leave
-the item's status and fields untouched. Only `satelle request open`,
-`satelle request withdraw`, `satelle request note` and `satelle request
-answer` write them: `satelle ledger append` refuses these kinds,
-`request.answered` included. The first `request.opened` for an id holds, and a later one with that id
+`request.withdrawn` (`request`, `session`) and `request.noted` (`request`,
+`body`, `session`) sit on the item's chain, and leave the item's status and
+fields untouched. Only `satelle request open`, `satelle request withdraw` and
+`satelle request note` write them: `satelle ledger append` refuses these
+kinds. The first `request.opened` for an id holds, and a later one with that id
 is ignored; only the first withdrawal of an open request, on the same item's
-chain, counts. The first `request.answered` for a request on its item's chain
-holds, on an open request or one withdrawn after the answer (the earlier act
-holds). A note counts only on the chain of its request's item, and never
+chain, counts. A note counts only on the chain of its request's item, and never
 changes the request's status. The register is folded by these rules whatever
 wrote the events.

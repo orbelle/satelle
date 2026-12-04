@@ -19,7 +19,6 @@ type BashTargets struct {
 	Raw            []string
 	InlineRaw      []string
 	OperatorRecord bool
-	RequestAnswer  bool
 	CdWrite        bool
 	Unreadable     string
 	Pushes         []PushDest
@@ -57,9 +56,7 @@ func ScanBashWith(command, cwd, root string, isFile func(string) bool, data Data
 	base := path.Clean(filepath.ToSlash(cwd))
 	var st scanState
 	scanBash(command, base, root, isFile, &st, 0, func(p string) { add(&t.Paths, &t.Raw, p) }, func(p string) { add(&t.Inline, &t.InlineRaw, p) })
-	pc := newProseCheck(data)
-	t.OperatorRecord = operatorCommand(command, 0, pc, recordVerb)
-	t.RequestAnswer = operatorCommand(command, 0, pc, answerVerb)
+	t.OperatorRecord = operatorRecordCommand(command, 0, newProseCheck(data))
 	segs, why := readPlainLine(command)
 	gitWrites := false
 	if why == "" {
@@ -472,7 +469,7 @@ func tokenizeBash(command string) []bashTok {
 		for j < n {
 			c := command[j]
 			if c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
-				c == ';' || (c == '|' && !(j > i && command[j-1] == '>')) || c == '&' ||
+				c == ';' || c == '|' || c == '&' ||
 				c == '\'' || c == '"' {
 				break
 			}
@@ -483,7 +480,7 @@ func tokenizeBash(command string) []bashTok {
 			if c == '$' && j > i && j+1 < n && (command[j+1] == '\'' || command[j+1] == '"') {
 				break
 			}
-			if c == '&' || (c == '|' && j+1 < n && command[j+1] == '|' && !(j > i && command[j-1] == '>')) {
+			if c == '&' || (c == '|' && j+1 < n && command[j+1] == '|') {
 				break
 			}
 			if c == '<' && j+1 < n && command[j+1] == '<' {
@@ -1643,24 +1640,6 @@ const operatorRecordVerb = "record"
 
 var operatorRecordText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + operatorRecordVerb + `(?:$|[\s'",\])])`)
 
-const (
-	requestAnswerNoun = "request"
-	requestAnswerVerb = "answer"
-)
-
-var requestAnswerText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + requestAnswerNoun +
-	`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + requestAnswerVerb + `(?:$|[\s'",\])])`)
-
-type operatorVerb struct {
-	words func([]bashTok) bool
-	text  *regexp.Regexp
-}
-
-var (
-	recordVerb = operatorVerb{operatorRecordWords, operatorRecordText}
-	answerVerb = operatorVerb{requestAnswerWords, requestAnswerText}
-)
-
 var dataCommands = map[string]bool{
 	"echo": true, "printf": true, "grep": true, "egrep": true, "fgrep": true,
 	"cat": true, "head": true, "tail": true, "wc": true, "satelle": true,
@@ -1699,7 +1678,7 @@ var shellCompoundWords = map[string]bool{
 	"esac": true, "select": true, "function": true, "coproc": true, "!": true,
 }
 
-func operatorCommand(command string, depth int, pc proseCheck, v operatorVerb) bool {
+func operatorRecordCommand(command string, depth int, pc proseCheck) bool {
 	segs := splitSegments(tokenizeBash(command))
 	data := make([]bool, len(segs))
 	compound := false
@@ -1719,36 +1698,36 @@ func operatorCommand(command string, depth int, pc proseCheck, v operatorVerb) b
 		sink[j] = j+1 == len(segs) || !segs[j+1].Piped || (data[j+1] && sink[j+1])
 	}
 	for j, ps := range segs {
-		if operatorSegment(ps.Toks, !compound && data[j] && sink[j], depth, pc, v) {
+		if operatorRecordSegment(ps.Toks, !compound && data[j] && sink[j], depth, pc) {
 			return true
 		}
 	}
 	return false
 }
 
-func operatorSegment(toks []bashTok, data bool, depth int, pc proseCheck, v operatorVerb) bool {
+func operatorRecordSegment(toks []bashTok, data bool, depth int, pc proseCheck) bool {
 	cmd := commandTokens(toks, leadingAssignments(wordsOnly(toks)))
 	for _, t := range toks[:len(toks)-len(cmd)] {
-		if t.Kind == "string" && v.text.MatchString(tokText(t)) {
+		if t.Kind == "string" && operatorRecordText.MatchString(tokText(t)) {
 			return true
 		}
 	}
 	if !data {
-		if v.words(toks) {
+		if operatorRecordWords(toks) {
 			return true
 		}
 		for _, t := range toks {
-			if t.Kind == "string" && v.text.MatchString(tokText(t)) {
+			if t.Kind == "string" && operatorRecordText.MatchString(tokText(t)) {
 				return true
 			}
 		}
 		return false
 	}
-	if cmd[0].Value == "satelle" && v.words(cmd) {
+	if cmd[0].Value == "satelle" && operatorRecordWords(cmd) {
 		return true
 	}
 	for _, t := range cmd {
-		if t.Kind == "string" && operatorDataToken(t, depth, pc, v) {
+		if t.Kind == "string" && operatorRecordDataToken(t, depth, pc) {
 			return true
 		}
 	}
@@ -1762,7 +1741,7 @@ func tokText(t bashTok) string {
 	return t.Value
 }
 
-func operatorDataToken(t bashTok, depth int, pc proseCheck, verb operatorVerb) bool {
+func operatorRecordDataToken(t bashTok, depth int, pc proseCheck) bool {
 	v := t.Value
 	switch {
 	case t.Raw != "":
@@ -1771,26 +1750,26 @@ func operatorDataToken(t bashTok, depth int, pc proseCheck, verb operatorVerb) b
 			return false
 		}
 		if strings.Contains(t.Raw, "$(") || strings.Contains(t.Raw, "`") {
-			return verb.text.MatchString(t.Raw)
+			return operatorRecordText.MatchString(t.Raw)
 		}
 		return false
 	case strings.HasPrefix(v, "'") || strings.HasPrefix(v, "$'"):
 		return false
 	case !strings.HasPrefix(v, `"`):
-		return verb.text.MatchString(v)
+		return operatorRecordText.MatchString(v)
 	}
 	for i := 1; i < len(v); {
 		switch {
 		case v[i] == '\\':
 			i += 2
 		case v[i] == '`':
-			return verb.text.MatchString(v)
+			return operatorRecordText.MatchString(v)
 		case v[i] == '$' && i+1 < len(v) && v[i+1] == '(':
 			end, ok := skipSubstitution(v, i+2)
 			if !ok || depth+1 > maxShellProgramDepth {
-				return verb.text.MatchString(v)
+				return operatorRecordText.MatchString(v)
 			}
-			if operatorCommand(v[i+2:end-1], depth+1, pc, verb) {
+			if operatorRecordCommand(v[i+2:end-1], depth+1, pc) {
 				return true
 			}
 			i = end
@@ -2051,10 +2030,6 @@ func operatorRecordWords(toks []bashTok) bool {
 	return recordVerbIn(expandedWords(shellArgWords(toks))) || recordVerbIn(expandedWords(bareWords(toks)))
 }
 
-func requestAnswerWords(toks []bashTok) bool {
-	return requestAnswerIn(expandedWords(shellArgWords(toks))) || requestAnswerIn(expandedWords(bareWords(toks)))
-}
-
 func expandedWords(words []string) []string {
 	var out []string
 	for _, w := range words {
@@ -2071,25 +2046,6 @@ func recordVerbIn(words []string) bool {
 		for j := i + 1; j < len(words); j++ {
 			if globMatches(verbWord(words[j]), operatorRecordVerb) && !takesSeparateValue(words[j-1]) {
 				return true
-			}
-		}
-	}
-	return false
-}
-
-func requestAnswerIn(words []string) bool {
-	for i, w := range words {
-		if !globMatches(path.Base(commandName(w)), "satelle") {
-			continue
-		}
-		for j := i + 1; j < len(words); j++ {
-			if !globMatches(verbWord(words[j]), requestAnswerNoun) || takesSeparateValue(words[j-1]) {
-				continue
-			}
-			for k := j + 1; k < len(words); k++ {
-				if globMatches(verbWord(words[k]), requestAnswerVerb) && !takesSeparateValue(words[k-1]) {
-					return true
-				}
 			}
 		}
 	}
@@ -2319,7 +2275,7 @@ func listedProse(toks, cmd []bashTok, pc proseCheck) bool {
 			return false
 		}
 	}
-	if operatorRecordWords(cmd) || requestAnswerWords(cmd) {
+	if operatorRecordWords(cmd) {
 		return false
 	}
 	mentions := false

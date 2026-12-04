@@ -54,9 +54,6 @@ func (k *Kernel) WithdrawRequest(id, session, actor string) (item.Request, error
 	if err != nil {
 		return r, err
 	}
-	if r.Status == item.RequestStatusAnswered {
-		return r, answeredRefusal(r, "it can no longer be withdrawn")
-	}
 	if !r.Open() {
 		return r, fmt.Errorf("request %s was withdrawn at %s", id, r.WithdrawnAt.UTC().Format(time.RFC3339))
 	}
@@ -70,9 +67,6 @@ func (k *Kernel) NoteRequest(id, body, session, actor string) (item.Request, err
 	r, err := k.Request(id)
 	if err != nil {
 		return r, err
-	}
-	if r.Status == item.RequestStatusAnswered {
-		return r, answeredRefusal(r, "a note needs an open request")
 	}
 	if !r.Open() {
 		return r, fmt.Errorf("request %s was withdrawn at %s; a note needs an open request", id, r.WithdrawnAt.UTC().Format(time.RFC3339))
@@ -125,11 +119,7 @@ func (k *Kernel) Requests() ([]item.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	answered, err := k.Cache.Events("", item.KindRequestAnswered)
-	if err != nil {
-		return nil, err
-	}
-	rows := item.FoldAnswers(item.FoldRequests(opened, withdrawn, noted), answered)
+	rows := item.FoldRequests(opened, withdrawn, noted)
 	items, err := k.Cache.Items(cache.Query{})
 	if err != nil {
 		return nil, err

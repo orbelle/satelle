@@ -82,33 +82,3 @@ func TestRequestClassAddressee(t *testing.T) {
 		}
 	}
 }
-
-func TestRequestClassProofAndAnswer(t *testing.T) {
-	dir := t.TempDir()
-	writeClass(t, dir, "strict", "title = \"Strict\"\nproof = \"terminal\"\nanswer = \"text\"\n")
-	writeClass(t, dir, "plain", "title = \"Plain\"\n")
-	cs, err := LoadRequestClasses(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c := cs["strict"]; c.ProofKind() != ProofTerminal || c.AnswerKind() != AnswerText || len(c.Validate()) != 0 {
-		t.Errorf("strict: %s %s %v", c.ProofKind(), c.AnswerKind(), c.Validate())
-	}
-	if c := cs["plain"]; c.ProofKind() != ProofUnverified || c.AnswerKind() != AnswerOption || len(c.Validate()) != 0 {
-		t.Errorf("plain: %s %s %v", c.ProofKind(), c.AnswerKind(), c.Validate())
-	}
-	for body, want := range map[string]string{
-		"title = \"x\"\nproof = \"sso\"\n":   "proofs: terminal, unverified",
-		"title = \"x\"\nanswer = \"vote\"\n": "answers: option, text",
-	} {
-		writeClass(t, dir, "odd", body)
-		c, err := ParseRequestClass(filepath.Join(dir, "odd.toml"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		errs := c.Validate()
-		if len(errs) != 1 || !strings.Contains(errs[0].Error(), want) {
-			t.Errorf("%q: %v, want one error naming %q", body, errs, want)
-		}
-	}
-}
