@@ -583,6 +583,7 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"highlighted", "retired", "satelle agents refresh", "story get", "There is no copy button",
 		"Approvals tab", "satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION",
 		"waiting on you (N)", "settled lines", "one row is open at a time",
+		"active or all switch beside them", "settled lines only under all", "satelle request list --mine",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
 		"no options key is shown read-only"} {
@@ -600,6 +601,21 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		for _, old := range []string{"layouts/satelle-board.json", "layouts/satelle-board-top", "layouts/satelle-board-bottom"} {
 			if strings.HasPrefix(line, "- ") && strings.Contains(line, old) {
 				t.Errorf("the herdr panel section still lists the retired %s as installed: %s", old, line)
+			}
+		}
+	}
+}
+
+func TestHerdrPanelTopicsNameTheRequestsSwitch(t *testing.T) {
+	for _, name := range []string{"configuration", "workflows"} {
+		top, ok := Get(name)
+		if !ok {
+			t.Fatalf("no %s topic", name)
+		}
+		body := strings.Join(strings.Fields(top.Body), " ")
+		for _, want := range []string{"Approvals tab", "active or all switch beside them", "settled lines only under all"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the %s topic lacks %q", name, want)
 			}
 		}
 	}
