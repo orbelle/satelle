@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/bobmcallan/satelle/internal/agent"
@@ -144,9 +145,10 @@ func Open(o Options) (*Kernel, error) {
 	repo := gitfacts.Repo{Dir: o.Dir}
 	if _, err := repo.TopLevel(); err == nil {
 		k.Git = repo
-		linked, lerr := repo.IsLinked()
-		k.linkedTree = linked || lerr != nil
 	}
+	dir, cfgTree := filepath.Clean(o.Dir), filepath.Dir(filepath.Clean(o.Root))
+	probeEnv := withoutGitEnv(os.Environ())
+	k.linkedTree = checkoutLinked(dir, probeEnv) || (cfgTree != dir && checkoutLinked(cfgTree, probeEnv))
 	led.Now = func() time.Time { return k.Now() }
 	if o.ReadOnly != "" {
 		led.SetReadOnly(o.ReadOnly)
@@ -158,6 +160,26 @@ func Open(o Options) (*Kernel, error) {
 }
 
 func (k *Kernel) Close() error { return k.Cache.Close() }
+
+func checkoutLinked(dir string, env []string) bool {
+	probe := gitfacts.Repo{Dir: dir, Env: env}
+	if top, err := probe.TopLevel(); err == nil && top != "" {
+		linked, lerr := probe.IsLinked()
+		return linked || lerr != nil
+	}
+	inTree, err := gitfacts.InWorkTree(dir)
+	return inTree || err != nil
+}
+
+func withoutGitEnv(environ []string) []string {
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		if !strings.HasPrefix(kv, "GIT_") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
 
 func (k *Kernel) Validate() []error {
 	c := &Config{Root: k.Root, Settings: k.Settings, Workflows: k.Workflows, Skills: k.Skills, Packs: k.Packs, Agents: k.Agents, PartAgents: k.PartAgents, Overrides: k.Overrides, Queues: k.Queues, RequestClasses: k.RequestClasses, Harness: k.Harness, Repos: k.Repos, Parts: k.Parts}
