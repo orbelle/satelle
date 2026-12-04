@@ -43,7 +43,10 @@ item's state, and print the id. The class must be declared in
 
 A class declaring answer = "option" needs a JSON body with a string question
 and at least one option, and refuses any other body, naming each missing
-field and appending nothing; any other class stores its body as given.`,
+field and appending nothing; any other class stores its body as given.
+
+The body is JSON (question, summary, details, and options or a link); its
+format and lifecycle are in satelle help requests.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if class == "" || file == "" {
@@ -73,7 +76,7 @@ field and appending nothing; any other class stores its body as given.`,
 		},
 	}
 	cmd.Flags().StringVar(&class, "class", "", "the request's class, declared in .satelle/requests/<class>.toml")
-	cmd.Flags().StringVar(&file, "file", "", "the request's body (- reads stdin)")
+	cmd.Flags().StringVar(&file, "file", "", "the request's body, JSON as in satelle help requests (- reads stdin)")
 	cmd.Flags().StringArrayVar(&to, "to", nil, "an identity the request is addressed to (repeatable)")
 	cmd.Flags().StringVar(&role, "role", "", "a role the class declares, the request's addressee")
 	return cmd

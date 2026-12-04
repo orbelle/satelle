@@ -57,6 +57,79 @@ and the item's state, and prints the id. A class the repository does not
 declare is refused, naming the declared classes; so is a role the class does
 not declare. A request may be opened in any state.
 
+## Writing a request
+
+The body is one JSON object, written to the file given to `--file`. A body
+that is not JSON shows as raw text with nothing a person can select, so do
+not send one. Every body carries:
+
+- `question`: one sentence that ends in `?`.
+- `summary`: why it is asked, in plain words.
+- `details`: the evidence (what was checked, file:line, run ids). The
+  Approvals tab folds it.
+
+Then exactly one of two shapes:
+
+- **Options**, when a person's choice is the whole answer. `options` is a list
+  of objects, each with an `id` (short, lower case, unique), a `label` and a
+  `cost`; `recommended` names one option `id`. Reject all is added by satelle
+  (`--option reject`), so it is never listed. This is the shape for a class
+  that declares `answer = "option"`, which refuses any other body at open
+  (Opening a request, above).
+- **A link, with no options**, when the act happens outside satelle (a pull
+  request vote, a run on another machine). Leave out the `options` key
+  entirely and give a top-level `link`: one absolute URL (`https://...`).
+  `details` then says exactly what to do there. Such a request shows
+  read-only, with no select and no reject all. This is the shape for a class
+  with no `answer` key, which stores any body.
+
+A choice a select cannot act on, such as an Azure DevOps vote, is a link
+request, not options. How the tab renders each field is in
+`satelle help agents --session <session>`.
+
+A choice, with options:
+
+    {
+      "question": "Which store should the session cache use?",
+      "summary": "The cache needs a store before the login story can ship; each choice changes what we run.",
+      "details": "Checked internal/session/cache.go:40, which reads one store. Run run_81 timed out on the file store under load.",
+      "options": [
+        {"id": "redis", "label": "Use Redis", "cost": "one more service to run and back up"},
+        {"id": "file", "label": "Keep the file store", "cost": "timeouts under load, as in run_81"}
+      ],
+      "recommended": "redis"
+    }
+
+    satelle request open <id> --class decision --file body.json --role <role> --session <session>
+
+An act outside satelle, with a link:
+
+    {
+      "question": "Will you vote Approve on pull request 7?",
+      "summary": "The release waits on a reviewer's vote, which only Azure DevOps records.",
+      "details": "Vote Approve on PR 7 in Azure DevOps at the link. The build passed (run 4512) and the diff touches only docs/.",
+      "link": "https://dev.azure.com/example/project/_git/repo/pullrequest/7"
+    }
+
+    satelle request open <id> --class approval --file body.json --role <role> --session <session>
+
+### Lifecycle
+
+- **One open request per question.** Before opening, run
+  `satelle request list --open --session <session>`, and do not open a second
+  request for a question that already has one. To change the question,
+  withdraw the old request first.
+- **Answered or acted on elsewhere.** When the answer arrives outside satelle
+  (the vote is cast, the run finishes, the person replies in chat), note the
+  request with the answer, then withdraw it:
+  `satelle request note <request> --body "answered elsewhere: <the answer, where>" --session <session>`,
+  then `satelle request withdraw <request> --session <session>`. The order
+  matters: a withdrawn request refuses notes.
+- **Never record an answer that was not received.** An agent does not run
+  `satelle request answer` (the edit gate refuses it), and does not note or
+  act on a guessed answer. If a select fails or the answer is unclear, the
+  request stays open, or a note asks again.
+
 ## Withdrawing a request
 
     satelle request withdraw <request> --session <session>
@@ -90,7 +163,8 @@ The first answer holds.
 - Options come from the body's JSON: an object with a string `question` and an
   `options` list, each entry an id string or an object with an `id`; these are
   the ids the herdr Approvals tab shows. Reject all is `--option reject` and is
-  always valid, whatever the request's options and class.
+  always valid, whatever the request's options and class. The full body shape
+  is under Writing a request.
 - A class with `answer = "text"` takes `--text` (not empty); an option class
   takes `--option` only.
 - Refused, appending nothing: a request that is not open (withdrawn, or

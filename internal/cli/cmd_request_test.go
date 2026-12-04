@@ -341,13 +341,23 @@ func TestRequestOpenRefusesARoleTheClassDoesNotDeclare(t *testing.T) {
 func TestHelpRequests(t *testing.T) {
 	isolate(t)
 	out := must(t, "help", "requests")
-	for _, want := range []string{"Classes", "request open", "request withdraw", "request list"} {
+	for _, want := range []string{"Classes", "request open", "request withdraw", "request list", "Writing a request", "Lifecycle"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("help requests lacks %q", want)
 		}
 	}
 	if !strings.Contains(must(t, "help"), "requests") {
 		t.Error("satelle help does not list the requests topic")
+	}
+}
+
+func TestRequestOpenHelpPointsToBodyFormat(t *testing.T) {
+	isolate(t)
+	out := must(t, "request", "open", "--help")
+	for _, want := range []string{"satelle help requests", "JSON"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("request open --help lacks %q:\n%s", want, out)
+		}
 	}
 }
 
