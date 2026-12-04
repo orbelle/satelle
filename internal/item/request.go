@@ -26,6 +26,8 @@ const (
 
 const RejectAll = "reject"
 
+const Acknowledge = "ack"
+
 const (
 	AnswerProofTerminal   = "terminal"
 	AnswerProofUnverified = "unverified"

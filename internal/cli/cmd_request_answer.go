@@ -19,7 +19,9 @@ request, the answer and the proof of who answered; the first answer holds.
 
 --option names an option id from the request body's JSON options, the ids the
 herdr Approvals tab shows; reject all is --option reject and is valid for every
-request. A class with answer = "text" takes --text instead.
+request. A request whose body lists no options (an action or approval
+performed outside satelle) takes --option ack, the person performed it, or
+--option reject. A class with answer = "text" takes --text instead.
 
 The class's proof sets how the person is proven. terminal: the person retypes
 the request id on the controlling terminal, as satelle story record does, and
@@ -65,7 +67,7 @@ satelle story record. See satelle help requests.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&option, "option", "", "an option id from the request's options; "+item.RejectAll+" rejects all")
+	cmd.Flags().StringVar(&option, "option", "", "an option id from the request's options; "+item.Acknowledge+" acknowledges a request with no options; "+item.RejectAll+" rejects all")
 	cmd.Flags().StringVar(&text, "text", "", "a free-text answer, for a class with answer = \"text\"")
 	return cmd
 }
