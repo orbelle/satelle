@@ -167,7 +167,11 @@ its `commands` key.
   count above zero highlighted in the theme accent and a zero count muted, and
   its stories under it newest updated first; a row whose state is not named as
   its phase shows its state. Selecting a group folds or unfolds it. The working
-  view lists every story newest updated first with its phase and state. The satelle look is the one look
+  view lists every story newest updated first with its phase and state. The mine switch, off by default and kept per space, adds `--mine` so
+  the panel lists only the stories with an event written under the signed-in
+  satelle account's principal, with active or all and grouped or working still
+  applying; it needs a satelle login, and without one the panel shows satelle's
+  refusal in place of the stories. The satelle look is the one look
   `satelle herdr install --session <session>` writes; it removes the retired satelle board top and
   satelle board bottom looks it wrote unchanged.
 

@@ -161,6 +161,8 @@ const snap = (view, label) => {
     switches: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-")).length,
     viewChip: find(root, (n) => typeof n.id === "string" && n.id.startsWith("view-") && n.bg).map((n) => n.id).join(","),
     viewSwitches: find(root, (n) => typeof n.id === "string" && n.id.startsWith("view-")).length,
+    mine: find(root, (n) => n.id === "mine").map((n) => n.bg ? "on" : "off").join(","),
+    mineSwitches: find(root, (n) => n.id === "mine").length,
     clear: find(root, (n) => n.id === "satelle-filter-clear").map(text),
     detail: find(root, (n) => n.id === "satelle-detail").map(text)[0] ?? null,
     details: find(root, (n) => n.id === "satelle-detail").length,
@@ -293,6 +295,34 @@ const scenarios = {
     await click(view, "group-plan");
     out.snaps.push(snap(view));
   },
+  async mine(view) {
+    await click(view, "mine");
+    out.snaps.push(snap(view));
+    await click(view, "mine");
+    out.snaps.push(snap(view));
+  },
+  async "mine-all"(view) {
+    await click(view, "mode-all");
+    await click(view, "mine");
+    out.snaps.push(snap(view));
+  },
+  async "mine-set"(view) {
+    await click(view, "mine");
+    out.snaps.push(snap(view));
+  },
+  async "mine-spaces"(view) {
+    await click(view, "mine");
+    out.snaps.push(snap(view));
+    await enter(view, "s2");
+    out.snaps.push(snap(view));
+    await enter(view, "s1");
+    out.snaps.push(snap(view));
+  },
+  async "mine-pull"(view) {
+    globalThis.__shared["mine:s1"] = "on";
+    await rendered(view);
+    out.snaps.push(snap(view));
+  },
 };
 const out = { snaps: [], intervals, threw: false, sameView: false };
 try {
@@ -328,6 +358,7 @@ version)
   if [ "${FAKE_VERSION_CODE:-0}" != 0 ]; then echo "satelle: version broke" >&2; exit "$FAKE_VERSION_CODE"; fi
   cat "$FAKE_VERSION_FILE"; exit 0 ;;
 story)
+  if [ "$FAKE_MINE_REFUSE" = 1 ]; then for a in "$@"; do if [ "$a" = --mine ]; then echo "satelle: --mine needs a satelle login: run satelle login" >&2; exit 1; fi; done; fi
   if [ "$2" = route ]; then cat "$FAKE_ROUTE"; exit 0; fi
   if [ "$2" = get ]; then cat "$FAKE_STORY"; exit 0; fi
   if [ "$2" = board ]; then cat "$FAKE_BOARD"; exit 0; fi
@@ -370,6 +401,8 @@ type panelSnap struct {
 	Switches     int                          `json:"switches"`
 	ViewChip     string                       `json:"viewChip"`
 	ViewSwitches int                          `json:"viewSwitches"`
+	Mine         string                       `json:"mine"`
+	MineSwitches int                          `json:"mineSwitches"`
 	Clear        []string                     `json:"clear"`
 	Store        map[string]string            `json:"store"`
 	Local        map[string]map[string]string `json:"local"`
@@ -469,6 +502,7 @@ type panelCase struct {
 	nextStory   string
 	nextLedger  string
 	shared      string
+	mineRefuse  bool
 }
 
 const panelChecking = "export const checking = () => false;\n"
@@ -578,6 +612,9 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		"FAKE_BOARD=" + boardFile, "FAKE_LOG=" + logFile, "FAKE_STORY=" + storyFile, "NEXT_STORY=" + c.nextStory, "NEXT_LEDGER=" + c.nextLedger}
 	if c.board != "" {
 		cmd.Env = append(cmd.Env, "PANEL_BOARD=1")
+	}
+	if c.mineRefuse {
+		cmd.Env = append(cmd.Env, "FAKE_MINE_REFUSE=1")
 	}
 	stdout, err := cmd.Output()
 	if err != nil {
@@ -708,7 +745,7 @@ func noLocalState(t *testing.T, label string, s panelSnap) {
 	t.Helper()
 	for scope, kept := range s.Local {
 		for k := range kept {
-			for _, kind := range []string{"phase:", "filter:", "mode:", "view:", "folded:"} {
+			for _, kind := range []string{"phase:", "filter:", "mode:", "view:", "folded:", "mine:"} {
 				if strings.HasPrefix(k, kind) {
 					t.Errorf("%s: localStorage scope %s holds %s=%q, want the state only in herdr's shared store", label, scope, k, kept[k])
 				}
@@ -1616,5 +1653,146 @@ func TestPanelWorkingViewNewestFirst(t *testing.T) {
 				t.Errorf("%s: %s shows phase %q state %q, want %q %q", c.label, id, c.s.PhasesOf[id], c.s.States[id], phase[id], state[id])
 			}
 		}
+	}
+}
+
+func callAfter(r panelRun, from int, want string) int {
+	for i := from; i < len(r.Calls); i++ {
+		if r.Calls[i] == want {
+			return i
+		}
+	}
+	return -1
+}
+
+func mineCalls(r panelRun) []string {
+	var out []string
+	for _, c := range r.Calls {
+		if strings.HasPrefix(c, "story ") && strings.Contains(c, "--mine") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestPanelMineSwitchAddsMine(t *testing.T) {
+	for _, c := range []struct {
+		name, verb string
+		pc         panelCase
+		views      int
+	}{
+		{"board", "board", panelCase{scenario: "mine", board: phaseColumns}, 2},
+		{"list", "list", panelCase{scenario: "mine", stories: spaceStories}, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := runPanel(t, c.pc)
+			if len(r.Snaps) != 3 {
+				t.Fatalf("driver rendered %d times, want 3", len(r.Snaps))
+			}
+			s := r.Snaps[0]
+			if s.MineSwitches != 1 || s.Switches != 2 || s.ViewSwitches != c.views || s.Mine != "off" {
+				t.Errorf("switch row: %d mine pills (%q), %d mode pills, %d view pills; want 1 (off), 2, %d", s.MineSwitches, s.Mine, s.Switches, s.ViewSwitches, c.views)
+			}
+			if r.Snaps[1].Mine != "on" || r.Snaps[2].Mine != "off" {
+				t.Errorf("mine after clicks = %q then %q, want on then off", r.Snaps[1].Mine, r.Snaps[2].Mine)
+			}
+			on := callAfter(r, 0, "story "+c.verb+" --json --open --mine")
+			if on < 0 {
+				t.Fatalf("calls = %v, want story %s --json --open --mine once mine is on", r.Calls, c.verb)
+			}
+			if callAfter(r, on+1, "story "+c.verb+" --json --open") < 0 {
+				t.Errorf("calls = %v, want story %s --json --open after mine is turned off", r.Calls, c.verb)
+			}
+		})
+	}
+	t.Run("all", func(t *testing.T) {
+		r := runPanel(t, panelCase{scenario: "mine-all", board: phaseColumns})
+		s := r.Snaps[len(r.Snaps)-1]
+		if s.Mine != "on" || s.Chip != "mode-all" {
+			t.Errorf("mine %q, chip %q; want on with mode-all", s.Mine, s.Chip)
+		}
+		if got := mineCalls(r); len(got) == 0 || got[len(got)-1] != "story board --json --mine" {
+			t.Errorf("mine calls = %v, want story board --json --mine with all", got)
+		}
+	})
+}
+
+func TestPanelMineFollowsSpace(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "restart-read", board: phaseColumns})
+	if s := r.Snaps[0]; s.Mine != "off" || s.MineSwitches != 1 {
+		t.Errorf("untouched: mine %q with %d pills, want off with 1", s.Mine, s.MineSwitches)
+	}
+	if _, ok := r.Snaps[0].Store["mine:s1"]; ok {
+		t.Errorf("untouched store = %v, want no mine:s1", r.Snaps[0].Store)
+	}
+	if got := mineCalls(r); len(got) != 0 {
+		t.Errorf("untouched calls with --mine = %v, want none", got)
+	}
+
+	r = runPanel(t, panelCase{scenario: "mine-spaces", board: phaseColumns})
+	if len(r.Snaps) != 4 {
+		t.Fatalf("driver rendered %d times, want 4", len(r.Snaps))
+	}
+	if s := r.Snaps[1]; s.Mine != "on" || s.Store["mine:s1"] != "on" {
+		t.Errorf("s1 on: mine %q, store %v; want on, mine:s1=on", s.Mine, s.Store)
+	}
+	if s := r.Snaps[2]; s.Mine != "off" {
+		t.Errorf("s2: mine %q, want off", s.Mine)
+	}
+	if _, ok := r.Snaps[3].Store["mine:s2"]; ok {
+		t.Errorf("store = %v, want nothing written for s2", r.Snaps[3].Store)
+	}
+	if s := r.Snaps[3]; s.Mine != "on" {
+		t.Errorf("back to s1: mine %q, want on", s.Mine)
+	}
+	noLocalState(t, "mine spaces", r.Snaps[3])
+
+	file := filepath.Join(t.TempDir(), "store.json")
+	runPanel(t, panelCase{scenario: "mine-set", storeFile: file, board: phaseColumns})
+	r = runPanel(t, panelCase{scenario: "restart-read", storeFile: file, board: phaseColumns})
+	if r.Snaps[0].Mine != "on" || len(mineCalls(r)) == 0 {
+		t.Errorf("another panel on the shared state: mine %q, mine calls %v; want on with --mine", r.Snaps[0].Mine, mineCalls(r))
+	}
+
+	r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"mine:s1":"bogus"}`, board: phaseColumns})
+	if r.Snaps[0].Mine != "off" || len(mineCalls(r)) != 0 {
+		t.Errorf("stored bogus mine: mine %q, mine calls %v; want off with no --mine", r.Snaps[0].Mine, mineCalls(r))
+	}
+
+	r = runPanel(t, panelCase{scenario: "mine-pull", board: phaseColumns})
+	s := r.Snaps[len(r.Snaps)-1]
+	if s.Mine != "on" || callAfter(r, 0, "story board --json --open --mine") < 0 {
+		t.Errorf("live pickup: mine %q, calls %v; want on with story board --json --open --mine", s.Mine, r.Calls)
+	}
+	noLocalState(t, "mine pull", s)
+}
+
+func TestPanelMineRefusalShown(t *testing.T) {
+	const refusal = "--mine needs a satelle login: run satelle login"
+	r := runPanel(t, panelCase{scenario: "mine", board: phaseColumns, mineRefuse: true})
+	if len(r.Snaps) != 3 {
+		t.Fatalf("driver rendered %d times, want 3", len(r.Snaps))
+	}
+	if len(r.Snaps[0].Stories) == 0 {
+		t.Fatalf("before mine: no stories, want the board")
+	}
+	on := r.Snaps[1]
+	if !strings.Contains(on.List, refusal) || strings.Contains(on.List, "satelle: ") {
+		t.Errorf("refused list = %q, want satelle's refusal %q without the satelle: prefix", on.List, refusal)
+	}
+	if len(on.Stories) != 0 || len(on.Groups) != 0 {
+		t.Errorf("refused: %d stories, %d groups; want the refusal in place of the tree", len(on.Stories), len(on.Groups))
+	}
+	if on.Mine != "on" || on.Store["mine:s1"] != "on" {
+		t.Errorf("refused: mine %q, store %v; want the switch left on", on.Mine, on.Store)
+	}
+	off := r.Snaps[2]
+	if off.Mine != "off" || strings.Contains(off.List, refusal) || len(off.Stories) == 0 {
+		t.Errorf("mine off again: mine %q, list %q, %d stories; want off with the stories back", off.Mine, off.List, len(off.Stories))
+	}
+
+	r = runPanel(t, panelCase{scenario: "restart-read", board: phaseColumns, mineRefuse: true, seed: `{"mine:s1":"on"}`})
+	if s := r.Snaps[0]; s.Mine != "on" || !strings.Contains(s.List, refusal) || len(s.Stories) != 0 {
+		t.Errorf("seeded on: mine %q, list %q, %d stories; want on with the refusal shown", s.Mine, s.List, len(s.Stories))
 	}
 }

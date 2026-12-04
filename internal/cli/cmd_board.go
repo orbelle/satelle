@@ -31,7 +31,11 @@ the state marked start = true and a terminal state one marked terminal = true in
 the workflow files (--open leaves out the terminal ones; --mine keeps only
 items with an event written under the signed-in account's principal, and
 --open applies within that set); the working list is
-the working field of --json. Install and refresh
+the working field of --json. The mine switch, off by default and kept per space, adds --mine so
+the panel lists only the stories with an event written under the signed-in
+satelle account's principal, with active or all and grouped or working still
+applying; it needs a satelle login, and without one the panel shows satelle's
+refusal in place of the stories. Install and refresh
 remove the retired satelle board top and satelle board bottom looks satelle
 wrote unchanged.
 

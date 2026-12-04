@@ -505,6 +505,11 @@ unless its working list is non-empty; all shows every story. The start state is
 the state marked `start = true` and a terminal state one marked
 `terminal = true`, the states `satelle story list --open --session <session>` leaves out; the
 working list is the `working` field of `satelle story board --json --session <session>`.
+The mine switch, off by default and kept per space, adds `--mine` so
+the panel lists only the stories with an event written under the signed-in
+satelle account's principal, with active or all and grouped or working still
+applying; it needs a satelle login, and without one the panel shows satelle's
+refusal in place of the stories.
 
 The grouped view comes from `satelle story board --session <session>`. It lists each phase, top to
 bottom in the order of the `[board] phases` list in `.satelle/satelle.toml`,

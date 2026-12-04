@@ -154,14 +154,14 @@ export default class Satelle extends View {
 
   refresh(cx) {
     if (this.loading) { this.again = true; return; }
-    const { cwd, on } = location(), context = key(), mode = this.mode;
-    this.context = context; this.loadedMode = mode;
+    const { cwd, on } = location(), context = key(), mode = this.mode, mine = this.mine;
+    this.context = context; this.loadedMode = mode; this.loadedMine = mine;
     this.loadVersion(cwd, on, cx);
     if (!cwd) { this.error = "No folder"; this.stories = []; this.phases = []; this.phaseOf = {}; return; }
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec("satelle", ["story", board() ? "board" : "list", "--json", ...(mode === "all" ? [] : ["--open"])], { cwd, on });
+        const r = await exec("satelle", ["story", board() ? "board" : "list", "--json", ...(mode === "all" ? [] : ["--open"]), ...(mine ? ["--mine"] : [])], { cwd, on });
         if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().replace(/^satelle: /, ""));
         const out = JSON.parse(r.stdout || "[]") ?? [];
         if (key() !== context) return;
@@ -231,7 +231,7 @@ export default class Satelle extends View {
 
   stored(id) {
     const mode = shared("mode:" + id), view = shared("view:" + id);
-    return { mode: MODES.includes(mode) ? mode : "active", filter: shared("filter:" + id) ?? "", view: VIEWS.includes(view) ? view : GROUPED, folded: foldedOf(shared("folded:" + id)) };
+    return { mode: MODES.includes(mode) ? mode : "active", filter: shared("filter:" + id) ?? "", view: VIEWS.includes(view) ? view : GROUPED, mine: shared("mine:" + id) === "on", folded: foldedOf(shared("folded:" + id)) };
   }
 
   enterSpace(id) {
@@ -242,7 +242,7 @@ export default class Satelle extends View {
 
   pull() {
     const now = this.stored(this.space);
-    if (now.mode === this.mode && now.filter === this.filter && now.view === this.view && foldKey(now.folded) === foldKey(this.folded)) return false;
+    if (now.mode === this.mode && now.mine === this.mine && now.filter === this.filter && now.view === this.view && foldKey(now.folded) === foldKey(this.folded)) return false;
     Object.assign(this, now);
     if (!this.typing && this.input.value() !== this.filter) this.input.set_value(this.filter);
     return true;
@@ -251,6 +251,12 @@ export default class Satelle extends View {
   setMode(mode, cx) {
     this.mode = mode; setShared("mode:" + this.space, mode);
     if (mode !== this.loadedMode) this.refresh(cx);
+    cx.notify();
+  }
+
+  setMine(on, cx) {
+    this.mine = on; setShared("mine:" + this.space, on ? "on" : "off");
+    if (on !== this.loadedMine) this.refresh(cx);
     cx.notify();
   }
 
@@ -498,6 +504,10 @@ export default class Satelle extends View {
     return h_flex().flex_none().gap(4).children(MODES.map((m) => this.pill("mode-" + m, this.mode === m, t).on_click((_e, cx) => this.setMode(m, cx)).child(m)));
   }
 
+  mineSwitch(t) {
+    return this.pill("mine", this.mine, t).on_click((_e, cx) => this.setMine(!this.mine, cx)).child("mine");
+  }
+
   viewSwitch(t) {
     return h_flex().flex_none().gap(4).children(VIEWS.map((v) => this.pill("view-" + v, this.view === v, t).on_click((_e, cx) => this.setView(v, cx)).child(v)));
   }
@@ -540,7 +550,7 @@ export default class Satelle extends View {
       if (spaceId() !== this.space) this.enterSpace(spaceId());
       else this.pull();
       if (key() !== this.context) this.open = null;
-      if (key() !== this.context || this.mode !== this.loadedMode) this.refresh(cx);
+      if (key() !== this.context || this.mode !== this.loadedMode || this.mine !== this.loadedMine) this.refresh(cx);
     }
     const t = theme();
     const rows = this.visible(), grouped = this.grouped();
@@ -572,6 +582,7 @@ export default class Satelle extends View {
         .child(this.filterBox(t))
         .child(h_flex().flex_none().gap(8).items_center()
           .child(this.modeSwitch(t))
+          .child(this.mineSwitch(t))
           .when(board(), (e) => e.child(this.viewSwitch(t)))))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("satelle-list").absolute().inset_0().overflow_y_scroll().p(6).gap(2)

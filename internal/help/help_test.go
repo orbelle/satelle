@@ -769,9 +769,9 @@ func TestTopicsDocumentTheBoard(t *testing.T) {
 		bodies[top.Name] = top.Body
 	}
 	for topic, wants := range map[string][]string{
-		"agents":        {"grouped view", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted"},
-		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "active or all", "highlighted", "grouped"},
-		"workflows":     {"phase = \"<name>\"", "[board] phases", "active or all", "highlighted", "grouped"},
+		"agents":        {"grouped view", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted", "mine switch"},
+		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "active or all", "highlighted", "grouped", "mine switch"},
+		"workflows":     {"phase = \"<name>\"", "[board] phases", "active or all", "highlighted", "grouped", "mine switch"},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(bodies[topic], want) {

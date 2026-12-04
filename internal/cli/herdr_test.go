@@ -518,7 +518,8 @@ func TestHelpDescribesTheOneLook(t *testing.T) {
 	} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
 		for _, want := range []string{"satelle look", "stories panel", "grouped", "working", "newest updated first", "[2]", "count", "highlighted", "accent", "filter", "active or all",
-			"start state", "terminal state", "--open", "satelle board top", "satelle board bottom", "retired"} {
+			"start state", "terminal state", "--open", "satelle board top", "satelle board bottom", "retired",
+			"mine switch", "off by default", "kept per space", "--mine", "satelle login"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q", args, want)
 			}

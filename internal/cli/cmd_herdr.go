@@ -40,7 +40,11 @@ working list is non-empty; all shows every story. The start state is the state
 marked start = true and a terminal state one marked terminal = true, the states
 'satelle story list --open' leaves out; the working list is the working field
 of 'satelle story board --json'. The states come from the workflow files, never
-from their names.
+from their names. The mine switch, off by default and kept per space, adds --mine so
+the panel lists only the stories with an event written under the signed-in
+satelle account's principal, with active or all and grouped or working still
+applying; it needs a satelle login, and without one the panel shows satelle's
+refusal in place of the stories.
 
 The grouped view lists each phase of 'satelle story board', in the order of the
 [board] phases list in .satelle/satelle.toml, as a group with the count of its
@@ -60,7 +64,7 @@ list: its title, id, repo, state, description, criteria, workflow progress,
 attachment names and its most recent ledger events, from 'satelle story get',
 'satelle story route' and 'satelle ledger list'. The detail refreshes when the
 list does, on a ledger change. Back returns to the list with its view, folded
-groups, filter, switch and scroll position as they were. A click on a story's
+groups, filter, switches and scroll position as they were. A click on a story's
 id, in a row or in the detail, copies the id, and the id reads copied for a
 moment; a click anywhere else on the row opens its detail. There is no copy
 button.
@@ -102,7 +106,11 @@ switch, such as plan [2], a count above zero highlighted in the theme accent
 and a zero count muted, and its stories under it newest updated first; a row
 whose state is not named as its phase shows its state. Selecting a group folds
 or unfolds it, kept per space. The working view lists every story newest
-updated first with its phase and state.
+updated first with its phase and state. The mine switch, off by default and kept per space, adds --mine so
+the panel lists only the stories with an event written under the signed-in
+satelle account's principal, with active or all and grouped or working still
+applying; it needs a satelle login, and without one the panel shows satelle's
+refusal in place of the stories.
 
 Selecting a story opens its detail over the list, and Back returns to the list.
 A click on a story's id, in a row or in the detail, copies the id, and the id
