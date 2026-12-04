@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/cache"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/ledger"
 )
 
 func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, session, actor string) (item.Request, error) {
@@ -108,6 +110,61 @@ func (k *Kernel) NoteRequest(id, body, session, actor string) (item.Request, err
 	return k.Request(id)
 }
 
+func (k *Kernel) AmendRequest(id, body, session, actor string) (item.Request, error) {
+	r, err := k.Request(id)
+	if err != nil {
+		return r, err
+	}
+	if c, ok := k.RequestClasses[r.Class]; ok && c.DeclaresOptionAnswer() {
+		if notJSON, missing := item.OptionBodyMissing(body); len(missing) > 0 {
+			return r, optionBodyRefusal(r.Class, c.File, notJSON, missing)
+		}
+	}
+	return k.requestAppend(id, item.KindRequestAmended, actor, func(r item.Request) (any, error) {
+		if r.Status == item.RequestStatusAnswered {
+			return nil, answeredRefusal(r, "it can no longer be amended")
+		}
+		if !r.Open() {
+			return nil, fmt.Errorf("request %s was withdrawn at %s; it can no longer be amended", id, stamp(r.WithdrawnAt))
+		}
+		return item.RequestAmended{Request: id, Body: body, Version: r.BodyVersion + 1, Session: session}, nil
+	})
+}
+
+const requestAppendAttempts = 3
+
+func (k *Kernel) requestAppend(id, kind, actor string, build func(item.Request) (any, error)) (item.Request, error) {
+	for range requestAppendAttempts {
+		r, err := k.Request(id)
+		if err != nil {
+			return r, err
+		}
+		tail, err := k.Ledger.Head(r.Item)
+		if err != nil {
+			return item.Request{}, err
+		}
+		if r, err = k.Request(id); err != nil {
+			return r, err
+		}
+		payload, err := build(r)
+		if err != nil {
+			return r, err
+		}
+		if k.requestTailHook != nil {
+			k.requestTailHook(r.Item)
+		}
+		if _, err := k.appendAfter(r.Item, kind, actor, tail, payload); err != nil {
+			var stale *ledger.StaleTail
+			if errors.As(err, &stale) {
+				continue
+			}
+			return item.Request{}, err
+		}
+		return k.Request(id)
+	}
+	return item.Request{}, fmt.Errorf("request %s: its item's chain kept moving while it was checked; nothing was appended, try again", id)
+}
+
 func (k *Kernel) RequestDetail(id string) (item.RequestDetail, error) {
 	r, err := k.Request(id)
 	if err != nil {
@@ -151,7 +208,11 @@ func (k *Kernel) Requests() ([]item.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows := item.FoldAnswers(item.FoldRequests(opened, withdrawn, noted), answered)
+	amended, err := k.Cache.Events("", item.KindRequestAmended)
+	if err != nil {
+		return nil, err
+	}
+	rows := item.FoldAmendments(item.FoldAnswers(item.FoldRequests(opened, withdrawn, noted), answered), amended)
 	items, err := k.Cache.Items(cache.Query{})
 	if err != nil {
 		return nil, err

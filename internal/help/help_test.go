@@ -581,15 +581,19 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"layouts/satelle.json", "~/.config/herdr-app", "Linux", "macOS", "Windows", "HERDR_APP_HOME", "herdr.home", "satelle update",
 		"layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json", "satelle board top", "satelle board bottom",
 		"highlighted", "retired", "satelle agents refresh", "story get", "There is no copy button",
-		"Approvals tab", "satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION",
+		"Approvals tab", "satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "--version",
 		"waiting on you (N)", "settled lines", "one row is open at a time",
 		"active or all switch beside them", "settled lines only under all", "satelle request list --mine",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
-		"no options key is shown read-only"} {
+		"no options key is shown read-only", "reject all and its select in a muted red",
+		"the recommended option's select in a muted green"} {
 		if !strings.Contains(strings.Join(strings.Fields(sec), " "), want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}
+	}
+	if strings.Contains(strings.Join(strings.Fields(sec), " "), "then the recommendation") {
+		t.Error("the herdr panel section still describes a recommendation line below the options")
 	}
 	if strings.Contains(strings.Join(strings.Fields(sec), " "), "each option with its cost and a select") {
 		t.Error("the herdr panel section still puts each option's cost and select on one row")
@@ -888,7 +892,8 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 		"satelle request get", "satelle request note", "request.noted",
 		"satelle request answer", "request.answered", "proof", "terminal", "unverified", "--option reject", "--text",
 		"`answered`", "edit gate", "best-effort", "--json", "IFS", "sto_d055f1f8",
-		"whose requests are a choice", "stores its\nbody as given"} {
+		"whose requests are a choice", "stores its\nbody as given",
+		"satelle request amend", "request.amended", "--version"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}
@@ -932,6 +937,9 @@ func TestRequestsTopicWritingSection(t *testing.T) {
 		t.Fatal("the Writing a request section has no Lifecycle subsection")
 	}
 	rules := section[lifecycle:]
+	if !strings.Contains(rules, "satelle request amend") || !strings.Contains(rules, "keeps its id") {
+		t.Error("the Lifecycle subsection does not say to amend an unanswered request, keeping its id")
+	}
 	note, withdraw := strings.Index(rules, "satelle request note"), strings.Index(rules, "satelle request withdraw")
 	if note < 0 || withdraw < 0 || note > withdraw {
 		t.Errorf("the Lifecycle subsection must name satelle request note before satelle request withdraw (note %d, withdraw %d)", note, withdraw)

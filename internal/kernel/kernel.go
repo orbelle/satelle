@@ -76,6 +76,7 @@ type Kernel struct {
 	RecordsDir       string
 	Guard            func() error
 	Staged           *gate.Staged
+	requestTailHook  func(itemID string)
 }
 
 func (k *Kernel) SubstrateDir() string { return substrateDir(k.Root) }

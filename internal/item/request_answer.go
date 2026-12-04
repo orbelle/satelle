@@ -13,6 +13,7 @@ type RequestAnswered struct {
 	Body    string `json:"body,omitempty"`
 	Proof   string `json:"proof"`
 	Session string `json:"session"`
+	Version int    `json:"version"`
 }
 
 func FoldAnswers(rows []Request, answered []ledger.Event) []Request {
@@ -47,6 +48,8 @@ func FoldAnswers(rows []Request, answered []ledger.Event) []Request {
 			r.AnsweredProof = AnswerProofUnverified
 		}
 		r.AnswerOption, r.AnswerBody = p.Option, p.Body
+		v := p.Version
+		r.AnswerVersion = &v
 	}
 	return rows
 }
