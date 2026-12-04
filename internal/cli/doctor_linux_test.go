@@ -202,6 +202,11 @@ func TestDoctorReportsEachIssueAndChangesNothing(t *testing.T) {
 			{"seats", "a terminal state", "--session s-done"},
 			{"seats", "no longer exists", "--session s-gone"},
 		}},
+		{name: "moved", setup: func(t *testing.T, f *doctorFixture) {
+			id := createID(t, "story", "create", "--title", "migrated", "--criteria", "c")
+			appendMovedAndPlaced(t, id, "nowhere")
+			writeFile(t, filepath.Join(f.dir, "want-id"), id)
+		}, want: []want{{"moved", "\"nowhere\"", "satelle story set {id} --status"}}},
 		{name: "configured check", setup: func(t *testing.T, f *doctorFixture) {
 			writeFile(t, filepath.Join(f.dir, "FAIL"), "skills/x.md:1: command: satelle nope\n")
 		}, want: []want{{"check:fixture-check", "satelle nope", "fix what it names"}}},

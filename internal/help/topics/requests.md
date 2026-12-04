@@ -43,6 +43,10 @@ declares the ones it uses, such as decision, approval or action.
 
 ## Opening a request
 
+Before opening, run the check in `satelle help request-writing --session <session>`:
+does the choice need raising at all, and can the operator choose from the
+question, summary, option labels and costs alone?
+
     satelle request open <id> --class <class> --file <file> --to <identity> --session <session>
     satelle request open <id> --class <class> --file <file> --role <role> --session <session>
 
@@ -50,7 +54,9 @@ declares the ones it uses, such as decision, approval or action.
 A class that declares `answer = "option"` needs a JSON body with a string
 `question` and at least one option (the contract under Answering a request);
 any other body is refused, naming each missing field, and nothing is
-appended. Any other class (no `answer` key, or `answer = "text"`) stores its
+appended. Such a body whose question, summary, or an option label or cost
+carries a backtick, a path or an item or request id is opened, with a warning
+naming each such field. Any other class (no `answer` key, or `answer = "text"`) stores its
 body as given. The command appends `request.opened` to the item's
 chain, with a new request id (`req_...`), the class, the body, the addressee
 and the item's state, and prints the id. A class the repository does not
@@ -95,7 +101,14 @@ Then exactly one of two shapes:
   entirely and give a top-level `link`: one absolute URL (`https://...`).
   `details` then says exactly what to do there. Such a request shows
   read-only, with no select and no reject all. This is the shape for a class
-  with no `answer` key, which stores any body.
+  with no `answer` key, which stores any body. A request that lists no options
+  is answered `--option ack` when the person has performed it, or
+  `--option reject`.
+
+Either shape may carry the optional string field `command`: the command the
+person runs (a break-glass script, a local command), which a surface may offer
+to copy. It is a convention for surfaces only: the kernel stores the body as
+given and does not read `command`.
 
 A choice a select cannot act on, such as an Azure DevOps vote, is a link
 request, not options. How the tab renders each field is in
@@ -109,7 +122,7 @@ A choice, with options:
       "details": "Checked internal/session/cache.go:40, which reads one store. Run run_81 timed out on the file store under load.",
       "options": [
         {"id": "redis", "label": "Use Redis", "cost": "one more service to run and back up"},
-        {"id": "file", "label": "Keep the file store", "cost": "timeouts under load, as in run_81"}
+        {"id": "file", "label": "Keep the file store", "cost": "requests time out under load"}
       ],
       "recommended": "redis"
     }
@@ -181,8 +194,13 @@ The first answer holds.
   the ids the herdr Approvals tab shows. Reject all is `--option reject` and is
   always valid, whatever the request's options and class. The full body shape
   is under Writing a request.
+- A request whose body lists no options (not JSON, no `question`, or no
+  `options`) is answered `--option ack` (the person performed it) or
+  `--option reject`; the answer is stored as the option `ack`. `ack` is
+  refused when the body lists options that do not include it.
 - A class with `answer = "text"` takes `--text` (not empty); an option class
-  takes `--option` only.
+  takes `--option` only. A text class refuses `--option ack`, as it refuses
+  every option but reject.
 - Refused, appending nothing: a request that is not open (withdrawn, or
   already answered, naming the first answer), an identity outside the
   addressee (naming it, and a role's members), a named session, no satelle
@@ -285,7 +303,8 @@ by other surfaces: fields are added, never renamed.
 - `answered_event`: the `request.answered` event id.
 - `answered_proof`: how the person answering was proven, `terminal` or
   `unverified`.
-- `answer_option`: the option id answered (`reject` for reject all).
+- `answer_option`: the option id answered (`reject` for reject all, `ack`
+  for a request with no options that the person performed).
 - `answer_body`: the free-text answer, under a class with `answer = "text"`.
 - `answer_version`: the body version the answer chose from; present only on
   an answered request.

@@ -46,7 +46,13 @@ and at least one option, and refuses any other body, naming each missing
 field and appending nothing; any other class stores its body as given.
 
 The body is JSON (question, summary, details, and options or a link); its
-format and lifecycle are in satelle help requests.`,
+format and lifecycle are in satelle help requests.
+
+Before opening, run the check in satelle help request-writing: does the choice
+need raising at all, and can the operator choose from the question, summary,
+option labels and costs alone? An option class's body whose question,
+summary, or an option label or cost carries a backtick, a path or an item or
+request id still opens, with a warning on stderr naming each such field.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if class == "" || file == "" {
@@ -66,6 +72,7 @@ format and lifecycle are in satelle help requests.`,
 				return err
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), r.ID)
+			printRequestWarnings(cmd, k, class, string(body))
 			return nil
 		},
 	}
@@ -101,7 +108,8 @@ amendments and body_version.
 Refused, appending nothing: an id that names no request, a request that is
 not open (answered or withdrawn, named), and, under a class declaring
 answer = "option", a body that lacks a question or options, with the refusal
-open gives. To ask a different question, withdraw the request and open a new
+open gives. A field the operator chooses from that carries technical words is
+amended with a warning on stderr, as open warns. To ask a different question, withdraw the request and open a new
 one. See satelle help requests.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -122,11 +130,19 @@ one. See satelle help requests.`,
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "amended %s: version %d\n", r.ID, r.BodyVersion)
+			printRequestWarnings(cmd, k, r.Class, body)
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&file, "file", "", "the request's new body, JSON as in satelle help requests (- reads stdin)")
 	return cmd
+}
+
+func printRequestWarnings(cmd *cobra.Command, k *kernel.Kernel, class, body string) {
+	for _, f := range k.UnplainRequestFields(class, body) {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s carries %s; the operator chooses from it without reading details, so move that to details (satelle help request-writing --session <session>)\n",
+			f.Field, strings.Join(f.Finds, ", "))
+	}
 }
 
 func requestWithdrawCmd() *cobra.Command {

@@ -128,3 +128,26 @@ func TestRequestAmendRefusesABodyAnOptionClassCannotRender(t *testing.T) {
 		t.Errorf("the class with no answer key stored %q", r.Body)
 	}
 }
+
+func TestRequestAmendWarnsOnTechnicalDetailAsOpenDoes(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	declareClass(t, "decision", "title = \"Decision\"\nanswer = \"option\"\n")
+	id := createID(t, "story", "create", "--title", "needs a person", "--criteria", "c")
+	clean := `{"question":"Ship it?","summary":"Customers wait.","options":[{"id":"a","label":"Ship","cost":"a day"},{"id":"b","label":"Wait","cost":"a week"}]}`
+	req := strings.TrimSpace(must(t, "request", "open", id, "--class", "decision", "--file", writeBody(t, clean), "--to", "ada@example.com"))
+	dirty := `{"question":"Ship it?","summary":"Customers wait.","options":[{"id":"a","label":"Ship","cost":"see .satelle/requests"},{"id":"b","label":"Wait","cost":"a week"}]}`
+	stdout, stderr, err := runSplit(t, "", "request", "amend", req, "--file", writeBody(t, dirty))
+	if err != nil {
+		t.Fatalf("request amend: %v\n%s", err, stderr)
+	}
+	if want := "amended " + req + ": version 1\n"; stdout != want {
+		t.Errorf("stdout %q, want %q", stdout, want)
+	}
+	if lines := strings.Split(strings.TrimSpace(stderr), "\n"); len(lines) != 1 || !strings.HasPrefix(lines[0], "warning: option a cost carries a path (.satelle/requests)") {
+		t.Errorf("amend with one dirty field gave stderr %q", stderr)
+	}
+	if _, stderr, err = runSplit(t, "", "request", "amend", req, "--file", writeBody(t, clean)); err != nil || strings.TrimSpace(stderr) != "" {
+		t.Errorf("a clean amendment: %v, stderr %q", err, stderr)
+	}
+}

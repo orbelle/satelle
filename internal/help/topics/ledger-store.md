@@ -164,7 +164,18 @@ The rules are the same for every store:
   verified with the local chain before any is appended; one that does not
   verify refuses its item. A named item the store does not hold is refused.
   An item that arrives without a workflow (created by satelle-server) is
-  placed by this repo's rules, on the store first.
+  placed by this repo's rules at its workflow's start state, on the store
+  first. A chain migrated through the satelle MCP, whose latest `item.updated`
+  carries `moved_state`, is placed too, with or without a workflow: the
+  workflow this repo's rules choose is stamped, and the item moves to
+  `moved_state` when that names a state of that workflow, else to the start
+  state, which the moved check of `satelle doctor --session <session>` reports
+  until the owner moves it
+  (`satelle <kind> set <id> --status <state> --session <session>`). Placement records
+  `item.updated {workflow}` then `item.transitioned {from, to}`, by actor
+  `satelle`, on the store first. A chain this client already placed after its
+  `moved_state` event is left as it is, as is an item with a workflow and no
+  `moved_state`.
 - Status prints one row per item, `ITEM LOCAL STORE STATE`, the event counts
   and `in sync`, `ahead`, `behind`, `diverged at <seq>`, `local only` or
   `store only`. It writes nothing and exits 0.

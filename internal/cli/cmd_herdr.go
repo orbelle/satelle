@@ -52,10 +52,14 @@ that is not JSON renders as markdown, its first line as the row's question.
 
 The header shows the title, a subtitle of the class_title of the classes shown,
 a count badge, two toggles kept per space, waiting on you (N) and everyone (M)
-with their counts, and refreshed HH:MM:SS with how long the read took. Waiting
-on you lists the open requests addressed to you ('satelle request list --open
---mine', the default); everyone lists every open request and adds answered and
-withdrawn requests as dim settled lines. The tab shows N, the count of open
+with their counts, an active or all switch beside them, active by default and
+kept per space, and refreshed HH:MM:SS with how long the read took. Waiting on
+you (the default) reads the requests addressed to you ('satelle request list
+--mine') and everyone reads every request ('satelle request list'); under
+active each lists open requests only, and under all each adds its answered and
+withdrawn requests as dim settled lines, so everyone shows settled lines only
+under all. A settled line shows answered with the option, by whom and when, or
+withdrawn, by whom and when. The tab shows N, the count of open
 requests waiting on you, and refreshes on r and every 60 seconds. Keys: j/k or
 up/down select a row, space or right/left expand and collapse, r refresh, e
 toggle between waiting on you and everyone; a footer line lists them.
@@ -142,7 +146,8 @@ it without the variable.
 The panel's Approvals tab, beside Stories, lists one compact two-line row per
 request from 'satelle request list', expanded on demand to its card, one row
 open at a time, under a header with waiting on you (N) and everyone (M) and
-their counts; the tab shows the count of open requests waiting on you and
+their counts and an active or all switch beside them, active by default;
+everyone shows settled lines only under all; the tab shows the count of open requests waiting on you and
 refreshes on r and every 60 seconds. Selecting an option runs 'satelle request
 answer' as the signed-in person with SATELLE_SESSION unset, and a note runs
 'satelle request note' the same way.

@@ -511,9 +511,13 @@ satelle. A body that is not JSON renders as markdown.
 
 The header shows a subtitle of the class_title of the classes shown, a count
 badge, the toggles waiting on you (N) and everyone (M) with their counts, kept
-per space, and refreshed HH:MM:SS with the read's duration. Waiting on you
-(`--open --mine`, the default) lists open requests only; everyone adds
-answered and withdrawn requests as dim settled lines. The tab shows N, the
+per space, an active or all switch beside them, active by default and kept per
+space, and refreshed HH:MM:SS with the read's duration. Waiting on you (the
+default) reads satelle request list --mine and everyone satelle request
+list; under active each lists open requests only, and under all each adds its
+answered and withdrawn requests as dim settled lines, so everyone shows
+settled lines only under all. A settled line shows answered with the option,
+by whom and when, or withdrawn, by whom and when. The tab shows N, the
 count of open requests waiting on you, and refreshes on r and every 60
 seconds. Keys: j/k or up/down select, space or right/left expand and collapse,
 r refresh, e toggle; a footer line lists them. Selecting an option runs
