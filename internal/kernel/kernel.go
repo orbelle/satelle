@@ -163,6 +163,11 @@ func checkoutLinked(dir string) bool {
 	if _, ok := gitfacts.LinkedCommonDir(dir); ok {
 		return true
 	}
+	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"} {
+		if os.Getenv(name) != "" {
+			return true
+		}
+	}
 	probe := gitfacts.Repo{Dir: dir}
 	if top, err := probe.TopLevel(); err == nil && top != "" {
 		linked, lerr := probe.IsLinked()

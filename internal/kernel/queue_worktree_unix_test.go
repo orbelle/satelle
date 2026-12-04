@@ -325,6 +325,14 @@ func TestQueueMirrorUnreadableCheckoutWritesNothing(t *testing.T) {
 		write(t, filepath.Join(dir, ".git"), "gitdir: "+filepath.Join(t.TempDir(), "missing")+"\n")
 		unread(t, root, dir, 0)
 	})
+	t.Run("broken gitfile under an inherited git env naming another repository", func(t *testing.T) {
+		_, other := gitQueueTree(t)
+		root, dir := plainQueueTree(t)
+		write(t, filepath.Join(dir, ".git"), "gitdir: "+filepath.Join(t.TempDir(), "missing")+"\n")
+		t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+		t.Setenv("GIT_WORK_TREE", other)
+		unread(t, root, dir, 0)
+	})
 	t.Run("git not on PATH", func(t *testing.T) {
 		_, main := gitQueueTree(t)
 		root := filepath.Join(main, ".satelle")
