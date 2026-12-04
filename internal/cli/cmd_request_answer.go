@@ -1,0 +1,71 @@
+package cli
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/workflow"
+)
+
+func requestAnswerCmd() *cobra.Command {
+	var option, text string
+	cmd := &cobra.Command{
+		Use:   "answer <request> (--option <option id> | --text <text>)",
+		Short: "Answer an open request, as the person it is addressed to",
+		Long: `Append request.answered to the chain of the request's item, naming the
+request, the answer and the proof of who answered; the first answer holds.
+
+--option names an option id from the request body's JSON options, the ids the
+herdr Approvals tab shows; reject all is --option reject and is valid for every
+request. A class with answer = "text" takes --text instead.
+
+The class's proof sets how the person is proven. terminal: the person retypes
+the request id on the controlling terminal, as satelle story record does, and
+with no terminal the answer is refused. unverified (the default): any answer
+the edit gate lets through, marked unverified on the ledger and in the list.
+
+Refused: a request not open (withdrawn or already answered), an identity
+outside its addressee, a named session, and no satelle login. The edit gate
+refuses this verb in agent sessions as a best-effort guard, at parity with
+satelle story record. See satelle help requests.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			k, _, err := openKernel()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			r, c, err := k.CheckAnswer(args[0], option, text, sessionFromEnv())
+			if err != nil {
+				return err
+			}
+			answer := option
+			if option == "" {
+				answer = "free text"
+			}
+			retyped := false
+			if c.ProofKind() == workflow.ProofTerminal {
+				prompt := fmt.Sprintf("Answering request %s on %s with %s. Type the request id to confirm: ", r.ID, r.Item, answer)
+				if err := retypeOnTerminal(prompt, r.ID, "nothing answered"); err != nil {
+					return err
+				}
+				retyped = true
+			}
+			r, err = k.AnswerRequest(r.ID, option, text, sessionFromEnv(), retyped, actor())
+			if err != nil {
+				return err
+			}
+			if r.AnswerOption != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "answered %s: %s (%s)\n", r.ID, r.AnswerOption, r.AnsweredProof)
+			} else {
+				fmt.Fprintf(cmd.OutOrStdout(), "answered %s with text (%s)\n", r.ID, r.AnsweredProof)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&option, "option", "", "an option id from the request's options; "+item.RejectAll+" rejects all")
+	cmd.Flags().StringVar(&text, "text", "", "a free-text answer, for a class with answer = \"text\"")
+	return cmd
+}

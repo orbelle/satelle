@@ -11,10 +11,33 @@ import (
 )
 
 type RequestClass struct {
-	Name  string              `toml:"-"`
-	File  string              `toml:"-"`
-	Title string              `toml:"title"`
-	Roles map[string][]string `toml:"roles"`
+	Name   string              `toml:"-"`
+	File   string              `toml:"-"`
+	Title  string              `toml:"title"`
+	Proof  string              `toml:"proof"`
+	Answer string              `toml:"answer"`
+	Roles  map[string][]string `toml:"roles"`
+}
+
+const (
+	ProofTerminal   = item.AnswerProofTerminal
+	ProofUnverified = item.AnswerProofUnverified
+	AnswerOption    = "option"
+	AnswerText      = "text"
+)
+
+func (c *RequestClass) ProofKind() string {
+	if c.Proof == "" {
+		return ProofUnverified
+	}
+	return c.Proof
+}
+
+func (c *RequestClass) AnswerKind() string {
+	if c.Answer == "" {
+		return AnswerOption
+	}
+	return c.Answer
 }
 
 func ParseRequestClass(path string) (*RequestClass, error) {
@@ -56,6 +79,12 @@ func (c *RequestClass) Validate() []error {
 	}
 	if strings.TrimSpace(c.Title) == "" {
 		bad("title is required")
+	}
+	if p := c.ProofKind(); p != ProofTerminal && p != ProofUnverified {
+		bad("proof %q is not a proof; proofs: %s, %s", c.Proof, ProofTerminal, ProofUnverified)
+	}
+	if a := c.AnswerKind(); a != AnswerOption && a != AnswerText {
+		bad("answer %q is not an answer kind; answers: %s, %s", c.Answer, AnswerOption, AnswerText)
 	}
 	for _, role := range c.RoleNames() {
 		members := c.Roles[role]
