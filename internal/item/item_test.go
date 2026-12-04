@@ -76,7 +76,7 @@ func TestFieldsApplyTrigger(t *testing.T) {
 }
 
 func TestFoldedAndSinceEntered(t *testing.T) {
-	for _, k := range []string{KindCreated, KindUpdated, KindTransitioned, KindSeatBound, KindSeatReleased, KindAttachmentAdd, KindRequestOpened, KindRequestWithdrawn} {
+	for _, k := range []string{KindCreated, KindUpdated, KindTransitioned, KindSeatBound, KindSeatReleased, KindAttachmentAdd, KindRequestOpened, KindRequestWithdrawn, KindRequestNoted} {
 		if !Folded(k) {
 			t.Errorf("%s is read by the folds", k)
 		}

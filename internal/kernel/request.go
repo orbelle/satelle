@@ -63,6 +63,35 @@ func (k *Kernel) WithdrawRequest(id, session, actor string) (item.Request, error
 	return k.Request(id)
 }
 
+func (k *Kernel) NoteRequest(id, body, session, actor string) (item.Request, error) {
+	r, err := k.Request(id)
+	if err != nil {
+		return r, err
+	}
+	if !r.Open() {
+		return r, fmt.Errorf("request %s was withdrawn at %s; a note needs an open request", id, r.WithdrawnAt.UTC().Format(time.RFC3339))
+	}
+	if strings.TrimSpace(body) == "" {
+		return r, fmt.Errorf("a note needs a body")
+	}
+	if _, err := k.append(r.Item, item.KindRequestNoted, actor, item.RequestNoted{Request: id, Body: body, Session: session}); err != nil {
+		return item.Request{}, err
+	}
+	return k.Request(id)
+}
+
+func (k *Kernel) RequestDetail(id string) (item.RequestDetail, error) {
+	r, err := k.Request(id)
+	if err != nil {
+		return item.RequestDetail{}, err
+	}
+	evs, err := k.Cache.Events(r.Item, item.KindRequestNoted)
+	if err != nil {
+		return item.RequestDetail{}, err
+	}
+	return item.RequestDetail{Request: r, Notes: item.RequestNotes(r, evs)}, nil
+}
+
 func (k *Kernel) Request(id string) (item.Request, error) {
 	rows, err := k.Requests()
 	if err != nil {
@@ -86,7 +115,11 @@ func (k *Kernel) Requests() ([]item.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows := item.FoldRequests(opened, withdrawn)
+	noted, err := k.Cache.Events("", item.KindRequestNoted)
+	if err != nil {
+		return nil, err
+	}
+	rows := item.FoldRequests(opened, withdrawn, noted)
 	items, err := k.Cache.Items(cache.Query{})
 	if err != nil {
 		return nil, err

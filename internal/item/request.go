@@ -14,6 +14,7 @@ import (
 const (
 	KindRequestOpened    = "request.opened"
 	KindRequestWithdrawn = "request.withdrawn"
+	KindRequestNoted     = "request.noted"
 )
 
 const (
@@ -96,6 +97,12 @@ type RequestWithdrawn struct {
 	Session string `json:"session"`
 }
 
+type RequestNoted struct {
+	Request string `json:"request"`
+	Body    string `json:"body"`
+	Session string `json:"session"`
+}
+
 type RequestOrigin struct {
 	Machine   string `json:"machine"`
 	Role      string `json:"role"`
@@ -136,11 +143,49 @@ type Request struct {
 	WithdrawnAt  *time.Time    `json:"withdrawn_at,omitempty"`
 	WithdrawnBy  *string       `json:"withdrawn_by,omitempty"`
 	Seat         *RequestSeat  `json:"seat"`
+	Notes        int           `json:"notes"`
+	LastNoteBy   *string       `json:"last_note_by,omitempty"`
+	LastNoteAt   *time.Time    `json:"last_note_at,omitempty"`
 }
 
 func (r Request) Open() bool { return r.Status == RequestStatusOpen }
 
-func FoldRequests(opened, withdrawn []ledger.Event) []Request {
+type RequestNote struct {
+	Event  string        `json:"event"`
+	At     time.Time     `json:"at"`
+	By     string        `json:"by"`
+	Body   string        `json:"body"`
+	Origin RequestOrigin `json:"origin"`
+}
+
+type RequestDetail struct {
+	Request
+	Notes []RequestNote `json:"notes"`
+}
+
+func decodeNote(e ledger.Event) (string, RequestNote, bool) {
+	var p struct {
+		RequestNoted
+		Origin *ledger.Origin `json:"origin"`
+	}
+	if e.Kind != KindRequestNoted || e.Decode(&p) != nil || p.Request == "" {
+		return "", RequestNote{}, false
+	}
+	o := requestOrigin(p.Origin, p.Session)
+	return p.Request, RequestNote{Event: e.ID, At: e.At, By: o.Identity, Body: p.Body, Origin: o}, true
+}
+
+func RequestNotes(r Request, noted []ledger.Event) []RequestNote {
+	out := []RequestNote{}
+	for _, e := range noted {
+		if id, n, ok := decodeNote(e); ok && id == r.ID && e.Item == r.Item {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func FoldRequests(opened, withdrawn, noted []ledger.Event) []Request {
 	var out []Request
 	index := map[string]int{}
 	for _, e := range opened {
@@ -177,6 +222,19 @@ func FoldRequests(opened, withdrawn []ledger.Event) []Request {
 		}
 		at, by := e.At, requestOrigin(p.Origin, "").Identity
 		out[i].Status, out[i].WithdrawnAt, out[i].WithdrawnBy = RequestStatusWithdrawn, &at, &by
+	}
+	for _, e := range noted {
+		id, n, ok := decodeNote(e)
+		if !ok {
+			continue
+		}
+		i, ok := index[id]
+		if !ok || out[i].Item != e.Item {
+			continue
+		}
+		at, by := n.At, n.By
+		out[i].Notes++
+		out[i].LastNoteBy, out[i].LastNoteAt = &by, &at
 	}
 	return out
 }

@@ -67,7 +67,7 @@ func TestFoldRequests(t *testing.T) {
 		requestEvent(t, "evt_8", "sto_a", KindRequestWithdrawn, t0.Add(5*time.Minute), map[string]any{"request": "req_1", "origin": ada}),
 		requestEvent(t, "evt_9", "sto_a", KindRequestWithdrawn, t0.Add(6*time.Minute), map[string]any{"request": "req_1", "origin": eve}),
 	}
-	rows := FoldRequests(opened, withdrawn)
+	rows := FoldRequests(opened, withdrawn, nil)
 	if len(rows) != 2 {
 		t.Fatalf("rows = %+v, want req_1 and req_2 only", rows)
 	}
@@ -98,7 +98,70 @@ func TestFoldRequestsIgnoresAWithdrawalOnAnotherChain(t *testing.T) {
 	t0 := time.Now()
 	opened := []ledger.Event{requestEvent(t, "e1", "sto_a", KindRequestOpened, t0, map[string]any{"request": "req_1", "addressee": []string{"a"}})}
 	withdrawn := []ledger.Event{requestEvent(t, "e2", "sto_b", KindRequestWithdrawn, t0, map[string]any{"request": "req_1"})}
-	if rows := FoldRequests(opened, withdrawn); len(rows) != 1 || !rows[0].Open() {
+	if rows := FoldRequests(opened, withdrawn, nil); len(rows) != 1 || !rows[0].Open() {
 		t.Fatalf("a withdrawal on another item's chain withdrew the request: %+v", rows)
+	}
+}
+
+func TestFoldRequestsCountsNotes(t *testing.T) {
+	t0 := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	ada := map[string]any{"identity": "ada@example.com"}
+	bob := map[string]any{"identity": "bob@example.com"}
+	opened := []ledger.Event{
+		requestEvent(t, "e1", "sto_a", KindRequestOpened, t0, map[string]any{"request": "req_1", "addressee": []string{"bob@example.com"}}),
+		requestEvent(t, "e2", "sto_b", KindRequestOpened, t0, map[string]any{"request": "req_2", "addressee": []string{"bob@example.com"}}),
+	}
+	noted := []ledger.Event{
+		requestEvent(t, "n1", "sto_a", KindRequestNoted, t0.Add(time.Minute), map[string]any{"request": "req_1", "body": "first", "origin": ada}),
+		requestEvent(t, "n2", "sto_a", KindRequestNoted, t0.Add(2*time.Minute), map[string]any{"request": "req_nope", "body": "x", "origin": ada}),
+		requestEvent(t, "n3", "sto_b", KindRequestNoted, t0.Add(3*time.Minute), map[string]any{"request": "req_1", "body": "x", "origin": ada}),
+		requestEvent(t, "n4", "sto_a", KindRequestNoted, t0.Add(4*time.Minute), map[string]any{"request": "req_1", "body": "second", "origin": bob}),
+	}
+	rows := FoldRequests(opened, nil, noted)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	r1, r2 := rows[0], rows[1]
+	if r1.Notes != 2 || r1.LastNoteBy == nil || *r1.LastNoteBy != "bob@example.com" || r1.LastNoteAt == nil || !r1.LastNoteAt.Equal(t0.Add(4*time.Minute)) || !r1.Open() {
+		t.Errorf("req_1 = %+v", r1)
+	}
+	if r2.Notes != 0 || r2.LastNoteBy != nil || r2.LastNoteAt != nil {
+		t.Errorf("req_2 = %+v", r2)
+	}
+	b, _ := json.Marshal(r2)
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(b, &m)
+	if string(m["notes"]) != "0" {
+		t.Errorf("notes on a row with none: %s", b)
+	}
+	for _, k := range []string{"last_note_by", "last_note_at"} {
+		if _, ok := m[k]; ok {
+			t.Errorf("a row with no notes carries %s: %s", k, b)
+		}
+	}
+}
+
+func TestRequestNotesInChainOrder(t *testing.T) {
+	t0 := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	r := Request{ID: "req_1", Item: "sto_a"}
+	if got := RequestNotes(r, nil); got == nil || len(got) != 0 {
+		t.Errorf("no notes = %#v, want an empty non-nil slice", got)
+	}
+	noted := []ledger.Event{
+		requestEvent(t, "n1", "sto_a", KindRequestNoted, t0.Add(time.Minute), map[string]any{"request": "req_1", "body": "first", "session": "s1", "origin": map[string]any{"identity": "ada@example.com", "harness": "claude"}}),
+		requestEvent(t, "n2", "sto_a", KindRequestNoted, t0, map[string]any{"request": "req_2", "body": "other"}),
+		requestEvent(t, "n3", "sto_b", KindRequestNoted, t0, map[string]any{"request": "req_1", "body": "elsewhere"}),
+		{ID: "n4", Item: "sto_a", Kind: KindRequestNoted, Payload: json.RawMessage(`{"request":7}`)},
+		requestEvent(t, "n5", "sto_a", KindRequestNoted, t0, map[string]any{"request": "req_1", "body": "second", "origin": map[string]any{"identity": "bob@example.com"}}),
+	}
+	got := RequestNotes(r, noted)
+	if len(got) != 2 || got[0].Event != "n1" || got[1].Event != "n5" {
+		t.Fatalf("notes = %+v, want n1 then n5", got)
+	}
+	if got[0].Body != "first" || got[0].By != "ada@example.com" || got[0].Origin.Harness != "claude" || got[0].Origin.Session != "s1" || !got[0].At.Equal(t0.Add(time.Minute)) {
+		t.Errorf("first note = %+v", got[0])
+	}
+	if got[1].Body != "second" || got[1].By != "bob@example.com" {
+		t.Errorf("second note = %+v", got[1])
 	}
 }

@@ -45,6 +45,27 @@ The command appends `request.withdrawn` to the chain of the request's item. Any
 session may withdraw; the event's origin records who did. A request already
 withdrawn is refused, naming when.
 
+## Noting a request
+
+    satelle request note <request> --body <text> --session <session>
+
+A note clarifies a request without answering or withdrawing it. The command
+appends `request.noted` to the chain of the request's item, with the request id
+and the text as given; the event's origin records the writer's identity, so
+either party (the person addressed or the agent that opened it) may add one.
+The request stays open. A withdrawn request, an unknown id and an empty body
+are refused.
+
+## Reading a request
+
+    satelle request get <request> --json --session <session>
+
+Prints the request the id names (its item, class, addressee, status, state and
+body) and its notes in the order they were added: each note's time, author
+(`-` when the writer was not signed in) and text. An id that names no request
+is refused, naming it. `--json` writes one object: the request's row, as the
+list writes it, with `notes` as the list of notes rather than their count.
+
 ## Listing requests
 
     satelle request list --open --class <class> --mine --json --session <session>
@@ -81,13 +102,30 @@ by other surfaces: fields are added, never renamed.
   withdrawn; present only on a withdrawn request.
 - `seat`: the item's most recently bound live seat, `machine`, `location` and
   `session`; `null` when the item is unseated.
+- `notes`: on a list row, the number of notes on the request (`0` when none);
+  on `satelle request get --json`, the list of notes in the order they were
+  added.
+- `last_note_by`, `last_note_at`: the identity that wrote the latest note
+  (empty when the writer was not signed in) and when; present only when the
+  request has notes.
+
+Each note in `satelle request get --json` carries:
+
+- `event`: the `request.noted` event id.
+- `at`: when the note was added.
+- `by`: the identity that wrote it; empty when the writer was not signed in.
+- `body`: the note's text as given.
+- `origin`: the note event's origin, in the shape of `opened_origin`.
 
 ## Events
 
-`request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`)
-and `request.withdrawn` (`request`, `session`) sit on the item's chain, and
-leave the item's status and fields untouched. Only `satelle request open` and
-`satelle request withdraw` write them: `satelle ledger append` refuses both
+`request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`),
+`request.withdrawn` (`request`, `session`) and `request.noted` (`request`,
+`body`, `session`) sit on the item's chain, and leave the item's status and
+fields untouched. Only `satelle request open`, `satelle request withdraw` and
+`satelle request note` write them: `satelle ledger append` refuses these
 kinds. The first `request.opened` for an id holds, and a later one with that id
 is ignored; only the first withdrawal of an open request, on the same item's
-chain, counts. The register is folded by these rules whatever wrote the events.
+chain, counts. A note counts only on the chain of its request's item, and never
+changes the request's status. The register is folded by these rules whatever
+wrote the events.

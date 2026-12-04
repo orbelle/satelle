@@ -304,7 +304,8 @@ func ledgerAppendCmd() *cobra.Command {
 		Short: "Append an event to an item's chain (carried, never read by satelle)",
 		Long: `Append an event of a kind satelle carries but never reads. The kinds satelle
 reads (its item, seat, attachment and request events, such as
-item.transitioned, attachment.added, request.opened and request.withdrawn)
+item.transitioned, attachment.added, request.opened, request.withdrawn and
+request.noted)
 are refused: only satelle's own verbs write them.
 
 Every event carries the writer's origin in its payload (machine id, worker
