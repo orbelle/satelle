@@ -395,7 +395,7 @@ export default class Satelle extends View {
   }
 
   note(row, cx) {
-    const id = row.id, box = this.noteInput(id), text = box?.value().trim();
+    const id = row.id, box = this.noteInput(id), text = box.value().trim();
     if (!text || this.noting?.[id]) return;
     (this.noting ??= {})[id] = this.asPerson([...REQ_NOTE, id, NOTE_TEXT_FLAG, text], cx, (r) => {
       this.noting[id] = false;
@@ -775,11 +775,11 @@ export default class Satelle extends View {
       .when(n > 0, (e) => e.child(div().id("notes-count-" + id).text_size(11).text_color(t.dim)
         .child([n + (n === 1 ? " note" : " notes"), row.last_note_by ? "last " + row.last_note_by : null, row.last_note_at ? when(row.last_note_at) : null].filter(Boolean).join(" · "))))
       .child(this.section(row, "notes", "Notes", false, t, body, (cx) => this.loadNotes(id, cx)))
-      .when(Boolean(box), (e) => e.child(h_flex().gap(6).items_center()
+      .child(h_flex().gap(6).items_center()
         .child(div().id("note-" + id).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t.border).cursor_text()
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .child(Input.new(box).h_full().text_size(12).text_color(t.foreground)))
-        .child(this.control("note-send-" + id, t).on_click((_e, cx) => { cx.stop_propagation(); this.note(row, cx); }).child("Note"))))
+        .child(this.control("note-send-" + id, t).on_click((_e, cx) => { cx.stop_propagation(); this.note(row, cx); }).child("Note")))
       .when(Boolean(this.noteRefusals[id]), (e) => e.child(div().id("note-refusal-" + id).text_size(11).text_color(t.blocked).child(this.noteRefusals[id])));
   }
 
