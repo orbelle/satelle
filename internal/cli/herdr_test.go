@@ -541,10 +541,15 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 		"satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "as the signed-in person",
 		"reject all always last", "Open in browser", "req_<hex>", "stale", "30 minutes",
 		"one compact two-line row per request", "waiting on you (N)", "everyone (M)", "class_title", "settled lines", "banner",
-		"j/k", "e toggle", "one row is open at a time", "--open --mine"} {
+		"j/k", "e toggle", "one row is open at a time", "--open --mine",
+		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
+		"its label on the next row", "Cost row", "reject all always last in the same form"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("herdr --help lacks %q", want)
 		}
+	}
+	if strings.Contains(out, "each option with its cost and a select") {
+		t.Error("herdr --help still puts each option's cost and select on one row")
 	}
 	if strings.Contains(out, "read-only") {
 		t.Error("herdr --help still says the panel is read-only")

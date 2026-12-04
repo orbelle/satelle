@@ -494,9 +494,12 @@ the item title; the request id (req_<hex>), which copies on click, asked by,
 and the opening origin's role or harness when the record carries one; a
 recommended pill when the request recommends an option, the class pill, and
 waits on with the addressee. A field the record lacks shows nothing, never a
-guess. A row expands on a click, space or right to its card: the request's
-reasoning in plain words, each option with its cost and a select, the
-recommended option marked and reject all always last, the recommendation,
+guess. A row expands on a click, space or right to its card, every part a row
+at one left edge: the question on its own row, the request's reasoning in plain
+words, then each option as its own block divided from the next: a header row
+with its name (Option A for id a), a recommended marker on the recommended
+option and its select; its label on the next row; and a Cost row when it has a
+cost; reject all always last in the same form; then the recommendation,
 technical details folded, the request's notes (read through satelle request
 get when the notes section is opened) and a note box that runs satelle request
 note. Left or a second click closes it; one row is open at a time. A body that

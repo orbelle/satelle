@@ -55,8 +55,9 @@ export const div = () => el();
 `
 
 const panelBase = `import { el } from "./gpui-kit.mjs";
-export const v_flex = () => el();
-export const h_flex = () => el();
+const flex = (dir) => { const p = el(); p.__node.dir = dir; return p; };
+export const v_flex = () => flex("v");
+export const h_flex = () => flex("h");
 export const InputState = {
   new: () => {
     if (globalThis.__rendering) throw new Error("InputState.new(...) cannot run during render; create state in init() or in an event handler");
@@ -141,6 +142,7 @@ const press = async (view, key) => {
   root.key({ key }, cx);
   await settle();
 };
+const outline = (n) => ({ id: n.id, dir: n.dir ?? "", text: text(n), kids: n.kids.filter((k) => k && k.kids).map(outline) });
 const named = (root, pred) => find(root, (n) => typeof n.id === "string" && pred(n.id)).map((n) => ({ id: n.id, text: text(n), color: n.color }));
 const snap = (view, label) => {
   const root = view.render(cx).__node;
@@ -153,6 +155,7 @@ const snap = (view, label) => {
     approvals: approvals.length ? text(approvals[0]) : null,
     requests: named(root, (id) => id.startsWith("request-")),
     nodes: approvals.length ? named(approvals[0], () => true) : [],
+    cardCols: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("cardcol-")).map((n) => [n.id, outline(n)])),
     noteBoxes: Object.fromEntries(Object.entries(view.noteInputs ?? {}).map(([k, v]) => [k, v.value()])),
     selected: view.selected ?? null,
     expanded: view.expanded ?? null,
@@ -437,26 +440,27 @@ esac
 `
 
 type panelSnap struct {
-	Tabs           string            `json:"tabs"`
-	ApprovalsCount *string           `json:"approvalsCount"`
-	Asked          string            `json:"asked"`
-	Approvals      *string           `json:"approvals"`
-	Requests       []panelText       `json:"requests"`
-	Nodes          []panelText       `json:"nodes"`
-	NoteBoxes      map[string]string `json:"noteBoxes"`
-	Selected       *string           `json:"selected"`
-	Expanded       *string           `json:"expanded"`
-	Typing         bool              `json:"typing"`
-	Opened         []string          `json:"opened"`
-	View           string            `json:"view"`
-	Root           string            `json:"root"`
-	Mode           string            `json:"mode"`
-	Groups         []panelGroup      `json:"groups"`
-	Headers        int               `json:"headers"`
-	States         map[string]string `json:"states"`
-	PhasesOf       map[string]string `json:"phasesOf"`
-	Footer         *string           `json:"footer"`
-	Footers        int               `json:"footers"`
+	Tabs           string                  `json:"tabs"`
+	ApprovalsCount *string                 `json:"approvalsCount"`
+	Asked          string                  `json:"asked"`
+	Approvals      *string                 `json:"approvals"`
+	Requests       []panelText             `json:"requests"`
+	Nodes          []panelText             `json:"nodes"`
+	CardCols       map[string]panelOutline `json:"cardCols"`
+	NoteBoxes      map[string]string       `json:"noteBoxes"`
+	Selected       *string                 `json:"selected"`
+	Expanded       *string                 `json:"expanded"`
+	Typing         bool                    `json:"typing"`
+	Opened         []string                `json:"opened"`
+	View           string                  `json:"view"`
+	Root           string                  `json:"root"`
+	Mode           string                  `json:"mode"`
+	Groups         []panelGroup            `json:"groups"`
+	Headers        int                     `json:"headers"`
+	States         map[string]string       `json:"states"`
+	PhasesOf       map[string]string       `json:"phasesOf"`
+	Footer         *string                 `json:"footer"`
+	Footers        int                     `json:"footers"`
 	Stories        []struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
@@ -500,6 +504,13 @@ type panelID struct {
 	Pointer   bool   `json:"pointer"`
 	Underline bool   `json:"underline"`
 	Click     bool   `json:"click"`
+}
+
+type panelOutline struct {
+	ID   string         `json:"id"`
+	Dir  string         `json:"dir"`
+	Text string         `json:"text"`
+	Kids []panelOutline `json:"kids"`
 }
 
 type panelText struct {
@@ -2115,6 +2126,148 @@ func TestPanelApprovalsRowExpandsToItsCard(t *testing.T) {
 	}
 }
 
+type wantBlock struct {
+	opt, name, label, cost string
+	recommended            bool
+}
+
+func namedKids(o panelOutline) []string {
+	var out []string
+	for _, k := range o.Kids {
+		if k.ID != "" {
+			out = append(out, k.ID)
+		}
+	}
+	return out
+}
+
+func kidOf(o panelOutline, id string) (panelOutline, bool) {
+	for _, k := range o.Kids {
+		if k.ID == id {
+			return k, true
+		}
+	}
+	return panelOutline{}, false
+}
+
+func holds(o panelOutline, id string) bool {
+	if o.ID == id {
+		return true
+	}
+	for _, k := range o.Kids {
+		if holds(k, id) {
+			return true
+		}
+	}
+	return false
+}
+
+func walk(o panelOutline, f func(panelOutline)) {
+	f(o)
+	for _, k := range o.Kids {
+		walk(k, f)
+	}
+}
+
+func cardBlocks(t *testing.T, s panelSnap, req string, want []wantBlock) {
+	t.Helper()
+	col, ok := s.CardCols["cardcol-"+req]
+	if !ok {
+		t.Fatalf("%s: no card column in %v", req, slices.Collect(maps.Keys(s.CardCols)))
+	}
+	if col.Dir != "v" {
+		t.Errorf("%s: card column dir = %q, want one vertical column", req, col.Dir)
+	}
+	var rows []string
+	for _, id := range namedKids(col) {
+		for _, p := range []string{"cardq-", "reason-", "options-", "recommended-", "details-"} {
+			if strings.HasPrefix(id, p) {
+				rows = append(rows, id)
+			}
+		}
+	}
+	if got, w := strings.Join(rows, ","), strings.Join([]string{"cardq-" + req, "reason-" + req, "options-" + req, "recommended-" + req, "details-" + req}, ","); got != w {
+		t.Errorf("%s: card rows = %q, want %q", req, got, w)
+	}
+	if q, _ := kidOf(col, "cardq-"+req); q.Text != "Which store?" {
+		t.Errorf("%s: question row = %q, want Which store?", req, q.Text)
+	}
+	opts, _ := kidOf(col, "options-"+req)
+	var seq []string
+	for i, b := range want {
+		if i > 0 {
+			seq = append(seq, "optdiv-"+req+"-"+b.opt)
+		}
+		seq = append(seq, "option-"+req+"-"+b.opt)
+	}
+	if got := strings.Join(namedKids(opts), ","); got != strings.Join(seq, ",") {
+		t.Errorf("%s: option list = %q, want %q", req, got, strings.Join(seq, ","))
+	}
+	for _, b := range want {
+		k := req + "-" + b.opt
+		block, ok := kidOf(opts, "option-"+k)
+		if !ok {
+			continue
+		}
+		rowsWant := []string{"opthead-" + k}
+		if b.label != "" {
+			rowsWant = append(rowsWant, "optlabel-"+k)
+		}
+		if b.cost != "" {
+			rowsWant = append(rowsWant, "optcost-"+k)
+		}
+		if got := strings.Join(namedKids(block), ","); got != strings.Join(rowsWant, ",") {
+			t.Errorf("%s: block rows = %q, want %q", k, got, strings.Join(rowsWant, ","))
+		}
+		head, _ := kidOf(block, "opthead-"+k)
+		if head.Dir != "h" || !strings.Contains(head.Text, b.name) {
+			t.Errorf("%s: header dir %q text %q, want one row holding %q", k, head.Dir, head.Text, b.name)
+		}
+		if ids := namedKids(head); len(ids) == 0 || ids[len(ids)-1] != "select-"+k {
+			t.Errorf("%s: header ids %v, want select-%s right of them", k, ids, k)
+		}
+		if _, rec := kidOf(head, "optrec-"+k); rec != b.recommended {
+			t.Errorf("%s: recommended marker %v, want %v", k, rec, b.recommended)
+		}
+		if b.cost != "" && strings.Contains(head.Text, b.cost) {
+			t.Errorf("%s: header %q holds the cost", k, head.Text)
+		}
+		if b.label != "" && !strings.Contains(b.name, b.label) && strings.Contains(head.Text, b.label) {
+			t.Errorf("%s: header %q holds the label", k, head.Text)
+		}
+		if l, _ := kidOf(block, "optlabel-"+k); l.Text != b.label {
+			t.Errorf("%s: label row = %q, want %q", k, l.Text, b.label)
+		}
+		if c, ok := kidOf(block, "optcost-"+k); b.cost != "" && c.Text != "Cost "+b.cost || b.cost == "" && ok {
+			t.Errorf("%s: cost row = %q (%v), want %q", k, c.Text, ok, b.cost)
+		}
+		walk(col, func(o panelOutline) {
+			if o.Dir == "h" && holds(o, "optlabel-"+k) && (holds(o, "optcost-"+k) || holds(o, "select-"+k)) {
+				t.Errorf("%s: row %q holds the label beside its cost or Select", k, o.ID)
+			}
+		})
+	}
+}
+
+func TestPanelApprovalsCardOptionBlocks(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, waitingReq("req_x", nil)), steps: steps(t, openTab, expand("req_x"), []any{"snap"})})
+	cardBlocks(t, r.Snaps[len(r.Snaps)-1], "req_x", []wantBlock{
+		{opt: "a", name: "Option A", label: "Redis", cost: "$5/mo", recommended: true},
+		{opt: "b", name: "Option B", label: "Postgres", cost: "$0"},
+		{opt: "reject", name: "Reject all"},
+	})
+
+	body := `{"question":"Which store?","summary":"Redis is cheaper to run here.","options":[{"id":"a","label":"Redis","cost":"$5/mo"},` +
+		`{"id":"b","label":"Postgres","cost":"$0"},{"id":"c","label":"SQLite"}],"recommended":"a","details":"tech: TTL eviction"}`
+	r = runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, waitingReq("req_x", map[string]any{"body": body})), steps: steps(t, openTab, expand("req_x"), []any{"snap"})})
+	cardBlocks(t, r.Snaps[len(r.Snaps)-1], "req_x", []wantBlock{
+		{opt: "a", name: "Option A", label: "Redis", cost: "$5/mo", recommended: true},
+		{opt: "b", name: "Option B", label: "Postgres", cost: "$0"},
+		{opt: "c", name: "Option C", label: "SQLite"},
+		{opt: "reject", name: "Reject all"},
+	})
+}
+
 func TestPanelApprovalsHeaderCounts(t *testing.T) {
 	x := waitingReq("req_x", map[string]any{"class_title": "Decision: a choice"})
 	y := waitingReq("req_y", map[string]any{"addressee": []string{"bob@example.com"}, "class": "approval", "class_title": "Approval"})
@@ -2661,6 +2814,11 @@ func TestPanelCheckingShowsSampleRequests(t *testing.T) {
 	if _, ok := nodeOf(s, "reqcard-req_sample"); !ok {
 		t.Error("checking: the sample row is not expanded to its card")
 	}
+	cardBlocks(t, s, "req_sample", []wantBlock{
+		{opt: "a", name: "Option A", label: "A", cost: "low", recommended: true},
+		{opt: "b", name: "Option B", label: "B", cost: "high"},
+		{opt: "reject", name: "Reject all"},
+	})
 	r = runPanel(t, panelCase{checking: "true", scenario: "steps", seed: `{"tab:s1":"approvals","asked:s1":"everyone"}`})
 	if s := r.Snaps[0]; requestIDs(s) != "req_sample,req_answered" || len(nodeIDs(s, "settled-req_answered")) != 1 {
 		t.Errorf("checking everyone: requests %q, want the sample row and the settled sample line", requestIDs(s))
