@@ -586,10 +586,14 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"active or all switch beside them", "settled lines only under all", "satelle request list --mine",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
-		"no options key is shown read-only"} {
+		"no options key is shown read-only", "reject all and its select in a muted red",
+		"the recommended option's select in a muted green"} {
 		if !strings.Contains(strings.Join(strings.Fields(sec), " "), want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}
+	}
+	if strings.Contains(strings.Join(strings.Fields(sec), " "), "then the recommendation") {
+		t.Error("the herdr panel section still describes a recommendation line below the options")
 	}
 	if strings.Contains(strings.Join(strings.Fields(sec), " "), "each option with its cost and a select") {
 		t.Error("the herdr panel section still puts each option's cost and select on one row")

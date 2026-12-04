@@ -499,10 +499,12 @@ at one left edge: the question on its own row, the request's reasoning in plain
 words, then each option as its own block divided from the next: a header row
 with its name (Option A for id a), a recommended marker on the recommended
 option and its select; its label on the next row; and a Cost row when it has a
-cost; reject all last in the same form on a request with options; then the
-recommendation, technical details folded, the request's notes (read through
-satelle request get when the notes section is opened) and a note box that runs
-satelle request note. Left or a second click closes it; one row is open at a
+cost; reject all last in the same form on a request with options; then
+technical details folded, the request's notes (read through satelle request get
+when the notes section is opened) and a note box that runs satelle request
+note. Colours from herdr's theme: reject all and its select in a muted red, the
+recommended option's select in a muted green, and the other selects in the
+default colour. Left or a second click closes it; one row is open at a
 time. A request whose body has no options key is shown read-only: its
 question, reasoning and folded details with no select and no reject all, and
 the body's top-level link as Open in browser for an http or https link (any

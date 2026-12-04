@@ -1946,6 +1946,15 @@ func nodeOf(s panelSnap, id string) (string, bool) {
 	return "", false
 }
 
+func nodeColor(s panelSnap, id string) (string, bool) {
+	for _, n := range s.Nodes {
+		if n.ID == id {
+			return n.Color, true
+		}
+	}
+	return "", false
+}
+
 func nodeIDs(s panelSnap, prefix string) []string {
 	var out []string
 	for _, n := range s.Nodes {
@@ -2104,8 +2113,11 @@ func TestPanelApprovalsRowExpandsToItsCard(t *testing.T) {
 	if !strings.Contains(rej, "Reject all") {
 		t.Errorf("reject option = %q, want Reject all", rej)
 	}
-	if got, _ := nodeOf(s, "recommended-req_x"); got != "recommended: a" {
-		t.Errorf("recommendation = %q, want recommended: a", got)
+	if got, ok := nodeOf(s, "recommended-req_x"); ok {
+		t.Errorf("recommendation line = %q, want none below the options", got)
+	}
+	if got, _ := nodeOf(s, "recpill-req_x"); got != "recommended a" {
+		t.Errorf("row header pill = %q, want recommended a", got)
 	}
 	if _, ok := nodeOf(s, "note-req_x"); !ok {
 		t.Error("the card has no note box")
@@ -2132,6 +2144,31 @@ func TestPanelApprovalsRowExpandsToItsCard(t *testing.T) {
 	if c, _ := nodeOf(plain, "reqcard-req_y"); !strings.Contains(c, "Ship it **plain**?\nmore") {
 		t.Errorf("markdown card = %q, want the body rendered as markdown", c)
 	}
+}
+
+func TestPanelApprovalsCardColoursRejectAllAndRecommendedSelect(t *testing.T) {
+	plain := waitingReq("req_p", map[string]any{"body": `{"question":"Which store?","options":[{"id":"a","label":"Redis"},{"id":"b","label":"Postgres"}]}`})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, waitingReq("req_x", nil), plain),
+		steps: steps(t, openTab, expand("req_x"), []any{"snap"}, expand("req_p"), []any{"snap"})})
+	s, p := r.Snaps[1], r.Snaps[2]
+	colour := func(snap panelSnap, id, want string) {
+		t.Helper()
+		if got, ok := nodeColor(snap, id); !ok || got != want {
+			t.Errorf("%s colour = %q (%v), want %s", id, got, ok, want)
+		}
+	}
+	colour(s, "select-req_x-reject", "ansi1")
+	colour(s, "optname-req_x-reject", "ansi1")
+	colour(s, "select-req_x-a", "ansi2")
+	colour(s, "select-req_x-b", "muted")
+	for _, id := range []string{"optname-req_x-a", "optname-req_x-b"} {
+		if got, _ := nodeColor(s, id); got == "ansi1" || got == "ansi2" {
+			t.Errorf("%s colour = %q, want the default colour", id, got)
+		}
+	}
+	colour(p, "select-req_p-a", "muted")
+	colour(p, "select-req_p-b", "muted")
+	colour(p, "select-req_p-reject", "ansi1")
 }
 
 type wantBlock struct {
@@ -2194,7 +2231,7 @@ func cardBlocks(t *testing.T, s panelSnap, req string, want []wantBlock) {
 			}
 		}
 	}
-	if got, w := strings.Join(rows, ","), strings.Join([]string{"cardq-" + req, "reason-" + req, "options-" + req, "recommended-" + req, "details-" + req}, ","); got != w {
+	if got, w := strings.Join(rows, ","), strings.Join([]string{"cardq-" + req, "reason-" + req, "options-" + req, "details-" + req}, ","); got != w {
 		t.Errorf("%s: card rows = %q, want %q", req, got, w)
 	}
 	if q, _ := kidOf(col, "cardq-"+req); q.Text != "Which store?" {

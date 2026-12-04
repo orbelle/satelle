@@ -788,8 +788,8 @@ export default class Satelle extends View {
         .when(typeof count === "number", (e) => e.child(div().id("approvals-count").px(4).rounded(3).text_size(10).text_color(count ? t.accent : t.muted).child(String(count)))));
   }
 
-  control(id, t) {
-    return div().id(id).flex_none().px(8).py(1).rounded(5).border_1().border_color(t.border).text_size(11).text_color(t.muted).cursor_pointer()
+  control(id, t, tone) {
+    return div().id(id).flex_none().px(8).py(1).rounded(5).border_1().border_color(tone ? tone + "55" : t.border).text_size(11).text_color(tone || t.muted).cursor_pointer()
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
   }
@@ -841,7 +841,6 @@ export default class Satelle extends View {
         const block = this.optionBlock(row, b, busy, t);
         return i ? [div().id("optdiv-" + id + "-" + b.id).h(1).bg(t.border), block] : [block];
       }))))
-      .when(!readOnly && Boolean(card?.recommended), (e) => e.child(div().id("recommended-" + id).text_size(11).text_color(t.ansi2).child("recommended: " + card?.recommended)))
       .when(Boolean(card?.details), (e) => e.child(div().id("details-" + id)
         .child(this.section(row, "details", "Details", false, t, () => div().text_size(11).text_color(t.muted).child(card.details)))))
       .when(Boolean(this.refusals[id]), (e) => e.child(div().id("refusal-" + id).text_size(11).text_color(t.blocked).child(this.refusals[id])))
@@ -859,13 +858,13 @@ export default class Satelle extends View {
   }
 
   optionBlock(row, b, busy, t) {
-    const k = row.id + "-" + b.id;
+    const k = row.id + "-" + b.id, reject = b.id === REJECT_ALL, tone = reject ? t.ansi1 : b.recommended ? t.ansi2 : null;
     return v_flex().id("option-" + k).gap(2)
       .child(h_flex().id("opthead-" + k).gap(6).items_center()
-        .child(div().id("optname-" + k).flex_none().font_semibold().child(b.name))
+        .child(div().id("optname-" + k).flex_none().font_semibold().when(reject, (e) => e.text_color(t.ansi1)).child(b.name))
         .when(b.recommended, (e) => e.child(div().id("optrec-" + k).flex_none().px(4).rounded(3).text_size(10).text_color(t.ansi2).child("recommended")))
         .child(div().flex_1())
-        .child(this.control("select-" + k, t).on_click((_e, cx) => { cx.stop_propagation(); this.answer(row, b.id, cx); }).child(busy ? "…" : "Select")))
+        .child(this.control("select-" + k, t, tone).on_click((_e, cx) => { cx.stop_propagation(); this.answer(row, b.id, cx); }).child(busy ? "…" : "Select")))
       .when(Boolean(b.label), (e) => e.child(div().id("optlabel-" + k).child(b.label)))
       .when(Boolean(b.cost), (e) => e.child(div().id("optcost-" + k).text_size(11).text_color(t.muted).child("Cost " + b.cost)))
       .when(Boolean(b.description), (e) => e.child(div().id("optdesc-" + k).text_size(11).text_color(t.dim).child(b.description)));
