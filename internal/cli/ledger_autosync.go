@@ -241,6 +241,9 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 	if s == nil {
 		return local()
 	}
+	if d, ok := s.(*ledgerrepl.Dev); ok {
+		refreshPrincipal(ctx, k, d.Client)
+	}
 	rp := newReplicator(k, s, io.Discard)
 	res, err := rp.Sync(ctx)
 	if err != nil {
@@ -269,6 +272,14 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 		forked = append(forked, u.Item+" ("+u.State+")")
 	}
 	return syncstate.Pass{Store: s.Describe(), Reason: joinReasons(reasons), Pushed: pushed.Items, Pulled: res.Pull.Items, Forked: forked}, summary
+}
+
+func refreshPrincipal(ctx context.Context, k *kernel.Kernel, c *hosted.Client) {
+	if _, err := c.SyncIdentity(ctx); err != nil {
+		return
+	}
+	k.Identity, k.Principal = signedInAccount()
+	_ = k.SetOrigin(k.Machine, ledger.RoleSync, hook.Caller())
 }
 
 func distinct(ids []string) []string {

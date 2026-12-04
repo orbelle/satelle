@@ -3,6 +3,7 @@ package hosted
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
@@ -96,8 +97,8 @@ func TestUnauthenticatedRefreshesOnceAndRetries(t *testing.T) {
 	if store.cred.AccessToken != "access-2" || store.cred.RefreshToken != "refresh-2" || store.cred.TokenEndpoint != p.tokenURL() {
 		t.Errorf("persisted %+v, want the rotated pair with the token endpoint kept", store.cred)
 	}
-	if got := authsOf(srv); len(got) != 2 || got[0] != "access-1" || got[1] != "access-2" {
-		t.Errorf("bearers = %v, want the refused token then the rotated one", got)
+	if got := authsOf(srv); len(got) != 3 || got[0] != "access-1" || got[1] != "access-2" || got[2] != "access-2" {
+		t.Errorf("bearers = %v, want the refused token, then the rotated one for the identity and the retry", got)
 	}
 
 	srv.RevokeToken("access-2")
@@ -107,6 +108,62 @@ func TestUnauthenticatedRefreshesOnceAndRetries(t *testing.T) {
 	}
 	if n := len(p.refreshes()); n != 2 {
 		t.Errorf("refreshes = %d, want one per refused call", n)
+	}
+}
+
+func TestRefreshTakesIdentityFromServer(t *testing.T) {
+	isolateHome(t)
+	t.Setenv(SessionTokenEnv, "")
+	p := newFakeProvider(t)
+	srv := fakeserver.Start(t, "access-2")
+	srv.SetMe(&satellepb.GetMeResponse{Id: "usr_571bea4e2792c4da", Email: "ada@example.com", DisplayName: "Ada"})
+	cred := p.credential(srv.URL)
+	cred.PrincipalID, cred.Email, cred.DisplayName = "22009eec-a03d-43df-a7f0-0db515e07250", "old@example.com", "Old"
+	store := (&memStore{}).with(cred)
+	c := dialT(t, srv.URL, store)
+	if _, err := c.Projects.ListProjects(context.Background(), &satellepb.ListProjectsRequest{}); err != nil {
+		t.Fatalf("ListProjects after refresh: %v", err)
+	}
+	got := store.cred
+	if got.AccessToken != "access-2" || got.RefreshToken != "refresh-2" {
+		t.Errorf("persisted tokens %+v, want the rotated pair", got)
+	}
+	if got.PrincipalID != "usr_571bea4e2792c4da" || got.Email != "ada@example.com" || got.DisplayName != "Ada" {
+		t.Errorf("persisted identity %q %q %q, want the server's current answer", got.PrincipalID, got.Email, got.DisplayName)
+	}
+	if n := len(p.refreshes()); n != 1 {
+		t.Errorf("refreshes = %d, want 1", n)
+	}
+	var meAuth string
+	for _, call := range srv.Calls() {
+		if strings.Contains(call.Method, "GetMe") {
+			meAuth = call.Auth
+		}
+	}
+	if meAuth != "access-2" {
+		t.Errorf("GetMe bearer = %q, want the rotated token", meAuth)
+	}
+}
+
+func TestRefreshKeepsIdentityWhenServerUnanswered(t *testing.T) {
+	isolateHome(t)
+	t.Setenv(SessionTokenEnv, "")
+	p := newFakeProvider(t)
+	srv := fakeserver.Start(t, "access-2")
+	srv.FailMethods("GetMe")
+	cred := p.credential(srv.URL)
+	cred.PrincipalID, cred.Email, cred.DisplayName = "usr_old", "old@example.com", "Old"
+	store := (&memStore{}).with(cred)
+	c := dialT(t, srv.URL, store)
+	if _, err := c.Projects.ListProjects(context.Background(), &satellepb.ListProjectsRequest{}); err != nil {
+		t.Fatalf("ListProjects after refresh: %v", err)
+	}
+	got := store.cred
+	if got.AccessToken != "access-2" || got.RefreshToken != "refresh-2" {
+		t.Errorf("persisted tokens %+v, want the rotated pair", got)
+	}
+	if got.PrincipalID != "usr_old" || got.Email != "old@example.com" || got.DisplayName != "Old" {
+		t.Errorf("persisted identity %+v, want the previous one kept", got)
 	}
 }
 
