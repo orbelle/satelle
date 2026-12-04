@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -269,6 +270,35 @@ func TestResolveReleasesAProvenOrphan(t *testing.T) {
 				t.Errorf("the terminal was used: %d reads, shown %q", tty.reads, tty.shown.String())
 			}
 		})
+	}
+}
+
+func TestResolveLeavesAnUnknownMovedState(t *testing.T) {
+	newDoctorFixture(t)
+	noTerminal(t)
+	id := createID(t, "story", "create", "--title", "migrated", "--criteria", "c")
+	appendMovedAndPlaced(t, id, "nowhere")
+	before := chainBytes(t, id)
+	rep, out, err := resolveJSON(t)
+	if ExitCodeOf(err) != 1 {
+		t.Errorf("exit %d, want 1 (%v)\n%s", ExitCodeOf(err), err, out)
+	}
+	if !slices.ContainsFunc(rep.Left, func(l resolveLeft) bool {
+		return l.Check == "moved" && strings.Contains(l.Problem, id) && l.Why == leftOwnerState
+	}) {
+		t.Errorf("left %+v, want the moved issue with %q", rep.Left, leftOwnerState)
+	}
+	for _, a := range rep.Actions {
+		if a.Check == "moved" {
+			t.Errorf("--resolve acted on %+v", a)
+		}
+	}
+	if !bytes.Equal(before, chainBytes(t, id)) {
+		t.Error("--resolve changed the item's chain")
+	}
+	text, _ := run(t, "", "doctor", "--resolve")
+	if !strings.Contains(text, "why: "+leftOwnerState) {
+		t.Errorf("text output lacks the why: line:\n%s", text)
 	}
 }
 
