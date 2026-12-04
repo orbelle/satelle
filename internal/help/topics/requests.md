@@ -95,7 +95,7 @@ The first answer holds.
 The edit gate refuses `satelle request answer` in agent sessions as a
 best-effort guard, at parity with its scan for `satelle story record`; it is
 not complete. Known forms it does not follow: a value-taking flag directly
-before the noun or verb (`satelle --json request answer`), `>|`, an expansion
+before the noun or verb (`satelle --json request answer`), an expansion
 yielding the words at run time (`${IFS}`, `$X`, a substitution such as
 `` `echo answer` ``), a here-string target with whitespace (`<<<"x y"`), a
 command name built at run time (`eval`), a script written then run, text run

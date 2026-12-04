@@ -275,6 +275,8 @@ var requestAnswerCases = []string{
 	"satelle --session s request answer req_1",
 	"satelle request --option=reject answer req_1",
 	"env -u SATELLE_SESSION -u CLAUDECODE satelle request answer req_1 --option reject",
+	"env -u SATELLE_SESSION satelle request >|/dev/null answer req_1 --option reject",
+	"satelle request 2>|f answer req_1",
 	"SATELLE_SESSION= CURSOR_AGENT=1 GROK_AGENT=1 satelle request answer req_1 --option a",
 	"sh -c 'satelle request answer req_1 --option a'",
 	`script -qc "satelle request answer req_1 --option a" /dev/null`,
@@ -350,7 +352,7 @@ func TestRequestAnswerDataCasesNameTheVerb(t *testing.T) {
 
 func TestRequestAnswerKnownLimits(t *testing.T) {
 	noFile := func(string) bool { return false }
-	for _, c := range []string{"satelle --json request answer req_1", "satelle request >|f answer req_1"} {
+	for _, c := range []string{"satelle --json request answer req_1"} {
 		if ScanBash(c, "/w", "/w", noFile).RequestAnswer {
 			t.Errorf("%q: the scan now follows a documented limit; update satelle help edit-gate and requests", c)
 		}

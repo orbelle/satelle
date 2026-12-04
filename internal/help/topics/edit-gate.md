@@ -229,7 +229,8 @@ Always and never:
   refused for every session. A second operator verb, `satelle request answer`
   (a person's answer to a request, see `satelle help requests --session
   <session>`), is refused for every session in any state by the same scan,
-  behind the same wrappers and in the same run text. Each verb is refused as a command word behind any
+  behind the same wrappers and in the same run text, as a best-effort guard
+  whose known limits are listed under *The operator-verb scan's limits*. Each verb is refused as a command word behind any
   wrapper, and in text a shell or interpreter runs: `-c` programs, heredocs and
   here-strings fed to one, `script -c`, a command substitution, and text piped
   into a command that is not data. Prose given as data to `echo`, `printf`,
@@ -286,16 +287,14 @@ follow, for either verb:
 1. A flag the scan reads as taking a value standing directly before the noun
    or the verb (`satelle --json request answer`; for the record verb,
    `--json` between the kind and `record`): any `--flag` without `=`, and any two-letter `-x`.
-2. `>|` (noclobber), which the scan splits like a pipe
-   (`satelle request >|f answer`).
-3. An expansion that word-splits or yields the words at run time: `${IFS}`
+2. An expansion that word-splits or yields the words at run time: `${IFS}`
    joins (`env${IFS:0:1}-u…`), `$X` or `$@` holding `request answer`, or a
    substitution whose output is the verb (``satelle request `echo answer` ``).
-4. A here-string whose quoted target holds whitespace (`<<<"x y"`).
-5. A command name built at run time (`S=satelle; $S …`, `eval`).
-6. A script file written and then run.
-7. Text handed to a data command and run later.
-8. An agent harness without satelle's hooks installed.
+3. A here-string whose quoted target holds whitespace (`<<<"x y"`).
+4. A command name built at run time (`S=satelle; $S …`, `eval`).
+5. A script file written and then run.
+6. Text handed to a data command and run later.
+7. An agent harness without satelle's hooks installed.
 
 Redirections and substitutions placed between or around the words are scanned
 like any other word. Because the scan is best-effort, an answer it lets
