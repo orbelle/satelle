@@ -499,11 +499,15 @@ at one left edge: the question on its own row, the request's reasoning in plain
 words, then each option as its own block divided from the next: a header row
 with its name (Option A for id a), a recommended marker on the recommended
 option and its select; its label on the next row; and a Cost row when it has a
-cost; reject all always last in the same form; then the recommendation,
-technical details folded, the request's notes (read through satelle request
-get when the notes section is opened) and a note box that runs satelle request
-note. Left or a second click closes it; one row is open at a time. A body that
-is not JSON renders as markdown.
+cost; reject all last in the same form on a request with options; then the
+recommendation, technical details folded, the request's notes (read through
+satelle request get when the notes section is opened) and a note box that runs
+satelle request note. Left or a second click closes it; one row is open at a
+time. A request whose body has no options key is shown read-only: its
+question, reasoning and folded details with no select and no reject all, and
+the body's top-level link as Open in browser for an http or https link (any
+other link shown as text that copies on click); it is acted on outside
+satelle. A body that is not JSON renders as markdown.
 
 The header shows a subtitle of the class_title of the classes shown, a count
 badge, the toggles waiting on you (N) and everyone (M) with their counts, kept

@@ -582,7 +582,8 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"Approvals tab", "satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION",
 		"waiting on you (N)", "settled lines", "one row is open at a time",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
-		"its label on the next row", "Cost row", "reject all always last in the same form"} {
+		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
+		"no options key is shown read-only"} {
 		if !strings.Contains(strings.Join(strings.Fields(sec), " "), want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}
@@ -590,7 +591,7 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 	if strings.Contains(strings.Join(strings.Fields(sec), " "), "each option with its cost and a select") {
 		t.Error("the herdr panel section still puts each option's cost and select on one row")
 	}
-	if strings.Contains(sec, "read-only") {
+	if strings.Contains(strings.Join(strings.Fields(sec), " "), "panel is read-only") {
 		t.Error("the herdr panel section still says the panel is read-only")
 	}
 	for _, line := range strings.Split(sec, "\n") {

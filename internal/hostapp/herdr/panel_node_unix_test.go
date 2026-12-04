@@ -2599,6 +2599,75 @@ func TestPanelApprovalsLinkOpensOnlyHTTP(t *testing.T) {
 	}
 }
 
+func TestPanelApprovalsCardWithoutOptionsIsReadOnly(t *testing.T) {
+	const bodyURL, classURL, smb = "https://example.test/pr/7", "https://example.test/class", "smb://host/share"
+	body := func(link string) string {
+		v := map[string]any{"question": "Approve PR 7?", "summary": "Voted outside satelle.", "details": "Pipeline green."}
+		if link != "" {
+			v["link"] = link
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	h := waitingReq("req_h", map[string]any{"body": body(bodyURL), "link": classURL})
+	tx := waitingReq("req_t", map[string]any{"body": body(smb)})
+	n := waitingReq("req_n", map[string]any{"body": body("")})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, h, tx, n), env: []string{"PANEL_OPEN_URL=1"},
+		steps: steps(t, openTab,
+			expand("req_h"), []any{"snap"}, []any{"click", "sec-req_h:details"}, []any{"snap"}, []any{"click", "bodylink-req_h"},
+			expand("req_t"), []any{"snap"}, []any{"click", "bodylink-text-req_t"},
+			expand("req_n"), []any{"snap"}, []any{"snap"})})
+	folded, unfolded, ts, ns, after := r.Snaps[1], r.Snaps[2], r.Snaps[3], r.Snaps[4], r.Snaps[5]
+	if got, _ := nodeOf(folded, "question-req_h"); got != "Approve PR 7?" {
+		t.Errorf("question = %q, want Approve PR 7?", got)
+	}
+	if got, _ := nodeOf(folded, "reason-req_h"); got != "Voted outside satelle." {
+		t.Errorf("summary = %q, want Voted outside satelle.", got)
+	}
+	if c, _ := nodeOf(folded, "reqcard-req_h"); strings.Contains(c, "Pipeline green.") {
+		t.Errorf("card = %q, shows the details before they are opened", c)
+	}
+	if c, _ := nodeOf(unfolded, "reqcard-req_h"); !strings.Contains(c, "Pipeline green.") {
+		t.Errorf("card = %q, want the details once opened", c)
+	}
+	if got, _ := nodeOf(folded, "bodylink-req_h"); got != "Open in browser" {
+		t.Errorf("body link = %q, want Open in browser", got)
+	}
+	if got, _ := nodeOf(folded, "link-req_h"); got != "Open in browser" {
+		t.Errorf("row link = %q, want the class's link still shown as its own Open in browser", got)
+	}
+	for id, s := range map[string]panelSnap{"req_h": folded, "req_t": ts, "req_n": ns} {
+		if sel, opt := nodeIDs(s, "select-"+id+"-"), nodeIDs(s, "option-"+id+"-"); len(sel) != 0 || len(opt) != 0 {
+			t.Errorf("%s: selects %v, options %v; want none on a request without options", id, sel, opt)
+		}
+		c, ok := nodeOf(s, "reqcard-"+id)
+		if !ok || strings.Contains(c, "Reject all") {
+			t.Errorf("%s: card = %q (shown %v), want it shown with no Reject all", id, c, ok)
+		}
+	}
+	if got, _ := nodeOf(ts, "bodylink-text-req_t"); got != smb {
+		t.Errorf("body link text = %q, want %q", got, smb)
+	}
+	if _, ok := nodeOf(ts, "bodylink-req_t"); ok {
+		t.Errorf("%s is offered as Open in browser", smb)
+	}
+	if !slices.Contains(after.Clipboard, smb) {
+		t.Errorf("clipboard %v, want %q copied", after.Clipboard, smb)
+	}
+	if ids := nodeIDs(ns, "bodylink"); len(ids) != 0 {
+		t.Errorf("a body without a link shows %v", ids)
+	}
+	if _, ok := nodeOf(ns, "note-req_n"); !ok {
+		t.Error("the read-only card has no note box")
+	}
+	if !slices.Equal(after.Opened, []string{bodyURL}) {
+		t.Errorf("opened = %v, want only %s", after.Opened, bodyURL)
+	}
+}
+
 func TestPanelApprovalsMarksStale(t *testing.T) {
 	ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
 	answered := func(id, item, state, at string) map[string]any {
@@ -2779,8 +2848,8 @@ func TestPanelApprovalsCreatesNoStateInRender(t *testing.T) {
 			if _, ok := nodeOf(s, "note-req_sample"); !ok {
 				t.Errorf("%s: the sample card has no note box", asked)
 			}
-			if got := noteBoxIDs(s); !slices.Equal(got, []string{"req_answered", "req_sample"}) {
-				t.Errorf("%s: note boxes = %v, want req_answered and req_sample", asked, got)
+			if got := noteBoxIDs(s); !slices.Equal(got, []string{"req_answered", "req_external", "req_sample"}) {
+				t.Errorf("%s: note boxes = %v, want req_answered, req_external and req_sample", asked, got)
 			}
 		}
 	})
@@ -2820,7 +2889,22 @@ func TestPanelCheckingShowsSampleRequests(t *testing.T) {
 		{opt: "reject", name: "Reject all"},
 	})
 	r = runPanel(t, panelCase{checking: "true", scenario: "steps", seed: `{"tab:s1":"approvals","asked:s1":"everyone"}`})
-	if s := r.Snaps[0]; requestIDs(s) != "req_sample,req_answered" || len(nodeIDs(s, "settled-req_answered")) != 1 {
-		t.Errorf("checking everyone: requests %q, want the sample row and the settled sample line", requestIDs(s))
+	if s := r.Snaps[0]; requestIDs(s) != "req_sample,req_external,req_answered" || len(nodeIDs(s, "settled-req_answered")) != 1 {
+		t.Errorf("checking everyone: requests %q, want the sample rows and the settled sample line", requestIDs(s))
+	}
+	r = runPanel(t, panelCase{checking: "true", scenario: "steps", seed: `{"tab:s1":"approvals","asked:s1":"everyone"}`,
+		steps: steps(t, expand("req_external"), []any{"snap"})})
+	s = r.Snaps[len(r.Snaps)-1]
+	if got, _ := nodeOf(s, "question-req_external"); got != "Approve the sample pull request?" {
+		t.Errorf("checking read-only sample: question = %q", got)
+	}
+	if got, _ := nodeOf(s, "bodylink-req_external"); got != "Open in browser" {
+		t.Errorf("checking read-only sample: body link = %q, want Open in browser", got)
+	}
+	if sel := nodeIDs(s, "select-req_external-"); len(sel) != 0 {
+		t.Errorf("checking read-only sample: selects %v, want none", sel)
+	}
+	if c, ok := nodeOf(s, "reqcard-req_external"); !ok || strings.Contains(c, "Reject all") {
+		t.Errorf("checking read-only sample: card = %q (shown %v), want it shown with no Reject all", c, ok)
 	}
 }
