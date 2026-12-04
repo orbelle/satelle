@@ -55,7 +55,8 @@ its phase shows its state, so approved reads under release. Selecting a group
 folds or unfolds it; the folded groups are kept per space. A workflow state
 names its phase with phase = "<name>" in its workflow file; a story whose state
 declares no phase, or a phase not in the list, counts under a last phase named
-other. With no [board] phases, there is one phase per state in workflow order.
+other. An item whose workflow does not resolve sits in the column named by its
+status when the board has one, and in other otherwise. With no [board] phases, there is one phase per state in workflow order.
 The working view lists every story newest updated first with its phase and
 state. Child stories sit under their parent.
 
@@ -104,7 +105,10 @@ story board --json'. The grouped view, the default, lists each phase of 'satelle
 board' as a group with the count of its stories after the filter and the
 switch, such as plan [2], a count above zero highlighted in the theme accent
 and a zero count muted, and its stories under it newest updated first; a row
-whose state is not named as its phase shows its state. Selecting a group folds
+whose state is not named as its phase shows its state. A story whose state
+declares no phase, or a phase not in the list, counts under a last phase named
+other. An item whose workflow does not resolve sits in the column named by its
+status when the board has one, and in other otherwise. Selecting a group folds
 or unfolds it, kept per space. The working view lists every story newest
 updated first with its phase and state. The mine switch, off by default and kept per space, adds --mine so
 the panel lists only the stories with an event written under the signed-in

@@ -156,13 +156,45 @@ func TestBoardWithoutPhasesHasOneColumnPerState(t *testing.T) {
 		t.Errorf("items at %v, want each in its status column", at)
 	}
 	items = append(items, boardItem("b1", "beta", "making", 0), boardItem("x1", "missing", "plan", 0))
-	names, at = boardView(Board(items, []string{}, r))
-	wantAll := append(slices.Clone(want), "todo", "making", "shipped", BoardOther)
+	cols := Board(items, []string{}, r)
+	names, at = boardView(cols)
+	wantAll := append(slices.Clone(want), "todo", "making", "shipped")
 	if !slices.Equal(names, wantAll) {
 		t.Errorf("columns = %v, want %v", names, wantAll)
 	}
-	if at["b1"] != "making" || at["x1"] != BoardOther {
-		t.Errorf("items at %v", at)
+	if at["b1"] != "making" || at["x1"] != "plan" {
+		t.Errorf("items at %v, want x1 of a missing workflow in the plan column", at)
+	}
+	for _, c := range cols {
+		if c.Name == "plan" && len(c.Items) != 1 {
+			t.Errorf("plan column holds %d items, want 1", len(c.Items))
+		}
+	}
+	items = append(items, boardItem("x3", "missing", "cancelled", 0))
+	names, at = boardView(Board(items, []string{}, r))
+	if !slices.Equal(names, append(slices.Clone(wantAll), BoardOther)) {
+		t.Errorf("columns = %v, want %v then other", names, wantAll)
+	}
+	if at["x1"] != "plan" || at["x3"] != BoardOther {
+		t.Errorf("items at %v, want x1 in plan and x3 in other", at)
+	}
+}
+
+func TestBoardUnresolvedWorkflowSitsInItsStatusColumn(t *testing.T) {
+	items := []item.Item{
+		boardItem("a1", "alpha", "build", 0),
+		boardItem("x2", "missing", "build", 0),
+	}
+	cols := Board(items, []string{"design", "build"}, boardResolver(t))
+	names, at := boardView(cols)
+	if !slices.Equal(names, []string{"design", "build"}) {
+		t.Fatalf("columns = %v, want [design build] and no other", names)
+	}
+	if at["x2"] != "build" {
+		t.Errorf("x2 in column %q, want build", at["x2"])
+	}
+	if len(cols[1].Items) != 2 {
+		t.Errorf("build column holds %d items, want 2", len(cols[1].Items))
 	}
 }
 

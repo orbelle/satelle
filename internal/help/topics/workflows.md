@@ -98,6 +98,8 @@ plan [2], a count above zero highlighted in the theme accent and a zero count
 muted, and the stories under each newest updated first; a row whose state is
 not named as its phase shows its state, so approved reads under release. A
 state with no phase, or one the list does not name, goes in the column `other`.
+An item whose workflow does not resolve sits in the column named by its status
+when the board has one, and in `other` otherwise.
 A blank phase is refused. The working view lists every story newest updated
 first with its phase and state. The stories panel on the right holds the
 filter, the grouped or working switch and the active or all switch, which
