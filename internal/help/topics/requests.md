@@ -35,7 +35,11 @@ declares the ones it uses, such as decision, approval or action.
     terminal, as `satelle story record` does. With no terminal the answer is
     refused.
 - `answer` sets what an answer carries: `option` (the default), an option id
-  from the body, or `text`, free text.
+  from the body, or `text`, free text. A class whose requests are a choice
+  declares `answer = "option"` to get the refusal at open (below); a class
+  with no `answer` key is answered by option but stores any body, as the
+  requests of approval and action classes, acted on outside satelle, carry no
+  options.
 
 ## Opening a request
 
@@ -43,7 +47,11 @@ declares the ones it uses, such as decision, approval or action.
     satelle request open <id> --class <class> --file <file> --role <role> --session <session>
 
 `--to` repeats for several identities; `--file -` reads the body from stdin.
-The body is stored as given. The command appends `request.opened` to the item's
+A class that declares `answer = "option"` needs a JSON body with a string
+`question` and at least one option (the contract under Answering a request);
+any other body is refused, naming each missing field, and nothing is
+appended. Any other class (no `answer` key, or `answer = "text"`) stores its
+body as given. The command appends `request.opened` to the item's
 chain, with a new request id (`req_...`), the class, the body, the addressee
 and the item's state, and prints the id. A class the repository does not
 declare is refused, naming the declared classes; so is a role the class does

@@ -59,8 +59,29 @@ func RequestOptions(body string) []string {
 	if json.Unmarshal([]byte(body), &b) != nil || b.Question == nil || b.Options == nil {
 		return nil
 	}
+	return optionIDs(b.Options)
+}
+
+func OptionBodyMissing(body string) (notJSON bool, missing []string) {
+	if !json.Valid([]byte(body)) {
+		return true, []string{"question", "options"}
+	}
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(body), &fields)
+	var q *string
+	if raw, ok := fields["question"]; !ok || json.Unmarshal(raw, &q) != nil || q == nil {
+		missing = append(missing, "question")
+	}
+	var opts []json.RawMessage
+	if raw, ok := fields["options"]; !ok || json.Unmarshal(raw, &opts) != nil || len(optionIDs(opts)) == 0 {
+		missing = append(missing, "options")
+	}
+	return false, missing
+}
+
+func optionIDs(entries []json.RawMessage) []string {
 	var out []string
-	for _, raw := range b.Options {
+	for _, raw := range entries {
 		var s string
 		if json.Unmarshal(raw, &s) == nil {
 			out = append(out, s)

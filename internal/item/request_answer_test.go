@@ -89,3 +89,28 @@ func TestRequestOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestOptionBodyMissing(t *testing.T) {
+	for _, c := range []struct {
+		body    string
+		notJSON bool
+		missing []string
+	}{
+		{"Which store?\n\n- a\n- b\n", true, []string{"question", "options"}},
+		{`{"options":["a"]}`, false, []string{"question"}},
+		{`{"question":7,"options":["a"]}`, false, []string{"question"}},
+		{`{"question":null,"options":["a"]}`, false, []string{"question"}},
+		{`{"question":"q"}`, false, []string{"options"}},
+		{`{"question":"q","options":[]}`, false, []string{"options"}},
+		{`{"question":"q","options":[3]}`, false, []string{"options"}},
+		{`{"question":"q","options":[{"label":"l"}]}`, false, []string{"options"}},
+		{`["a"]`, false, []string{"question", "options"}},
+		{`{"question":"q","options":["a"]}`, false, nil},
+		{`{"question":"q","options":[{"id":"a"},{"id":"b"}]}`, false, nil},
+	} {
+		notJSON, missing := OptionBodyMissing(c.body)
+		if notJSON != c.notJSON || !slices.Equal(missing, c.missing) {
+			t.Errorf("OptionBodyMissing(%q) = %v, %q; want %v, %q", c.body, notJSON, missing, c.notJSON, c.missing)
+		}
+	}
+}

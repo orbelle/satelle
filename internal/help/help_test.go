@@ -869,7 +869,8 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 		"satelle request list", "--mine", "request.opened", "request.withdrawn", "satelle ledger append` refuses",
 		"satelle request get", "satelle request note", "request.noted",
 		"satelle request answer", "request.answered", "proof", "terminal", "unverified", "--option reject", "--text",
-		"`answered`", "edit gate", "best-effort", "--json", "IFS", "sto_d055f1f8"} {
+		"`answered`", "edit gate", "best-effort", "--json", "IFS", "sto_d055f1f8",
+		"whose requests are a choice", "stores its\nbody as given"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}

@@ -37,9 +37,13 @@ func requestOpenCmd() *cobra.Command {
 		Use:   "open <item> --class C --file F (--to I ... | --role R)",
 		Short: "Open a request on an item and print its id",
 		Long: `Append request.opened to the item's chain with a new request id, the class,
-the body (the file's bytes, stored as given; --file - reads stdin), the
-addressee and the item's state, and print the id. The class must be declared
-in .satelle/requests/<class>.toml; --role must name a role in its [roles].`,
+the body (the file's bytes; --file - reads stdin), the addressee and the
+item's state, and print the id. The class must be declared in
+.satelle/requests/<class>.toml; --role must name a role in its [roles].
+
+A class declaring answer = "option" needs a JSON body with a string question
+and at least one option, and refuses any other body, naming each missing
+field and appending nothing; any other class stores its body as given.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if class == "" || file == "" {

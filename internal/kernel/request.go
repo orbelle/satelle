@@ -17,6 +17,11 @@ func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, sess
 	if !ok {
 		return item.Request{}, k.undeclaredClass(class)
 	}
+	if c.DeclaresOptionAnswer() {
+		if notJSON, missing := item.OptionBodyMissing(body); len(missing) > 0 {
+			return item.Request{}, optionBodyRefusal(class, c.File, notJSON, missing)
+		}
+	}
 	addressee, err := c.Addressee(to, role)
 	if err != nil {
 		return item.Request{}, err
@@ -38,6 +43,15 @@ func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, sess
 		return item.Request{}, err
 	}
 	return k.Request(id)
+}
+
+func optionBodyRefusal(class, file string, notJSON bool, missing []string) error {
+	what := ""
+	if notJSON {
+		what = "the body is not JSON; "
+	}
+	return fmt.Errorf("request class %q declares answer = \"option\" (%s), so its body must be the request contract's JSON with a string question and at least one option; %smissing: %s",
+		class, file, what, strings.Join(missing, ", "))
 }
 
 func (k *Kernel) undeclaredClass(class string) error {

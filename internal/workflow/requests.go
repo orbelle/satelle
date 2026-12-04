@@ -40,6 +40,10 @@ func (c *RequestClass) AnswerKind() string {
 	return c.Answer
 }
 
+func (c *RequestClass) DeclaresOptionAnswer() bool {
+	return c.Answer == AnswerOption
+}
+
 func ParseRequestClass(path string) (*RequestClass, error) {
 	c := &RequestClass{}
 	if err := DecodeStrict(path, c); err != nil {
