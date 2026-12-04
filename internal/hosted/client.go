@@ -182,6 +182,9 @@ func (c *Client) credential() (Credential, error) {
 }
 
 func (c *Client) unaryAuth(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	if tok, _ := ctx.Value(bearerKey{}).(string); tok != "" {
+		return invoker(ctx, method, req, reply, cc, opts...)
+	}
 	cred, err := c.credential()
 	if err != nil {
 		return err
@@ -237,6 +240,9 @@ func (c *Client) refreshAndPersist(ctx context.Context, cred Credential) (Creden
 	rotated := credentialFromToken(c.server, tok)
 	rotated.DisplayName, rotated.Email, rotated.PrincipalID = cred.DisplayName, cred.Email, cred.PrincipalID
 	rotated.TokenEndpoint, rotated.ClientID, rotated.Resource = cred.TokenEndpoint, cred.ClientID, cred.Resource
+	if me, err := c.Account.GetMe(context.WithValue(ctx, bearerKey{}, rotated.AccessToken), &satellepb.GetMeRequest{}); err == nil {
+		rotated = withServerIdentity(rotated, me)
+	}
 	if err := c.store.Save(rotated); err != nil {
 		return Credential{}, fmt.Errorf("hosted: persist refreshed credential: %w", err)
 	}

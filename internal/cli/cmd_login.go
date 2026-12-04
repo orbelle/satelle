@@ -78,10 +78,7 @@ set, is used instead of the stored login by every other command.`,
 				fmt.Fprintf(out, "Signed in to %s (could not fetch identity: %v)\n", srv, hosted.Describe("AccountService.GetMe", err))
 				return nil
 			}
-			if fresh, err := store.Load(srv); err == nil {
-				fresh.DisplayName, fresh.Email, fresh.PrincipalID = who.GetDisplayName(), who.GetEmail(), who.GetId()
-				_ = store.Save(fresh)
-			}
+			_ = c.RecordIdentity(who)
 			printPrincipal(cmd, srv, who)
 			return nil
 		},
@@ -137,6 +134,9 @@ func whoamiCmd() *cobra.Command {
 			who, err := c.Account.GetMe(cmd.Context(), &satellepb.GetMeRequest{})
 			if err != nil {
 				return hosted.Describe("whoami", err)
+			}
+			if err := c.RecordIdentity(who); err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "identity not stored: %v\n", err)
 			}
 			printPrincipal(cmd, srv, who)
 			return nil

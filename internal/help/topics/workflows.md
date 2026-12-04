@@ -612,8 +612,11 @@ attachment's origin beside its actor;
 `satelle ledger list <id> --json --session <session>` shows every event's
 origin in its payload.
 
-Origin also carries `principal`, the `principal_id` of the credential stored at
-login, read with no network call like identity. satelle.dev checks a pushed
+Origin also carries `principal`, the `principal_id` of the stored credential,
+read with no network call like identity. satelle login stores it from
+satelle.dev's answer; a token refresh, a sync pass and satelle whoami replace
+it, with email and display name, whenever satelle.dev now answers with another
+id. satelle.dev checks a pushed
 event against the pushing account with it. With no stored credential origin
 holds neither identity nor principal. Events written before principal existed
 carry none and still verify and fold.

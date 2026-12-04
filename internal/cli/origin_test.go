@@ -12,6 +12,8 @@ import (
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
+	"github.com/bobmcallan/satelle/internal/wire/satellepb"
 )
 
 func eventOrigin(t *testing.T, e ledger.Event) (map[string]json.RawMessage, ledger.Origin) {
@@ -296,6 +298,82 @@ func TestSyncServiceEventsKeepSignedInIdentity(t *testing.T) {
 	_, evs := readChain(t, id)
 	if _, o := eventOrigin(t, evs[len(evs)-1]); o.Role != ledger.RoleSync || o.Identity != "ada@example.com" || o.Principal != "usr_1" {
 		t.Fatalf("sync origin %+v, want role sync identity ada@example.com principal usr_1", o)
+	}
+}
+
+func staleSignIn(t *testing.T, server string) {
+	t.Helper()
+	if err := config.SaveGlobalHostedServer(server); err != nil {
+		t.Fatal(err)
+	}
+	if err := (hosted.FileStore{}).Save(hosted.Credential{ServerURL: server, AccessToken: testToken, RefreshToken: "r", Email: "old@example.com", DisplayName: "Old", PrincipalID: "22009eec-a03d-43df-a7f0-0db515e07250"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func storedPrincipal(t *testing.T, server string) string {
+	t.Helper()
+	c, err := hosted.FileStore{}.Load(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.PrincipalID
+}
+
+func TestWhoamiStoresServerPrincipal(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	srv := fakeserver.Start(t, testToken)
+	staleSignIn(t, srv.URL)
+	must(t, "whoami", "--server", srv.URL)
+	if got := storedPrincipal(t, srv.URL); got != "usr_1" {
+		t.Fatalf("stored principal %q, want usr_1", got)
+	}
+	id := createID(t, "story", "create", "--title", "after whoami", "--criteria", "c")
+	_, evs := readChain(t, id)
+	if _, o := eventOrigin(t, evs[0]); o.Principal != "usr_1" || o.Identity != "ada@example.com" {
+		t.Fatalf("origin %+v, want principal usr_1 identity ada@example.com", o)
+	}
+}
+
+func TestSyncPassStoresServerPrincipal(t *testing.T) {
+	srv := fakeserver.Start(t, testToken)
+	a, _ := boundPair(t, srv)
+	a.use(t)
+	t.Setenv("SATELLE_TOKEN", "")
+	staleSignIn(t, srv.URL)
+	id := createID(t, "story", "create", "--title", "synced", "--criteria", "c")
+	srv.SetMe(&satellepb.GetMeResponse{Id: "usr_571bea4e2792c4da", Email: "ada@example.com", DisplayName: "Ada"})
+	r, err := findRepo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var appended *ledger.Event
+	fix := func(k *kernel.Kernel, _ string, _ func(string) bool) []string {
+		if k == nil || appended != nil {
+			return nil
+		}
+		e, err := k.Ledger.Append(id, "note", "satelle", map[string]string{"why": "sync"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		appended = &e
+		return nil
+	}
+	syncRepo(context.Background(), r, fix, nil)
+	if appended == nil {
+		t.Fatal("the sync pass appended nothing")
+	}
+	if got := storedPrincipal(t, srv.URL); got != "usr_571bea4e2792c4da" {
+		t.Fatalf("stored principal %q, want usr_571bea4e2792c4da", got)
+	}
+	if _, o := eventOrigin(t, *appended); o.Principal != "usr_571bea4e2792c4da" || o.Role != ledger.RoleSync {
+		t.Fatalf("in-pass origin %+v, want principal usr_571bea4e2792c4da role sync", o)
+	}
+	must(t, "story", "set", id, "--title", "synced again")
+	_, evs := readChain(t, id)
+	if _, o := eventOrigin(t, evs[len(evs)-1]); o.Principal != "usr_571bea4e2792c4da" {
+		t.Fatalf("later origin %+v, want principal usr_571bea4e2792c4da", o)
 	}
 }
 
