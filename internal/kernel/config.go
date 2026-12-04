@@ -132,25 +132,26 @@ type LedgerSettings struct {
 }
 
 type Config struct {
-	Root         string
-	Settings     Settings
-	Workflows    map[string]*workflow.Workflow
-	Skills       map[string]workflow.Skill
-	RuleFiles    RuleFiles
-	Packs        map[string]workflow.Pack
-	Agents       agent.Catalog
-	Overrides    []agent.Override
-	Queues       map[string]*workflow.Queue
-	Doctor       DoctorSettings
-	Volatile     substrate.VolatileRules
-	UI           UISettings
-	Init         InitSettings
-	Harness      map[string]HarnessSettings
-	Repos        reporeg.Registry
-	Parts        map[string]*Part
-	PartAgents   map[string]agent.Catalog
-	PartWarnings []PartWarning
-	UnknownKeys  []workflow.UnknownKey
+	Root           string
+	Settings       Settings
+	Workflows      map[string]*workflow.Workflow
+	Skills         map[string]workflow.Skill
+	RuleFiles      RuleFiles
+	Packs          map[string]workflow.Pack
+	Agents         agent.Catalog
+	Overrides      []agent.Override
+	Queues         map[string]*workflow.Queue
+	RequestClasses map[string]*workflow.RequestClass
+	Doctor         DoctorSettings
+	Volatile       substrate.VolatileRules
+	UI             UISettings
+	Init           InitSettings
+	Harness        map[string]HarnessSettings
+	Repos          reporeg.Registry
+	Parts          map[string]*Part
+	PartAgents     map[string]agent.Catalog
+	PartWarnings   []PartWarning
+	UnknownKeys    []workflow.UnknownKey
 
 	head *headTree
 }
@@ -233,6 +234,7 @@ const (
 	PrinciplesDir    = "principles"
 	ConstitutionFile = "constitution.md"
 	QueuesDir        = "queues"
+	RequestsDir      = "requests"
 	RemotesDir       = "remotes"
 	RemoteFile       = "remote.toml"
 )
@@ -394,7 +396,7 @@ func LoadConfig(root string) (*Config, error) {
 
 func loadConfig(root, skillsDir string) (*Config, error) {
 	c := &Config{Root: root, Workflows: map[string]*workflow.Workflow{}, Skills: map[string]workflow.Skill{}, Packs: map[string]workflow.Pack{}, Agents: agent.Catalog{},
-		Queues: map[string]*workflow.Queue{}}
+		Queues: map[string]*workflow.Queue{}, RequestClasses: map[string]*workflow.RequestClass{}}
 	var errs []error
 	var unknown []workflow.UnknownKey
 	if err := legacyProblem(root); err != nil {
@@ -479,13 +481,11 @@ func loadConfig(root, skillsDir string) (*Config, error) {
 		unknown = append(unknown, un...)
 	}
 	c.UnknownKeys = normalizeUnknownKeys(root, unknown)
-	if qs, err := workflow.LoadQueues(filepath.Join(root, QueuesDir)); err != nil {
+	if err := loadDeclared(&c.Queues, workflow.LoadQueues, filepath.Join(root, QueuesDir)); err != nil {
 		errs = append(errs, err)
-		if qs != nil {
-			c.Queues = qs
-		}
-	} else {
-		c.Queues = qs
+	}
+	if err := loadDeclared(&c.RequestClasses, workflow.LoadRequestClasses, filepath.Join(root, RequestsDir)); err != nil {
+		errs = append(errs, err)
 	}
 	rf, rerrs := c.loadRuleFiles()
 	c.RuleFiles = rf
@@ -494,6 +494,14 @@ func loadConfig(root, skillsDir string) (*Config, error) {
 		errs = append(errs, err)
 	}
 	return c, errors.Join(errs...)
+}
+
+func loadDeclared[V any](dst *map[string]V, load func(string) (map[string]V, error), dir string) error {
+	m, err := load(dir)
+	if m != nil {
+		*dst = m
+	}
+	return err
 }
 
 func (s Settings) Prefix(kind string) string {
@@ -534,6 +542,7 @@ func (c *Config) Problems() []error {
 	}
 	errs = append(errs, c.packProblems()...)
 	errs = append(errs, c.queueProblems()...)
+	errs = append(errs, c.requestClassProblems()...)
 	errs = append(errs, c.doctorProblems()...)
 	for _, err := range c.Volatile.Problems() {
 		errs = append(errs, fmt.Errorf("%s: %w", VolatileFile, err))
@@ -676,6 +685,14 @@ func (c *Config) queueProblems() []error {
 			continue
 		}
 		bound[id] = name
+	}
+	return errs
+}
+
+func (c *Config) requestClassProblems() []error {
+	var errs []error
+	for _, name := range sortedKeys(c.RequestClasses) {
+		errs = append(errs, c.RequestClasses[name].Validate()...)
 	}
 	return errs
 }

@@ -194,6 +194,7 @@ func TestOriginIsNotReadOutsideItsWriters(t *testing.T) {
 		"item/seat.go":           true,
 		"cache/cache.go":         true,
 		"item/authors.go":        true,
+		"item/request.go":        true,
 	}
 	gitRemote := map[string]bool{
 		"reporeg/reporeg.go":  true,
