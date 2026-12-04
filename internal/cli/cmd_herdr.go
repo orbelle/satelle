@@ -18,13 +18,37 @@ const herdrForceFix = "satelle herdr install --force"
 func herdrCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "herdr",
-		Short: "Install satelle's stories panel into herdr-app",
+		Short: "Install satelle's stories and approvals panel into herdr-app",
 		Long: `herdr installs satelle's stories panel and one herdr look, satelle, into
 herdr-app (herdr.dev), the desktop app for terminals and coding agents. The
-panel is read-only: it shows the focused folder's stories, every row with its
-repo and state, their criteria and their workflow progress from 'satelle story
-list', 'satelle story board', 'satelle story get', 'satelle story route' and
-'satelle ledger list'.
+panel shows the focused folder's stories, every row with its repo and state,
+their criteria and their workflow progress from 'satelle story list', 'satelle
+story board', 'satelle story get', 'satelle story route' and 'satelle ledger
+list', and the requests waiting on a person from 'satelle request list' and
+'satelle request get'. Its only writes are 'satelle request answer' and
+'satelle request note', run as the signed-in person with SATELLE_SESSION unset,
+so satelle's own proof and refusals stand; it writes no attachment and moves
+no item itself.
+
+The Approvals tab sits beside Stories. It lists 'satelle request list' with
+two filters, kept per space: waiting on you (--mine, the default) and
+everyone. The tab shows the count of open requests waiting on you ('satelle
+request list --open --mine'), and the tab refreshes on r and every 60
+seconds. Each request is a card: its request id
+(req_<hex>), which copies on click, its item and class, then the request's
+reasoning in plain words, its question, and each option with its cost and a
+select, the recommended option marked and reject all always last; technical
+details stay folded. A body that is not JSON renders as markdown. Selecting an
+option runs 'satelle request answer' as the person; the act result line, or
+satelle's answer line, shows as a banner, and a refusal shows on the card with
+the request still open. The card renders the class's declared link as Open in
+browser for an http or https link only (any other link is shown as text and
+copied on click) and its shown fields as label: value lines. It shows the
+request's notes count, its notes from 'satelle request get' when the notes
+section is opened, and a note box that runs 'satelle request note'. An answered
+request reads answered, waiting on its worker, with the seat's machine and
+session, and is marked stale when it was answered more than 30 minutes ago and
+its item is still in the state it was in when answered.
 
 The files are mods/satelle/main.js, mods/satelle/mod.json, layouts/satelle.json
 and layouts/satelle.svg under herdr's home: ~/.config/herdr-app on Linux, macOS
@@ -92,6 +116,12 @@ or one satelle never wrote under a name it uses, is left and named; --force
 replaces it. When the home came from $` + herdr.EnvHome + ` and is not herdr's default,
 install records it as the machine setting herdr.home, so a later refresh finds
 it without the variable.
+
+The panel's Approvals tab, beside Stories, lists the requests waiting on you
+or on everyone from 'satelle request list', with the count of open requests
+waiting on you on the tab, refreshed on r and every 60 seconds; selecting an
+option runs 'satelle request answer' as the signed-in person with
+SATELLE_SESSION unset, and a note runs 'satelle request note' the same way.
 
 The satelle look has one stories panel, resizable, on the right of the panes.
 It holds the story filter (id, title, status and tag, an epic id included), the

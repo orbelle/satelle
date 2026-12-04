@@ -577,10 +577,14 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 	for _, want := range []string{"herdr-app", "stories panel", "satelle herdr install --session <session>", "mods/satelle/main.js",
 		"layouts/satelle.json", "~/.config/herdr-app", "Linux", "macOS", "Windows", "HERDR_APP_HOME", "herdr.home", "satelle update",
 		"layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json", "satelle board top", "satelle board bottom",
-		"highlighted", "retired", "satelle agents refresh", "story get", "There is no copy button"} {
-		if !strings.Contains(sec, want) {
+		"highlighted", "retired", "satelle agents refresh", "story get", "There is no copy button",
+		"Approvals tab", "satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION"} {
+		if !strings.Contains(strings.Join(strings.Fields(sec), " "), want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}
+	}
+	if strings.Contains(sec, "read-only") {
+		t.Error("the herdr panel section still says the panel is read-only")
 	}
 	for _, line := range strings.Split(sec, "\n") {
 		for _, old := range []string{"layouts/satelle-board.json", "layouts/satelle-board-top", "layouts/satelle-board-bottom"} {

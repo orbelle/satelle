@@ -533,3 +533,18 @@ func TestHelpDescribesTheOneLook(t *testing.T) {
 		}
 	}
 }
+
+func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
+	isolate(t)
+	out := strings.Join(strings.Fields(must(t, "herdr", "--help")), " ")
+	for _, want := range []string{"Approvals tab", "waiting on you", "everyone", "--mine", "count of open requests", "r and every 60 seconds",
+		"satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "as the signed-in person",
+		"reject all always last", "Open in browser", "req_<hex>", "stale", "30 minutes"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("herdr --help lacks %q", want)
+		}
+	}
+	if strings.Contains(out, "read-only") {
+		t.Error("herdr --help still says the panel is read-only")
+	}
+}

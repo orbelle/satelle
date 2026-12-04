@@ -472,9 +472,9 @@ herdr-app (herdr.dev) is a desktop app for terminals and coding agents.
 satelle ships a stories panel for it, with one layout, the satelle look, that
 places the panel and shows it only while the focused folder is a
 satelle repo, or a checkout a control repository maps (or a linked worktree of
-it), where it lists the control repository's stories. The panel is read-only:
-it runs satelle's `story list`, `story board`, `story get`, `story route`, `ledger list`,
-`runtime path` and `version` commands in the focused pane's folder and shows the stories,
+it), where it lists the control repository's stories. The panel runs
+satelle's `story list`, `story board`, `story get`, `story route`, `ledger list`,
+`runtime path`, `version`, `request list` and `request get` commands in the focused pane's folder and shows the stories,
 their criteria and description, and each workflow step with its gates'
 results and reviewers. Selecting a story opens its detail in the panel, over the
 list (title, id, repo, state, description, criteria, workflow progress,
@@ -484,6 +484,27 @@ detail, copies the id, and the id reads copied for a moment; a click anywhere
 else on the row opens its detail. There is no copy button. Its footer
 shows the satelle version that its `version` command prints on that machine,
 re-read on each refresh, or "unknown" when it cannot be read.
+
+The panel's only writes are satelle request answer and satelle request note,
+run as the signed-in person with `SATELLE_SESSION` unset, so satelle's own
+proof and refusals stand; it writes no attachment and moves no item itself.
+Its Approvals tab, beside Stories, lists satelle request list with two
+filters kept per space, waiting on you (`--mine`, the default) and everyone,
+shows the count of open requests waiting on you on the tab, and refreshes on
+r and every 60 seconds. Each request is a card: its request id (req_<hex>),
+which copies on click, then the request's reasoning in plain words, its
+question, and each option with its cost and a select, the recommended option
+marked and reject all always last, with technical details folded; a body that
+is not JSON renders as markdown. Selecting an option runs satelle request
+answer as the person: the act result line shows as a banner, and a refusal
+shows on the card with the request still open. The card renders the class's
+declared link as Open in browser for an http or https link only, any other
+link shown as text that copies on click, and its shown fields; it shows the
+request's notes, read through satelle request get when the notes section is
+opened, and a note box that runs satelle request note. An answered request
+reads answered, waiting on its worker, with the seat's machine and session,
+and is marked stale when it was answered more than 30 minutes ago and its item
+is still in the state it was in when answered.
 
 `satelle herdr install --session <session>` installs it on this machine (the install is per machine, not
 per repo). It writes these files under herdr's home and names each one:

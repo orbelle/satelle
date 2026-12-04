@@ -112,7 +112,10 @@ field of `satelle story board --json --session <session>`. The mine switch, off 
 the panel lists only the stories with an event written under the signed-in
 satelle account's principal, with active or all and grouped or working still
 applying; it needs a satelle login, and without one the panel shows satelle's
-refusal in place of the stories. The retired satelle board top and satelle board bottom looks are
+refusal in place of the stories. Beside Stories, the panel's Approvals tab
+lists satelle request list (waiting on you or everyone); its writes are
+satelle request answer and satelle request note, run as the signed-in person
+with `SATELLE_SESSION` unset (`satelle help agents --session <session>`). The retired satelle board top and satelle board bottom looks are
 removed by `satelle herdr install --session <session>` when satelle wrote them unchanged.
 
 ## Gates

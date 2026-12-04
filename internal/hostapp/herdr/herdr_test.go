@@ -594,3 +594,20 @@ func TestEmbeddedPanelWritesNoColourLiteral(t *testing.T) {
 		t.Errorf("embedded main.js writes colour number %s; colours come from theme() tokens", m)
 	}
 }
+
+func TestEmbeddedPanelWritesOnlyAsThePerson(t *testing.T) {
+	main := string(Files()[0].Body)
+	for _, want := range []string{`"-u", "SATELLE_SESSION"`, `["request", "answer"]`, `["request", "note"]`, `["request", "list", "--json"]`} {
+		if !strings.Contains(main, want) {
+			t.Errorf("embedded main.js lacks %s", want)
+		}
+	}
+	for _, write := range []string{`"attach"`, `"move"`, `"append"`, `"withdraw"`} {
+		if strings.Contains(main, write) {
+			t.Errorf("embedded main.js names the write verb %s; its only writes are satelle request answer and note", write)
+		}
+	}
+	if n := strings.Count(main, "open_url("); n != 1 {
+		t.Errorf("embedded main.js calls open_url %d times, want once, behind browserLink", n)
+	}
+}
