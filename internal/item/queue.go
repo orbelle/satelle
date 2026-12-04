@@ -13,6 +13,21 @@ import (
 const QueueKind = "queue"
 
 const (
+	QueueFileCause = "queue file "
+	QueueFileActor = "satelle"
+)
+
+func IsQueueFileEvent(e ledger.Event) bool {
+	if e.Actor != QueueFileActor {
+		return false
+	}
+	var p struct {
+		Cause string `json:"cause"`
+	}
+	return e.Decode(&p) == nil && strings.HasPrefix(p.Cause, QueueFileCause)
+}
+
+const (
 	KindQueueAdded   = "queue.added"
 	KindQueueRemoved = "queue.removed"
 	KindQueueFired   = "queue.fired"

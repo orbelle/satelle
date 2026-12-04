@@ -87,7 +87,7 @@ func (k *Kernel) materializeQueue(id string) (wrote bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	p := queueMirror{Fields: def.Fields(), Cause: queueMirrorCause + k.RelPath(def.File)}
+	p := queueMirror{Fields: def.Fields(), Cause: item.QueueFileCause + k.RelPath(def.File)}
 	if len(events) == 0 {
 		if def.ID != "" {
 			return false, nil
@@ -117,8 +117,6 @@ func (k *Kernel) materializeQueue(id string) (wrote bool, err error) {
 	return true, nil
 }
 
-const queueMirrorCause = "queue file "
-
 func (k *Kernel) MirrorTail(id string, events []ledger.Event, from int) bool {
 	def := k.queueFiles[id]
 	if def == nil || from < 0 || from >= len(events) {
@@ -133,13 +131,7 @@ func (k *Kernel) MirrorTail(id string, events []ledger.Event, from int) bool {
 			}
 			want = item.KindCreated
 		}
-		if e.Kind != want || e.Actor != "satelle" {
-			return false
-		}
-		var p struct {
-			Cause string `json:"cause"`
-		}
-		if json.Unmarshal(e.Payload, &p) != nil || !strings.HasPrefix(p.Cause, queueMirrorCause) {
+		if e.Kind != want || !item.IsQueueFileEvent(e) {
 			return false
 		}
 	}
@@ -156,7 +148,7 @@ func queueFileEvent(id, kind, prevHash string, at time.Time, p queueMirror) (led
 		return ledger.Event{}, err
 	}
 	sum := sha256.Sum256([]byte(id + "\n" + prevHash + "\n" + string(b)))
-	return ledger.NewEventWith(hex.EncodeToString(sum[:])[:24], at, id, kind, "satelle", json.RawMessage(b), prevHash)
+	return ledger.NewEventWith(hex.EncodeToString(sum[:])[:24], at, id, kind, item.QueueFileActor, json.RawMessage(b), prevHash)
 }
 
 func (k *Kernel) appendFileEvent(id, kind, prevHash string, at time.Time, p queueMirror) error {

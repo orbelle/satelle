@@ -219,3 +219,96 @@ func TestCommutesRefuses(t *testing.T) {
 		})
 	}
 }
+
+type rewrite struct {
+	Fields
+	Cause string `json:"cause"`
+}
+
+func mirrored(t *testing.T, title string, in Selection, tr Trigger) ledger.Event {
+	e := ev(t, KindUpdated, rewrite{Fields: Fields{Title: &title, Inputs: &in, Trigger: &tr}, Cause: QueueFileCause + ".satelle/queues/q.toml"})
+	e.Actor = QueueFileActor
+	return e
+}
+
+func TestQueueSettingsRewritesOnly(t *testing.T) {
+	s1 := func() ledger.Event { return mirrored(t, "q1", Selection{}, Trigger{Workflow: "triage"}) }
+	s2 := func() ledger.Event {
+		return mirrored(t, "q2", Selection{Kind: "story"}, Trigger{Workflow: "triage", MinSize: 2})
+	}
+	prefix := one(queueCreated(t, nil), s1(), s2())
+	local := cat(prefix, one(added(t, "s2", "c"), fired(t), added(t, "s3", "c")))
+	fork := len(prefix)
+
+	tailOnly := mirrored(t, "q3", Selection{Tag: "x"}, Trigger{Task: "t"})
+	asCreated := mirrored(t, "q", Selection{}, Trigger{Workflow: "triage"})
+	for name, tc := range map[string]struct {
+		local []ledger.Event
+		newer []ledger.Event
+	}{
+		"rewrites of prefix settings":         {local, one(s1(), s2(), s1())},
+		"rewrite only the local tail held":    {cat(local, one(tailOnly)), one(tailOnly)},
+		"empty inputs match nil inputs":       {local, one(asCreated)},
+		"local tail with its own mirror":      {cat(local, one(s2())), one(s1())},
+		"local tail with seats and a removal": {cat(local, one(bound(t, "S"), released(t, "S"), removed(t, "s3"))), one(s2())},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !QueueSettingsRewritesOnly(tc.local, fork, tc.newer) {
+				t.Fatal("not re-based")
+			}
+		})
+	}
+
+	notMirror := s1()
+	notMirror.Actor = "me"
+	shaped := func(cause string, edit func(f *Fields)) ledger.Event {
+		title, tr := "q1", Trigger{Workflow: "triage"}
+		f := Fields{Title: &title, Inputs: &Selection{}, Trigger: &tr}
+		edit(&f)
+		e := ev(t, KindUpdated, rewrite{Fields: f, Cause: cause})
+		e.Actor = QueueFileActor
+		return e
+	}
+	body, wf := "b", "triage"
+	badCause := shaped("elsewhere", func(*Fields) {})
+	withBody := shaped(QueueFileCause+"x", func(f *Fields) { f.Body = &body })
+	withWorkflow := shaped(QueueFileCause+"x", func(f *Fields) { f.Workflow = &wf })
+	noTrigger := shaped(QueueFileCause+"x", func(f *Fields) { f.Trigger = nil })
+	movedTitle, movedTrigger := "q1", Trigger{Workflow: "triage"}
+	withMovedState := ev(t, KindUpdated, struct {
+		rewrite
+		MovedState string `json:"moved_state"`
+	}{rewrite{Fields: Fields{Title: &movedTitle, Inputs: &Selection{}, Trigger: &movedTrigger}, Cause: QueueFileCause + "x"}, "done"})
+	withMovedState.Actor = QueueFileActor
+	if !QueueSettingsRewritesOnly(local, fork, one(shaped(QueueFileCause+"x", func(*Fields) {}))) {
+		t.Fatal("the unedited shape is not re-based")
+	}
+	story := ev(t, KindCreated, Fields{Kind: new(string), Title: new(string)})
+	for name, tc := range map[string]struct {
+		local []ledger.Event
+		newer []ledger.Event
+	}{
+		"settings not on the chain":     {local, one(s1(), mirrored(t, "q9", Selection{}, Trigger{Workflow: "triage"}))},
+		"actor not satelle":             {local, one(notMirror)},
+		"cause not a queue file":        {local, one(badCause)},
+		"rewrite also sets body":        {local, one(withBody)},
+		"rewrite also sets workflow":    {local, one(withWorkflow)},
+		"rewrite missing trigger":       {local, one(noTrigger)},
+		"rewrite carries moved_state":   {local, one(withMovedState)},
+		"store holds a release":         {local, one(s1(), released(t, "S"))},
+		"store holds an add":            {local, one(added(t, "s9", "c"))},
+		"no store events":               {local, nil},
+		"local tail holds a transition": {cat(local, one(moved(t, "plan", "blocked"))), one(s1())},
+		"not a queue":                   {one(story, s1()), one(s1())},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fork := fork
+			if fork > len(tc.local) {
+				fork = len(tc.local)
+			}
+			if QueueSettingsRewritesOnly(tc.local, fork, tc.newer) {
+				t.Fatal("re-based")
+			}
+		})
+	}
+}

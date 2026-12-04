@@ -1,6 +1,7 @@
 package item
 
 import (
+	"encoding/json"
 	"slices"
 
 	"github.com/bobmcallan/satelle/internal/ledger"
@@ -66,4 +67,85 @@ func queueAddCommutes(before []ledger.Event, local, store ledger.Event) (bool, e
 		return q.Inputs == nil, nil
 	}
 	return false, nil
+}
+
+type queueSettings struct {
+	title      string
+	inputs     Selection
+	hasInputs  bool
+	trigger    Trigger
+	hasTrigger bool
+}
+
+func settingsOf(it Item) queueSettings {
+	s := queueSettings{title: it.Title}
+	if it.Inputs != nil {
+		s.inputs, s.hasInputs = *it.Inputs, true
+	}
+	if it.Trigger != nil {
+		s.trigger, s.hasTrigger = *it.Trigger, true
+	}
+	return s
+}
+
+var rewriteKeys = map[string]bool{"title": true, "inputs": true, "trigger": true, "cause": true}
+
+func settingsRewrite(e ledger.Event) (queueSettings, bool) {
+	if e.Kind != KindUpdated || !IsQueueFileEvent(e) {
+		return queueSettings{}, false
+	}
+	var f Fields
+	if e.Decode(&f) != nil || f.Title == nil || f.Inputs == nil || f.Trigger == nil {
+		return queueSettings{}, false
+	}
+	var it Item
+	f.Apply(&it)
+	f.Title, f.Inputs, f.Trigger = nil, nil, nil
+	if f != (Fields{}) {
+		return queueSettings{}, false
+	}
+	var keys map[string]json.RawMessage
+	if e.Decode(&keys) != nil {
+		return queueSettings{}, false
+	}
+	for k := range keys {
+		if !rewriteKeys[k] {
+			return queueSettings{}, false
+		}
+	}
+	return settingsOf(it), true
+}
+
+func QueueSettingsRewritesOnly(local []ledger.Event, fork int, newer []ledger.Event) bool {
+	if len(newer) == 0 || fork < 0 || fork > len(local) {
+		return false
+	}
+	if q, err := Fold(local); err != nil || q.Kind != QueueKind {
+		return false
+	}
+	for _, e := range local[fork:] {
+		if e.Kind == KindTransitioned {
+			return false
+		}
+	}
+	held := map[queueSettings]bool{}
+	var run Item
+	for _, e := range local {
+		if e.Kind != KindCreated && e.Kind != KindUpdated {
+			continue
+		}
+		var f Fields
+		if e.Decode(&f) != nil {
+			return false
+		}
+		f.Apply(&run)
+		held[settingsOf(run)] = true
+	}
+	for _, s := range newer {
+		set, ok := settingsRewrite(s)
+		if !ok || !held[set] {
+			return false
+		}
+	}
+	return true
 }

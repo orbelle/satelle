@@ -142,7 +142,13 @@ The rules are the same for every store:
   events, and a fire that neither claimed nor kept its item on a queue with no
   input filter. Its events keep their ids and content and are re-linked onto
   the store's head, `rebased: <item>: ...`; nothing is set aside, and the next
-  push (or the same automatic pass) writes them. Any other fork, every status
+  push (or the same automatic pass) writes them. A queue fork whose store side
+  holds only setting rewrites already on the local chain is re-based too, the
+  same way, whatever this runtime's events past the fork, a status transition
+  excepted: every store event past the fork is a queue file's mirror
+  `item.updated` (actor `satelle`, cause `queue file <path>`) setting the
+  title, inputs and trigger to values this runtime's chain already held after
+  one of its own events. Any other fork, every status
   transition included, is a conflict, `conflict: <item> at event <seq>: this
   runtime's <kind or transition> does not commute with the store's <kind or
   transition> (event <seq>); nothing re-based, ...`: one such event leaves the
@@ -212,7 +218,8 @@ touched. One that diverged or was refused does not stop the pass for any
 other item; it is left on both sides and named, never merged, except a fork whose local events past the fork point are only a
 queue file's mirror events: it is pulled, the store's chain replacing it, and its mirror event is
 pushed in the same pass. A fork past event 0 whose local events all commute with the store's newer
-events (see pull) is re-based onto the store's head and pushed in the same pass; any other such fork
+events (see pull) is re-based onto the store's head and pushed in the same pass; so is a queue fork
+whose store side holds only setting rewrites already on the local chain; any other such fork
 is named as a conflict with both sides. `satelle ledger adopt <item> --session <session>` resolves any other fork. A write made while the store is unreachable stays in the local
 ledger and is pushed by the next pass that reaches it. A change on one machine
 therefore reaches satelle.dev within one period plus a pass, and another
@@ -297,8 +304,9 @@ and push exits 1. A rerun is safe: every write is conditional.
 Pull lists `chains/`, compares the store's event at the last sequence both
 chains hold, whatever their lengths, and finds the fork point when it
 differs. A chain that forked past event 0 is re-based onto the store's head
-when its local events commute with the store's newer events, and is otherwise
-a conflict naming both sides, by the rules above. A fork at event 0, or a chain
+when its local events commute with the store's newer events, or when the
+store's newer events are only setting rewrites already on the local chain, and
+is otherwise a conflict naming both sides, by the rules above. A fork at event 0, or a chain
 that does not fold as an item, in a longer, an equal-length or a shorter store
 chain, is refused, `diverged: <item> at event <seq>: ...; nothing appended`,
 nothing is appended to it, and pull exits 1. A store chain that is a prefix of

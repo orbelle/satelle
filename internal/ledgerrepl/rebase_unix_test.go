@@ -325,3 +325,132 @@ func TestSyncReportsEveryNonAllowlistedTailAsAConflict(t *testing.T) {
 		})
 	}
 }
+
+type settings struct {
+	title string
+	in    item.Selection
+	tr    item.Trigger
+}
+
+var (
+	settingsS1 = settings{"q1", item.Selection{}, item.Trigger{Workflow: "triage"}}
+	settingsS2 = settings{"q2", item.Selection{Kind: "story"}, item.Trigger{Workflow: "triage", MinSize: 2}}
+	settingsS3 = settings{"q3", item.Selection{}, item.Trigger{Workflow: "triage"}}
+)
+
+func mirrorStep(st settings) step {
+	return func(t *testing.T, s *ledger.Store) {
+		t.Helper()
+		title, in, tr := st.title, st.in, st.tr
+		p := struct {
+			item.Fields
+			Cause string `json:"cause"`
+		}{item.Fields{Title: &title, Inputs: &in, Trigger: &tr}, item.QueueFileCause + ".satelle/queues/service-api-release.toml"}
+		if _, err := s.Append("it", item.KindUpdated, item.QueueFileActor, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+var rewritePrefix = []step{createdAs("plan", nil), mirrorStep(settingsS1), mirrorStep(settingsS2)}
+
+func rewriteFork(t *testing.T, store ...step) (a, b *ledger.Store, o Objects, tail []ledger.Event) {
+	t.Helper()
+	a, b, o = forkWith(t, rewritePrefix, store,
+		[]step{addStep("s2", "c"), fireStep(), addStep("s3", "c"), mirrorStep(settingsS2)})
+	return a, b, o, slices.Clone(chain(t, b, "it")[len(rewritePrefix):])
+}
+
+func keptQueueWork(t *testing.T, a, b *ledger.Store, tail []ledger.Event) {
+	t.Helper()
+	theirs, mine := chain(t, a, "it"), chain(t, b, "it")
+	if !slices.Equal(hashesOf(mine[:len(theirs)]), hashesOf(theirs)) {
+		t.Error("B's chain does not start with the store's")
+	}
+	sameContent(t, mine[len(theirs):], tail)
+	if err := ledger.VerifyChain("it", mine); err != nil {
+		t.Fatal(err)
+	}
+	if q := item.FoldQueue(mine); !slices.Equal(q.Explicit, []string{"s3"}) || len(q.Fires) != 1 {
+		t.Errorf("queue %+v, want s3 alone after one fire", q)
+	}
+}
+
+func TestPullRebasesOverStoreSettingsRewrites(t *testing.T) {
+	a, b, o, tail := rewriteFork(t, mirrorStep(settingsS1), mirrorStep(settingsS2), mirrorStep(settingsS1))
+	res, out := pull(t, b, o)
+	if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+		t.Fatalf("pull %+v\n%s", res, out)
+	}
+	if !strings.Contains(out, "rebased: it:") {
+		t.Errorf("output lacks the rebase:\n%s", out)
+	}
+	keptQueueWork(t, a, b, tail)
+	r := repl(b, o, &bytes.Buffer{})
+	if sts, err := r.Status(ctx); err != nil || len(sts) != 1 || sts[0].State != Ahead {
+		t.Fatalf("status %+v %v", sts, err)
+	}
+	if res, out := push(t, b, o); res.Failed() || res.Events != len(tail) {
+		t.Fatalf("push %+v\n%s", res, out)
+	}
+	if sts, err := r.Status(ctx); err != nil || len(sts) != 1 || sts[0].State != InSync {
+		t.Fatalf("status after push %+v %v", sts, err)
+	}
+	sameAsStore(t, "B", b, o)
+}
+
+func TestSyncRebasesOverStoreSettingsRewrites(t *testing.T) {
+	a, b, o, tail := rewriteFork(t, mirrorStep(settingsS1), mirrorStep(settingsS2), mirrorStep(settingsS1))
+	res, out := syncOut(t, b, o)
+	if res.Failed() || !slices.Equal(res.Pull.Rebased, []string{"it"}) {
+		t.Fatalf("sync %+v\n%s", res, out)
+	}
+	if got := forksDir(t, b); len(got) != 0 {
+		t.Errorf("set aside %v", got)
+	}
+	keptQueueWork(t, a, b, tail)
+	sameAsStore(t, "B", b, o)
+}
+
+func TestPullRefusesARewriteNotOnTheLocalChain(t *testing.T) {
+	_, b, o, _ := rewriteFork(t, mirrorStep(settingsS1), mirrorStep(settingsS2), mirrorStep(settingsS3))
+	before := snapshot(t, b, o)
+	res, out := syncOut(t, b, o)
+	before.check(t, b, o, res)
+	if want := "conflict: it at event 3: this runtime's queue.added does not commute with the store's item.updated (event 3)"; !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
+	}
+	pres, pout := pull(t, b, o)
+	if !pres.Failed() || len(pres.Rebased) != 0 || !strings.Contains(pout, "conflict: it at event 3") {
+		t.Errorf("pull %+v\n%s", pres, pout)
+	}
+	before.check(t, b, o, res)
+}
+
+func TestRewriteForkWithOtherStoreKindsKeepsTheExistingRules(t *testing.T) {
+	t.Run("a rewrite and a release", func(t *testing.T) {
+		_, b, o := forkWith(t, rewritePrefix, []step{mirrorStep(settingsS1), releaseStep("x")}, []step{addStep("s2", "c")})
+		before := snapshot(t, b, o)
+		res, out := syncOut(t, b, o)
+		before.check(t, b, o, res)
+		if want := "this runtime's queue.added does not commute with the store's item.updated"; !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	})
+	t.Run("a release alone", func(t *testing.T) {
+		_, b, o := forkWith(t, rewritePrefix, []step{releaseStep("x")}, []step{addStep("s2", "c")})
+		res, out := syncOut(t, b, o)
+		if res.Failed() || !slices.Equal(res.Pull.Rebased, []string{"it"}) {
+			t.Fatalf("sync %+v\n%s", res, out)
+		}
+	})
+	t.Run("rewrites past a local transition", func(t *testing.T) {
+		_, b, o := forkWith(t, rewritePrefix, []step{mirrorStep(settingsS1)}, []step{addStep("s2", "c"), moveStep("plan", "in_progress")})
+		before := snapshot(t, b, o)
+		res, out := syncOut(t, b, o)
+		before.check(t, b, o, res)
+		if !strings.Contains(out, "conflict: it at event") {
+			t.Errorf("output lacks the conflict:\n%s", out)
+		}
+	})
+}
