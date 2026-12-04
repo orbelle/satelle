@@ -30,25 +30,40 @@ list', and the requests waiting on a person from 'satelle request list' and
 so satelle's own proof and refusals stand; it writes no attachment and moves
 no item itself.
 
-The Approvals tab sits beside Stories. It lists 'satelle request list' with
-two filters, kept per space: waiting on you (--mine, the default) and
-everyone. The tab shows the count of open requests waiting on you ('satelle
-request list --open --mine'), and the tab refreshes on r and every 60
-seconds. Each request is a card: its request id
-(req_<hex>), which copies on click, its item and class, then the request's
-reasoning in plain words, its question, and each option with its cost and a
-select, the recommended option marked and reject all always last; technical
-details stay folded. A body that is not JSON renders as markdown. Selecting an
-option runs 'satelle request answer' as the person; the act result line, or
-satelle's answer line, shows as a banner, and a refusal shows on the card with
-the request still open. The card renders the class's declared link as Open in
-browser for an http or https link only (any other link is shown as text and
-copied on click) and its shown fields as label: value lines. It shows the
-request's notes count, its notes from 'satelle request get' when the notes
-section is opened, and a note box that runs 'satelle request note'. An answered
-request reads answered, waiting on its worker, with the seat's machine and
-session, and is marked stale when it was answered more than 30 minutes ago and
-its item is still in the state it was in when answered.
+The Approvals tab sits beside Stories. It lists one compact two-line row per
+request: the item id, raised by and the request's age; the question with the
+item title beside it; the request id (req_<hex>), which copies on click, asked
+by, and the opening origin's role or harness when the record carries one; a
+recommended pill when the request recommends an option, a pill with the class,
+and waits on with the addressee. A field the record does not carry shows
+nothing. A row expands on a click, space or right to its card under it: the
+request's reasoning in plain words, each option with its cost and a select, the
+recommended option marked and reject all always last, the recommendation,
+technical details folded, its notes and a note box. Left or a second click
+closes it, and one row is open at a time. A body that is not JSON renders as
+markdown, its first line as the row's question.
+
+The header shows the title, a subtitle of the class_title of the classes shown,
+a count badge, two toggles kept per space, waiting on you (N) and everyone (M)
+with their counts, and refreshed HH:MM:SS with how long the read took. Waiting
+on you lists the open requests addressed to you ('satelle request list --open
+--mine', the default); everyone lists every open request and adds answered and
+withdrawn requests as dim settled lines. The tab shows N, the count of open
+requests waiting on you, and refreshes on r and every 60 seconds. Keys: j/k or
+up/down select a row, space or right/left expand and collapse, r refresh, e
+toggle between waiting on you and everyone; a footer line lists them.
+
+Selecting an option runs 'satelle request answer' as the person, and the note
+box runs 'satelle request note'; a banner under the header shows the time and
+the outcome line of the last answer or note until the next one, and a refusal
+shows on the card with the request still open. The card renders the class's
+declared link as Open in browser for an http or https link only (any other
+link is shown as text and copied on click) and its shown fields as label:
+value lines, and reads the notes from 'satelle request get' when the notes
+section is opened. An answered request's settled line reads answered, waiting
+on its worker, with the seat's machine and session, and is marked stale when
+it was answered more than 30 minutes ago and its item is still in the state it
+was in when answered.
 
 The files are mods/satelle/main.js, mods/satelle/mod.json, layouts/satelle.json
 and layouts/satelle.svg under herdr's home: ~/.config/herdr-app on Linux, macOS
@@ -117,11 +132,13 @@ replaces it. When the home came from $` + herdr.EnvHome + ` and is not herdr's d
 install records it as the machine setting herdr.home, so a later refresh finds
 it without the variable.
 
-The panel's Approvals tab, beside Stories, lists the requests waiting on you
-or on everyone from 'satelle request list', with the count of open requests
-waiting on you on the tab, refreshed on r and every 60 seconds; selecting an
-option runs 'satelle request answer' as the signed-in person with
-SATELLE_SESSION unset, and a note runs 'satelle request note' the same way.
+The panel's Approvals tab, beside Stories, lists one compact two-line row per
+request from 'satelle request list', expanded on demand to its card, one row
+open at a time, under a header with waiting on you (N) and everyone (M) and
+their counts; the tab shows the count of open requests waiting on you and
+refreshes on r and every 60 seconds. Selecting an option runs 'satelle request
+answer' as the signed-in person with SATELLE_SESSION unset, and a note runs
+'satelle request note' the same way.
 
 The satelle look has one stories panel, resizable, on the right of the panes.
 It holds the story filter (id, title, status and tag, an epic id included), the

@@ -132,6 +132,7 @@ type Request struct {
 	Item         string        `json:"item"`
 	ItemTitle    string        `json:"item_title"`
 	Class        string        `json:"class"`
+	ClassTitle   string        `json:"class_title"`
 	Addressee    Addressee     `json:"addressee"`
 	State        string        `json:"state"`
 	Status       string        `json:"status"`

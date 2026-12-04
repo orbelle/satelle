@@ -135,8 +135,8 @@ func requestGetCmd() *cobra.Command {
 		Short: "Print a request and its notes",
 		Long: `Print the request the id names (its item, class, addressee, status, state and
 body) and its notes in the order they were added. An id that names no request
-is refused. --json writes the request's row with notes as a list, documented
-in satelle help requests.`,
+is refused. --json writes the request's row with notes as a list, and
+class_title, the title its class declares, documented in satelle help requests.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := openReadKernel()
@@ -152,8 +152,12 @@ in satelle help requests.`,
 			if *asJSON {
 				return writeJSON(out, d)
 			}
+			class := d.Class
+			if d.ClassTitle != "" {
+				class += " (" + d.ClassTitle + ")"
+			}
 			fmt.Fprintf(out, "id: %s\nitem: %s %s\nclass: %s\naddressee: %s\nstatus: %s\nstate: %s\nbody:\n%s",
-				d.ID, d.Item, d.ItemTitle, d.Class, d.Addressee, d.Status, d.State, d.Body)
+				d.ID, d.Item, d.ItemTitle, class, d.Addressee, d.Status, d.State, d.Body)
 			if !strings.HasSuffix(d.Body, "\n") {
 				fmt.Fprintln(out)
 			}
@@ -185,7 +189,9 @@ func requestListCmd() *cobra.Command {
 		Long: `List the register of requests, read from the ledger. --open keeps the open
 ones, --class one class, and --mine those addressed to the signed-in identity:
 by identity, or by a role whose members (as the class declares them now)
-include it. --json writes the rows documented in satelle help requests.`,
+include it. --json writes the rows documented in satelle help requests, each
+with class_title, the title its class declares (empty when the class is no
+longer declared).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			identity := ""

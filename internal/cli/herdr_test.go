@@ -539,7 +539,9 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 	out := strings.Join(strings.Fields(must(t, "herdr", "--help")), " ")
 	for _, want := range []string{"Approvals tab", "waiting on you", "everyone", "--mine", "count of open requests", "r and every 60 seconds",
 		"satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "as the signed-in person",
-		"reject all always last", "Open in browser", "req_<hex>", "stale", "30 minutes"} {
+		"reject all always last", "Open in browser", "req_<hex>", "stale", "30 minutes",
+		"one compact two-line row per request", "waiting on you (N)", "everyone (M)", "class_title", "settled lines", "banner",
+		"j/k", "e toggle", "one row is open at a time", "--open --mine"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("herdr --help lacks %q", want)
 		}

@@ -139,6 +139,9 @@ func (k *Kernel) Requests() ([]item.Request, error) {
 	for i := range rows {
 		rows[i].ItemTitle = titles[rows[i].Item]
 		rows[i].Seat = seats[rows[i].Item]
+		if c, ok := k.RequestClasses[rows[i].Class]; ok {
+			rows[i].ClassTitle = c.Title
+		}
 	}
 	slices.SortStableFunc(rows, func(a, b item.Request) int {
 		return cmp.Or(a.OpenedAt.Compare(b.OpenedAt), strings.Compare(a.ID, b.ID))

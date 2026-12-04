@@ -488,23 +488,36 @@ re-read on each refresh, or "unknown" when it cannot be read.
 The panel's only writes are satelle request answer and satelle request note,
 run as the signed-in person with `SATELLE_SESSION` unset, so satelle's own
 proof and refusals stand; it writes no attachment and moves no item itself.
-Its Approvals tab, beside Stories, lists satelle request list with two
-filters kept per space, waiting on you (`--mine`, the default) and everyone,
-shows the count of open requests waiting on you on the tab, and refreshes on
-r and every 60 seconds. Each request is a card: its request id (req_<hex>),
-which copies on click, then the request's reasoning in plain words, its
-question, and each option with its cost and a select, the recommended option
-marked and reject all always last, with technical details folded; a body that
-is not JSON renders as markdown. Selecting an option runs satelle request
-answer as the person: the act result line shows as a banner, and a refusal
-shows on the card with the request still open. The card renders the class's
-declared link as Open in browser for an http or https link only, any other
-link shown as text that copies on click, and its shown fields; it shows the
-request's notes, read through satelle request get when the notes section is
-opened, and a note box that runs satelle request note. An answered request
-reads answered, waiting on its worker, with the seat's machine and session,
-and is marked stale when it was answered more than 30 minutes ago and its item
-is still in the state it was in when answered.
+Its Approvals tab, beside Stories, lists satelle request list as one compact
+two-line row per request: the item id, raised by and age; the question with
+the item title; the request id (req_<hex>), which copies on click, asked by,
+and the opening origin's role or harness when the record carries one; a
+recommended pill when the request recommends an option, the class pill, and
+waits on with the addressee. A field the record lacks shows nothing, never a
+guess. A row expands on a click, space or right to its card: the request's
+reasoning in plain words, each option with its cost and a select, the
+recommended option marked and reject all always last, the recommendation,
+technical details folded, the request's notes (read through satelle request
+get when the notes section is opened) and a note box that runs satelle request
+note. Left or a second click closes it; one row is open at a time. A body that
+is not JSON renders as markdown.
+
+The header shows a subtitle of the class_title of the classes shown, a count
+badge, the toggles waiting on you (N) and everyone (M) with their counts, kept
+per space, and refreshed HH:MM:SS with the read's duration. Waiting on you
+(`--open --mine`, the default) lists open requests only; everyone adds
+answered and withdrawn requests as dim settled lines. The tab shows N, the
+count of open requests waiting on you, and refreshes on r and every 60
+seconds. Keys: j/k or up/down select, space or right/left expand and collapse,
+r refresh, e toggle; a footer line lists them. Selecting an option runs
+satelle request answer as the person. A banner under the header shows the time
+and the outcome of the last answer or note until the next one; a refusal shows
+on the card with the request still open. The card renders the class's declared
+link as Open in browser for an http or https link only, any other link shown
+as text that copies on click, and its shown fields. An answered request's
+settled line reads answered, waiting on its worker, with the seat's machine
+and session, and is marked stale when it was answered more than 30 minutes ago
+and its item is still in the state it was in when answered.
 
 `satelle herdr install --session <session>` installs it on this machine (the install is per machine, not
 per repo). It writes these files under herdr's home and names each one:

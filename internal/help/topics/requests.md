@@ -86,6 +86,10 @@ by other surfaces: fields are added, never renamed.
 - `item`: the id of the item the request is on.
 - `item_title`: the item's title.
 - `class`: the request's class.
+- `class_title`: the title the request's class declares in
+  `.satelle/requests/<class>.toml`, read from the configuration satelle loads
+  (the control's, for a mapped target); empty when the class is no longer
+  declared.
 - `addressee`: a list of identities, or a string naming the role as given.
 - `state`: the item's state when the request was opened.
 - `status`: `open` or `withdrawn`.
