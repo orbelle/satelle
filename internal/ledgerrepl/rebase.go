@@ -24,15 +24,17 @@ func (r *Replicator) rebase(ctx context.Context, res *Result, c Chain, local []l
 		return nil
 	}
 	tail, newer := local[fork:], fetched[fork:]
-	for i, l := range tail {
-		for j, s := range newer {
-			ok, err := item.Commutes(fetched[:fork+j], l, s)
-			if err == nil && ok {
-				continue
+	if !item.QueueSettingsRewritesOnly(local, fork, newer) {
+		for i, l := range tail {
+			for j, s := range newer {
+				ok, err := item.Commutes(fetched[:fork+j], l, s)
+				if err == nil && ok {
+					continue
+				}
+				d.Conflict = conflict(l, fork+i, s, fork+j, newer, fork)
+				r.diverge(res, d, "")
+				return nil
 			}
-			d.Conflict = conflict(l, fork+i, s, fork+j, newer, fork)
-			r.diverge(res, d, "")
-			return nil
 		}
 	}
 	prev := fetched[len(fetched)-1].Hash

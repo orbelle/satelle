@@ -54,8 +54,11 @@ This repo's `.satelle/queues/release.toml`:
   the file wrote before this runtime's first ledger pull, or a mirror event
   written while another machine appended. Pull and sync replace it with the
   store's chain and mirror the file onto that. A fork with a local `queue add`
-  or fire past that point is refused like any other;
-  `satelle ledger adopt <item> --session <session>` resolves it.
+  or fire past that point is re-based onto the store's head when the store's
+  events past the fork are only setting rewrites already on the local chain
+  (mirror events whose title, inputs and trigger this runtime's chain already
+  held), and is otherwise a conflict that
+  `satelle ledger adopt <item> --session <session>` resolves.
 - `repo = "<name>"` in `[filter]` keeps only items whose target is that
   repository (`self` for this one, also an item with no repo). It holds for
   filter matches and for explicit or state adds alike: an add of an item

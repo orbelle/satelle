@@ -35,8 +35,11 @@ updating satelle starts (satelle-sync.timer, or the dev.satelle.sync launch agen
 the same push, then pull, for each project on this machine whose store is not
 local. A fork whose local events are all seat releases and queue adds that
 commute with the store's newer events is re-based onto the store's head (a queue
-add passes a fire only when the fire did not claim or keep its item); any other
-fork is a conflict, which adopt resolves for the items named. See
+add passes a fire only when the fire did not claim or keep its item); a queue
+fork whose store side holds only setting rewrites already on the local chain
+(the queue file's item.updated events) is re-based too, a status transition
+excepted; any other fork is a conflict, which adopt resolves for the items
+named. See
 'satelle help ledger-store'.`,
 	}
 	cmd.AddCommand(ledgerAppendCmd(), ledgerListCmd(), ledgerVerifyCmd(), ledgerRebuildCmd(), ledgerStoreTestCmd(), ledgerPushCmd(), ledgerPullCmd(), ledgerStatusCmd(), ledgerAdoptCmd(), ledgerAutosyncCmd(), ledgerFollowCmd())
@@ -168,8 +171,12 @@ when every local event past the fork commutes with each of the store's newer
 events: a seat release, except beside a bind of the same session, and a queue
 add, beside adds of other items or the same cause, removes of other items, seat
 events, and a fire that neither claimed nor kept its item on a queue with no
-input filter. Its events keep their ids, are re-linked onto the store's head,
-and the next push writes them. Any other fork, every status transition
+input filter. A queue fork whose store side holds only setting rewrites
+already on the local chain (the queue file's mirror item.updated events, each
+setting a title, inputs and trigger this runtime's chain already held) is
+re-based too, whatever this runtime's events past the fork, a status
+transition excepted. Its events keep their ids, are re-linked onto the store's
+head, and the next push writes them. Any other fork, every status transition
 included, is a conflict: pull names the item and both sides, re-bases nothing,
 keeps this runtime's events for 'satelle ledger adopt', and exits 1. A fork at
 event 0, or a chain that does not fold as an item, is refused with nothing
