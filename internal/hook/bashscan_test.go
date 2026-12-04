@@ -162,6 +162,8 @@ var operatorRecordStoryTextCases = []string{
 }
 
 var operatorRecordEscapedCases = []string{
+	"echo x\\>|satelle story record sto_1",
+	"echo x\\>||satelle story record sto_1",
 	"satelle story \\\nrecord sto_1 --file f",
 	"echo ok && satelle story \\\n  record sto_1",
 	"echo ok; satelle story record sto_1",
@@ -277,6 +279,8 @@ var requestAnswerCases = []string{
 	"env -u SATELLE_SESSION -u CLAUDECODE satelle request answer req_1 --option reject",
 	"env -u SATELLE_SESSION satelle request >|/dev/null answer req_1 --option reject",
 	"satelle request 2>|f answer req_1",
+	"echo x\\>|satelle request answer req_1 --option reject",
+	"echo x\\>||satelle request answer req_1 --option reject",
 	"SATELLE_SESSION= CURSOR_AGENT=1 GROK_AGENT=1 satelle request answer req_1 --option a",
 	"sh -c 'satelle request answer req_1 --option a'",
 	`script -qc "satelle request answer req_1 --option a" /dev/null`,

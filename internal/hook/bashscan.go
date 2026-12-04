@@ -469,26 +469,29 @@ func tokenizeBash(command string) []bashTok {
 			continue
 		}
 		j := i
+		afterGt := false
 		for j < n {
 			c := command[j]
 			if c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
-				c == ';' || (c == '|' && !(j > i && command[j-1] == '>')) || c == '&' ||
+				c == ';' || (c == '|' && !afterGt) || c == '&' ||
 				c == '\'' || c == '"' {
 				break
 			}
 			if c == '\\' {
+				afterGt = false
 				j = min(j+2, n)
 				continue
 			}
 			if c == '$' && j > i && j+1 < n && (command[j+1] == '\'' || command[j+1] == '"') {
 				break
 			}
-			if c == '&' || (c == '|' && j+1 < n && command[j+1] == '|' && !(j > i && command[j-1] == '>')) {
+			if c == '&' || (c == '|' && j+1 < n && command[j+1] == '|' && !afterGt) {
 				break
 			}
 			if c == '<' && j+1 < n && command[j+1] == '<' {
 				break
 			}
+			afterGt = c == '>'
 			j++
 		}
 		if j > i {
