@@ -833,6 +833,18 @@ func TestWhoWroteAnEventDocumentsPrincipalAuthorsAndMine(t *testing.T) {
 	}
 }
 
+func TestEditGateTopicNamesTheOperatorScanLimits(t *testing.T) {
+	top, ok := Get("edit-gate")
+	if !ok {
+		t.Fatal("no edit-gate topic")
+	}
+	for _, want := range []string{"satelle request answer", "best-effort", "--json", ">|", "IFS", "<<<", "eval", "unverified", "sto_d055f1f8"} {
+		if !strings.Contains(top.Body, want) {
+			t.Errorf("the edit-gate topic lacks %q", want)
+		}
+	}
+}
+
 func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 	top, ok := Get("requests")
 	if !ok {
@@ -840,7 +852,9 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 	}
 	for _, want := range []string{".satelle/requests/<class>.toml", "[roles]", "satelle request open", "satelle request withdraw",
 		"satelle request list", "--mine", "request.opened", "request.withdrawn", "satelle ledger append` refuses",
-		"satelle request get", "satelle request note", "request.noted"} {
+		"satelle request get", "satelle request note", "request.noted",
+		"satelle request answer", "request.answered", "proof", "terminal", "unverified", "--option reject", "--text",
+		"`answered`", "edit gate", "best-effort", "--json", ">|", "IFS", "sto_d055f1f8"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}

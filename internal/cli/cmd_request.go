@@ -23,10 +23,10 @@ func requestCmd() *cobra.Command {
 		Long: `A request is a condition on an item that waits on people: a class the
 repository declares in .satelle/requests/<class>.toml, a body, and an
 addressee (identities, or one role the class declares). Opened, withdrawn and
-noted are events on the item's chain; the item's status is untouched. See
-satelle help requests.`,
+noted are events on the item's chain, and so is an answer (request answer, a
+person's word); the item's status is untouched. See satelle help requests.`,
 	}
-	cmd.AddCommand(requestOpenCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd())
+	cmd.AddCommand(requestOpenCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd())
 	return cmd
 }
 
@@ -213,7 +213,11 @@ include it. --json writes the rows documented in satelle help requests.`,
 				return writeJSON(cmd.OutOrStdout(), rows)
 			}
 			for _, r := range rows {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s %s %s %s %s\n", r.ID, r.Status, r.Class, r.Item, r.Addressee)
+				line := fmt.Sprintf("%s %s %s %s %s", r.ID, r.Status, r.Class, r.Item, r.Addressee)
+				if r.AnsweredProof != "" {
+					line += " " + r.AnsweredProof
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
 			return nil
 		},
@@ -226,12 +230,5 @@ include it. --json writes the rows documented in satelle help requests.`,
 }
 
 func addressedTo(k *kernel.Kernel, r item.Request, identity string) bool {
-	if r.Addressee.Names(identity) {
-		return true
-	}
-	c, ok := k.RequestClasses[r.Class]
-	if r.Addressee.Role() == "" || !ok {
-		return false
-	}
-	return item.IdentityAddressee(c.Members(r.Addressee.Role())).Names(identity)
+	return k.AddressedTo(r, identity)
 }

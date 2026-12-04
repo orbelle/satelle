@@ -677,6 +677,36 @@ func TestGateRefusesOperatorRecord(t *testing.T) {
 	}
 }
 
+func TestGateRefusesRequestAnswer(t *testing.T) {
+	root := newRepo(t)
+	g := Gate{Root: root, Grant: func(string) Grant { return Grant{Tree: true} }}
+	for _, c := range append(slices.Clone(requestAnswerCases), requestAnswerCodeCases...) {
+		if v := g.Bash(c, root); v.Allow || v.Reason != RequestAnswerDenied {
+			t.Errorf("%q: %+v", c, v)
+		}
+	}
+	for _, c := range append(slices.Clone(requestAnswerDataCases), notRequestAnswerCases...) {
+		v := g.Bash(c, root)
+		if v.Reason == RequestAnswerDenied {
+			t.Errorf("%q: refused as the answer verb: %+v", c, v)
+			continue
+		}
+		if ScanBash(c, root, root, nil).Unreadable != "" {
+			if v.Allow || !strings.Contains(v.Reason, "fail-closed rule") {
+				t.Errorf("%q: unread line naming git, want the fail-closed refusal: %+v", c, v)
+			}
+			continue
+		}
+		if !v.Allow {
+			t.Errorf("%q denied: %s", c, v.Reason)
+		}
+	}
+	g = Gate{Root: root, Grant: func(string) Grant { return Grant{} }}
+	if v := g.Bash(requestAnswerCases[4], root); v.Reason != RequestAnswerDenied {
+		t.Errorf("%q under a session with no grant: %+v", requestAnswerCases[4], v)
+	}
+}
+
 func TestUnderTemp(t *testing.T) {
 	sys := filepath.Join(os.TempDir(), "satelle-under-temp", "repo")
 	if !UnderTemp(nil, sys) {
