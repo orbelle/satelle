@@ -839,12 +839,13 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 		t.Fatal("no requests topic")
 	}
 	for _, want := range []string{".satelle/requests/<class>.toml", "[roles]", "satelle request open", "satelle request withdraw",
-		"satelle request list", "--mine", "request.opened", "request.withdrawn", "satelle ledger append` refuses"} {
+		"satelle request list", "--mine", "request.opened", "request.withdrawn", "satelle ledger append` refuses",
+		"satelle request get", "satelle request note", "request.noted"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}
 	}
-	for _, typ := range []reflect.Type{reflect.TypeFor[item.Request](), reflect.TypeFor[item.RequestSeat](), reflect.TypeFor[item.RequestOrigin]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[item.Request](), reflect.TypeFor[item.RequestSeat](), reflect.TypeFor[item.RequestOrigin](), reflect.TypeFor[item.RequestNote](), reflect.TypeFor[item.RequestDetail]()} {
 		for f := range typ.Fields() {
 			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 			if name != "" && !strings.Contains(top.Body, "`"+name+"`") {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bobmcallan/satelle/internal/item"
 )
@@ -117,6 +118,7 @@ func TestLedgerAppendRefusesRequestKinds(t *testing.T) {
 		{item.KindRequestOpened, `{"request":"` + req + `","class":"decision","body":"forged","addressee":["eve@example.com"]}`},
 		{item.KindRequestOpened, `{"request":"req_forged","class":"undeclared","body":"x","addressee":["eve@example.com"]}`},
 		{item.KindRequestWithdrawn, `{"request":"` + req + `"}`},
+		{item.KindRequestNoted, `{"request":"` + req + `","body":"forged"}`},
 	} {
 		if _, err := run(t, "", "ledger", "append", id, "--kind", c.kind, "--payload", c.payload); err == nil || !strings.Contains(err.Error(), "written only by satelle's own verbs") {
 			t.Errorf("ledger append --kind %s %s: %v", c.kind, c.payload, err)
@@ -220,7 +222,7 @@ func TestRequestListJSONCarriesTheContract(t *testing.T) {
 	}
 	byID := map[string]map[string]json.RawMessage{}
 	for _, m := range rows {
-		for _, k := range []string{"id", "item", "item_title", "class", "addressee", "state", "status", "body", "opened_at", "opened_by", "opened_origin", "opened_event", "seat"} {
+		for _, k := range []string{"id", "item", "item_title", "class", "addressee", "state", "status", "body", "opened_at", "opened_by", "opened_origin", "opened_event", "seat", "notes"} {
 			if _, ok := m[k]; !ok {
 				t.Errorf("row %s lacks %s", m["id"], k)
 			}
@@ -312,5 +314,142 @@ func TestHelpRequests(t *testing.T) {
 	}
 	if !strings.Contains(must(t, "help"), "requests") {
 		t.Error("satelle help does not list the requests topic")
+	}
+}
+
+func TestRequestNoteAppendsAndLeavesOpen(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	signInWithPrincipal(t, "ada@example.com", "Ada", "usr_1")
+	declareClass(t, "decision", "title = \"Decision\"\n")
+	id := createID(t, "story", "create", "--title", "x", "--criteria", "c")
+	status := storyStatus(t, id)
+	req := openRequest(t, id, "decision", "--to", "bob@example.com")
+	if out := must(t, "request", "note", req, "--body", "which store?", "--session", "s3"); strings.TrimSpace(out) != req+" noted" {
+		t.Errorf("note printed %q", out)
+	}
+	evs := chainKinds(t, id)
+	last := evs[len(evs)-1]
+	var p struct {
+		Request, Body, Session string
+		Origin                 struct{ Identity, Machine, Worktree string }
+	}
+	if err := json.Unmarshal(last.Payload, &p); err != nil || last.Kind != item.KindRequestNoted {
+		t.Fatalf("last event %s %s", last.Kind, last.Payload)
+	}
+	if p.Request != req || p.Body != "which store?" || p.Session != "s3" || p.Origin.Identity != "ada@example.com" || p.Origin.Machine == "" || p.Origin.Worktree == "" {
+		t.Errorf("request.noted payload %s", last.Payload)
+	}
+	if rows := listRequests(t, "--open"); len(rows) != 1 || rows[0].ID != req || rows[0].Status != item.RequestStatusOpen {
+		t.Errorf("after a note: %+v", rows)
+	}
+	if got := storyStatus(t, id); got != status {
+		t.Errorf("a note moved the story from %s to %s", status, got)
+	}
+	n := len(evs)
+	if _, err := run(t, "", "request", "note", req, "--body", " "); err == nil || !strings.Contains(err.Error(), "--body") {
+		t.Errorf("an empty body: %v", err)
+	}
+	if _, err := run(t, "", "request", "note", "req_00000000", "--body", "x"); err == nil || !strings.Contains(err.Error(), "req_00000000") {
+		t.Errorf("an unknown request: %v", err)
+	}
+	if got := len(chainKinds(t, id)); got != n {
+		t.Errorf("refused notes appended: %d -> %d", n, got)
+	}
+	must(t, "request", "withdraw", req)
+	n = len(chainKinds(t, id))
+	if _, err := run(t, "", "request", "note", req, "--body", "late"); err == nil || !strings.Contains(err.Error(), "withdrawn") {
+		t.Errorf("a note on a withdrawn request: %v", err)
+	}
+	if got := len(chainKinds(t, id)); got != n {
+		t.Errorf("a refused note appended: %d -> %d", n, got)
+	}
+}
+
+func TestRequestGetPrintsTheRequestAndItsNotesInOrder(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	declareClass(t, "decision", "title = \"Decision\"\n")
+	id := createID(t, "story", "create", "--title", "needs a person", "--criteria", "c")
+	signInWithPrincipal(t, "ada@example.com", "Ada", "usr_1")
+	req := openRequest(t, id, "decision", "--to", "bob@example.com")
+	must(t, "request", "note", req, "--body", "first thought")
+	signInWithPrincipal(t, "bob@example.com", "Bob", "usr_2")
+	must(t, "request", "note", req, "--body", "second thought")
+	out := must(t, "request", "get", req)
+	for _, want := range []string{req, id, "decision", "bob@example.com", "open", "a body", "notes: 2", "ada@example.com"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("request get lacks %q:\n%s", want, out)
+		}
+	}
+	if i, j := strings.Index(out, "first thought"), strings.Index(out, "second thought"); i < 0 || j < 0 || i > j {
+		t.Errorf("notes out of order:\n%s", out)
+	}
+	var d item.RequestDetail
+	if err := json.Unmarshal([]byte(must(t, "request", "get", req, "--json")), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.ID != req || d.Item != id || d.Class != "decision" || d.Status != item.RequestStatusOpen || d.Body != "a body\n" || !d.Addressee.Names("bob@example.com") {
+		t.Errorf("request get --json = %+v", d.Request)
+	}
+	if len(d.Notes) != 2 || d.Notes[0].Body != "first thought" || d.Notes[0].By != "ada@example.com" || d.Notes[1].Body != "second thought" ||
+		d.Notes[1].By != "bob@example.com" || d.Notes[0].At.IsZero() || d.Notes[0].Event == "" {
+		t.Errorf("notes = %+v", d.Notes)
+	}
+}
+
+func TestRequestGetRefusesAnUnknownID(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	for _, args := range [][]string{{"request", "get", "req_00000000"}, {"request", "get", "req_00000000", "--json"}} {
+		out, err := run(t, "", args...)
+		if err == nil || !strings.Contains(err.Error(), "req_00000000") {
+			t.Errorf("%v: %v", args, err)
+		}
+		if strings.Contains(out, "{") {
+			t.Errorf("%v printed %q", args, out)
+		}
+	}
+}
+
+func TestRequestListJSONCarriesNoteFields(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	declareClass(t, "decision", "title = \"Decision\"\n")
+	a := createID(t, "story", "create", "--title", "a", "--criteria", "c")
+	b := createID(t, "story", "create", "--title", "b", "--criteria", "c")
+	signInWithPrincipal(t, "ada@example.com", "Ada", "usr_1")
+	r1 := openRequest(t, a, "decision", "--to", "bob@example.com")
+	r2 := openRequest(t, b, "decision", "--to", "bob@example.com")
+	must(t, "request", "note", r1, "--body", "one")
+	signInWithPrincipal(t, "bob@example.com", "Bob", "usr_2")
+	must(t, "request", "note", r1, "--body", "two")
+	evs := chainKinds(t, a)
+	lastAt := evs[len(evs)-1].At
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(must(t, "request", "list", "--json")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]map[string]json.RawMessage{}
+	for _, m := range rows {
+		var id string
+		_ = json.Unmarshal(m["id"], &id)
+		byID[id] = m
+	}
+	noted, bare := byID[r1], byID[r2]
+	var by string
+	var at time.Time
+	_ = json.Unmarshal(noted["last_note_by"], &by)
+	_ = json.Unmarshal(noted["last_note_at"], &at)
+	if string(noted["notes"]) != "2" || by != "bob@example.com" || !at.Equal(lastAt) {
+		t.Errorf("noted row notes=%s last_note_by=%q last_note_at=%v, want 2 bob %v", noted["notes"], by, at, lastAt)
+	}
+	if string(bare["notes"]) != "0" {
+		t.Errorf("bare row notes=%s", bare["notes"])
+	}
+	for _, k := range []string{"last_note_by", "last_note_at"} {
+		if _, ok := bare[k]; ok {
+			t.Errorf("a row with no notes carries %s", k)
+		}
 	}
 }

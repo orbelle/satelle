@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -16,14 +19,14 @@ import (
 func requestCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "request",
-		Short: "Open, withdraw and list requests to people, kept on the items' chains",
+		Short: "Open, withdraw, note, read and list requests to people, kept on the items' chains",
 		Long: `A request is a condition on an item that waits on people: a class the
 repository declares in .satelle/requests/<class>.toml, a body, and an
-addressee (identities, or one role the class declares). Opened and withdrawn
-are events on the item's chain; the item's status is untouched. See
+addressee (identities, or one role the class declares). Opened, withdrawn and
+noted are events on the item's chain; the item's status is untouched. See
 satelle help requests.`,
 	}
-	cmd.AddCommand(requestOpenCmd(), requestWithdrawCmd(), requestListCmd())
+	cmd.AddCommand(requestOpenCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd())
 	return cmd
 }
 
@@ -92,6 +95,84 @@ func requestWithdrawCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func requestNoteCmd() *cobra.Command {
+	var body string
+	cmd := &cobra.Command{
+		Use:   "note <request> --body <text>",
+		Short: "Add a note to an open request",
+		Long: `Append request.noted to the chain of the request's item, naming the request
+and the text; the event's origin records who wrote it. Either party may note a
+request, and the request stays open. A withdrawn request and an empty body are
+refused.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(body) == "" {
+				return errors.New("--body is required")
+			}
+			k, _, err := openKernel()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			r, err := k.NoteRequest(args[0], body, sessionFromEnv(), actor())
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s noted\n", r.ID)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&body, "body", "", "the note's text, stored as given")
+	return cmd
+}
+
+func requestGetCmd() *cobra.Command {
+	var asJSON *bool
+	cmd := &cobra.Command{
+		Use:   "get <request> [--json]",
+		Short: "Print a request and its notes",
+		Long: `Print the request the id names (its item, class, addressee, status, state and
+body) and its notes in the order they were added. An id that names no request
+is refused. --json writes the request's row with notes as a list, documented
+in satelle help requests.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			k, err := openReadKernel()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			d, err := k.RequestDetail(args[0])
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if *asJSON {
+				return writeJSON(out, d)
+			}
+			fmt.Fprintf(out, "id: %s\nitem: %s %s\nclass: %s\naddressee: %s\nstatus: %s\nstate: %s\nbody:\n%s",
+				d.ID, d.Item, d.ItemTitle, d.Class, d.Addressee, d.Status, d.State, d.Body)
+			if !strings.HasSuffix(d.Body, "\n") {
+				fmt.Fprintln(out)
+			}
+			fmt.Fprintf(out, "notes: %d\n", len(d.Notes))
+			for _, n := range d.Notes {
+				by := cmp.Or(n.By, "-")
+				fmt.Fprintf(out, "- %s %s\n", n.At.UTC().Format(time.RFC3339), by)
+				for line := range strings.Lines(n.Body) {
+					fmt.Fprintf(out, "  %s", line)
+				}
+				if !strings.HasSuffix(n.Body, "\n") {
+					fmt.Fprintln(out)
+				}
+			}
+			return nil
+		},
+	}
+	asJSON = jsonFlag(cmd)
+	return cmd
 }
 
 func requestListCmd() *cobra.Command {
