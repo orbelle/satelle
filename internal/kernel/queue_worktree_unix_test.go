@@ -296,7 +296,7 @@ to = "done"
 func TestQueueMirrorUnreadableCheckoutWritesNothing(t *testing.T) {
 	unread := func(t *testing.T, root, dir string, want int) {
 		t.Helper()
-		if !checkoutLinked(dir, nil) {
+		if !checkoutLinked(dir) {
 			t.Fatal("a checkout whose kind cannot be read reads as the main checkout")
 		}
 		if k, err := Open(Options{Root: root, Runtime: filepath.Join(root, "runtime"), Dir: dir}); err == nil {
@@ -335,7 +335,7 @@ func TestQueueMirrorUnreadableCheckoutWritesNothing(t *testing.T) {
 	})
 	t.Run("plain directory still mirrors", func(t *testing.T) {
 		root, dir := plainQueueTree(t)
-		if checkoutLinked(dir, nil) {
+		if checkoutLinked(dir) {
 			t.Fatal("a directory outside any checkout reads as linked")
 		}
 		k, err := Open(Options{Root: root, Runtime: filepath.Join(root, "runtime"), Dir: dir})
