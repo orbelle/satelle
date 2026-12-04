@@ -16,10 +16,11 @@ const apiPRMPath = "/.well-known/oauth-protected-resource/api"
 const maxMetadataBytes = 1 << 20
 
 type endpoints struct {
-	Resource              string
-	ClientID              string
-	AuthorizationEndpoint string
-	TokenEndpoint         string
+	Resource                    string
+	ClientID                    string
+	AuthorizationEndpoint       string
+	TokenEndpoint               string
+	DeviceAuthorizationEndpoint string
 }
 
 type protectedResourceMetadata struct {
@@ -29,9 +30,10 @@ type protectedResourceMetadata struct {
 }
 
 type authServerMetadata struct {
-	Issuer                string `json:"issuer"`
-	AuthorizationEndpoint string `json:"authorization_endpoint"`
-	TokenEndpoint         string `json:"token_endpoint"`
+	Issuer                      string `json:"issuer"`
+	AuthorizationEndpoint       string `json:"authorization_endpoint"`
+	TokenEndpoint               string `json:"token_endpoint"`
+	DeviceAuthorizationEndpoint string `json:"device_authorization_endpoint"`
 }
 
 func discover(ctx context.Context, httpClient *http.Client, server string) (endpoints, error) {
@@ -53,10 +55,11 @@ func discover(ctx context.Context, httpClient *http.Client, server string) (endp
 		return endpoints{}, err
 	}
 	return endpoints{
-		Resource:              prm.Resource,
-		ClientID:              prm.SatelleClientID,
-		AuthorizationEndpoint: as.AuthorizationEndpoint,
-		TokenEndpoint:         as.TokenEndpoint,
+		Resource:                    prm.Resource,
+		ClientID:                    prm.SatelleClientID,
+		AuthorizationEndpoint:       as.AuthorizationEndpoint,
+		TokenEndpoint:               as.TokenEndpoint,
+		DeviceAuthorizationEndpoint: as.DeviceAuthorizationEndpoint,
 	}, nil
 }
 

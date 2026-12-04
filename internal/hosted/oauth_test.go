@@ -36,6 +36,12 @@ type oauthFakes struct {
 	noClientID bool
 	openIDOnly bool
 	badIssuer  bool
+	noDevice   bool
+
+	deviceForms     []url.Values
+	deviceErrors    []string
+	deviceExpiresIn int
+	deviceInterval  int
 
 	resourceURL string
 	asURL       string
@@ -49,7 +55,7 @@ func newOAuthFakes(t *testing.T) *oauthFakes {
 	metadata := func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.asHits = append(f.asHits, r.URL.Path)
-		openIDOnly, badIssuer := f.openIDOnly, f.badIssuer
+		openIDOnly, badIssuer, noDevice := f.openIDOnly, f.badIssuer, f.noDevice
 		f.mu.Unlock()
 		if openIDOnly && strings.Contains(r.URL.Path, "oauth-authorization-server") {
 			http.NotFound(w, r)
@@ -59,12 +65,39 @@ func newOAuthFakes(t *testing.T) *oauthFakes {
 		if badIssuer {
 			issuer = "https://elsewhere.example"
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		md := map[string]string{
 			"issuer":                 issuer,
 			"authorization_endpoint": f.asURL + "/authorize",
 			"token_endpoint":         f.asURL + "/token",
-		})
+		}
+		if !noDevice {
+			md["device_authorization_endpoint"] = f.asURL + "/device_authorization"
+		}
+		_ = json.NewEncoder(w).Encode(md)
 	}
+	asMux.HandleFunc("/device_authorization", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		f.mu.Lock()
+		f.asHits = append(f.asHits, r.URL.Path)
+		f.deviceForms = append(f.deviceForms, r.PostForm)
+		expires, interval := f.deviceExpiresIn, f.deviceInterval
+		f.mu.Unlock()
+		if expires == 0 {
+			expires = 600
+		}
+		if interval == 0 {
+			interval = 1
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"device_code":               "device-code-xyz",
+			"user_code":                 "WDJB-MJHT",
+			"verification_uri":          f.asURL + "/activate",
+			"verification_uri_complete": f.asURL + "/activate?user_code=WDJB-MJHT",
+			"expires_in":                expires,
+			"interval":                  interval,
+		})
+	})
 	asMux.HandleFunc("/.well-known/oauth-authorization-server", metadata)
 	asMux.HandleFunc("/.well-known/openid-configuration", metadata)
 	asMux.HandleFunc("/authorize", func(w http.ResponseWriter, r *http.Request) {
@@ -102,9 +135,18 @@ func newOAuthFakes(t *testing.T) *oauthFakes {
 		f.asHits = append(f.asHits, r.URL.Path)
 		f.tokenForms = append(f.tokenForms, r.PostForm)
 		n := len(f.tokenForms)
+		var answer string
+		if r.PostForm.Get("grant_type") == deviceCodeGrant && len(f.deviceErrors) > 0 {
+			answer, f.deviceErrors = f.deviceErrors[0], f.deviceErrors[1:]
+		}
 		f.mu.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
+		if answer != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": answer})
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"access_token":  fmt.Sprintf("access-%d", n),
 			"refresh_token": fmt.Sprintf("refresh-%d", n),

@@ -79,9 +79,13 @@ func (f *Flow) Exchange(ctx context.Context, httpClient *http.Client, code strin
 	if err != nil {
 		return Credential{}, err
 	}
-	cred := credentialFromToken(f.server, tok)
-	cred.TokenEndpoint, cred.ClientID, cred.Resource = f.ep.TokenEndpoint, f.ep.ClientID, f.ep.Resource
-	return cred, nil
+	return credentialFor(f.server, f.ep, tok), nil
+}
+
+func credentialFor(server string, ep endpoints, tok tokenResponse) Credential {
+	cred := credentialFromToken(server, tok)
+	cred.TokenEndpoint, cred.ClientID, cred.Resource = ep.TokenEndpoint, ep.ClientID, ep.Resource
+	return cred
 }
 
 type pkce struct {

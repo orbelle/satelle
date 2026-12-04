@@ -168,8 +168,9 @@ per-user service beside a timer that syncs each project's ledger.
 this machine's projects.
 
 Signing in is optional: satelle runs locally without it. `satelle login --session <session>` signs
-in to satelle.dev, and `satelle project bind <project> --session <session>` binds this repo to a
-project there; the sync timer then syncs its ledger between machines. See
+in to satelle.dev (`satelle login --remote --session <session>` signs in a machine with no local
+browser by approving a URL and code from any other machine), and
+`satelle project bind <project> --session <session>` binds this repo to a project there; the sync timer then syncs its ledger between machines. See
 `satelle help projects --session <session>` and `satelle help ledger-store --session <session>`.
 
 A repo set up by a pre-1.0 satelle is moved with `satelle upgrade --session <session>`; see

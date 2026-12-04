@@ -11,6 +11,13 @@ import (
 
 func nowUTC() time.Time { return time.Now().UTC() }
 
+func NoDisplay(getenv func(string) string, goos string) bool {
+	if getenv("SSH_CONNECTION") != "" || getenv("SSH_TTY") != "" {
+		return true
+	}
+	return goos == "linux" && getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == ""
+}
+
 func OpenBrowser(target string) error {
 	var name string
 	var args []string
