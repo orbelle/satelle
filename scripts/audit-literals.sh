@@ -11,7 +11,8 @@ names=$( {
 } | sort -u | grep -v '^README$')
 pat=$(printf '"%s"|' $names); pat=${pat%|}
 allow='^internal/integration/pi/pi\.go:.*"cancelled": true|^internal/hook/bashscan\.go:.*"done": true|^internal/remotechan/channel\.go:.*msgDone += "done"'
-allow="$allow"'|^internal/substrate/substrate\.go:[0-9]+:const Field = "substrate"$|^internal/cli/cmd_item\.go:.*BoolVar\(&onlyOpen, "open",|^internal/hosted/browser\.go:.*name, args = "open",|^internal/web/detail\.go:[0-9]+:(// drew\. Outcome is "moved", "refused" or "open"|	outcomeOpen += "open"$)'
+allow="$allow"'|^internal/substrate/substrate\.go:[0-9]+:const Field = "substrate"$|^internal/cli/cmd_(item|request)\.go:.*BoolVar\(&onlyOpen, "open",|^internal/hosted/browser\.go:.*name, args = "open",|^internal/web/detail\.go:[0-9]+:(// drew\. Outcome is "moved", "refused" or "open"|	outcomeOpen += "open"$)'
+allow="$allow"'|^internal/item/request\.go:[0-9]+:	RequestStatusOpen += "open"$'
 allow="$allow"'|^internal/cli/doctor_resolve\.go:[0-9]+:	answerRelease += "release"'
 allow="$allow"'|^internal/remotenode/substrate\.go:[0-9]+:const nodeSubstrateDir = "substrate"$'
 allow="$allow"'|^internal/kernel/config\.go:[0-9]+:[[:space:]]+Substrate[[:space:]]+SubstrateSettings[[:space:]]+`toml:"substrate"`$'
