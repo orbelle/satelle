@@ -40,10 +40,11 @@ const (
 	leftConfig = "the configuration is invalid, so nothing can be recorded until it validates"
 	leftNoTTY  = "no controlling terminal to ask at"
 
-	leftNotSynced = "its chain was not proven in sync with the ledger store this pass, so a release could fork it"
-	leftInstall   = "installing or updating satelle is not done unattended"
-	leftStopped   = "satelled is not answering; only a build skew is restarted unattended"
-	leftAgent     = "installing or signing in an agent on this machine is done by hand"
+	leftNotSynced  = "its chain was not proven in sync with the ledger store this pass, so a release could fork it"
+	leftInstall    = "installing or updating satelle is not done unattended"
+	leftStopped    = "satelled is not answering; only a build skew is restarted unattended"
+	leftAgent      = "installing or signing in an agent on this machine is done by hand"
+	leftOwnerState = "only the owner knows the state the migration meant; doctor does not choose one"
 )
 
 type resolveAction struct {
@@ -118,6 +119,9 @@ func resolveDoctor(ctx context.Context, in *doctorInput) resolveReport {
 	}
 	for _, is := range by[resolveUserDecision] {
 		rep.leave(is, "", leftUserDecision)
+	}
+	for _, is := range by[resolveOwnerState] {
+		rep.leave(is, "", leftOwnerState)
 	}
 
 	ledgerIssues := append(append(append([]doctorIssue{}, by[resolveFixItem]...), by[resolveReleaseSeat]...), by[resolveAsk]...)

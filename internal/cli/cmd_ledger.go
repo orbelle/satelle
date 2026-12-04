@@ -183,8 +183,14 @@ event 0, or a chain that does not fold as an item, is refused with nothing
 appended. A store chain that is a prefix of the local one is not a conflict: pull imports
 nothing and the next push writes the rest. A named item the store does not
 hold is refused. An item that arrives without a workflow is placed by this
-repo's rules. With the local store pull says so and makes no store or network
-call.
+repo's rules at its workflow's start state. A chain migrated through the
+satelle MCP, whose latest item.updated carries moved_state, is placed too,
+with or without a workflow: the workflow this repo's rules choose is stamped
+and the item moves to moved_state when that names a state of that workflow,
+else to the start state, which satelle doctor reports. A chain this client
+already placed after its moved_state event is left as it is, as is an item
+with a workflow and no moved_state. With the local store pull says so and
+makes no store or network call.
 
 Then each blob a chain references and this runtime lacks is fetched and
 checked against its sha256 before it is stored. One the store lacks, or holds
@@ -206,7 +212,7 @@ ledger-store'.`,
 					fmt.Fprintf(out, "Placed %d item(s) by this repo's rules.\n", len(res.Placed))
 				}
 				if len(res.Unplaced) > 0 {
-					fmt.Fprintf(out, "%d item(s) arrived without a workflow and were not placed (local events unpushed or the store kept moving): %s; push, then pull again\n",
+					fmt.Fprintf(out, "%d item(s) awaiting placement were not placed (local events unpushed or the store kept moving): %s; push, then pull again\n",
 						len(res.Unplaced), strings.Join(res.Unplaced, ", "))
 				}
 				return replicationFailure("pull", res)

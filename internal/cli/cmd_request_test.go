@@ -592,3 +592,70 @@ func TestRequestOpenHelpStatesTheOptionBodyContract(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestOpenWarnsOnTechnicalDetailInOperatorFields(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	declareClass(t, "decision", "title = \"Decision\"\nanswer = \"option\"\n")
+	id := createID(t, "story", "create", "--title", "needs a person", "--criteria", "c")
+	bt := "`"
+	dirty := `{"question":"Should ` + bt + `Export` + bt + ` skip archived items?","summary":"It lives in internal/kernel/request.go.","details":"plain","options":[{"id":"a","label":"Ship sto_8c5a7bd0","cost":"a week"},{"id":"b","label":"Wait","cost":"blocks req_0123abcd"}]}`
+	stdout, stderr, err := runSplit(t, "", "request", "open", id, "--class", "decision", "--file", writeBody(t, dirty), "--to", "ada@example.com")
+	if err != nil {
+		t.Fatalf("request open: %v\n%s", err, stderr)
+	}
+	if req := strings.TrimSpace(stdout); !strings.HasPrefix(req, "req_") || strings.Contains(req, "\n") {
+		t.Fatalf("stdout %q, want one req_ id", stdout)
+	}
+	if n := countEvents(t, id, item.KindRequestOpened); n != 1 {
+		t.Fatalf("%d request.opened events, want 1", n)
+	}
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	fields := []string{"question", "summary", "option a label", "option b cost"}
+	if len(lines) != len(fields) {
+		t.Fatalf("stderr has %d lines, want %d:\n%s", len(lines), len(fields), stderr)
+	}
+	for i, f := range fields {
+		if !strings.HasPrefix(lines[i], "warning: "+f+" carries ") || !strings.Contains(lines[i], "satelle help request-writing") {
+			t.Errorf("warning line %d = %q, want it to name %s and point to satelle help request-writing", i, lines[i], f)
+		}
+	}
+
+	one := `{"question":"Ship it?","summary":"Customers wait.","options":[{"id":"a","label":"Ship","cost":"see .satelle/requests"},{"id":"b","label":"Wait","cost":"a week"}]}`
+	_, stderr, err = runSplit(t, "", "request", "open", id, "--class", "decision", "--file", writeBody(t, one), "--to", "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(strings.TrimSpace(stderr), "\n"); len(lines) != 1 || !strings.HasPrefix(lines[0], "warning: option a cost carries a path (.satelle/requests)") {
+		t.Errorf("one dirty field gave stderr %q", stderr)
+	}
+}
+
+func TestRequestOpenWarnsNothingForTechnicalDetailOnlyInDetails(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	declareClass(t, "decision", "title = \"Decision\"\nanswer = \"option\"\n")
+	id := createID(t, "story", "create", "--title", "needs a person", "--criteria", "c")
+	bt := "`"
+	body := `{"question":"Should archived items ship in the export?","summary":"Customers asked for them.","details":"` + bt + `Export` + bt + ` in internal/kernel/request.go, sto_8c5a7bd0 and req_0123abcd","options":[{"id":"a","label":"Ship them","cost":"the file grows by a third"},{"id":"b","label":"Leave them out","cost":"customers must ask"}]}`
+	stdout, stderr, err := runSplit(t, "", "request", "open", id, "--class", "decision", "--file", writeBody(t, body), "--to", "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(stdout), "req_") {
+		t.Errorf("stdout %q, want a req_ id", stdout)
+	}
+	if stderr != "" {
+		t.Errorf("technical text only in details warned: %q", stderr)
+	}
+}
+
+func TestHelpRequestWritingStatesBothTests(t *testing.T) {
+	isolate(t)
+	out := must(t, "help", "request-writing")
+	for _, w := range []string{"## Does it need raising?", "## Is it plain to choose?"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("satelle help request-writing lacks %q", w)
+		}
+	}
+}

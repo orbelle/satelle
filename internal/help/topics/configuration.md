@@ -175,7 +175,8 @@ its `commands` key.
   satelle account's principal, with active or all and grouped or working still
   applying; it needs a satelle login, and without one the panel shows satelle's
   refusal in place of the stories. Beside Stories, the panel's Approvals tab
-  lists satelle request list (waiting on you or everyone); its writes are
+  lists satelle request list (waiting on you or everyone, with an active or all
+  switch beside them; everyone shows settled lines only under all); its writes are
   satelle request answer and satelle request note, run as the signed-in person
   with `SATELLE_SESSION` unset (`satelle help agents --session <session>`). The satelle look is the one look
   `satelle herdr install --session <session>` writes; it removes the retired satelle board top and

@@ -27,6 +27,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/ledgerrepl"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/seatlife"
 	"github.com/bobmcallan/satelle/internal/substrate"
@@ -61,6 +62,7 @@ const (
 	resolveFixItem        = "fix-item"
 	resolveRemoveProject  = "remove-project"
 	resolveAgentSetup     = "agent-setup"
+	resolveOwnerState     = "owner-state"
 )
 
 func unattended(is doctorIssue) bool {
@@ -145,6 +147,7 @@ func doctorChecks(in *doctorInput) []doctorCheck {
 	checks = append(checks,
 		doctorCheck{"sync", checkSync},
 		doctorCheck{"seats", checkSeats},
+		doctorCheck{"moved", checkMoved},
 	)
 	if in.cfg != nil {
 		for _, c := range in.cfg.Doctor.Checks {
@@ -837,6 +840,32 @@ func checkSeats(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 	return out, []string{note}
 }
 
+func checkMoved(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
+	items, err := readItems(in)
+	if err != nil {
+		return []doctorIssue{{Check: "moved", Problem: err.Error(), Fix: "satelle ledger verify"}}, nil
+	}
+	var out []doctorIssue
+	for _, ri := range items {
+		if !ri.moved.Unmoved() {
+			continue
+		}
+		w, err := in.cfg.Resolver().ItemWorkflow(ri.it)
+		if err != nil {
+			continue
+		}
+		if _, ok := w.States[ri.moved.State]; ok {
+			continue
+		}
+		out = append(out, doctorIssue{Check: "moved",
+			Problem: fmt.Sprintf("%s was migrated with moved_state %q, which names no state of its workflow %s; this client placed it at the start state %s",
+				ri.it.ID, ri.moved.State, ri.it.Workflow, ri.moved.PlacedTo),
+			Fix:     fmt.Sprintf("satelle %s set %s --status <state>", ri.it.Kind, ri.it.ID),
+			Resolve: resolveOwnerState, item: ri.it.ID})
+	}
+	return out, nil
+}
+
 func seatMachine(s item.Seat, here string) string {
 	switch {
 	case s.Machine == "":
@@ -859,6 +888,7 @@ func seatBound(s item.Seat) string {
 type readItem struct {
 	it    item.Item
 	seats []item.Seat
+	moved ledgerrepl.Moved
 }
 
 type engagedSeat struct{ Item, Session, Location string }
@@ -908,7 +938,7 @@ func readItemsAt(runtime string) ([]readItem, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, readItem{it: it, seats: item.FoldSeats(evs)})
+		out = append(out, readItem{it: it, seats: item.FoldSeats(evs), moved: ledgerrepl.FindMoved(evs)})
 	}
 	return out, nil
 }

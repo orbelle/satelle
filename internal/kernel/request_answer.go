@@ -70,6 +70,12 @@ func (k *Kernel) CheckAnswer(id, option, text, session string) (item.Request, *w
 		return r, c, fmt.Errorf("request %s (class %s) takes an option (--option <option id>)", id, r.Class)
 	}
 	options := item.RequestOptions(r.Body)
+	if len(options) == 0 {
+		if option == item.Acknowledge {
+			return r, c, nil
+		}
+		return r, c, fmt.Errorf("request %s lists no options; answer --option %s (you performed it) or --option %s", id, item.Acknowledge, item.RejectAll)
+	}
 	if !slices.Contains(options, option) {
 		return r, c, fmt.Errorf("request %s has no option %s; its options: %s", id, option, strings.Join(append(options, item.RejectAll), ", "))
 	}

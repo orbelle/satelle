@@ -541,7 +541,8 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 		"satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "as the signed-in person",
 		"Open in browser", "req_<hex>", "stale", "30 minutes",
 		"one compact two-line row per request", "waiting on you (N)", "everyone (M)", "class_title", "settled lines", "banner",
-		"j/k", "e toggle", "one row is open at a time", "--open --mine",
+		"j/k", "e toggle", "one row is open at a time", "satelle request list --mine",
+		"active or all switch beside them", "settled lines only under all",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
 		"no options key is shown read-only", "no select and no reject all"} {
@@ -554,6 +555,20 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 	}
 	if strings.Contains(out, "panel is read-only") {
 		t.Error("herdr --help still says the panel is read-only")
+	}
+	if strings.Contains(out, "--open --mine") {
+		t.Error("herdr --help still says waiting on you reads --open --mine")
+	}
+}
+
+func TestHerdrInstallHelpNamesTheRequestsSwitch(t *testing.T) {
+	isolate(t)
+	out := strings.Join(strings.Fields(must(t, "herdr", "install", "--help")), " ")
+	for _, want := range []string{"Approvals tab", "waiting on you (N)", "everyone (M)", "active or all switch beside them", "active by default",
+		"settled lines only under all"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("herdr install --help lacks %q", want)
+		}
 	}
 }
 

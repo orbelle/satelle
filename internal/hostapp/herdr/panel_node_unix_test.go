@@ -152,6 +152,7 @@ const snap = (view, label) => {
     tabs: find(root, (n) => typeof n.id === "string" && n.id.startsWith("tab-") && n.bg).map((n) => n.id).join(","),
     approvalsCount: find(root, (n) => n.id === "approvals-count").map(text)[0] ?? null,
     asked: find(root, (n) => typeof n.id === "string" && n.id.startsWith("asked-") && n.bg).map((n) => n.id).join(","),
+    reqScope: find(root, (n) => typeof n.id === "string" && n.id.startsWith("reqscope-") && n.bg).map((n) => n.id).join(","),
     approvals: approvals.length ? text(approvals[0]) : null,
     requests: named(root, (id) => id.startsWith("request-")),
     nodes: approvals.length ? named(approvals[0], () => true) : [],
@@ -357,6 +358,7 @@ const scenarios = {
       else if (verb === "focus") { view.render(cx); view.noteInputs[arg].__focus(cx); }
       else if (verb === "write") fs.writeFileSync(process.env[arg], more);
       else if (verb === "snap") out.snaps.push(snap(view, arg));
+      else if (verb === "enter") await enter(view, arg);
       else throw new Error("unknown step " + verb);
     }
   },
@@ -443,6 +445,7 @@ type panelSnap struct {
 	Tabs           string                  `json:"tabs"`
 	ApprovalsCount *string                 `json:"approvalsCount"`
 	Asked          string                  `json:"asked"`
+	ReqScope       string                  `json:"reqScope"`
 	Approvals      *string                 `json:"approvals"`
 	Requests       []panelText             `json:"requests"`
 	Nodes          []panelText             `json:"nodes"`
@@ -850,7 +853,7 @@ func noLocalState(t *testing.T, label string, s panelSnap) {
 	t.Helper()
 	for scope, kept := range s.Local {
 		for k := range kept {
-			for _, kind := range []string{"phase:", "filter:", "mode:", "view:", "folded:", "mine:", "tab:", "asked:"} {
+			for _, kind := range []string{"phase:", "filter:", "mode:", "view:", "folded:", "mine:", "tab:", "asked:", "reqscope:"} {
 				if strings.HasPrefix(k, kind) {
 					t.Errorf("%s: localStorage scope %s holds %s=%q, want the state only in herdr's shared store", label, scope, k, kept[k])
 				}
@@ -1974,7 +1977,7 @@ func callCount(r panelRun, want string) int {
 var openTab = []any{"click", "tab-approvals"}
 
 const (
-	mineCall     = "request list --json --open --mine"
+	mineCall     = "request list --json --mine"
 	everyoneCall = "request list --json"
 )
 
@@ -2000,8 +2003,13 @@ func TestPanelApprovalsTabListsRequests(t *testing.T) {
 	if everyone.Asked != "asked-everyone" || requestIDs(everyone) != "req_x,req_y" {
 		t.Errorf("everyone: asked %q, requests %q; want both requests", everyone.Asked, requestIDs(everyone))
 	}
-	if callCount(r, mineCall) == 0 || callCount(r, everyoneCall) == 0 || callCount(r, "request list --json --mine") != 0 {
-		t.Errorf("calls = %v, want %q and %q and no --mine list without --open", r.Calls, mineCall, everyoneCall)
+	if callCount(r, mineCall) == 0 || callCount(r, everyoneCall) == 0 || callCount(r, "request list --json --open --mine") != 0 {
+		t.Errorf("calls = %v, want %q and %q and no --open --mine list", r.Calls, mineCall, everyoneCall)
+	}
+	for label, s := range map[string]panelSnap{"mine": mine, "everyone": everyone} {
+		if s.ReqScope != "reqscope-active" {
+			t.Errorf("%s: active or all switch = %q, want reqscope-active by default", label, s.ReqScope)
+		}
 	}
 	if everyone.Store["tab:s1"] != "approvals" || everyone.Store["asked:s1"] != "everyone" {
 		t.Errorf("store = %v, want tab:s1=approvals and asked:s1=everyone", everyone.Store)
@@ -2273,9 +2281,9 @@ func TestPanelApprovalsHeaderCounts(t *testing.T) {
 	y := waitingReq("req_y", map[string]any{"addressee": []string{"bob@example.com"}, "class": "approval", "class_title": "Approval"})
 	w := waitingReq("req_w", map[string]any{"status": "withdrawn", "class_title": "Decision: a choice"})
 	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x), requests: reqJSON(t, x, y, w),
-		steps: steps(t, openTab, []any{"snap"}, []any{"click", "asked-everyone"}, []any{"snap"})})
-	mine, everyone := r.Snaps[1], r.Snaps[2]
-	for label, s := range map[string]panelSnap{"mine": mine, "everyone": everyone} {
+		steps: steps(t, openTab, []any{"snap"}, []any{"click", "asked-everyone"}, []any{"snap"}, []any{"click", "reqscope-all"}, []any{"snap"})})
+	mine, everyone, everyoneAll := r.Snaps[1], r.Snaps[2], r.Snaps[3]
+	for label, s := range map[string]panelSnap{"mine": mine, "everyone": everyone, "everyone all": everyoneAll} {
 		if got, _ := nodeOf(s, "asked-mine"); got != "waiting on you (1)" {
 			t.Errorf("%s: asked-mine = %q, want waiting on you (1)", label, got)
 		}
@@ -2301,8 +2309,11 @@ func TestPanelApprovalsHeaderCounts(t *testing.T) {
 	if got, _ := nodeOf(mine, "approvals-badge"); got != "1" {
 		t.Errorf("mine badge = %q, want 1", got)
 	}
-	if got, _ := nodeOf(everyone, "approvals-badge"); got != "3" {
-		t.Errorf("everyone badge = %q, want 3", got)
+	if got, _ := nodeOf(everyone, "approvals-badge"); got != "2" {
+		t.Errorf("everyone badge = %q, want 2, the open requests under active", got)
+	}
+	if got, _ := nodeOf(everyoneAll, "approvals-badge"); got != "3" {
+		t.Errorf("everyone all badge = %q, want 3, the open requests and the settled line", got)
 	}
 	if callCount(r, mineCall) == 0 || callCount(r, everyoneCall) == 0 {
 		t.Errorf("calls = %v, want %q and %q", r.Calls, mineCall, everyoneCall)
@@ -2317,9 +2328,10 @@ func TestPanelApprovalsHeaderCounts(t *testing.T) {
 func TestPanelApprovalsSettledLines(t *testing.T) {
 	x := waitingReq("req_x", nil)
 	w := waitingReq("req_w", map[string]any{"status": "withdrawn", "withdrawn_by": "cy@example.com", "withdrawn_at": "2026-12-04T03:50:00Z"})
-	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x), requests: reqJSON(t, x, answeredReq("req_a"), w),
-		steps: steps(t, openTab, []any{"click", "asked-everyone"}, []any{"snap"}, []any{"click", "asked-mine"}, []any{"snap"})})
-	everyone, mine := r.Snaps[1], r.Snaps[2]
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, answeredReq("req_a")), requests: reqJSON(t, x, answeredReq("req_a"), w),
+		steps: steps(t, openTab, []any{"click", "asked-everyone"}, []any{"click", "reqscope-all"}, []any{"snap"},
+			[]any{"click", "asked-mine"}, []any{"snap"}, []any{"click", "reqscope-active"}, []any{"snap"})})
+	everyone, mineAll, mine := r.Snaps[1], r.Snaps[2], r.Snaps[3]
 	if requestIDs(everyone) != "req_x,req_a,req_w" {
 		t.Errorf("everyone = %q, want the open row then the settled lines", requestIDs(everyone))
 	}
@@ -2347,8 +2359,100 @@ func TestPanelApprovalsSettledLines(t *testing.T) {
 			}
 		}
 	}
+	if requestIDs(mineAll) != "req_x,req_a" || !slices.Equal(nodeIDs(mineAll, "settled-"), []string{"settled-req_a"}) {
+		t.Errorf("waiting on you under all: requests %q, settled %v; want the open request and its answered line", requestIDs(mineAll), nodeIDs(mineAll, "settled-"))
+	}
 	if requestIDs(mine) != "req_x" || len(nodeIDs(mine, "settled-")) != 0 {
-		t.Errorf("waiting on you: requests %q, settled %v; want only the open request", requestIDs(mine), nodeIDs(mine, "settled-"))
+		t.Errorf("waiting on you under active: requests %q, settled %v; want only the open request", requestIDs(mine), nodeIDs(mine, "settled-"))
+	}
+}
+
+func TestPanelApprovalsActiveOrAll(t *testing.T) {
+	x := waitingReq("req_x", nil)
+	y := waitingReq("req_y", map[string]any{"addressee": []string{"bob@example.com"}})
+	a := answeredReq("req_a")
+	w := waitingReq("req_w", map[string]any{"status": "withdrawn", "withdrawn_by": "cy@example.com", "withdrawn_at": "2026-12-04T03:50:00Z"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, a), requests: reqJSON(t, x, y, a, w),
+		steps: steps(t, openTab, []any{"snap"}, []any{"click", "asked-everyone"}, []any{"snap"}, []any{"click", "reqscope-all"}, []any{"snap"},
+			[]any{"click", "asked-mine"}, []any{"snap"}, []any{"click", "reqscope-active"}, []any{"snap"})})
+	cases := []struct {
+		label, asked, scope, ids string
+		settled                  []string
+	}{
+		{"active mine", "asked-mine", "reqscope-active", "req_x", nil},
+		{"active everyone", "asked-everyone", "reqscope-active", "req_x,req_y", nil},
+		{"all everyone", "asked-everyone", "reqscope-all", "req_x,req_y,req_a,req_w", []string{"settled-req_a", "settled-req_w"}},
+		{"all mine", "asked-mine", "reqscope-all", "req_x,req_a", []string{"settled-req_a"}},
+		{"back to active mine", "asked-mine", "reqscope-active", "req_x", nil},
+	}
+	for i, c := range cases {
+		s := r.Snaps[1+i]
+		if s.Asked != c.asked || s.ReqScope != c.scope || requestIDs(s) != c.ids || !slices.Equal(nodeIDs(s, "settled-"), c.settled) {
+			t.Errorf("%s: asked %q, scope %q, requests %q, settled %v; want %q, %q, %q, %v",
+				c.label, s.Asked, s.ReqScope, requestIDs(s), nodeIDs(s, "settled-"), c.asked, c.scope, c.ids, c.settled)
+		}
+		if _, ok := nodeOf(s, "reqscope-active"); !ok {
+			t.Errorf("%s: no active pill beside waiting on you and everyone", c.label)
+		}
+		if _, ok := nodeOf(s, "reqscope-all"); !ok {
+			t.Errorf("%s: no all pill beside waiting on you and everyone", c.label)
+		}
+		if got, _ := nodeOf(s, "asked-mine"); got != "waiting on you (1)" {
+			t.Errorf("%s: asked-mine = %q, want waiting on you (1), open requests only", c.label, got)
+		}
+		if s.ApprovalsCount == nil || *s.ApprovalsCount != "1" {
+			t.Errorf("%s: tab count %v, want 1, open requests only", c.label, s.ApprovalsCount)
+		}
+		for _, id := range c.settled {
+			for _, n := range s.Nodes {
+				if n.ID == "request-"+strings.TrimPrefix(id, "settled-") && n.Color != "dim" {
+					t.Errorf("%s: %s color = %q, want dim", c.label, id, n.Color)
+				}
+			}
+		}
+	}
+	for _, i := range []int{3, 4} {
+		line, _ := nodeOf(r.Snaps[i], "settled-req_a")
+		if !regexp.MustCompile(`answered a · by ada@example\.com · \S`).MatchString(line) {
+			t.Errorf("%s: settled-req_a = %q, want answered a, by whom and when", cases[i-1].label, line)
+		}
+	}
+	if line, _ := nodeOf(r.Snaps[3], "settled-req_w"); !regexp.MustCompile(`withdrawn by cy@example\.com · \S`).MatchString(line) {
+		t.Errorf("settled-req_w = %q, want withdrawn, by whom and when", line)
+	}
+	if callCount(r, "request list --json --open --mine") != 0 {
+		t.Errorf("calls = %v, want waiting on you read with satelle request list --mine", r.Calls)
+	}
+	noLocalState(t, "active or all", r.Snaps[len(r.Snaps)-1])
+}
+
+func TestPanelApprovalsActiveOrAllPerSpace(t *testing.T) {
+	x, a := waitingReq("req_x", nil), answeredReq("req_a")
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, a), requests: reqJSON(t, x, a),
+		seed:  `{"tab:s1":"approvals","tab:s2":"approvals"}`,
+		steps: steps(t, []any{"click", "reqscope-all"}, []any{"snap"}, []any{"enter", "s2"}, []any{"snap"}, []any{"enter", "s1"}, []any{"snap"})})
+	for i, want := range []struct{ label, scope, ids string }{
+		{"s1 set all", "reqscope-all", "req_x,req_a"},
+		{"s2", "reqscope-active", "req_x"},
+		{"back to s1", "reqscope-all", "req_x,req_a"},
+	} {
+		if s := r.Snaps[1+i]; s.ReqScope != want.scope || requestIDs(s) != want.ids {
+			t.Errorf("%s: scope %q, requests %q; want %q, %q", want.label, s.ReqScope, requestIDs(s), want.scope, want.ids)
+		}
+	}
+	last := r.Snaps[len(r.Snaps)-1]
+	if last.Store["reqscope:s1"] != "all" || last.Store["reqscope:s2"] == "all" {
+		t.Errorf("store = %v, want reqscope:s1=all and s2 left active", last.Store)
+	}
+	noLocalState(t, "active or all spaces", last)
+
+	r = runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, a), requests: reqJSON(t, x, a), seed: `{"tab:s1":"approvals","reqscope:s1":"all"}`})
+	if s := r.Snaps[0]; s.ReqScope != "reqscope-all" || requestIDs(s) != "req_x,req_a" {
+		t.Errorf("reopen: scope %q, requests %q; want the stored all with the settled line", s.ReqScope, requestIDs(s))
+	}
+	r = runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, a), requests: reqJSON(t, x, a), seed: `{"tab:s1":"approvals","reqscope:s1":"bogus"}`})
+	if s := r.Snaps[0]; s.ReqScope != "reqscope-active" || requestIDs(s) != "req_x" {
+		t.Errorf("bogus stored scope: scope %q, requests %q; want active", s.ReqScope, requestIDs(s))
 	}
 }
 
@@ -2676,7 +2780,7 @@ func TestPanelApprovalsMarksStale(t *testing.T) {
 	}
 	rows := reqJSON(t, answered("req_1", "sto_req_1", "in_progress", ago(2*time.Hour)), answered("req_2", "sto_req_1", "in_progress", ago(5*time.Minute)),
 		answered("req_3", "sto_req_3", "in_review", ago(2*time.Hour)))
-	r := runPanel(t, panelCase{scenario: "steps", requests: rows, seed: `{"asked:s1":"everyone"}`, storyJSON: `{"id":"sto_req_1","status":"in_progress"}`,
+	r := runPanel(t, panelCase{scenario: "steps", requests: rows, seed: `{"asked:s1":"everyone","reqscope:s1":"all"}`, storyJSON: `{"id":"sto_req_1","status":"in_progress"}`,
 		steps: steps(t, openTab, []any{"snap"})})
 	s := r.Snaps[len(r.Snaps)-1]
 	line, _ := nodeOf(s, "settled-req_1")
@@ -2888,9 +2992,17 @@ func TestPanelCheckingShowsSampleRequests(t *testing.T) {
 		{opt: "b", name: "Option B", label: "B", cost: "high"},
 		{opt: "reject", name: "Reject all"},
 	})
-	r = runPanel(t, panelCase{checking: "true", scenario: "steps", seed: `{"tab:s1":"approvals","asked:s1":"everyone"}`})
+	r = runPanel(t, panelCase{checking: "true", scenario: "steps", seed: `{"tab:s1":"approvals","asked:s1":"everyone","reqscope:s1":"all"}`})
 	if s := r.Snaps[0]; requestIDs(s) != "req_sample,req_external,req_answered" || len(nodeIDs(s, "settled-req_answered")) != 1 {
-		t.Errorf("checking everyone: requests %q, want the sample rows and the settled sample line", requestIDs(s))
+		t.Errorf("checking everyone all: requests %q, want the sample rows and the settled sample line", requestIDs(s))
+	}
+	r = runPanel(t, panelCase{checking: "true", scenario: "steps", seed: `{"tab:s1":"approvals","asked:s1":"everyone"}`})
+	if s := r.Snaps[0]; requestIDs(s) != "req_sample,req_external" {
+		t.Errorf("checking everyone active: requests %q, want the open sample rows only", requestIDs(s))
+	}
+	r = runPanel(t, panelCase{checking: "true", scenario: "steps", seed: `{"tab:s1":"approvals","reqscope:s1":"all"}`})
+	if s := r.Snaps[0]; requestIDs(s) != "req_sample,req_answered" || s.ApprovalsCount == nil || *s.ApprovalsCount != "1" {
+		t.Errorf("checking waiting on you all: requests %q, count %v; want the sample row, its answered line and a count of 1", requestIDs(s), s.ApprovalsCount)
 	}
 	r = runPanel(t, panelCase{checking: "true", scenario: "steps", seed: `{"tab:s1":"approvals","asked:s1":"everyone"}`,
 		steps: steps(t, expand("req_external"), []any{"snap"})})

@@ -108,6 +108,12 @@ Its checks:
              exists (satelle <kind> release <id> --session <session>); a note
              classes every seat as here (this machine, session running),
              elsewhere (another machine), gone or unverified
+  moved      an item migrated through the satelle MCP whose moved_state
+             names no state of its workflow, placed by this client at the
+             start state and not moved since; the issue names the item, the
+             unknown state and that start state (satelle <kind> set <id>
+             --status <state>). --resolve leaves it: only the owner knows the
+             right state
   check:<s>  each check skill .satelle/doctor.toml names: exit 0 prints each
              non-empty line as a note and raises no issue; exit 1 prints each
              line as an issue with the check's fix; any other exit reports
@@ -142,6 +148,9 @@ when it finds nothing and 1 when it finds an issue.
     item for it;
   - an agent binding missing on this machine or not answering its probe: it
     lists it, since installing or signing in an agent is done by hand;
+  - a migrated item whose moved_state named no state of its workflow: it
+    lists it with its fix and never acts on it, since only the owner knows
+    the state the migration meant;
   - config, substrate, volatile, agents and .satelle/doctor.toml check findings: it
     opens one item listing them all, for the agent to fix in one change
     through the item's workflow (the kind and tag .satelle/doctor.toml

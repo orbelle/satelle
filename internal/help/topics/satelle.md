@@ -62,4 +62,4 @@ says how a repo changes those colours in `.satelle/ui.toml`.
 
 Topics: `satelle help workflows --session <session>`, `satelle help edit-gate --session <session>`,
 `satelle help configuration --session <session>`, `satelle help remotes --session <session>`, `satelle help projects --session <session>`,
-`satelle help upgrade --session <session>`.
+`satelle help upgrade --session <session>`, `satelle help request-writing --session <session>`.

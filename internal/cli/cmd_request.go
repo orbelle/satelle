@@ -46,7 +46,13 @@ and at least one option, and refuses any other body, naming each missing
 field and appending nothing; any other class stores its body as given.
 
 The body is JSON (question, summary, details, and options or a link); its
-format and lifecycle are in satelle help requests.`,
+format and lifecycle are in satelle help requests.
+
+Before opening, run the check in satelle help request-writing: does the choice
+need raising at all, and can the operator choose from the question, summary,
+option labels and costs alone? An option class's body whose question,
+summary, or an option label or cost carries a backtick, a path or an item or
+request id still opens, with a warning on stderr naming each such field.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if class == "" || file == "" {
@@ -72,6 +78,7 @@ format and lifecycle are in satelle help requests.`,
 				return err
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), r.ID)
+			printRequestWarnings(cmd, k, class, string(body))
 			return nil
 		},
 	}
@@ -80,6 +87,13 @@ format and lifecycle are in satelle help requests.`,
 	cmd.Flags().StringArrayVar(&to, "to", nil, "an identity the request is addressed to (repeatable)")
 	cmd.Flags().StringVar(&role, "role", "", "a role the class declares, the request's addressee")
 	return cmd
+}
+
+func printRequestWarnings(cmd *cobra.Command, k *kernel.Kernel, class, body string) {
+	for _, f := range k.UnplainRequestFields(class, body) {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s carries %s; the operator chooses from it without reading details, so move that to details (satelle help request-writing --session <session>)\n",
+			f.Field, strings.Join(f.Finds, ", "))
+	}
 }
 
 func requestWithdrawCmd() *cobra.Command {
