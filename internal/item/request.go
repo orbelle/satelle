@@ -15,11 +15,20 @@ const (
 	KindRequestOpened    = "request.opened"
 	KindRequestWithdrawn = "request.withdrawn"
 	KindRequestNoted     = "request.noted"
+	KindRequestAnswered  = "request.answered"
 )
 
 const (
 	RequestStatusOpen      = "open"
 	RequestStatusWithdrawn = "withdrawn"
+	RequestStatusAnswered  = "answered"
+)
+
+const RejectAll = "reject"
+
+const (
+	AnswerProofTerminal   = "terminal"
+	AnswerProofUnverified = "unverified"
 )
 
 const RequestPrefix = "req"
@@ -147,6 +156,14 @@ type Request struct {
 	Notes        int           `json:"notes"`
 	LastNoteBy   *string       `json:"last_note_by,omitempty"`
 	LastNoteAt   *time.Time    `json:"last_note_at,omitempty"`
+
+	AnsweredAt     *time.Time     `json:"answered_at,omitempty"`
+	AnsweredBy     *string        `json:"answered_by,omitempty"`
+	AnsweredOrigin *RequestOrigin `json:"answered_origin,omitempty"`
+	AnsweredEvent  string         `json:"answered_event,omitempty"`
+	AnsweredProof  string         `json:"answered_proof,omitempty"`
+	AnswerOption   string         `json:"answer_option,omitempty"`
+	AnswerBody     string         `json:"answer_body,omitempty"`
 }
 
 func (r Request) Open() bool { return r.Status == RequestStatusOpen }
@@ -174,6 +191,17 @@ func decodeNote(e ledger.Event) (string, RequestNote, bool) {
 	}
 	o := requestOrigin(p.Origin, p.Session)
 	return p.Request, RequestNote{Event: e.ID, At: e.At, By: o.Identity, Body: p.Body, Origin: o}, true
+}
+
+func decodeAnswered(e ledger.Event) (RequestAnswered, RequestOrigin, bool) {
+	var p struct {
+		RequestAnswered
+		Origin *ledger.Origin `json:"origin"`
+	}
+	if e.Kind != KindRequestAnswered || e.Decode(&p) != nil || p.Request == "" {
+		return RequestAnswered{}, RequestOrigin{}, false
+	}
+	return p.RequestAnswered, requestOrigin(p.Origin, p.Session), true
 }
 
 func RequestNotes(r Request, noted []ledger.Event) []RequestNote {

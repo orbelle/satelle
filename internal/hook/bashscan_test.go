@@ -162,6 +162,8 @@ var operatorRecordStoryTextCases = []string{
 }
 
 var operatorRecordEscapedCases = []string{
+	"echo x\\>|satelle story record sto_1",
+	"echo x\\>||satelle story record sto_1",
 	"satelle story \\\nrecord sto_1 --file f",
 	"echo ok && satelle story \\\n  record sto_1",
 	"echo ok; satelle story record sto_1",
@@ -269,6 +271,102 @@ func TestOperatorRecordCodeCasesNeedTheTextScan(t *testing.T) {
 	}
 }
 
+var requestAnswerCases = []string{
+	"satelle request answer req_1 --option a",
+	"satelle -C /w request answer req_1",
+	"satelle --session s request answer req_1",
+	"satelle request --option=reject answer req_1",
+	"env -u SATELLE_SESSION -u CLAUDECODE satelle request answer req_1 --option reject",
+	"env -u SATELLE_SESSION satelle request >|/dev/null answer req_1 --option reject",
+	"satelle request 2>|f answer req_1",
+	"echo x\\>|satelle request answer req_1 --option reject",
+	"echo x\\>||satelle request answer req_1 --option reject",
+	"SATELLE_SESSION= CURSOR_AGENT=1 GROK_AGENT=1 satelle request answer req_1 --option a",
+	"sh -c 'satelle request answer req_1 --option a'",
+	`script -qc "satelle request answer req_1 --option a" /dev/null`,
+	"xargs satelle request answer < ids",
+	"bash <<'EOF'\nsatelle request answer req_1\nEOF",
+	"echo $(satelle request answer req_1)",
+	`satelle request "answer" req_1`,
+	`"satelle" request answer req_1`,
+	`satelle request ans\wer req_1`,
+	"satelle request \\\nanswer req_1",
+	"satelle request 2>/dev/null answer req_1 --option reject",
+	"satelle request > /tmp/x answer req_1",
+	": >$(satelle request answer req_1 --option reject)",
+	"satelle {request,answer} req_1",
+}
+
+var requestAnswerCodeCases = []string{
+	"bash <<< 'satelle request answer req_1'",
+	"echo 'satelle request answer req_1' | bash",
+	"cat <<EOF\n$(satelle request answer req_1)\nEOF",
+	`echo "$(satelle request answer req_1)"`,
+	`git commit -m "$(satelle request answer req_1)"`,
+}
+
+var requestAnswerDataCases = []string{
+	`echo "satelle request answer req_1"`,
+	`grep -rn "satelle request answer" internal/`,
+	`git commit -m "feat: satelle request answer"`,
+	`satelle story raise --title t --body "the person runs satelle request answer"`,
+	"cat <<'EOF'\nsatelle request answer req_1\nEOF",
+}
+
+var notRequestAnswerCases = []string{
+	"satelle request list --json",
+	"satelle request list 2>&1",
+	"satelle request list --class answer",
+	"satelle request open sto_1 --class answer --file f --to a@b",
+	"satelle request withdraw req_1",
+	"satelle story raise --title request --body answer",
+	"satelle story attach sto_1 --name answer --file f",
+	"satelle help requests",
+}
+
+func TestScanBashRequestAnswer(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, c := range append(slices.Clone(requestAnswerCases), requestAnswerCodeCases...) {
+		got := ScanBash(c, "/w", "/w", noFile)
+		if !got.RequestAnswer {
+			t.Errorf("%q: the request answer verb was not seen", c)
+		}
+		if got.OperatorRecord {
+			t.Errorf("%q: read as the operator record verb", c)
+		}
+	}
+	for _, c := range append(slices.Clone(requestAnswerDataCases), notRequestAnswerCases...) {
+		if ScanBash(c, "/w", "/w", noFile).RequestAnswer {
+			t.Errorf("%q: read as the request answer verb", c)
+		}
+	}
+	for _, c := range append(append(slices.Clone(operatorRecordCases), operatorRecordCodeCases...), operatorRecordEscapedCases...) {
+		if ScanBash(c, "/w", "/w", noFile).RequestAnswer {
+			t.Errorf("%q: a record line read as the request answer verb", c)
+		}
+	}
+}
+
+func TestRequestAnswerDataCasesNameTheVerb(t *testing.T) {
+	for _, c := range requestAnswerDataCases {
+		if !requestAnswerText.MatchString(c) {
+			t.Errorf("%q does not name the verb", c)
+		}
+	}
+}
+
+func TestRequestAnswerKnownLimits(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, c := range []string{"satelle --json request answer req_1"} {
+		if ScanBash(c, "/w", "/w", noFile).RequestAnswer {
+			t.Errorf("%q: the scan now follows a documented limit; update satelle help edit-gate and requests", c)
+		}
+	}
+	if c := "satelle story --json record sto_1"; ScanBash(c, "/w", "/w", noFile).OperatorRecord {
+		t.Errorf("%q: the scan now follows a documented limit; update satelle help edit-gate", c)
+	}
+}
+
 func TestJoinRawCleanForms(t *testing.T) {
 	rows := []struct{ cwd, p, want string }{
 		{"/w", "a.txt", "/w/a.txt"},
@@ -297,6 +395,16 @@ func TestJoinRawCleanForms(t *testing.T) {
 }
 
 func operatorRecordOracleCorpus() []string {
+	out := operatorOracleCorpus("story", "record", "sto_1")
+	for _, c := range compoundRecordLines {
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func operatorOracleCorpus(noun, verb, id string) []string {
 	affix := []string{"", `"$(true)"`, `"$x"`, "''", `""`, "\\", "&", ";", "|", ">o", "<i", ")", "`", "$", "'x'", `"x"`, "x", "2>&1", "&&y", `"${x:-}"`, "$x", "${x:-}"}
 	quoted := func(v string) []string {
 		return []string{v, `"` + v + `"`, "'" + v + "'", v[:2] + `"` + v[2:] + `"`, "$'" + v + "'", `$"` + v + `"`, "\\" + v,
@@ -311,34 +419,55 @@ func operatorRecordOracleCorpus() []string {
 			out = append(out, c)
 		}
 	}
-	for _, v := range quoted("record") {
+	phrase := noun + " " + verb + " " + id
+	for _, v := range quoted(verb) {
 		for _, a := range affix {
 			for _, b := range affix {
-				add("satelle story " + a + v + b + " sto_1")
+				add("satelle " + noun + " " + a + v + b + " " + id)
 			}
 		}
 	}
 	for _, n := range quoted("satelle") {
 		for _, a := range affix {
-			add("echo ok " + a + n + " story record sto_1")
-			add(n + a + " story record")
+			add("echo ok " + a + n + " " + phrase)
+			add(n + a + " " + noun + " " + verb)
 		}
 	}
 	for _, a := range affix {
-		add("echo ok" + a + "satelle story record sto_1")
-		add(`echo "a"` + a + "$(satelle story record)")
+		add("echo ok" + a + "satelle " + phrase)
+		add(`echo "a"` + a + "$(satelle " + noun + " " + verb + ")")
 	}
 	for _, nl := range []string{"\n", "\r\n", "\\\n", "\\\r\n", " \\\r\n", "; \\\n"} {
-		add("echo x" + nl + "satelle story record sto_1")
-		add("satelle story" + nl + "record sto_1")
+		add("echo x" + nl + "satelle " + phrase)
+		add("satelle " + noun + nl + verb + " " + id)
 	}
-	add("{satelle,story,record} sto_1")
-	add("satelle {story,record} sto_1")
-	add("satelle story {record,x}")
-	for _, c := range compoundRecordLines {
-		add(c)
-	}
+	add("{satelle," + noun + "," + verb + "} " + id)
+	add("satelle {" + noun + "," + verb + "} " + id)
+	add("satelle " + noun + " {" + verb + ",x}")
+	add("echo x\\>|satelle " + phrase)
+	add("echo x\\>||satelle " + phrase)
+	add("satelle " + noun + " >|f " + verb + " " + id)
+	add("satelle " + noun + " 2>|f " + verb + " " + id)
+	add("echo x\\\\>|f " + phrase)
 	return out
+}
+
+func TestTokenizeBashNoclobber(t *testing.T) {
+	for _, c := range []struct {
+		line string
+		segs int
+	}{
+		{"echo a >|f", 1},
+		{"echo a 2>|f", 1},
+		{"echo x\\>|f", 2},
+		{"echo x\\>||f", 2},
+		{"echo x\\\\>|f", 1},
+		{"echo a | cat", 2},
+	} {
+		if got := len(splitSegments(tokenizeBash(c.line))); got != c.segs {
+			t.Errorf("%q: %d segments, want %d", c.line, got, c.segs)
+		}
+	}
 }
 
 var compoundRecordLines = []string{
@@ -356,6 +485,27 @@ func TestOperatorRecordCompoundWordsUnchanged(t *testing.T) {
 }
 
 func TestOperatorRecordRefusesWhatBashWouldRun(t *testing.T) {
+	hits := bashOracleHits(t, operatorRecordOracleCorpus(), "record", `[ "$2" = record ]`)
+	noFile := func(string) bool { return false }
+	for _, c := range hits {
+		if !ScanBash(c, "/w", "/w", noFile).OperatorRecord {
+			t.Errorf("%q: bash runs satelle story record, the scan allows it", c)
+		}
+	}
+}
+
+func TestRequestAnswerRefusesWhatBashWouldRun(t *testing.T) {
+	hits := bashOracleHits(t, operatorOracleCorpus("request", "answer", "req_1"), "answer", `[ "$1" = request ] && [ "$2" = answer ]`)
+	noFile := func(string) bool { return false }
+	for _, c := range hits {
+		if !ScanBash(c, "/w", "/w", noFile).RequestAnswer {
+			t.Errorf("%q: bash runs satelle request answer, the scan allows it", c)
+		}
+	}
+}
+
+func bashOracleHits(t *testing.T, corpus []string, verb, test string) []string {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("bash oracle runs on unix")
 	}
@@ -364,7 +514,7 @@ func TestOperatorRecordRefusesWhatBashWouldRun(t *testing.T) {
 		t.Skip("bash is not installed")
 	}
 	dir := t.TempDir()
-	for _, f := range []string{"i", "ids", "record", "satelle"} {
+	for _, f := range []string{"i", "ids", verb, "satelle"} {
 		if err := os.WriteFile(filepath.Join(dir, f), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -373,9 +523,8 @@ func TestOperatorRecordRefusesWhatBashWouldRun(t *testing.T) {
 	if err := os.Mkdir(empty, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	corpus := operatorRecordOracleCorpus()
 	script := `while IFS= read -r -d '' c; do
-  r=$( (PATH="$EMPTY"; satelle() { [ "$2" = record ] && printf HIT; }; x=; eval "$c" ) 2>/dev/null </dev/null )
+  r=$( (PATH="$EMPTY"; satelle() { ` + test + ` && printf HIT; }; x=; eval "$c" ) 2>/dev/null </dev/null )
   case $r in *HIT*) printf '%s\0' "$c";; esac
 done`
 	cmd := exec.Command(bash, "-c", script)
@@ -391,12 +540,7 @@ done`
 		t.Fatalf("bash ran the operator verb for only %d of %d commands; the oracle is not working", len(hits), len(corpus))
 	}
 	t.Logf("bash runs the operator verb for %d of %d commands", len(hits), len(corpus))
-	noFile := func(string) bool { return false }
-	for _, c := range hits {
-		if !ScanBash(c, "/w", "/w", noFile).OperatorRecord {
-			t.Errorf("%q: bash runs satelle story record, the scan allows it", c)
-		}
-	}
+	return hits
 }
 
 func TestScanBashGitAfterCd(t *testing.T) {
