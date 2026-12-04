@@ -43,7 +43,8 @@ A workflow state names its phase with phase = "<name>" in its workflow file;
 the column order is the [board] phases list in .satelle/satelle.toml. Each
 listed phase is a column, in list order, even when empty. An item whose current
 state declares no phase, or a phase not in the list, sits in a last column
-named other. With no [board] phases at all, there is one column per state, in
+named other. An item whose workflow does not resolve sits in the column named
+by its status when the board has one, and in other otherwise. With no [board] phases at all, there is one column per state, in
 workflow order: the main path from the start state, then the remaining states.
 
 Within a column, items are newest first. --json prints

@@ -45,22 +45,6 @@ func (k *Kernel) Board(items []item.Item) []BoardColumn {
 
 func Board(items []item.Item, phases []string, r Resolver) []BoardColumn {
 	var names []string
-	column := func(it item.Item, w *workflow.Workflow) string {
-		if w == nil {
-			return BoardOther
-		}
-		st, ok := w.States[it.Status]
-		if !ok {
-			return BoardOther
-		}
-		if len(phases) == 0 {
-			return it.Status
-		}
-		if slices.Contains(phases, st.Phase) {
-			return st.Phase
-		}
-		return BoardOther
-	}
 	if len(phases) > 0 {
 		names = slices.Clone(phases)
 	} else {
@@ -78,6 +62,25 @@ func Board(items []item.Item, phases []string, r Resolver) []BoardColumn {
 				}
 			}
 		}
+	}
+	column := func(it item.Item, w *workflow.Workflow) string {
+		if w == nil {
+			if slices.Contains(names, it.Status) {
+				return it.Status
+			}
+			return BoardOther
+		}
+		st, ok := w.States[it.Status]
+		if !ok {
+			return BoardOther
+		}
+		if len(phases) == 0 {
+			return it.Status
+		}
+		if slices.Contains(phases, st.Phase) {
+			return st.Phase
+		}
+		return BoardOther
 	}
 	byName := map[string][]item.Item{}
 	for _, it := range items {

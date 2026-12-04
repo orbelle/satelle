@@ -129,6 +129,20 @@ func TestHerdrHelpDescribesTheBoard(t *testing.T) {
 	}
 }
 
+func TestHelpPlacesAnUnresolvedWorkflowByStatus(t *testing.T) {
+	isolate(t)
+	const rule = "an item whose workflow does not resolve sits in the column named by its status when the board has one, and in other otherwise"
+	for _, args := range [][]string{
+		{"story", "board", "--help"}, {"herdr", "--help"}, {"herdr", "install", "--help"},
+		{"help", "workflows"}, {"help", "configuration"}, {"help", "agents"},
+	} {
+		out := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(must(t, args...), "`", "")), " "))
+		if !strings.Contains(out, rule) {
+			t.Errorf("%v does not state %q", args, rule)
+		}
+	}
+}
+
 func TestStoryRowsCarryWorkflowFlags(t *testing.T) {
 	ids := boardSetup(t, `["think", "make"]`)
 	shipped := createID(t, "story", "create", "--title", "story at shipped", "--workflow", "phased")
