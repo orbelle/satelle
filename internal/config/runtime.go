@@ -223,14 +223,18 @@ func WithheldNames(environ []string) []string {
 	return out
 }
 
-func TargetGitEnv(environ []string) []string {
+func WithoutGitEnv(environ []string) []string {
 	out := []string{}
-	for _, kv := range GitLookupEnv(environ, WithheldNames(environ)) {
+	for _, kv := range environ {
 		if name, _, _ := strings.Cut(kv, "="); !strings.HasPrefix(name, "GIT_") {
 			out = append(out, kv)
 		}
 	}
-	return append(out, "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
+	return out
+}
+
+func TargetGitEnv(environ []string) []string {
+	return append(WithoutGitEnv(GitLookupEnv(environ, WithheldNames(environ))), "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0")
 }
 
 const sshAuthSock = "SSH_AUTH_SOCK"

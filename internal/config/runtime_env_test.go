@@ -63,6 +63,16 @@ func TestWithheldNames(t *testing.T) {
 	}
 }
 
+func TestWithoutGitEnv(t *testing.T) {
+	in := []string{"PATH=/b", "API_TOKEN=t", "GIT_DIR=/c/.git", "GIT_WORK_TREE=/c", "GIT_COMMON_DIR=/c", "HOME=/h"}
+	if got, want := WithoutGitEnv(in), []string{"PATH=/b", "API_TOKEN=t", "HOME=/h"}; !slices.Equal(got, want) {
+		t.Errorf("WithoutGitEnv = %q, want %q", got, want)
+	}
+	if got := WithoutGitEnv([]string{"GIT_DIR=/x"}); got == nil || len(got) != 0 {
+		t.Errorf("WithoutGitEnv of only git variables = %#v, want a non-nil empty slice", got)
+	}
+}
+
 func TestTargetGitEnv(t *testing.T) {
 	in := []string{
 		"PATH=/bin", "API_TOKEN=t", "MY_SECRET=s", "DB_PASSWORD=p", "NODE_KEY=k", NodeWithholdEnv + "=NODE_KEY",
