@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
 )
 
@@ -192,6 +193,21 @@ func TestLedgerAppendHelpSaysOriginIsProvenance(t *testing.T) {
 	out := must(t, "ledger", "append", "--help")
 	if !strings.Contains(strings.Join(strings.Fields(out), " "), "not an authorisation fact") {
 		t.Fatalf("help does not say the origin is provenance:\n%s", out)
+	}
+}
+
+func TestLedgerAppendHelpNamesRefusedRequestKinds(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	out := must(t, "ledger", "append", "--help")
+	refused, _, ok := strings.Cut(strings.Join(strings.Fields(out), " "), "are refused")
+	if !ok {
+		t.Fatalf("help does not say which kinds are refused:\n%s", out)
+	}
+	for _, k := range []string{item.KindRequestOpened, item.KindRequestWithdrawn, item.KindRequestNoted, item.KindRequestAnswered} {
+		if !strings.Contains(refused, k) {
+			t.Errorf("help does not name %s among the refused kinds:\n%s", k, out)
+		}
 	}
 }
 
