@@ -426,6 +426,8 @@ request)
   answer)
     echo "as-person argc=$# SATELLE_SESSION=${SATELLE_SESSION-unset}" >> "$FAKE_LOG"
     if [ -n "$FAKE_ANSWER_REFUSE" ]; then echo "satelle: $FAKE_ANSWER_REFUSE" >&2; exit 1; fi
+    if [ -n "$FAKE_REQ_MINE_ANSWERED" ]; then cat "$FAKE_REQ_MINE_ANSWERED" > "$FAKE_REQ_MINE"; fi
+    if [ -n "$FAKE_REQUESTS_ANSWERED" ]; then cat "$FAKE_REQUESTS_ANSWERED" > "$FAKE_REQUESTS"; fi
     printf '%s' "$FAKE_ACT_LINE"; exit 0 ;;
   note)
     echo "as-person argc=$# SATELLE_SESSION=${SATELLE_SESSION-unset}" >> "$FAKE_LOG"
@@ -572,33 +574,35 @@ type panelCall struct {
 }
 
 type panelCase struct {
-	version     string
-	versionCode string
-	stories     string
-	next        string
-	noSatelle   bool
-	scenario    string
-	storeFile   string
-	seed        string
-	story       string
-	route       string
-	ledger      string
-	children    string
-	checking    string
-	watch       string
-	runtime     string
-	runtimeCode string
-	board       string
-	storyJSON   string
-	nextStory   string
-	nextLedger  string
-	shared      string
-	mineRefuse  bool
-	requests    string
-	reqMine     string
-	reqGet      string
-	steps       string
-	env         []string
+	version          string
+	versionCode      string
+	stories          string
+	next             string
+	noSatelle        bool
+	scenario         string
+	storeFile        string
+	seed             string
+	story            string
+	route            string
+	ledger           string
+	children         string
+	checking         string
+	watch            string
+	runtime          string
+	runtimeCode      string
+	board            string
+	storyJSON        string
+	nextStory        string
+	nextLedger       string
+	shared           string
+	mineRefuse       bool
+	requests         string
+	reqMine          string
+	reqGet           string
+	reqMineAnswered  string
+	requestsAnswered string
+	steps            string
+	env              []string
 }
 
 const panelChecking = "export const checking = () => false;\n"
@@ -717,6 +721,16 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		"FAKE_BOARD=" + boardFile, "FAKE_LOG=" + logFile, "FAKE_STORY=" + storyFile, "NEXT_STORY=" + c.nextStory, "NEXT_LEDGER=" + c.nextLedger,
 		"FAKE_REQUESTS=" + requestsFile, "FAKE_REQ_MINE=" + reqMineFile, "FAKE_REQ_GET=" + reqGetFile,
 		"STEPS=" + c.steps, "SATELLE_SESSION=sess_test"}
+	for env, body := range map[string]string{"FAKE_REQ_MINE_ANSWERED": c.reqMineAnswered, "FAKE_REQUESTS_ANSWERED": c.requestsAnswered} {
+		if body == "" {
+			continue
+		}
+		name := filepath.Join(dir, strings.ToLower(env)+".json")
+		if err := os.WriteFile(name, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd.Env = append(cmd.Env, env+"="+name)
+	}
 	cmd.Env = append(cmd.Env, c.env...)
 	if c.board != "" {
 		cmd.Env = append(cmd.Env, "PANEL_BOARD=1")
@@ -2749,7 +2763,7 @@ func TestPanelApprovalsLinkOpensOnlyHTTP(t *testing.T) {
 	}
 }
 
-func TestPanelApprovalsCardWithoutOptionsIsReadOnly(t *testing.T) {
+func TestPanelApprovalsCardWithoutOptionsOffersAck(t *testing.T) {
 	const bodyURL, classURL, smb = "https://example.test/pr/7", "https://example.test/class", "smb://host/share"
 	body := func(link string) string {
 		v := map[string]any{"question": "Approve PR 7?", "summary": "Voted outside satelle.", "details": "Pipeline green."}
@@ -2790,12 +2804,21 @@ func TestPanelApprovalsCardWithoutOptionsIsReadOnly(t *testing.T) {
 		t.Errorf("row link = %q, want the class's link still shown as its own Open in browser", got)
 	}
 	for id, s := range map[string]panelSnap{"req_h": folded, "req_t": ts, "req_n": ns} {
-		if sel, opt := nodeIDs(s, "select-"+id+"-"), nodeIDs(s, "option-"+id+"-"); len(sel) != 0 || len(opt) != 0 {
-			t.Errorf("%s: selects %v, options %v; want none on a request without options", id, sel, opt)
+		if sel, want := strings.Join(nodeIDs(s, "select-"+id+"-"), ","), "select-"+id+"-ack,select-"+id+"-reject"; sel != want {
+			t.Errorf("%s: selects %q, want %q on a request without options", id, sel, want)
+		}
+		if got, _ := nodeOf(s, "optname-"+id+"-ack"); got != "Ack" {
+			t.Errorf("%s: ack block header = %q, want Ack", id, got)
+		}
+		if got, _ := nodeOf(s, "select-"+id+"-ack"); got != "Ack" {
+			t.Errorf("%s: ack button = %q, want Ack", id, got)
+		}
+		if _, ok := nodeOf(s, "optdiv-"+id+"-reject"); !ok {
+			t.Errorf("%s: no divider before reject all", id)
 		}
 		c, ok := nodeOf(s, "reqcard-"+id)
-		if !ok || strings.Contains(c, "Reject all") {
-			t.Errorf("%s: card = %q (shown %v), want it shown with no Reject all", id, c, ok)
+		if !ok || !strings.Contains(c, "Reject all") {
+			t.Errorf("%s: card = %q (shown %v), want it shown with Reject all", id, c, ok)
 		}
 	}
 	if got, _ := nodeOf(ts, "bodylink-text-req_t"); got != smb {
@@ -2811,10 +2834,106 @@ func TestPanelApprovalsCardWithoutOptionsIsReadOnly(t *testing.T) {
 		t.Errorf("a body without a link shows %v", ids)
 	}
 	if _, ok := nodeOf(ns, "note-req_n"); !ok {
-		t.Error("the read-only card has no note box")
+		t.Error("the card without options has no note box")
 	}
 	if !slices.Equal(after.Opened, []string{bodyURL}) {
 		t.Errorf("opened = %v, want only %s", after.Opened, bodyURL)
+	}
+}
+
+func noOptionsBody(t *testing.T, extra map[string]any) string {
+	t.Helper()
+	v := map[string]any{"question": "Run the break-glass script?", "summary": "Performed outside satelle."}
+	maps.Copy(v, extra)
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestPanelApprovalsAckSettles(t *testing.T) {
+	n := waitingReq("req_n", map[string]any{"body": noOptionsBody(t, nil)})
+	done := waitingReq("req_n", map[string]any{"body": noOptionsBody(t, nil), "status": "answered", "answer_option": "ack",
+		"answered_by": "ada@example.com", "answered_at": time.Now().UTC().Format(time.RFC3339)})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, n), reqMineAnswered: reqJSON(t, done),
+		env:   []string{"FAKE_ACT_LINE=answered req_n: ack"},
+		steps: steps(t, openTab, expand("req_n"), []any{"click", "select-req_n-ack"}, []any{"snap"}, []any{"click", "reqscope-all"}, []any{"snap"})})
+	at := slices.Index(r.Calls, "request answer req_n --option ack")
+	if at < 0 || at+1 >= len(r.Calls) || r.Calls[at+1] != "as-person argc=5 SATELLE_SESSION=unset" {
+		t.Fatalf("calls = %v, want request answer req_n --option ack run with SATELLE_SESSION unset", r.Calls)
+	}
+	if callAfter(r, at+1, mineCall) < 0 {
+		t.Errorf("calls = %v, want the list re-read after the ack", r.Calls)
+	}
+	active, all := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	if got := requestIDs(active); got != "" {
+		t.Errorf("active after ack: requests %q, want the request gone from the open list", got)
+	}
+	if got, _ := nodeOf(active, "approvals-banner"); !strings.Contains(got, "answered req_n: ack") {
+		t.Errorf("banner = %q, want satelle's answer line", got)
+	}
+	if got, ok := nodeOf(all, "settled-req_n"); !ok || !strings.HasPrefix(got, "req_n") || !strings.Contains(got, "answered ack") {
+		t.Errorf("all after ack: settled line = %q (shown %v), want it to read answered ack", got, ok)
+	}
+	if c, _ := nodeColor(all, "request-req_n"); c != "dim" {
+		t.Errorf("all after ack: settled line colour = %q, want dim", c)
+	}
+}
+
+func TestPanelApprovalsCardCopiesCommand(t *testing.T) {
+	const command = "  ./scripts/break-glass.sh --env stg 'a b'"
+	c := waitingReq("req_c", map[string]any{"body": noOptionsBody(t, map[string]any{"command": command})})
+	o := waitingReq("req_o", map[string]any{"body": noOptionsBody(t, nil)})
+	five := waitingReq("req_5", map[string]any{"body": noOptionsBody(t, map[string]any{"command": 5})})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, c, o, five),
+		steps: steps(t, openTab, expand("req_c"), []any{"snap"}, []any{"click", "copycmd-req_c"}, []any{"snap"},
+			expand("req_o"), []any{"snap"}, expand("req_5"), []any{"snap"})})
+	before, after, os, fs := r.Snaps[1], r.Snaps[2], r.Snaps[3], r.Snaps[4]
+	col, ok := before.CardCols["cardcol-req_c"]
+	if !ok {
+		t.Fatalf("no card column for req_c in %v", slices.Collect(maps.Keys(before.CardCols)))
+	}
+	kids := namedKids(col)
+	if !slices.Contains(kids, "command-req_c") || !slices.Contains(kids, "options-req_c") {
+		t.Errorf("card rows = %v, want command-req_c as its own row beside options-req_c", kids)
+	}
+	if got, _ := nodeOf(before, "cmdtext-req_c"); got != command {
+		t.Errorf("command text = %q, want %q exactly", got, command)
+	}
+	if got, _ := nodeOf(before, "copycmd-req_c"); got != "Copy command" {
+		t.Errorf("copy control = %q, want Copy command", got)
+	}
+	if !slices.Equal(after.Clipboard, []string{command}) {
+		t.Errorf("clipboard = %q, want exactly %q", after.Clipboard, command)
+	}
+	if got, _ := nodeOf(after, "copycmd-req_c"); got != "copied" {
+		t.Errorf("copy control after click = %q, want copied", got)
+	}
+	for id, s := range map[string]panelSnap{"req_o": os, "req_5": fs} {
+		if ids := nodeIDs(s, "command-"+id); len(ids) != 0 {
+			t.Errorf("%s: shows a command row %v for a body without a string command", id, ids)
+		}
+	}
+}
+
+func TestPanelApprovalsAckRefusal(t *testing.T) {
+	const reason = "request req_n class approval takes its answer by the terminal proof, not --option"
+	n := waitingReq("req_n", map[string]any{"body": noOptionsBody(t, nil)})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, n), env: []string{"FAKE_ANSWER_REFUSE=" + reason},
+		steps: steps(t, openTab, expand("req_n"), []any{"click", "select-req_n-ack"}, []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	if got, ok := nodeOf(s, "refusal-req_n"); !ok || got != reason {
+		t.Errorf("refusal = %q (%v), want %q without the satelle: prefix", got, ok, reason)
+	}
+	if got, _ := nodeOf(s, "refusedopt-req_n"); got != "answer ack refused:" {
+		t.Errorf("refused option = %q, want answer ack refused:", got)
+	}
+	if _, ok := nodeOf(s, "approvals-banner"); ok {
+		t.Error("a refused ack set a banner")
+	}
+	if sel := strings.Join(nodeIDs(s, "select-req_n-"), ","); sel != "select-req_n-ack,select-req_n-reject" || requestIDs(s) != "req_n" {
+		t.Errorf("requests %q, selects %q; want the request still open with ack and reject all", requestIDs(s), sel)
 	}
 }
 
@@ -3054,15 +3173,21 @@ func TestPanelCheckingShowsSampleRequests(t *testing.T) {
 		steps: steps(t, expand("req_external"), []any{"snap"})})
 	s = r.Snaps[len(r.Snaps)-1]
 	if got, _ := nodeOf(s, "question-req_external"); got != "Approve the sample pull request?" {
-		t.Errorf("checking read-only sample: question = %q", got)
+		t.Errorf("checking no-options sample: question = %q", got)
 	}
 	if got, _ := nodeOf(s, "bodylink-req_external"); got != "Open in browser" {
-		t.Errorf("checking read-only sample: body link = %q, want Open in browser", got)
+		t.Errorf("checking no-options sample: body link = %q, want Open in browser", got)
 	}
-	if sel := nodeIDs(s, "select-req_external-"); len(sel) != 0 {
-		t.Errorf("checking read-only sample: selects %v, want none", sel)
+	if sel := strings.Join(nodeIDs(s, "select-req_external-"), ","); sel != "select-req_external-ack,select-req_external-reject" {
+		t.Errorf("checking no-options sample: selects %q, want ack and reject all", sel)
 	}
-	if c, ok := nodeOf(s, "reqcard-req_external"); !ok || strings.Contains(c, "Reject all") {
-		t.Errorf("checking read-only sample: card = %q (shown %v), want it shown with no Reject all", c, ok)
+	if c, ok := nodeOf(s, "reqcard-req_external"); !ok || !strings.Contains(c, "Reject all") {
+		t.Errorf("checking no-options sample: card = %q (shown %v), want it shown with Reject all", c, ok)
+	}
+	if got, _ := nodeOf(s, "cmdtext-req_external"); got != "echo sample" {
+		t.Errorf("checking no-options sample: command = %q, want echo sample", got)
+	}
+	if got, _ := nodeOf(s, "copycmd-req_external"); got != "Copy command" {
+		t.Errorf("checking no-options sample: copy control = %q, want Copy command", got)
 	}
 }

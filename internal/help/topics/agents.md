@@ -505,11 +505,13 @@ when the notes section is opened) and a note box that runs satelle request
 note. Colours from herdr's theme: reject all and its select in a muted red, the
 recommended option's select in a muted green, and the other selects in the
 default colour. Left or a second click closes it; one row is open at a
-time. A request whose body has no options key is shown read-only: its
-question, reasoning and folded details with no select and no reject all, and
-the body's top-level link as Open in browser for an http or https link (any
-other link shown as text that copies on click); it is acted on outside
-satelle. A body that is not JSON renders as markdown.
+time. A request whose body has no options key shows its question, reasoning
+and folded details, an ack button and reject all, and the body's top-level
+link as Open in browser for an http or https link (any other link shown as
+text that copies on click); ack runs satelle request answer <id> --option ack
+as the person once they have performed it. A body with a string command field
+shows the command on its own row with a copy command button that copies
+exactly that text. A body that is not JSON renders as markdown.
 
 The header shows a subtitle of the class_title of the classes shown, a count
 badge, the toggles waiting on you (N) and everyone (M) with their counts, kept
@@ -527,7 +529,7 @@ satelle request answer as the person, with --version set to the row's
 body_version, so an amendment after the tab read the row refuses the answer.
 A banner under the header shows the time
 and the outcome of the last answer or note until the next one; a refusal shows
-on the card with the request still open. The card renders the class's declared
+on the card, naming the option that was refused, with the request still open. The card renders the class's declared
 link as Open in browser for an http or https link only, any other link shown
 as text that copies on click, and its shown fields. An answered request's
 settled line reads answered, waiting on its worker, with the seat's machine

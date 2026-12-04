@@ -99,15 +99,16 @@ Then exactly one of two shapes:
 - **A link, with no options**, when the act happens outside satelle (a pull
   request vote, a run on another machine). Leave out the `options` key
   entirely and give a top-level `link`: one absolute URL (`https://...`).
-  `details` then says exactly what to do there. Such a request shows
-  read-only, with no select and no reject all. This is the shape for a class
-  with no `answer` key, which stores any body. A request that lists no options
-  is answered `--option ack` when the person has performed it, or
-  `--option reject`.
+  `details` then says exactly what to do there. The herdr Approvals tab
+  shows such a request with an ack button and reject all. This is the shape
+  for a class with no `answer` key, which stores any body. A request that
+  lists no options is answered `--option ack` when the person has performed
+  it, or `--option reject`.
 
 Either shape may carry the optional string field `command`: the command the
 person runs (a break-glass script, a local command), which a surface may offer
-to copy. It is a convention for surfaces only: the kernel stores the body as
+to copy (the herdr Approvals tab shows it on its own row with a copy command
+button). It is a convention for surfaces only: the kernel stores the body as
 given and does not read `command`.
 
 A choice a select cannot act on, such as an Azure DevOps vote, is a link

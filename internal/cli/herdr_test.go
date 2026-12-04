@@ -545,7 +545,7 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 		"active or all switch beside them", "settled lines only under all",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
-		"no options key is shown read-only", "no select and no reject all"} {
+		"an ack button and reject all", "copy command button"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("herdr --help lacks %q", want)
 		}
@@ -587,14 +587,19 @@ func TestHerdrInstallHelpNamesTheRequestsSwitch(t *testing.T) {
 	}
 }
 
-func TestHerdrHelpDescribesReadOnlyRequests(t *testing.T) {
+func TestHerdrHelpDescribesAckRequests(t *testing.T) {
 	isolate(t)
 	for _, args := range [][]string{{"herdr", "--help"}, {"help", "agents"}} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
-		for _, want := range []string{"no options key is shown read-only", "no select and no reject all", "Open in browser",
-			"reject all last in the same form on a request with options"} {
+		for _, want := range []string{"an ack button and reject all", "--option ack", "copy command button", "Open in browser",
+			"reject all last in the same form on a request with options", "naming the option that was refused"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q", args, want)
+			}
+		}
+		for _, old := range []string{"shown read-only", "no select and no reject all"} {
+			if strings.Contains(out, old) {
+				t.Errorf("%v still says %q", args, old)
 			}
 		}
 		if strings.Contains(out, "reject all always last") {

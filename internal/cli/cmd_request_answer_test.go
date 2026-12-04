@@ -413,4 +413,13 @@ func TestHelpRequestsDescribesAck(t *testing.T) {
 			t.Errorf("satelle help requests does not mention %q", want)
 		}
 	}
+	flat := strings.Join(strings.Fields(out), " ")
+	for _, want := range []string{"ack button and reject all", "copy command button"} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("satelle help requests does not mention %q", want)
+		}
+	}
+	if strings.Contains(flat, "read-only, with no select and no reject all") {
+		t.Error("satelle help requests still says a request with no options shows read-only")
+	}
 }
