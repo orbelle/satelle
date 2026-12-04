@@ -36,12 +36,19 @@ item title beside it; the request id (req_<hex>), which copies on click, asked
 by, and the opening origin's role or harness when the record carries one; a
 recommended pill when the request recommends an option, a pill with the class,
 and waits on with the addressee. A field the record does not carry shows
-nothing. A row expands on a click, space or right to its card under it: the
-request's reasoning in plain words, each option with its cost and a select, the
-recommended option marked and reject all always last, the recommendation,
-technical details folded, its notes and a note box. Left or a second click
-closes it, and one row is open at a time. A body that is not JSON renders as
-markdown, its first line as the row's question.
+nothing. A row expands on a click, space or right to its card under it, every
+part a row at one left edge: the question on its own row, the request's
+reasoning in plain words, then each option as its own block divided from the
+next: a header row with its name (Option A for id a), a recommended marker on
+the recommended option and its select; its label on the next row; and a Cost
+row when it has a cost; reject all last in the same form on a request with
+options; then the recommendation, technical details folded, its notes and a
+note box. Left or a second click closes it, and one row is open at a time. A
+request whose body has no options key is shown read-only: its question,
+reasoning and folded details with no select and no reject all, and the body's
+top-level link as Open in browser for an http or https link (any other link
+shown as text that copies on click); it is acted on outside satelle. A body
+that is not JSON renders as markdown, its first line as the row's question.
 
 The header shows the title, a subtitle of the class_title of the classes shown,
 a count badge, two toggles kept per space, waiting on you (N) and everyone (M)

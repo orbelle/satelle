@@ -341,13 +341,23 @@ func TestRequestOpenRefusesARoleTheClassDoesNotDeclare(t *testing.T) {
 func TestHelpRequests(t *testing.T) {
 	isolate(t)
 	out := must(t, "help", "requests")
-	for _, want := range []string{"Classes", "request open", "request withdraw", "request list"} {
+	for _, want := range []string{"Classes", "request open", "request withdraw", "request list", "Writing a request", "Lifecycle"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("help requests lacks %q", want)
 		}
 	}
 	if !strings.Contains(must(t, "help"), "requests") {
 		t.Error("satelle help does not list the requests topic")
+	}
+}
+
+func TestRequestOpenHelpPointsToBodyFormat(t *testing.T) {
+	isolate(t)
+	out := must(t, "request", "open", "--help")
+	for _, want := range []string{"satelle help requests", "JSON"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("request open --help lacks %q:\n%s", want, out)
+		}
 	}
 }
 
@@ -484,6 +494,101 @@ func TestRequestListJSONCarriesNoteFields(t *testing.T) {
 	for _, k := range []string{"last_note_by", "last_note_at"} {
 		if _, ok := bare[k]; ok {
 			t.Errorf("a row with no notes carries %s", k)
+		}
+	}
+}
+
+func openedBody(t *testing.T, id string) string {
+	t.Helper()
+	evs := chainKinds(t, id)
+	last := evs[len(evs)-1]
+	if last.Kind != item.KindRequestOpened {
+		t.Fatalf("last event %s, want request.opened", last.Kind)
+	}
+	var p struct{ Body string }
+	if err := json.Unmarshal(last.Payload, &p); err != nil {
+		t.Fatal(err)
+	}
+	return p.Body
+}
+
+func assertOpensAsGiven(t *testing.T, id, class, body string) {
+	t.Helper()
+	out := must(t, "request", "open", id, "--class", class, "--file", writeBody(t, body), "--to", "ada@example.com")
+	if req := strings.TrimSpace(out); !strings.HasPrefix(req, "req_") || strings.Contains(req, "\n") {
+		t.Fatalf("request open (%s) printed %q, want one req_ id", class, out)
+	}
+	if got := openedBody(t, id); got != body {
+		t.Errorf("class %s stored body %q, want %q as given", class, got, body)
+	}
+}
+
+func TestRequestOpenRefusesABodyAnOptionClassCannotRender(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	declareClass(t, "decision", "title = \"Decision\"\nanswer = \"option\"\n")
+	id := createID(t, "story", "create", "--title", "needs a person", "--criteria", "c")
+	before := len(chainKinds(t, id))
+	for _, c := range []struct {
+		body      string
+		want, not []string
+	}{
+		{"Which store?\n\n- a\n- b\n", []string{"not JSON", "question", "options"}, nil},
+		{`{"options":["a"]}`, []string{"missing: question"}, []string{"missing: question, options"}},
+		{`{"question":7,"options":["a"]}`, []string{"missing: question"}, []string{"missing: question, options"}},
+		{`{"question":"q"}`, []string{"missing: options"}, []string{"missing: question"}},
+		{`{"question":"q","options":[]}`, []string{"missing: options"}, []string{"missing: question"}},
+		{`["a"]`, []string{"missing: question, options"}, []string{"not JSON"}},
+	} {
+		out, err := run(t, "", "request", "open", id, "--class", "decision", "--file", writeBody(t, c.body), "--to", "ada@example.com")
+		if err == nil {
+			t.Errorf("body %q opened (%q), want a refusal", c.body, out)
+			continue
+		}
+		for _, w := range append(c.want, `answer = "option"`) {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("body %q refused with %q, lacking %q", c.body, err, w)
+			}
+		}
+		for _, n := range c.not {
+			if strings.Contains(err.Error(), n) {
+				t.Errorf("body %q refused with %q, naming %q", c.body, err, n)
+			}
+		}
+	}
+	if n := countEvents(t, id, item.KindRequestOpened); n != 0 {
+		t.Errorf("%d request.opened events after refusals, want 0", n)
+	}
+	if after := len(chainKinds(t, id)); after != before {
+		t.Errorf("the refusals grew the chain from %d to %d events", before, after)
+	}
+	assertOpensAsGiven(t, id, "decision", optionsBody+"\n")
+	assertOpensAsGiven(t, id, "decision", `{"question":"q","options":["a"]}`)
+}
+
+func TestRequestOpenStoresAnyBodyForAClassWithNoAnswerKey(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	declareClass(t, "approval", "title = \"Approval\"\n")
+	declareClass(t, "note", "title = \"Note\"\nanswer = \"text\"\n")
+	id := createID(t, "story", "create", "--title", "needs a person", "--criteria", "c")
+	assertOpensAsGiven(t, id, "approval", "Approve the deploy?\n\n- details\n")
+	assertOpensAsGiven(t, id, "approval", `{"question":"approve?"}`)
+	assertOpensAsGiven(t, id, "note", "# Notes\n\nWhat changed?\n")
+}
+
+func TestRequestOpenHelpStatesTheOptionBodyContract(t *testing.T) {
+	isolate(t)
+	help := must(t, "request", "open", "--help")
+	for _, w := range []string{`answer = "option"`, "JSON body", "question", "at least one option", "any other class stores its body as given"} {
+		if !strings.Contains(help, w) {
+			t.Errorf("request open --help lacks %q:\n%s", w, help)
+		}
+	}
+	topic := must(t, "help", "requests")
+	for _, w := range []string{`answer = "option"`, "JSON body", "`question`", "at least one option", "stores its", "body as given", "whose requests are a choice", "declares `answer = \"option\"` to get the refusal"} {
+		if !strings.Contains(topic, w) {
+			t.Errorf("satelle help requests lacks %q", w)
 		}
 	}
 }

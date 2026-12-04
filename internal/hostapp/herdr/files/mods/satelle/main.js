@@ -112,7 +112,7 @@ const REQ_LIST = ["request", "list", "--json"];
 const REQ_ANSWER = ["request", "answer"], ANSWER_OPTION_FLAG = "--option";
 const REQ_NOTE = ["request", "note"], NOTE_TEXT_FLAG = "--body";
 const REQ_GET = ["request", "get"], REQ_GET_JSON = "--json";
-const REJECT_ALL = "reject";
+const REJECT_ALL = "reject", REJECT_ALL_LABEL = "Reject all";
 const NO_SESSION = ["-u", "SATELLE_SESSION"];
 const ROW_LINK = "link", ROW_SHOWN = "shown";
 const STALE_MS = 30 * 60 * 1000, REQUESTS_EVERY = 60000;
@@ -135,7 +135,18 @@ function withRejectAll(options) {
     .filter((o) => o && o.id !== undefined && o.id !== null)
     .map((o) => ({ ...o, id: String(o.id) }));
   const own = list.find((o) => o.id === REJECT_ALL);
-  return [...list.filter((o) => o.id !== REJECT_ALL), { label: "Reject all", ...(own ?? {}), id: REJECT_ALL }];
+  return [...list.filter((o) => o.id !== REJECT_ALL), { label: REJECT_ALL_LABEL, ...(own ?? {}), id: REJECT_ALL }];
+}
+
+function optionBlocks(card) {
+  const present = (v) => v !== undefined && v !== null && v !== "";
+  return withRejectAll(card?.options).map((o) => {
+    const reject = o.id === REJECT_ALL;
+    const label = reject ? (present(o.label) && o.label !== REJECT_ALL_LABEL ? String(o.label) : null) : String(o.label ?? o.id);
+    return { id: o.id, name: reject ? REJECT_ALL_LABEL : "Option " + o.id.toUpperCase(), label,
+      cost: present(o.cost) ? String(o.cost) : null, description: present(o.description) ? String(o.description) : null,
+      recommended: Boolean(card) && o.id === card.recommended };
+  });
 }
 
 function decisionCard(body) {
@@ -144,7 +155,8 @@ function decisionCard(body) {
   if (!v || typeof v !== "object" || Array.isArray(v) || typeof v.question !== "string") return null;
   const text = (x) => (x === undefined || x === null ? "" : typeof x === "string" ? x : JSON.stringify(x, null, 2));
   return { question: v.question, summary: text(v.summary), options: Array.isArray(v.options) ? v.options : [],
-    recommended: v.recommended === undefined || v.recommended === null ? null : String(v.recommended), details: text(v.details) };
+    recommended: v.recommended === undefined || v.recommended === null ? null : String(v.recommended), details: text(v.details),
+    readOnly: !Object.prototype.hasOwnProperty.call(v, "options"), link: typeof v.link === "string" ? v.link.trim() : "" };
 }
 
 const answeredAt = (row) => (row.status === ANSWERED ? Date.parse(row.answered_at ?? "") : NaN);
@@ -181,6 +193,10 @@ const SAMPLE_REQUESTS = [
     opened_by: "someone", opened_origin: { role: "planner", harness: "claude" },
     body: JSON.stringify({ question: "Which store?", summary: "A sample reason.", options: [{ id: "a", label: "A", cost: "low" }, { id: "b", label: "B", cost: "high" }], recommended: "a", details: "Sample details." }),
     opened_at: "2026-01-01T00:00:00Z", seat: { machine: "home", session: "sample" }, notes: 1, last_note_by: "someone", last_note_at: "2026-01-01T00:00:00Z" },
+  { id: "req_external", item: SAMPLE.id, item_title: SAMPLE.title, class: "approval", class_title: "Approval", addressee: ["another"], state: "middle",
+    opened_by: "someone",
+    body: JSON.stringify({ question: "Approve the sample pull request?", summary: "Voted on outside satelle.", details: "Sample details.", link: "https://example.test/pr/1" }),
+    opened_at: "2026-01-01T00:00:00Z", seat: { machine: "home", session: "sample" } },
   { id: "req_answered", item: SAMPLE.id, item_title: SAMPLE.title, class: "decision", addressee: ["someone"], state: "middle", status: ANSWERED,
     body: "A **sample** request.", opened_at: "2026-01-01T00:00:00Z", answered_at: "2026-01-01T00:00:00Z", answered_by: "someone", answer_option: "a",
     seat: { machine: "home", session: "sample" } },
@@ -795,30 +811,49 @@ export default class Satelle extends View {
 
   requestCard(row, t) {
     const id = row.id, card = decisionCard(row.body), busy = Boolean(this.answering[id]);
-    const raw = typeof row[ROW_LINK] === "string" ? row[ROW_LINK].trim() : "", link = browserLink(raw);
+    const raw = typeof row[ROW_LINK] === "string" ? row[ROW_LINK].trim() : "", readOnly = Boolean(card?.readOnly);
     const fields = row[ROW_SHOWN] && typeof row[ROW_SHOWN] === "object" && !Array.isArray(row[ROW_SHOWN]) ? Object.entries(row[ROW_SHOWN]) : [];
-    const option = (o) => h_flex().id("option-" + id + "-" + o.id).gap(6).items_center()
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().child(o.label ?? o.id))
-        .when(Boolean(o.description), (e) => e.child(div().text_size(11).text_color(t.dim).child(String(o.description)))))
-      .when(o.cost !== undefined && o.cost !== null && o.cost !== "", (e) => e.child(div().flex_none().text_size(11).text_color(t.muted).child(String(o.cost))))
-      .when(Boolean(card) && o.id === card.recommended, (e) => e.child(div().flex_none().px(4).rounded(3).text_size(10).text_color(t.ansi2).child("recommended")))
-      .child(this.control("select-" + id + "-" + o.id, t).on_click((_e, cx) => { cx.stop_propagation(); this.answer(row, o.id, cx); }).child(busy ? "…" : "Select"));
-    return v_flex().gap(6)
+    const rowLink = this.linkControl(row, "link", raw, t), bodyLink = readOnly ? this.linkControl(row, "bodylink", card.link, t) : null;
+    return v_flex().id("cardcol-" + id).gap(6)
+      .when(Boolean(card?.question), (e) => e.child(div().id("cardq-" + id).font_semibold().child(card.question)))
       .when(Boolean(card?.summary), (e) => e.child(div().id("reason-" + id).child(card.summary)))
       .when(!card && Boolean(row.body), (e) => e.child(TextView.markdown("reqbody-" + id, row.body).selectable(true)))
       .when(fields.length > 0, (e) => e.child(v_flex().id("shown-" + id).gap(1).text_size(11).text_color(t.muted)
         .children(fields.map(([k, v]) => div().child(k + ": " + (typeof v === "string" ? v : JSON.stringify(v)))))))
-      .when(Boolean(link), (e) => e.child(this.control("link-" + id, t)
-        .on_click((_e, cx) => { cx.stop_propagation(); if (typeof cx.open_url === "function") cx.open_url(link); else this.copy(link, cx); })
-        .child(this.copied === link ? "copied" : "Open in browser")))
-      .when(!link && Boolean(raw), (e) => e.child(div().id("link-text-" + id).text_size(11).text_color(t.dim).cursor_pointer()
-        .on_click((_e, cx) => { cx.stop_propagation(); this.copy(raw, cx); }).child(this.copied === raw ? "copied" : raw)))
-      .child(v_flex().gap(3).children(withRejectAll(card?.options).map(option)))
-      .when(Boolean(card?.recommended), (e) => e.child(div().id("recommended-" + id).text_size(11).text_color(t.ansi2).child("recommended: " + card?.recommended)))
-      .when(Boolean(card?.details), (e) => e.child(this.section(row, "details", "Details", false, t, () => div().text_size(11).text_color(t.muted).child(card.details))))
+      .when(Boolean(rowLink), (e) => e.child(rowLink))
+      .when(Boolean(bodyLink), (e) => e.child(bodyLink))
+      .when(!readOnly, (e) => e.child(v_flex().id("options-" + id).gap(6).children(optionBlocks(card).flatMap((b, i) => {
+        const block = this.optionBlock(row, b, busy, t);
+        return i ? [div().id("optdiv-" + id + "-" + b.id).h(1).bg(t.border), block] : [block];
+      }))))
+      .when(!readOnly && Boolean(card?.recommended), (e) => e.child(div().id("recommended-" + id).text_size(11).text_color(t.ansi2).child("recommended: " + card?.recommended)))
+      .when(Boolean(card?.details), (e) => e.child(div().id("details-" + id)
+        .child(this.section(row, "details", "Details", false, t, () => div().text_size(11).text_color(t.muted).child(card.details)))))
       .when(Boolean(this.refusals[id]), (e) => e.child(div().id("refusal-" + id).text_size(11).text_color(t.blocked).child(this.refusals[id])))
       .child(this.notesSection(row, t));
+  }
+
+  linkControl(row, kind, raw, t) {
+    const id = row.id, link = browserLink(raw);
+    if (link) return this.control(kind + "-" + id, t)
+      .on_click((_e, cx) => { cx.stop_propagation(); if (typeof cx.open_url === "function") cx.open_url(link); else this.copy(link, cx); })
+      .child(this.copied === link ? "copied" : "Open in browser");
+    if (!raw) return null;
+    return div().id(kind + "-text-" + id).text_size(11).text_color(t.dim).cursor_pointer()
+      .on_click((_e, cx) => { cx.stop_propagation(); this.copy(raw, cx); }).child(this.copied === raw ? "copied" : raw);
+  }
+
+  optionBlock(row, b, busy, t) {
+    const k = row.id + "-" + b.id;
+    return v_flex().id("option-" + k).gap(2)
+      .child(h_flex().id("opthead-" + k).gap(6).items_center()
+        .child(div().id("optname-" + k).flex_none().font_semibold().child(b.name))
+        .when(b.recommended, (e) => e.child(div().id("optrec-" + k).flex_none().px(4).rounded(3).text_size(10).text_color(t.ansi2).child("recommended")))
+        .child(div().flex_1())
+        .child(this.control("select-" + k, t).on_click((_e, cx) => { cx.stop_propagation(); this.answer(row, b.id, cx); }).child(busy ? "…" : "Select")))
+      .when(Boolean(b.label), (e) => e.child(div().id("optlabel-" + k).child(b.label)))
+      .when(Boolean(b.cost), (e) => e.child(div().id("optcost-" + k).text_size(11).text_color(t.muted).child("Cost " + b.cost)))
+      .when(Boolean(b.description), (e) => e.child(div().id("optdesc-" + k).text_size(11).text_color(t.dim).child(b.description)));
   }
 
   settledRow(row, t, now) {

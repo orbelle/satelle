@@ -2,8 +2,10 @@ package help
 
 import (
 	"encoding/json"
+	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -580,12 +582,18 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"layouts/satelle-board-top.json", "layouts/satelle-board-bottom.json", "satelle board top", "satelle board bottom",
 		"highlighted", "retired", "satelle agents refresh", "story get", "There is no copy button",
 		"Approvals tab", "satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION",
-		"waiting on you (N)", "settled lines", "one row is open at a time"} {
+		"waiting on you (N)", "settled lines", "one row is open at a time",
+		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
+		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
+		"no options key is shown read-only"} {
 		if !strings.Contains(strings.Join(strings.Fields(sec), " "), want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}
 	}
-	if strings.Contains(sec, "read-only") {
+	if strings.Contains(strings.Join(strings.Fields(sec), " "), "each option with its cost and a select") {
+		t.Error("the herdr panel section still puts each option's cost and select on one row")
+	}
+	if strings.Contains(strings.Join(strings.Fields(sec), " "), "panel is read-only") {
 		t.Error("the herdr panel section still says the panel is read-only")
 	}
 	for _, line := range strings.Split(sec, "\n") {
@@ -834,6 +842,26 @@ func TestWhoWroteAnEventDocumentsPrincipalAuthorsAndMine(t *testing.T) {
 	}
 }
 
+func TestEditGateTopicNamesTheOperatorScanLimits(t *testing.T) {
+	top, ok := Get("edit-gate")
+	if !ok {
+		t.Fatal("no edit-gate topic")
+	}
+	for _, want := range []string{"satelle request answer", "best-effort", "--json", "IFS", "<<<", "eval", "unverified", "sto_d055f1f8"} {
+		if !strings.Contains(top.Body, want) {
+			t.Errorf("the edit-gate topic lacks %q", want)
+		}
+	}
+	_, limits, ok := strings.Cut(top.Body, "## The operator-verb scan's limits")
+	if !ok {
+		t.Fatal("the edit-gate topic has no limits section")
+	}
+	limits, _, _ = strings.Cut(limits, "\n## ")
+	if strings.Contains(limits, ">|") {
+		t.Error("the edit-gate limits still list >|, which the scan now reads as a redirection")
+	}
+}
+
 func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 	top, ok := Get("requests")
 	if !ok {
@@ -841,7 +869,10 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 	}
 	for _, want := range []string{".satelle/requests/<class>.toml", "[roles]", "satelle request open", "satelle request withdraw",
 		"satelle request list", "--mine", "request.opened", "request.withdrawn", "satelle ledger append` refuses",
-		"satelle request get", "satelle request note", "request.noted"} {
+		"satelle request get", "satelle request note", "request.noted",
+		"satelle request answer", "request.answered", "proof", "terminal", "unverified", "--option reject", "--text",
+		"`answered`", "edit gate", "best-effort", "--json", "IFS", "sto_d055f1f8",
+		"whose requests are a choice", "stores its\nbody as given"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}
@@ -853,5 +884,117 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 				t.Errorf("the requests topic does not document %s's field `%s`", typ.Name(), name)
 			}
 		}
+	}
+}
+
+func TestRequestsTopicWritingSection(t *testing.T) {
+	top, ok := Get("requests")
+	if !ok {
+		t.Fatal("no requests topic")
+	}
+	opening := strings.Index(top.Body, "## Opening a request")
+	start := strings.Index(top.Body, "## Writing a request")
+	if opening < 0 || start < 0 || start < opening {
+		t.Fatalf("the Writing a request section is missing or not after Opening a request (opening %d, writing %d)", opening, start)
+	}
+	section := top.Body[start:]
+	if end := strings.Index(section[1:], "\n## "); end >= 0 {
+		section = section[:end+1]
+	}
+	lower := strings.ToLower(section)
+	for _, want := range []string{"`question`", "`summary`", "`details`", "`options`", "`id`", "`label`", "`cost`",
+		"`recommended`", "`link`", "absolute", "reject all", "added by satelle",
+		"one open request per question", "satelle request note", "satelle request withdraw",
+		"answered or acted on elsewhere", "never record an answer"} {
+		if !strings.Contains(lower, strings.ToLower(want)) {
+			t.Errorf("the Writing a request section lacks %q", want)
+		}
+	}
+
+	lifecycle := strings.Index(section, "### Lifecycle")
+	if lifecycle < 0 {
+		t.Fatal("the Writing a request section has no Lifecycle subsection")
+	}
+	rules := section[lifecycle:]
+	note, withdraw := strings.Index(rules, "satelle request note"), strings.Index(rules, "satelle request withdraw")
+	if note < 0 || withdraw < 0 || note > withdraw {
+		t.Errorf("the Lifecycle subsection must name satelle request note before satelle request withdraw (note %d, withdraw %d)", note, withdraw)
+	}
+
+	var blocks []string
+	var cur []string
+	for line := range strings.SplitSeq(section, "\n") {
+		switch {
+		case cur == nil && line == "    {":
+			cur = []string{line}
+		case cur != nil:
+			cur = append(cur, line)
+			if line == "    }" {
+				blocks = append(blocks, strings.Join(cur, "\n"))
+				cur = nil
+			}
+		}
+	}
+	if len(blocks) != 2 {
+		t.Fatalf("the Writing a request section has %d example bodies, want 2", len(blocks))
+	}
+	var withOptions, withLink int
+	for _, block := range blocks {
+		var body map[string]any
+		if err := json.Unmarshal([]byte(block), &body); err != nil {
+			t.Fatalf("an example body is not JSON: %v\n%s", err, block)
+		}
+		for _, field := range []string{"question", "summary", "details"} {
+			if s, _ := body[field].(string); s == "" {
+				t.Errorf("an example body has no %s string:\n%s", field, block)
+			}
+		}
+		if q, _ := body["question"].(string); !strings.HasSuffix(q, "?") {
+			t.Errorf("an example question does not end in ?: %q", q)
+		}
+		if raw, has := body["options"]; has {
+			withOptions++
+			opts, _ := raw.([]any)
+			if len(opts) == 0 {
+				t.Errorf("the options example lists no options:\n%s", block)
+			}
+			var ids []string
+			for _, o := range opts {
+				obj, _ := o.(map[string]any)
+				for _, field := range []string{"id", "label", "cost"} {
+					if s, _ := obj[field].(string); s == "" {
+						t.Errorf("an example option has no %s: %v", field, o)
+					}
+				}
+				id, _ := obj["id"].(string)
+				if id == "reject" {
+					t.Error("the options example lists reject, which satelle adds")
+				}
+				ids = append(ids, id)
+			}
+			rec, _ := body["recommended"].(string)
+			if !slices.Contains(ids, rec) {
+				t.Errorf("the options example recommends %q, not one of %v", rec, ids)
+			}
+			if got := item.RequestOptions(block); !slices.Equal(got, ids) {
+				t.Errorf("item.RequestOptions reads %v from the options example, want %v", got, ids)
+			}
+			if notJSON, missing := item.OptionBodyMissing(block); notJSON || len(missing) > 0 {
+				t.Errorf("an option class would refuse the options example: notJSON %v, missing %v", notJSON, missing)
+			}
+			if _, has := body["link"]; has {
+				t.Error("the options example also carries a link")
+			}
+			continue
+		}
+		withLink++
+		link, _ := body["link"].(string)
+		u, err := url.Parse(link)
+		if err != nil || !u.IsAbs() || u.Scheme != "https" {
+			t.Errorf("the link example's link %q is not an absolute https URL", link)
+		}
+	}
+	if withOptions != 1 || withLink != 1 {
+		t.Errorf("want one options example and one link example, got %d and %d", withOptions, withLink)
 	}
 }
