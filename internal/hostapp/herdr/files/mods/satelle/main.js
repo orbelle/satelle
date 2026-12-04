@@ -202,7 +202,7 @@ export default class Satelle extends View {
     this.typed(this.input);
     this.enterSpace(spaceId());
     if (checking()) {
-      this.requestsContext = key(); this.requests = SAMPLE_REQUESTS; this.waitingCount = 1;
+      this.requestsContext = key(); this.requests = SAMPLE_REQUESTS; this.keepNoteInputs(SAMPLE_REQUESTS); this.waitingCount = 1;
       this.context = key(); this.version = SAMPLE_VERSION; this.stories = [SAMPLE];
       if (board()) { this.phases = [SAMPLE_PHASE]; this.phaseOf = { [SAMPLE.id]: SAMPLE_PHASE }; }
       this.open = SAMPLE.id; this.details[SAMPLE.id] = { ...SAMPLE, attachments: [{ name: "sample.md", media_type: "text/markdown" }] }; this.events[SAMPLE.id] = SAMPLE_LEDGER;
@@ -316,7 +316,7 @@ export default class Satelle extends View {
     const { cwd, on } = location(), context = key(), asked = this.asked;
     if (context !== this.requestsContext) { this.itemState = {}; this.requestNotes = {}; this.banner = null; }
     this.requestsContext = context; this.loadedAsked = asked;
-    if (!cwd) { this.requests = []; this.waitingCount = null; this.requestsError = "No folder"; return; }
+    if (!cwd) { this.requests = []; this.keepNoteInputs([]); this.waitingCount = null; this.requestsError = "No folder"; return; }
     this.loadingRequests = true;
     cx.spawn(async (cx) => {
       try {
@@ -328,14 +328,14 @@ export default class Satelle extends View {
         this.waitingCount = count;
         if (r.code !== 0) throw new Error(refusalOf(r));
         const rows = rowsOf(r.stdout), now = Date.now();
-        this.requests = rows; this.requestsError = null;
+        this.requests = rows; this.keepNoteInputs(rows); this.requestsError = null;
         for (const item of new Set(rows.filter((row) => answeredLongAgo(row, now)).map((row) => row.item))) {
           const g = await exec("satelle", ["story", "get", item, "--json"], { cwd, on });
           try { if (g.code === 0) this.itemState[item] = JSON.parse(g.stdout).status; } catch {}
         }
         for (const row of rows) if (this.sections[row.id + ":notes"]) await this.readNotes(row.id, cwd, on);
       } catch (e) {
-        if (key() === context) { this.requests = []; this.requestsError = String(e.message ?? e); }
+        if (key() === context) { this.requests = []; this.keepNoteInputs([]); this.requestsError = String(e.message ?? e); }
       } finally {
         this.loadingRequests = false; cx.notify();
         if (this.againRequests || key() !== context) { this.againRequests = false; this.refreshRequests(cx); }
@@ -384,13 +384,18 @@ export default class Satelle extends View {
     cx.notify();
   }
 
+  keepNoteInputs(rows) {
+    const ids = new Set(rows.map((row) => row.id));
+    for (const id of ids) if (!this.noteInputs[id]) { this.noteInputs[id] = InputState.new({ placeholder: "Add a note" }); this.typed(this.noteInputs[id]); }
+    for (const id of Object.keys(this.noteInputs)) if (!ids.has(id)) delete this.noteInputs[id];
+  }
+
   noteInput(id) {
-    if (!this.noteInputs[id]) { this.noteInputs[id] = InputState.new({ placeholder: "Add a note" }); this.typed(this.noteInputs[id]); }
     return this.noteInputs[id];
   }
 
   note(row, cx) {
-    const id = row.id, box = this.noteInput(id), text = box.value().trim();
+    const id = row.id, box = this.noteInput(id), text = box?.value().trim();
     if (!text || this.noting?.[id]) return;
     (this.noting ??= {})[id] = this.asPerson([...REQ_NOTE, id, NOTE_TEXT_FLAG, text], cx, (r) => {
       this.noting[id] = false;
@@ -770,11 +775,11 @@ export default class Satelle extends View {
       .when(n > 0, (e) => e.child(div().id("notes-count-" + id).text_size(11).text_color(t.dim)
         .child([n + (n === 1 ? " note" : " notes"), row.last_note_by ? "last " + row.last_note_by : null, row.last_note_at ? when(row.last_note_at) : null].filter(Boolean).join(" · "))))
       .child(this.section(row, "notes", "Notes", false, t, body, (cx) => this.loadNotes(id, cx)))
-      .child(h_flex().gap(6).items_center()
+      .when(Boolean(box), (e) => e.child(h_flex().gap(6).items_center()
         .child(div().id("note-" + id).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t.border).cursor_text()
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .child(Input.new(box).h_full().text_size(12).text_color(t.foreground)))
-        .child(this.control("note-send-" + id, t).on_click((_e, cx) => { cx.stop_propagation(); this.note(row, cx); }).child("Note")))
+        .child(this.control("note-send-" + id, t).on_click((_e, cx) => { cx.stop_propagation(); this.note(row, cx); }).child("Note"))))
       .when(Boolean(this.noteRefusals[id]), (e) => e.child(div().id("note-refusal-" + id).text_size(11).text_color(t.blocked).child(this.noteRefusals[id])));
   }
 

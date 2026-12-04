@@ -58,6 +58,7 @@ export const v_flex = () => el();
 export const h_flex = () => el();
 export const InputState = {
   new: () => {
+    if (globalThis.__rendering) throw new Error("InputState.new(...) cannot run during render; create state in init() or in an event handler");
     let value = "";
     const on = {};
     return {
@@ -104,6 +105,7 @@ export const scopedStorage = (scope) => ({
 `
 
 const panelDriver = `import Satelle from "./main.mjs";
+import { InputState } from "./gpui-base.mjs";
 import { local } from "./storage.mjs";
 import fs from "node:fs";
 const storeFile = process.env.STORE_FILE;
@@ -344,9 +346,14 @@ const scenarios = {
       else if (verb === "tick") await tick(arg);
       else if (verb === "fire") await fire();
       else if (verb === "type") { view.render(cx); view.noteInputs[arg].__type(more, cx); }
+      else if (verb === "write") fs.writeFileSync(process.env[arg], more);
       else if (verb === "snap") out.snaps.push(snap(view, arg));
       else throw new Error("unknown step " + verb);
     }
+  },
+  async "render-guard"() {
+    globalThis.__rendering = true;
+    try { InputState.new({}); out.guard = "none"; } catch (e) { out.guard = String(e.message); } finally { globalThis.__rendering = false; }
   },
   async "mine-pull"(view) {
     globalThis.__shared["mine:s1"] = "on";
@@ -358,6 +365,8 @@ const out = { snaps: [], intervals, threw: false, sameView: false };
 try {
   if (process.env.SCENARIO) globalThis.__spaces = [{ id: "s1", active: true, tabs: [] }, { id: "s2", active: false, tabs: [] }];
   const view = new Satelle();
+  const draw = view.render.bind(view);
+  view.render = (cx) => { globalThis.__rendering = true; try { return draw(cx); } finally { globalThis.__rendering = false; } };
   view.init({}, cx);
   await settle();
   out.runs = globalThis.__runs ?? [];
@@ -530,6 +539,7 @@ type panelRun struct {
 	SameView  bool        `json:"sameView"`
 	Runs      []panelCall `json:"runs"`
 	Watched   []string    `json:"watched"`
+	Guard     string      `json:"guard"`
 	Calls     []string    `json:"-"`
 }
 
@@ -2252,6 +2262,91 @@ func TestPanelApprovalsNoteRunsSatelle(t *testing.T) {
 	}
 	if s.NoteBoxes["req_x"] != "hello there" || len(nodeIDs(s, "select-req_x-")) != 3 {
 		t.Errorf("box %q, selects %v; want the text kept and the selects unchanged", s.NoteBoxes["req_x"], nodeIDs(s, "select-req_x-"))
+	}
+}
+
+func answeredReq(id string) map[string]any {
+	return waitingReq(id, map[string]any{"status": "answered", "answered_at": "2026-12-04T03:45:00Z", "answered_by": "ada@example.com", "answer_option": "a"})
+}
+
+func noteBoxIDs(s panelSnap) []string {
+	ids := make([]string, 0, len(s.NoteBoxes))
+	for id := range s.NoteBoxes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func TestPanelApprovalsEveryCardHasNoteBox(t *testing.T) {
+	x, y := waitingReq("req_x", nil), answeredReq("req_y")
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y), steps: steps(t, openTab, []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	for _, id := range []string{"req_x", "req_y"} {
+		if _, ok := nodeOf(s, "note-"+id); !ok {
+			t.Errorf("card %s has no note box; nodes %v", id, nodeIDs(s, "note"))
+		}
+	}
+	if got := noteBoxIDs(s); !slices.Equal(got, []string{"req_x", "req_y"}) {
+		t.Errorf("note boxes = %v, want req_x and req_y", got)
+	}
+}
+
+func TestPanelApprovalsCreatesNoStateInRender(t *testing.T) {
+	t.Run("guard", func(t *testing.T) {
+		r := runPanel(t, panelCase{scenario: "render-guard"})
+		if !strings.Contains(r.Guard, "cannot run during render") {
+			t.Fatalf("guard = %q, want InputState.new refused during render", r.Guard)
+		}
+	})
+	x, y := waitingReq("req_x", nil), answeredReq("req_y")
+	for name, c := range map[string]panelCase{
+		"tab click":  {scenario: "steps", reqMine: reqJSON(t, x, y), steps: steps(t, openTab, []any{"snap"})},
+		"stored tab": {scenario: "steps", reqMine: reqJSON(t, x, y), seed: `{"tab:s1":"approvals"}`, steps: steps(t, []any{"snap"})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := runPanel(t, c).Snaps
+			last := s[len(s)-1]
+			for _, id := range []string{"req_x", "req_y"} {
+				if _, ok := nodeOf(last, "note-"+id); !ok {
+					t.Errorf("card %s has no note box", id)
+				}
+			}
+		})
+	}
+	t.Run("checking", func(t *testing.T) {
+		r := runPanel(t, panelCase{checking: "true", scenario: "steps", seed: `{"tab:s1":"approvals"}`})
+		s := r.Snaps[0]
+		if requestIDs(s) != "req_sample,req_answered" {
+			t.Errorf("requests = %q, want the two sample requests", requestIDs(s))
+		}
+		for _, id := range []string{"req_sample", "req_answered"} {
+			if _, ok := nodeOf(s, "note-"+id); !ok {
+				t.Errorf("sample card %s has no note box", id)
+			}
+		}
+		if got := noteBoxIDs(s); !slices.Equal(got, []string{"req_answered", "req_sample"}) {
+			t.Errorf("note boxes = %v, want req_answered and req_sample", got)
+		}
+	})
+}
+
+func TestPanelApprovalsRefreshDropsGoneNoteBoxes(t *testing.T) {
+	x, y := waitingReq("req_x", nil), waitingReq("req_y", nil)
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+		steps: steps(t, openTab, []any{"type", "req_y", "keep me"}, []any{"write", "FAKE_REQ_MINE", reqJSON(t, y)}, []any{"tick", 60000}, []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	if requestIDs(s) != "req_y" {
+		t.Fatalf("requests = %q, want req_y only after the refresh", requestIDs(s))
+	}
+	if !maps.Equal(s.NoteBoxes, map[string]string{"req_y": "keep me"}) {
+		t.Errorf("note boxes = %v, want req_y with its text only", s.NoteBoxes)
+	}
+	if _, ok := nodeOf(s, "note-req_x"); ok {
+		t.Error("the dropped request still shows its note box")
+	}
+	if _, ok := nodeOf(s, "note-req_y"); !ok {
+		t.Error("the kept request lost its note box")
 	}
 }
 
