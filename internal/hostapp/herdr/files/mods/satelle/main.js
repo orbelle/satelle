@@ -34,6 +34,14 @@ function location() {
 const key = () => JSON.stringify(location());
 const repoOf = (s) => s.repo || "self";
 const took = (ms) => !ms ? null : ms < 1000 ? ms + "ms" : ms < 60000 ? Math.round(ms / 1000) + "s" : Math.floor(ms / 60000) + "m " + Math.round((ms % 60000) / 1000) + "s";
+const two = (n) => String(n).padStart(2, "0");
+const clock = (d) => two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
+function age(at, now) {
+  const ms = now - Date.parse(at ?? "");
+  if (!(ms >= 0)) return "";
+  const m = Math.floor(ms / 60000);
+  return m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d";
+}
 
 function readLedger(events) {
   const runs = {}, performers = {}, visited = new Set(), rejected = {};
@@ -109,8 +117,10 @@ const NO_SESSION = ["-u", "SATELLE_SESSION"];
 const ROW_LINK = "link", ROW_SHOWN = "shown";
 const STALE_MS = 30 * 60 * 1000, REQUESTS_EVERY = 60000;
 const ANSWERED = "answered", WITHDRAWN = "withdrawn";
+const settledStatus = (row) => row.status === ANSWERED || row.status === WITHDRAWN;
 const STORIES = "stories", APPROVALS = "approvals", TABS = [STORIES, APPROVALS];
-const ASKED_MINE = "mine", ASKED = [ASKED_MINE, "everyone"];
+const ASKED_MINE = "mine", ASKED_EVERYONE = "everyone", ASKED = [ASKED_MINE, ASKED_EVERYONE];
+const APPROVALS_KEYS = "j/k or ↑/↓ select · space or →/← expand and collapse · r refresh · e waiting on you / everyone";
 
 const refusalOf = (r) => (r.stderr || r.stdout || "").trim().replace(/^satelle: /, "");
 const firstLine = (text) => String(text ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
@@ -149,10 +159,12 @@ function staleness(row, currentState, now) {
   return answeredLongAgo(row, now) && typeof currentState === "string" && currentState === row.state;
 }
 
-function listModel(rows) {
-  const kept = rows.filter((r) => r.status !== WITHDRAWN);
-  return { waiting: kept.filter((r) => r.status !== ANSWERED), answered: kept.filter((r) => r.status === ANSWERED) };
+function listModel(mine, everyone, asked) {
+  if (asked === ASKED_MINE) return { open: mine, settled: [] };
+  return { open: everyone.filter((r) => !settledStatus(r)), settled: everyone.filter(settledStatus) };
 }
+
+const addresseeOf = (row) => Array.isArray(row.addressee) ? row.addressee.filter(Boolean).join(", ") : typeof row.addressee === "string" ? row.addressee : "";
 
 function browserLink(value) {
   if (typeof value !== "string") return null;
@@ -165,7 +177,8 @@ function browserLink(value) {
 }
 
 const SAMPLE_REQUESTS = [
-  { id: "req_sample", item: SAMPLE.id, item_title: SAMPLE.title, class: "decision", addressee: ["someone"], state: "middle", status: "waiting",
+  { id: "req_sample", item: SAMPLE.id, item_title: SAMPLE.title, class: "decision", class_title: "Decision", addressee: ["someone"], state: "middle",
+    opened_by: "someone", opened_origin: { role: "planner", harness: "claude" },
     body: JSON.stringify({ question: "Which store?", summary: "A sample reason.", options: [{ id: "a", label: "A", cost: "low" }, { id: "b", label: "B", cost: "high" }], recommended: "a", details: "Sample details." }),
     opened_at: "2026-01-01T00:00:00Z", seat: { machine: "home", session: "sample" }, notes: 1, last_note_by: "someone", last_note_at: "2026-01-01T00:00:00Z" },
   { id: "req_answered", item: SAMPLE.id, item_title: SAMPLE.title, class: "decision", addressee: ["someone"], state: "middle", status: ANSWERED,
@@ -194,7 +207,7 @@ export default class Satelle extends View {
     this.stories = []; this.phases = []; this.phaseOf = {};
     this.open = null; this.details = {}; this.events = {};
     this.sections = {}; this.routes = {}; this.ledgers = {}; this.children = {}; this.step = {}; this.gateOpen = {};
-    this.requests = []; this.waitingCount = null; this.itemState = {}; this.requestNotes = {};
+    this.mineRows = []; this.everyoneRows = []; this.waitingCount = null; this.itemState = {}; this.requestNotes = {};
     this.refusals = {}; this.noteRefusals = {}; this.noteInputs = {}; this.answering = {}; this.banner = null;
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Filter: id, title, status, tag" });
@@ -202,7 +215,8 @@ export default class Satelle extends View {
     this.typed(this.input);
     this.enterSpace(spaceId());
     if (checking()) {
-      this.requestsContext = key(); this.requests = SAMPLE_REQUESTS; this.keepNoteInputs(SAMPLE_REQUESTS); this.waitingCount = 1;
+      this.requestsContext = key(); this.mineRows = [SAMPLE_REQUESTS[0]]; this.everyoneRows = SAMPLE_REQUESTS; this.keepNoteInputs(SAMPLE_REQUESTS); this.waitingCount = 1;
+      this.requestsAt = new Date(0); this.requestsTook = 0; this.selected = this.expanded = SAMPLE_REQUESTS[0].id;
       this.context = key(); this.version = SAMPLE_VERSION; this.stories = [SAMPLE];
       if (board()) { this.phases = [SAMPLE_PHASE]; this.phaseOf = { [SAMPLE.id]: SAMPLE_PHASE }; }
       this.open = SAMPLE.id; this.details[SAMPLE.id] = { ...SAMPLE, attachments: [{ name: "sample.md", media_type: "text/markdown" }] }; this.events[SAMPLE.id] = SAMPLE_LEDGER;
@@ -313,35 +327,63 @@ export default class Satelle extends View {
 
   refreshRequests(cx) {
     if (this.loadingRequests) { this.againRequests = true; return; }
-    const { cwd, on } = location(), context = key(), asked = this.asked;
-    if (context !== this.requestsContext) { this.itemState = {}; this.requestNotes = {}; this.banner = null; }
-    this.requestsContext = context; this.loadedAsked = asked;
-    if (!cwd) { this.requests = []; this.keepNoteInputs([]); this.waitingCount = null; this.requestsError = "No folder"; return; }
+    const { cwd, on } = location(), context = key(), started = Date.now();
+    if (context !== this.requestsContext) { this.itemState = {}; this.requestNotes = {}; this.banner = null; this.selected = null; this.expanded = null; }
+    this.requestsContext = context;
+    if (!cwd) { this.mineRows = []; this.everyoneRows = []; this.keepNoteInputs([]); this.waitingCount = null; this.mineError = this.everyoneError = "No folder"; return; }
     this.loadingRequests = true;
     cx.spawn(async (cx) => {
       try {
-        const c = await exec("satelle", [...REQ_LIST, "--open", "--mine"], { cwd, on });
-        const r = await exec("satelle", [...REQ_LIST, ...(asked === ASKED_MINE ? ["--mine"] : [])], { cwd, on });
+        const m = await exec("satelle", [...REQ_LIST, "--open", "--mine"], { cwd, on });
+        const r = await exec("satelle", REQ_LIST, { cwd, on });
         if (key() !== context) return;
-        let count = null;
-        try { if (c.code === 0) count = rowsOf(c.stdout).length; } catch {}
-        this.waitingCount = count;
-        if (r.code !== 0) throw new Error(refusalOf(r));
-        const rows = rowsOf(r.stdout), now = Date.now();
-        this.requests = rows; this.keepNoteInputs(rows); this.requestsError = null;
-        for (const item of new Set(rows.filter((row) => answeredLongAgo(row, now)).map((row) => row.item))) {
+        const read = (res) => { if (res.code !== 0) throw new Error(refusalOf(res)); return rowsOf(res.stdout); };
+        const take = (res) => { try { return { rows: read(res), error: null }; } catch (e) { return { rows: [], error: String(e.message ?? e) }; } };
+        const mine = take(m), everyone = take(r), now = Date.now();
+        this.mineRows = mine.rows; this.mineError = mine.error; this.waitingCount = mine.error ? null : mine.rows.length;
+        this.everyoneRows = everyone.rows; this.everyoneError = everyone.error;
+        const all = [...new Map([...mine.rows, ...everyone.rows].map((row) => [row.id, row])).values()];
+        this.keepNoteInputs(all); this.keepSelection();
+        if (!mine.error || !everyone.error) { this.requestsAt = new Date(); this.requestsTook = Date.now() - started; }
+        for (const item of new Set(all.filter((row) => answeredLongAgo(row, now)).map((row) => row.item))) {
           const g = await exec("satelle", ["story", "get", item, "--json"], { cwd, on });
           try { if (g.code === 0) this.itemState[item] = JSON.parse(g.stdout).status; } catch {}
         }
-        for (const row of rows) if (this.sections[row.id + ":notes"]) await this.readNotes(row.id, cwd, on);
+        for (const row of all) if (this.sections[row.id + ":notes"]) await this.readNotes(row.id, cwd, on);
       } catch (e) {
-        if (key() === context) { this.requests = []; this.keepNoteInputs([]); this.requestsError = String(e.message ?? e); }
+        if (key() === context) { this.mineRows = []; this.everyoneRows = []; this.keepNoteInputs([]); this.waitingCount = null; this.mineError = this.everyoneError = String(e.message ?? e); }
       } finally {
         this.loadingRequests = false; cx.notify();
         if (this.againRequests || key() !== context) { this.againRequests = false; this.refreshRequests(cx); }
       }
     });
   }
+
+  viewRows() { return listModel(this.mineRows, this.everyoneRows, this.asked).open; }
+
+  keepSelection() {
+    const ids = this.viewRows().map((row) => row.id);
+    if (!ids.includes(this.expanded)) this.expanded = null;
+    if (!ids.includes(this.selected)) this.selected = ids[0] ?? null;
+  }
+
+  toggleRow(id, cx) {
+    this.selected = id; this.expanded = this.expanded === id ? null : id; cx.notify();
+  }
+
+  approvalsKey(k, cx) {
+    const ids = this.viewRows().map((row) => row.id), at = ids.indexOf(this.selected);
+    if (k === "j" || k === "down") this.selected = ids[at < 0 ? 0 : Math.min(at + 1, ids.length - 1)] ?? null;
+    else if (k === "k" || k === "up") this.selected = ids[at < 0 ? 0 : Math.max(at - 1, 0)] ?? null;
+    else if (k === "right") { if (at >= 0) this.expanded = this.selected; }
+    else if (k === "space") { if (at >= 0) this.expanded = this.expanded === this.selected ? null : this.selected; }
+    else if (k === "left") this.expanded = null;
+    else if (k === "e") this.setAsked(this.asked === ASKED_MINE ? ASKED_EVERYONE : ASKED_MINE, cx);
+    else return false;
+    return true;
+  }
+
+  setBanner(text) { this.banner = clock(new Date()) + " " + text; }
 
   async readNotes(id, cwd, on) {
     try {
@@ -378,7 +420,7 @@ export default class Satelle extends View {
     if (this.answering[id]) return;
     this.answering[id] = this.asPerson([...REQ_ANSWER, id, ANSWER_OPTION_FLAG, option], cx, (r) => {
       this.answering[id] = false;
-      if (r.code === 0) { this.banner = firstLine(r.stdout) || "answered " + id + ": " + option; delete this.refusals[id]; }
+      if (r.code === 0) { this.setBanner(firstLine(r.stdout) || "answered " + id + ": " + option); delete this.refusals[id]; }
       else this.refusals[id] = refusalOf(r);
     });
     cx.notify();
@@ -399,7 +441,7 @@ export default class Satelle extends View {
     if (!text || this.noting?.[id]) return;
     (this.noting ??= {})[id] = this.asPerson([...REQ_NOTE, id, NOTE_TEXT_FLAG, text], cx, (r) => {
       this.noting[id] = false;
-      if (r.code === 0) { box.set_value(""); delete this.noteRefusals[id]; }
+      if (r.code === 0) { box.set_value(""); delete this.noteRefusals[id]; this.setBanner(firstLine(r.stdout) || "noted " + id); }
       else this.noteRefusals[id] = refusalOf(r);
     });
   }
@@ -412,7 +454,7 @@ export default class Satelle extends View {
 
   setAsked(asked, cx) {
     this.asked = asked; setShared("asked:" + this.space, asked);
-    if (asked !== this.loadedAsked) this.refreshRequests(cx);
+    this.keepSelection();
     cx.notify();
   }
 
@@ -423,7 +465,7 @@ export default class Satelle extends View {
   }
 
   enterSpace(id) {
-    this.space = id; this.open = null;
+    this.space = id; this.open = null; this.selected = null; this.expanded = null;
     Object.assign(this, this.stored(id));
     this.input.set_value(this.filter);
   }
@@ -701,9 +743,10 @@ export default class Satelle extends View {
     return h_flex().flex_none().gap(4).children(VIEWS.map((v) => this.pill("view-" + v, this.view === v, t).on_click((_e, cx) => this.setView(v, cx)).child(v)));
   }
 
-  askedSwitch(t) {
+  askedSwitch(t, counts) {
     return h_flex().flex_none().gap(4).children(ASKED.map((a) => this.pill("asked-" + a, this.asked === a, t)
-      .on_click((_e, cx) => this.setAsked(a, cx)).child(a === ASKED_MINE ? "waiting on you" : a)));
+      .on_click((_e, cx) => this.setAsked(a, cx))
+      .child((a === ASKED_MINE ? "waiting on you" : a) + (typeof counts[a] === "number" ? " (" + counts[a] + ")" : ""))));
   }
 
   tabs(t) {
@@ -720,12 +763,40 @@ export default class Satelle extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
   }
 
-  requestCard(row, t, now) {
-    const id = row.id, card = decisionCard(row.body), answered = row.status === ANSWERED, seat = row.seat ?? {};
+  requestRow(row, t, now) {
+    const id = row.id, card = decisionCard(row.body), open = this.expanded === id;
+    const question = card ? card.question : firstLine(row.body), by = typeof row.opened_by === "string" ? row.opened_by : "";
+    const origin = row.opened_origin?.role || row.opened_origin?.harness || "", addressee = addresseeOf(row);
+    const raised = [by ? "raised by " + by : null, age(row.opened_at, now) || null].filter(Boolean).join(" · ");
+    const pill = (pid, color, text) => div().id(pid).flex_none().px(5).rounded(3).text_size(10).bg(color + "22").text_color(color).child(text);
+    return v_flex().id("request-" + id).flex_none().rounded(7).border_1().border_color(open ? t.accent : t.border)
+      .child(h_flex().id("reqrow-" + id).flex_none().px(8).py(5).gap(8).items_start().rounded(7).cursor_pointer()
+        .when(this.selected === id, (e) => e.bg(t.selected)).hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => this.toggleRow(id, cx))
+        .child(div().id("chevron-" + id).w(10).flex_none().text_color(t.muted).child(open ? "▾" : "▸"))
+        .child(v_flex().w(110).flex_none().gap(2)
+          .when(Boolean(row.item), (e) => e.child(this.idLink("reqitem-" + id, row.item, t)))
+          .child(div().id("raised-" + id).min_w(0).truncate().text_size(10).text_color(t.dim).child(raised)))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(h_flex().min_w(0).gap(6).items_center()
+            .when(Boolean(question), (e) => e.child(div().id("question-" + id).min_w(0).truncate().font_semibold().child(question)))
+            .when(Boolean(row.item_title), (e) => e.child(div().id("rowtitle-" + id).min_w(0).truncate().text_size(11).text_color(t.muted).child(row.item_title))))
+          .child(h_flex().min_w(0).gap(6).items_center().text_size(10).text_color(t.dim)
+            .child(this.idLink("reqid-" + id, id, t))
+            .when(Boolean(by), (e) => e.child(div().id("askedby-" + id).flex_none().child("asked by " + by)))
+            .when(Boolean(origin), (e) => e.child(div().id("origin-" + id).flex_none().text_color(t.muted).child(origin)))))
+        .child(v_flex().flex_none().gap(2).items_end()
+          .child(h_flex().gap(4)
+            .when(Boolean(card?.recommended), (e) => e.child(pill("recpill-" + id, t.ansi2, "recommended " + card?.recommended)))
+            .when(Boolean(row.class), (e) => e.child(pill("classpill-" + id, t.ansi4, row.class))))
+          .when(Boolean(addressee), (e) => e.child(div().id("waits-" + id).text_size(10).text_color(t.ansi5).child("waits on " + addressee)))))
+      .when(open, (e) => e.child(div().id("reqcard-" + id).pl(24).pr(8).pb(8).child(this.requestCard(row, t))));
+  }
+
+  requestCard(row, t) {
+    const id = row.id, card = decisionCard(row.body), busy = Boolean(this.answering[id]);
     const raw = typeof row[ROW_LINK] === "string" ? row[ROW_LINK].trim() : "", link = browserLink(raw);
     const fields = row[ROW_SHOWN] && typeof row[ROW_SHOWN] === "object" && !Array.isArray(row[ROW_SHOWN]) ? Object.entries(row[ROW_SHOWN]) : [];
-    const addressee = Array.isArray(row.addressee) ? row.addressee.join(", ") : row.addressee ?? "";
-    const stale = staleness(row, this.itemState[row.item], now), busy = Boolean(this.answering[id]);
     const option = (o) => h_flex().id("option-" + id + "-" + o.id).gap(6).items_center()
       .child(v_flex().flex_1().min_w(0)
         .child(div().child(o.label ?? o.id))
@@ -733,15 +804,8 @@ export default class Satelle extends View {
       .when(o.cost !== undefined && o.cost !== null && o.cost !== "", (e) => e.child(div().flex_none().text_size(11).text_color(t.muted).child(String(o.cost))))
       .when(Boolean(card) && o.id === card.recommended, (e) => e.child(div().flex_none().px(4).rounded(3).text_size(10).text_color(t.ansi2).child("recommended")))
       .child(this.control("select-" + id + "-" + o.id, t).on_click((_e, cx) => { cx.stop_propagation(); this.answer(row, o.id, cx); }).child(busy ? "…" : "Select"));
-    return v_flex().id("request-" + id).flex_none().gap(6).p(8).rounded(7).border_1().border_color(stale ? t.blocked : t.border)
-      .child(h_flex().flex_wrap().gap(6).items_center().text_size(10)
-        .child(this.idLink("reqid-" + id, id, t))
-        .child(div().min_w(0).truncate().text_size(12).text_color(t.foreground).child(row.item_title ?? ""))
-        .when(Boolean(row.item), (e) => e.child(this.idLink("reqitem-" + id, row.item, t)))
-        .when(Boolean(row.class), (e) => e.child(div().text_color(t.ansi4).child(row.class)))
-        .when(Boolean(addressee), (e) => e.child(div().text_color(t.ansi5).child("to " + addressee))))
+    return v_flex().gap(6)
       .when(Boolean(card?.summary), (e) => e.child(div().id("reason-" + id).child(card.summary)))
-      .when(Boolean(card), (e) => e.child(div().id("question-" + id).font_semibold().child(card.question)))
       .when(!card && Boolean(row.body), (e) => e.child(TextView.markdown("reqbody-" + id, row.body).selectable(true)))
       .when(fields.length > 0, (e) => e.child(v_flex().id("shown-" + id).gap(1).text_size(11).text_color(t.muted)
         .children(fields.map(([k, v]) => div().child(k + ": " + (typeof v === "string" ? v : JSON.stringify(v)))))))
@@ -750,17 +814,20 @@ export default class Satelle extends View {
         .child(this.copied === link ? "copied" : "Open in browser")))
       .when(!link && Boolean(raw), (e) => e.child(div().id("link-text-" + id).text_size(11).text_color(t.dim).cursor_pointer()
         .on_click((_e, cx) => { cx.stop_propagation(); this.copy(raw, cx); }).child(this.copied === raw ? "copied" : raw)))
-      .when(!answered, (e) => e.child(v_flex().gap(3).children(withRejectAll(card?.options).map(option))))
+      .child(v_flex().gap(3).children(withRejectAll(card?.options).map(option)))
+      .when(Boolean(card?.recommended), (e) => e.child(div().id("recommended-" + id).text_size(11).text_color(t.ansi2).child("recommended: " + card?.recommended)))
       .when(Boolean(card?.details), (e) => e.child(this.section(row, "details", "Details", false, t, () => div().text_size(11).text_color(t.muted).child(card.details))))
       .when(Boolean(this.refusals[id]), (e) => e.child(div().id("refusal-" + id).text_size(11).text_color(t.blocked).child(this.refusals[id])))
-      .when(answered, (e) => e.child(v_flex().id("settled-" + id).gap(2).text_size(11).text_color(t.muted)
-        .child(div().child(settledLine(row)))
-        .child(h_flex().flex_wrap().gap(6)
-          .child(div().child("answered, waiting on its worker"))
-          .when(Boolean(seat.machine), (r) => r.child(div().text_color(t.dim).child(seat.machine)))
-          .when(Boolean(seat.session), (r) => r.child(div().text_color(t.dim).child(seat.session)))
-          .when(stale, (r) => r.child(div().id("stale-" + id).px(4).rounded(3).border_1().border_color(t.blocked).text_color(t.blocked).child("stale"))))))
       .child(this.notesSection(row, t));
+  }
+
+  settledRow(row, t, now) {
+    const id = row.id, seat = row.seat ?? {}, stale = staleness(row, this.itemState[row.item], now);
+    const what = row.status === WITHDRAWN ? ["withdrawn" + (row.withdrawn_by ? " by " + row.withdrawn_by : ""), row.withdrawn_at ? when(row.withdrawn_at) : null]
+      : [settledLine(row), "answered, waiting on its worker", seat.machine || null, seat.session || null];
+    return h_flex().id("request-" + id).flex_none().px(8).py(2).gap(6).items_center().text_size(11).text_color(t.dim)
+      .child(div().id("settled-" + id).flex_1().min_w(0).truncate().child([id, row.item, row.item_title, ...what].filter(Boolean).join(" · ")))
+      .when(stale, (e) => e.child(div().id("stale-" + id).flex_none().px(4).rounded(3).border_1().border_color(t.blocked).text_color(t.blocked).child("stale")));
   }
 
   notesSection(row, t) {
@@ -784,17 +851,29 @@ export default class Satelle extends View {
   }
 
   approvalsView(t) {
-    const { waiting, answered } = listModel(this.requests), now = Date.now();
-    const cards = [...waiting, ...answered].map((row) => this.requestCard(row, t, now));
-    const empty = this.requestsError || (this.loadingRequests ? "Loading requests…" : this.asked === ASKED_MINE ? "No requests waiting on you" : "No requests");
-    return div().flex_1().min_h(0).relative()
-      .child(v_flex().id("satelle-approvals").absolute().inset_0().overflow_y_scroll().p(6).gap(6)
-        .when(Boolean(this.banner), (e) => e.child(h_flex().id("approvals-banner").flex_none().px(8).py(4).gap(6).rounded(6).border_1().border_color(t.ansi2).text_size(11).text_color(t.ansi2)
-          .child(div().flex_1().min_w(0).child(this.banner))
-          .child(div().id("approvals-banner-close").flex_none().cursor_pointer().on_click((_e, cx) => { this.banner = null; cx.notify(); }).child("×"))))
-        .children(cards)
-        .when(!cards.length, (e) => e.child(div().p(8).text_color(this.requestsError ? t.blocked : t.dim).child(empty))))
-      .child(Scrollbar.vertical("satelle-approvals").absolute().inset_0());
+    const { open, settled } = listModel(this.mineRows, this.everyoneRows, this.asked), now = Date.now(), shown = [...open, ...settled];
+    const titles = [...new Set(shown.map((row) => row.class_title).filter((x) => typeof x === "string" && x))];
+    const counts = { [ASKED_MINE]: this.waitingCount, [ASKED_EVERYONE]: this.everyoneError ? null : this.everyoneRows.filter((row) => !settledStatus(row)).length };
+    const error = this.asked === ASKED_MINE ? this.mineError : this.everyoneError;
+    const empty = error || (this.loadingRequests ? "Loading requests…" : this.asked === ASKED_MINE ? "No requests waiting on you" : "No requests");
+    return v_flex().id("satelle-approvals").flex_1().min_h(0)
+      .child(h_flex().id("approvals-header").flex_none().px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border)
+        .child(v_flex().flex_1().min_w(0)
+          .child(h_flex().gap(6).items_center()
+            .child(div().id("approvals-title").flex_none().font_semibold().child("Approvals"))
+            .child(div().id("approvals-badge").flex_none().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(shown.length))))
+          .when(titles.length > 0, (e) => e.child(div().id("approvals-subtitle").min_w(0).truncate().text_size(11).text_color(t.dim).child(titles.join(" · ")))))
+        .child(this.askedSwitch(t, counts))
+        .when(Boolean(this.requestsAt), (e) => e.child(div().id("approvals-refreshed").flex_none().text_size(10).text_color(t.dim)
+          .child("refreshed " + clock(this.requestsAt) + " (" + (took(this.requestsTook) ?? (this.requestsTook ?? 0) + "ms") + ")"))))
+      .when(Boolean(this.banner), (e) => e.child(div().id("approvals-banner").flex_none().px(12).py(4).border_b(1).border_color(t.border).text_size(11).text_color(t.ansi2).child(this.banner)))
+      .child(div().flex_1().min_h(0).relative()
+        .child(v_flex().id("approvals-list").absolute().inset_0().overflow_y_scroll().p(6).gap(4)
+          .children(open.map((row) => this.requestRow(row, t, now)))
+          .children(settled.map((row) => this.settledRow(row, t, now)))
+          .when(!shown.length, (e) => e.child(div().p(8).text_color(error ? t.blocked : t.dim).child(empty))))
+        .child(Scrollbar.vertical("approvals-list").absolute().inset_0()))
+      .child(div().id("approvals-keys").flex_none().px(12).py(3).border_t(1).border_color(t.border).text_size(10).text_color(t.dim).child(APPROVALS_KEYS));
   }
 
   group(name, list, t, place) {
@@ -826,7 +905,9 @@ export default class Satelle extends View {
       .text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
-        else if (e.key === "r" && !this.typing && !this.watcher) { this.refreshTab(cx); cx.stop_propagation(); }
+        else if (this.typing || this.watcher) return;
+        else if (e.key === "r") { this.refreshTab(cx); cx.stop_propagation(); }
+        else if (this.tab === APPROVALS && this.approvalsKey(e.key, cx)) { cx.stop_propagation(); cx.notify(); }
       });
   }
 
@@ -841,7 +922,7 @@ export default class Satelle extends View {
       else this.pull();
       if (key() !== this.context) this.open = null;
       if (key() !== this.context || this.mode !== this.loadedMode || this.mine !== this.loadedMine) this.refresh(cx);
-      if (key() !== this.requestsContext || this.asked !== this.loadedAsked) this.refreshRequests(cx);
+      if (key() !== this.requestsContext) this.refreshRequests(cx);
     }
     const t = theme(), approvals = this.tab === APPROVALS;
     const rows = this.visible(), grouped = this.grouped();
@@ -870,8 +951,7 @@ export default class Satelle extends View {
         .child(div().id("satelle-refresh").px(6).py(2).flex_none().rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
           .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.refreshTab(cx))
           .child((approvals ? this.loadingRequests : this.loading) ? "…" : "Refresh")))
-      .when(approvals, (e) => e.child(h_flex().flex_none().p(8).gap(8).items_center().border_b(1).border_color(t.border).child(this.askedSwitch(t)))
-        .child(this.approvalsView(t)))
+      .when(approvals, (e) => e.child(this.approvalsView(t)))
       .when(!approvals, (e) => e.child(v_flex().flex_none().p(8).gap(8).border_b(1).border_color(t.border)
         .child(this.filterBox(t))
         .child(h_flex().flex_none().gap(8).items_center()

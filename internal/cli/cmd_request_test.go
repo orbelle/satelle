@@ -222,7 +222,7 @@ func TestRequestListJSONCarriesTheContract(t *testing.T) {
 	}
 	byID := map[string]map[string]json.RawMessage{}
 	for _, m := range rows {
-		for _, k := range []string{"id", "item", "item_title", "class", "addressee", "state", "status", "body", "opened_at", "opened_by", "opened_origin", "opened_event", "seat", "notes"} {
+		for _, k := range []string{"id", "item", "item_title", "class", "class_title", "addressee", "state", "status", "body", "opened_at", "opened_by", "opened_origin", "opened_event", "seat", "notes"} {
 			if _, ok := m[k]; !ok {
 				t.Errorf("row %s lacks %s", m["id"], k)
 			}
@@ -257,6 +257,40 @@ func TestRequestListJSONCarriesTheContract(t *testing.T) {
 	}
 	if str(gone, "status") != "withdrawn" || str(gone, "withdrawn_at") == "" || str(gone, "withdrawn_by") != "ada@example.com" {
 		t.Errorf("withdrawn row %v", gone)
+	}
+}
+
+func TestRequestListJSONCarriesClassTitle(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	declareClass(t, "decision", "title = \"Decision: a choice\"\n")
+	id := createID(t, "story", "create", "--title", "x", "--criteria", "c")
+	req := openRequest(t, id, "decision", "--to", "ada@example.com")
+	if rows := listRequests(t); len(rows) != 1 || rows[0].ClassTitle != "Decision: a choice" {
+		t.Fatalf("request list --json = %+v, want class_title Decision: a choice", rows)
+	}
+	var d item.RequestDetail
+	if err := json.Unmarshal([]byte(must(t, "request", "get", req, "--json")), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.ClassTitle != "Decision: a choice" {
+		t.Errorf("request get --json class_title = %q, want Decision: a choice", d.ClassTitle)
+	}
+	if out := must(t, "request", "get", req); !strings.Contains(out, "class: decision (Decision: a choice)\n") {
+		t.Errorf("request get lacks the class with its title:\n%s", out)
+	}
+	if err := os.Remove(filepath.Join(".satelle", "requests", "decision.toml")); err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(must(t, "request", "list", "--json")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || string(rows[0]["class_title"]) != `""` {
+		t.Errorf("undeclared class: rows %v, want class_title empty", rows)
+	}
+	if !strings.Contains(must(t, "help", "requests"), "class_title") {
+		t.Error("help requests does not document class_title")
 	}
 }
 
