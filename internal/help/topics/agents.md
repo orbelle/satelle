@@ -523,7 +523,9 @@ by whom and when, or withdrawn, by whom and when. The tab shows N, the
 count of open requests waiting on you, and refreshes on r and every 60
 seconds. Keys: j/k or up/down select, space or right/left expand and collapse,
 r refresh, e toggle; a footer line lists them. Selecting an option runs
-satelle request answer as the person. A banner under the header shows the time
+satelle request answer as the person, with --version set to the row's
+body_version, so an amendment after the tab read the row refuses the answer.
+A banner under the header shows the time
 and the outcome of the last answer or note until the next one; a refusal shows
 on the card with the request still open. The card renders the class's declared
 link as Open in browser for an http or https link only, any other link shown
