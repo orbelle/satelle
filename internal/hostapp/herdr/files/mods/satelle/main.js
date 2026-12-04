@@ -109,7 +109,7 @@ const SAMPLE_ROUTE = {
 const SAMPLE_VERSION = "satelle 0.0.0 (sample)";
 
 const REQ_LIST = ["request", "list", "--json"];
-const REQ_ANSWER = ["request", "answer"], ANSWER_OPTION_FLAG = "--option";
+const REQ_ANSWER = ["request", "answer"], ANSWER_OPTION_FLAG = "--option", ANSWER_VERSION_FLAG = "--version";
 const REQ_NOTE = ["request", "note"], NOTE_TEXT_FLAG = "--body";
 const REQ_GET = ["request", "get"], REQ_GET_JSON = "--json";
 const REJECT_ALL = "reject", REJECT_ALL_LABEL = "Reject all";
@@ -434,7 +434,8 @@ export default class Satelle extends View {
   answer(row, option, cx) {
     const id = row.id;
     if (this.answering[id]) return;
-    this.answering[id] = this.asPerson([...REQ_ANSWER, id, ANSWER_OPTION_FLAG, option], cx, (r) => {
+    const seen = typeof row.body_version === "number" ? [ANSWER_VERSION_FLAG, String(row.body_version)] : [];
+    this.answering[id] = this.asPerson([...REQ_ANSWER, id, ANSWER_OPTION_FLAG, option, ...seen], cx, (r) => {
       this.answering[id] = false;
       if (r.code === 0) { this.setBanner(firstLine(r.stdout) || "answered " + id + ": " + option); delete this.refusals[id]; }
       else this.refusals[id] = refusalOf(r);

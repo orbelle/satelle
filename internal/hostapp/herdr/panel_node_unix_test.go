@@ -2492,11 +2492,11 @@ func TestPanelApprovalsMineRefusal(t *testing.T) {
 }
 
 func TestPanelApprovalsAnswerRunsSatelle(t *testing.T) {
-	x := waitingReq("req_x", nil)
+	x := waitingReq("req_x", map[string]any{"body_version": 2})
 	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x), steps: steps(t, openTab, expand("req_x"), []any{"click", "select-req_x-b"}, []any{"snap"})})
-	at := slices.Index(r.Calls, "request answer req_x --option b")
-	if at < 0 || at+1 >= len(r.Calls) || r.Calls[at+1] != "as-person argc=5 SATELLE_SESSION=unset" {
-		t.Fatalf("calls = %v, want request answer req_x --option b run with SATELLE_SESSION unset", r.Calls)
+	at := slices.Index(r.Calls, "request answer req_x --option b --version 2")
+	if at < 0 || at+1 >= len(r.Calls) || r.Calls[at+1] != "as-person argc=7 SATELLE_SESSION=unset" {
+		t.Fatalf("calls = %v, want request answer req_x --option b --version 2 run with SATELLE_SESSION unset", r.Calls)
 	}
 	if callAfter(r, at+1, mineCall) < 0 {
 		t.Errorf("calls = %v, want the list refreshed after the answer", r.Calls)
@@ -2504,6 +2504,15 @@ func TestPanelApprovalsAnswerRunsSatelle(t *testing.T) {
 	s := r.Snaps[len(r.Snaps)-1]
 	if got, _ := nodeOf(s, "approvals-banner"); !clockPrefix.MatchString(got) || !strings.Contains(got, "answered req_x: b") {
 		t.Errorf("banner = %q, want the time and satelle's answer", got)
+	}
+}
+
+func TestPanelApprovalsAnswerOmitsVersionWithoutBodyVersion(t *testing.T) {
+	x := waitingReq("req_x", nil)
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x), steps: steps(t, openTab, expand("req_x"), []any{"click", "select-req_x-b"}, []any{"snap"})})
+	at := slices.Index(r.Calls, "request answer req_x --option b")
+	if at < 0 || at+1 >= len(r.Calls) || r.Calls[at+1] != "as-person argc=5 SATELLE_SESSION=unset" {
+		t.Fatalf("calls = %v, want request answer req_x --option b with no --version for a row without body_version", r.Calls)
 	}
 }
 

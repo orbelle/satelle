@@ -119,6 +119,7 @@ func TestLedgerAppendRefusesRequestKinds(t *testing.T) {
 		{item.KindRequestOpened, `{"request":"req_forged","class":"undeclared","body":"x","addressee":["eve@example.com"]}`},
 		{item.KindRequestWithdrawn, `{"request":"` + req + `"}`},
 		{item.KindRequestNoted, `{"request":"` + req + `","body":"forged"}`},
+		{item.KindRequestAmended, `{"request":"` + req + `","body":"forged","version":1}`},
 	} {
 		if _, err := run(t, "", "ledger", "append", id, "--kind", c.kind, "--payload", c.payload); err == nil || !strings.Contains(err.Error(), "written only by satelle's own verbs") {
 			t.Errorf("ledger append --kind %s %s: %v", c.kind, c.payload, err)

@@ -288,3 +288,57 @@ func TestHelpRequestsDescribesAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestAnswerRefusesAnOlderBodyVersion(t *testing.T) {
+	id := answerSetup(t, map[string]string{"decision": "title = \"Decision\"\n"})
+	req := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
+	if d := requestDetail(t, req); d.BodyVersion != 0 {
+		t.Fatalf("a new request at body_version %d", d.BodyVersion)
+	}
+	must(t, "request", "amend", req, "--file", writeBody(t, `{"question":"q2","options":[{"id":"a"},{"id":"b"}]}`))
+	d := requestDetail(t, req)
+	_, err := run(t, "", "request", "answer", req, "--option", "a", "--version", "0")
+	if err == nil || !strings.Contains(err.Error(), "amended at") || !strings.Contains(err.Error(), "body version 1") ||
+		!strings.Contains(err.Error(), d.AmendedAt.UTC().Format("2006-01-02T15:04:05Z07:00")) {
+		t.Errorf("an answer to an older version: %v", err)
+	}
+	if n := countEvents(t, id, item.KindRequestAnswered); n != 0 {
+		t.Errorf("%d request.answered events after the refusal", n)
+	}
+	if r := requestRow(t, req); !r.Open() {
+		t.Errorf("the request is %s after the refusal", r.Status)
+	}
+	must(t, "request", "answer", req, "--option", "a", "--version", "1")
+	if p, _ := answeredPayload(t, id); p.Version != 1 {
+		t.Errorf("payload version %d, want 1", p.Version)
+	}
+	if r := requestRow(t, req); r.AnswerVersion == nil || *r.AnswerVersion != 1 {
+		t.Errorf("answer_version %v, want 1", r.AnswerVersion)
+	}
+}
+
+func TestRequestAnswerWithoutVersionRecordsTheCurrentVersion(t *testing.T) {
+	id := answerSetup(t, map[string]string{"decision": "title = \"Decision\"\n"})
+	req := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
+	must(t, "request", "amend", req, "--file", writeBody(t, optionsBody))
+	must(t, "request", "answer", req, "--option", "b")
+	if p, _ := answeredPayload(t, id); p.Version != 1 {
+		t.Errorf("payload version %d, want 1", p.Version)
+	}
+	if r := requestRow(t, req); r.AnswerVersion == nil || *r.AnswerVersion != 1 || r.BodyVersion != 1 {
+		t.Errorf("answered row %+v", r)
+	}
+}
+
+func TestRequestAnswerRefusesAVersionThatDoesNotExist(t *testing.T) {
+	id := answerSetup(t, map[string]string{"decision": "title = \"Decision\"\n"})
+	req := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
+	for v, want := range map[string]string{"5": "has no body version 5; its current version is 0", "-1": "0 or more"} {
+		if _, err := run(t, "", "request", "answer", req, "--option", "a", "--version", v); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("--version %s: %v, want %q", v, err, want)
+		}
+	}
+	if n := countEvents(t, id, item.KindRequestAnswered); n != 0 {
+		t.Errorf("%d request.answered events", n)
+	}
+}

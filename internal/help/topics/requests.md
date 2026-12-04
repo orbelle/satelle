@@ -57,6 +57,20 @@ and the item's state, and prints the id. A class the repository does not
 declare is refused, naming the declared classes; so is a role the class does
 not declare. A request may be opened in any state.
 
+## Amending a request
+
+    satelle request amend <request> --file <file> --session <session>
+
+Rewords an open request that nobody has answered, under the same id. `--file -`
+reads the body from stdin. The command appends `request.amended` to the chain
+of the request's item, with the request id, the new body and its body version,
+and prints `amended <id>: version <n>`. The body given at open is version 0,
+and each amendment adds one, so the current version equals the number of
+amendments. Refused, appending nothing: an id that names no request, a request
+that is not open (naming its status, `answered` or `withdrawn`, and when), and,
+under a class that declares `answer = "option"`, a body that lacks a question
+or options, with the same refusal open gives.
+
 ## Writing a request
 
 The body is one JSON object, written to the file given to `--file`. A body
@@ -117,8 +131,9 @@ An act outside satelle, with a link:
 
 - **One open request per question.** Before opening, run
   `satelle request list --open --session <session>`, and do not open a second
-  request for a question that already has one. To change the question,
-  withdraw the old request first.
+  request for a question that already has one. To reword an unanswered
+  request, amend it (`satelle request amend`), which keeps its id; to ask a
+  different question, withdraw it and open a new one.
 - **Answered or acted on elsewhere.** When the answer arrives outside satelle
   (the vote is cast, the run finishes, the person replies in chat), note the
   request with the answer, then withdraw it:
@@ -152,7 +167,8 @@ are refused.
 ## Answering a request
 
 Run `satelle request answer` with the request id and `--option <option id>`,
-or `--text <text>` under a text class, and no `--session`.
+or `--text <text>` under a text class, optionally `--version <n>`, and no
+`--session`.
 
 An answer is a person's word, given from their own terminal with no session
 named (SATELLE_SESSION unset, no `--session`), or from the herdr Approvals
@@ -172,7 +188,18 @@ The first answer holds.
   addressee (naming it, and a role's members), a named session, no satelle
   login, an option the body does not list, and, under the `terminal` proof, a
   missing terminal or a wrong retype.
-- An answered request can no longer be withdrawn or noted.
+- `--version <n>` names the body version the person saw (`body_version` on
+  the row, or the `body version:` line of `satelle request get`). An older
+  version than the current one is refused, naming the newer amendment's
+  version and time; nothing is appended and the request stays open. A version
+  above the current one is refused too. Omitted, the answer is recorded with
+  the current version. `request.answered` records the version either way.
+- The answer is checked and written on the same chain tail: an amendment that
+  lands while the answer is being made is refused like a stale version.
+- The herdr Approvals tab passes `--version` with the `body_version` of the
+  row it showed, so an amendment after the tab read the row refuses the
+  answer.
+- An answered request can no longer be withdrawn, noted or amended.
 
 The edit gate refuses `satelle request answer` in agent sessions as a
 best-effort guard, at parity with its scan for `satelle story record`; it is
@@ -191,8 +218,8 @@ login.
 
     satelle request get <request> --json --session <session>
 
-Prints the request the id names (its item, class, addressee, status, state and
-body) and its notes in the order they were added: each note's time, author
+Prints the request the id names (its item, class, addressee, status, state,
+`body version:` and body) and its notes in the order they were added: each note's time, author
 (`-` when the writer was not signed in) and text. An id that names no request
 is refused, naming it. `--json` writes one object: the request's row, as the
 list writes it, with `notes` as the list of notes rather than their count.
@@ -225,7 +252,14 @@ by other surfaces: fields are added, never renamed.
 - `addressee`: a list of identities, or a string naming the role as given.
 - `state`: the item's state when the request was opened.
 - `status`: `open`, `withdrawn` or `answered`.
-- `body`: the body as given, a string.
+- `body`: the current body, a string: as given at open, or as the latest
+  amendment gave it; on an answered request, the body of the version the
+  answer chose from.
+- `amended_at`: when the body was last amended; present only on an amended
+  request.
+- `amendments`: the number of amendments (`0` when none).
+- `body_version`: the version of the current body: `0` as opened, and equal
+  to `amendments`.
 - `opened_at`: when the request was opened.
 - `opened_by`: the identity that opened it; empty when the writer was not
   signed in.
@@ -253,6 +287,8 @@ by other surfaces: fields are added, never renamed.
   `unverified`.
 - `answer_option`: the option id answered (`reject` for reject all).
 - `answer_body`: the free-text answer, under a class with `answer = "text"`.
+- `answer_version`: the body version the answer chose from; present only on
+  an answered request.
 
 Each of `answered_event`, `answered_proof`, `answer_option` and `answer_body`
 is present only on an answered request that carries it.
@@ -268,16 +304,20 @@ Each note in `satelle request get --json` carries:
 ## Events
 
 `request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`),
+`request.amended` (`request`, `body`, `version`, `session`),
 `request.withdrawn` (`request`, `session`), `request.noted` (`request`,
 `body`, `session`) and `request.answered` (`request`, `option`, `body`,
-`proof`, `session`; the origin is stamped) sit on the item's chain, and leave
-the item's status and fields untouched. Only `satelle request open`,
-`satelle request withdraw`, `satelle request note` and `satelle request
-answer` write them: `satelle ledger append` refuses these kinds,
-`request.answered` included. The first `request.opened` for an id holds, and a later one with that id
+`proof`, `session`, `version`; the origin is stamped) sit on the item's chain,
+and leave the item's status and fields untouched. Only `satelle request open`,
+`satelle request amend`, `satelle request withdraw`, `satelle request note`
+and `satelle request answer` write them: `satelle ledger append` refuses these
+kinds, `request.amended` and `request.answered` included. The first `request.opened` for an id holds, and a later one with that id
 is ignored; only the first withdrawal of an open request, on the same item's
 chain, counts. The first `request.answered` for a request on its item's chain
 holds, on an open request or one withdrawn after the answer (the earlier act
 holds). A note counts only on the chain of its request's item, and never
-changes the request's status. The register is folded by these rules whatever
-wrote the events.
+changes the request's status. An amendment counts only on the chain of its
+request's item and only while the request is open: one after the answer or
+the withdrawal is ignored. The fold counts the amendments to give the body
+version, and an answered row shows the body at its `answer_version`. The
+register is folded by these rules whatever wrote the events.
