@@ -114,3 +114,12 @@ func TestOptionBodyMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestFoldAnswersWithoutVersionFoldsToZero(t *testing.T) {
+	r := FoldAnswers(answerRows(t), []ledger.Event{
+		answerEvent(t, "evt_2", "sto_a", answerT0.Add(time.Minute), map[string]any{"request": "req_1", "option": "a"}),
+	})[0]
+	if r.AnswerVersion == nil || *r.AnswerVersion != 0 {
+		t.Errorf("an answer with no version: answer_version %v, want 0", r.AnswerVersion)
+	}
+}

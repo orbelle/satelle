@@ -16,6 +16,7 @@ const (
 	KindRequestWithdrawn = "request.withdrawn"
 	KindRequestNoted     = "request.noted"
 	KindRequestAnswered  = "request.answered"
+	KindRequestAmended   = "request.amended"
 )
 
 const (
@@ -114,6 +115,13 @@ type RequestNoted struct {
 	Session string `json:"session"`
 }
 
+type RequestAmended struct {
+	Request string `json:"request"`
+	Body    string `json:"body"`
+	Version int    `json:"version"`
+	Session string `json:"session"`
+}
+
 type RequestOrigin struct {
 	Machine   string `json:"machine"`
 	Role      string `json:"role"`
@@ -148,6 +156,9 @@ type Request struct {
 	State        string        `json:"state"`
 	Status       string        `json:"status"`
 	Body         string        `json:"body"`
+	AmendedAt    *time.Time    `json:"amended_at,omitempty"`
+	Amendments   int           `json:"amendments"`
+	BodyVersion  int           `json:"body_version"`
 	OpenedAt     time.Time     `json:"opened_at"`
 	OpenedBy     string        `json:"opened_by"`
 	OpenedOrigin RequestOrigin `json:"opened_origin"`
@@ -166,6 +177,7 @@ type Request struct {
 	AnsweredProof  string         `json:"answered_proof,omitempty"`
 	AnswerOption   string         `json:"answer_option,omitempty"`
 	AnswerBody     string         `json:"answer_body,omitempty"`
+	AnswerVersion  *int           `json:"answer_version,omitempty"`
 }
 
 func (r Request) Open() bool { return r.Status == RequestStatusOpen }

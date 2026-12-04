@@ -561,6 +561,21 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 	}
 }
 
+func TestHerdrHelpNamesTheChoiceColours(t *testing.T) {
+	isolate(t)
+	for _, args := range [][]string{{"herdr", "--help"}, {"help", "agents"}} {
+		out := strings.Join(strings.Fields(must(t, args...)), " ")
+		for _, want := range []string{"reject all and its select in a muted red", "the recommended option's select in a muted green"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v lacks %q", args, want)
+			}
+		}
+		if strings.Contains(out, "then the recommendation") {
+			t.Errorf("%v still describes a recommendation line below the options", args)
+		}
+	}
+}
+
 func TestHerdrInstallHelpNamesTheRequestsSwitch(t *testing.T) {
 	isolate(t)
 	out := strings.Join(strings.Fields(must(t, "herdr", "install", "--help")), " ")

@@ -19,14 +19,14 @@ import (
 func requestCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "request",
-		Short: "Open, withdraw, note, read and list requests to people, kept on the items' chains",
+		Short: "Open, amend, withdraw, note, read and list requests to people, kept on the items' chains",
 		Long: `A request is a condition on an item that waits on people: a class the
 repository declares in .satelle/requests/<class>.toml, a body, and an
-addressee (identities, or one role the class declares). Opened, withdrawn and
-noted are events on the item's chain, and so is an answer (request answer, a
+addressee (identities, or one role the class declares). Opened, amended,
+withdrawn and noted are events on the item's chain, and so is an answer (request answer, a
 person's word); the item's status is untouched. See satelle help requests.`,
 	}
-	cmd.AddCommand(requestOpenCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd())
+	cmd.AddCommand(requestOpenCmd(), requestAmendCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd())
 	return cmd
 }
 
@@ -58,13 +58,7 @@ request id still opens, with a warning on stderr naming each such field.`,
 			if class == "" || file == "" {
 				return errors.New("--class and --file are required")
 			}
-			var body []byte
-			var err error
-			if file == "-" {
-				body, err = io.ReadAll(cmd.InOrStdin())
-			} else {
-				body, err = os.ReadFile(file)
-			}
+			body, err := readRequestBody(cmd, file)
 			if err != nil {
 				return err
 			}
@@ -73,7 +67,7 @@ request id still opens, with a warning on stderr naming each such field.`,
 				return err
 			}
 			defer k.Close()
-			r, err := k.OpenRequest(args[0], class, string(body), to, role, sessionFromEnv(), actor())
+			r, err := k.OpenRequest(args[0], class, body, to, role, sessionFromEnv(), actor())
 			if err != nil {
 				return err
 			}
@@ -86,6 +80,61 @@ request id still opens, with a warning on stderr naming each such field.`,
 	cmd.Flags().StringVar(&file, "file", "", "the request's body, JSON as in satelle help requests (- reads stdin)")
 	cmd.Flags().StringArrayVar(&to, "to", nil, "an identity the request is addressed to (repeatable)")
 	cmd.Flags().StringVar(&role, "role", "", "a role the class declares, the request's addressee")
+	return cmd
+}
+
+func readRequestBody(cmd *cobra.Command, file string) (string, error) {
+	var body []byte
+	var err error
+	if file == "-" {
+		body, err = io.ReadAll(cmd.InOrStdin())
+	} else {
+		body, err = os.ReadFile(file)
+	}
+	return string(body), err
+}
+
+func requestAmendCmd() *cobra.Command {
+	var file string
+	cmd := &cobra.Command{
+		Use:   "amend <request> --file <body>",
+		Short: "Reword an open, unanswered request under the same id",
+		Long: `Append request.amended to the chain of the request's item with the new body
+(the file's bytes; --file - reads stdin) and its body version, and print
+amended <id>: version <n>. The body given at open is version 0 and each
+amendment adds one; request get and list show the current body, amended_at,
+amendments and body_version.
+
+Refused, appending nothing: an id that names no request, a request that is
+not open (answered or withdrawn, named), and, under a class declaring
+answer = "option", a body that lacks a question or options, with the refusal
+open gives. A field the operator chooses from that carries technical words is
+amended with a warning on stderr, as open warns. To ask a different question, withdraw the request and open a new
+one. See satelle help requests.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if file == "" {
+				return errors.New("--file is required")
+			}
+			body, err := readRequestBody(cmd, file)
+			if err != nil {
+				return err
+			}
+			k, _, err := openKernel()
+			if err != nil {
+				return err
+			}
+			defer k.Close()
+			r, err := k.AmendRequest(args[0], body, sessionFromEnv(), actor())
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "amended %s: version %d\n", r.ID, r.BodyVersion)
+			printRequestWarnings(cmd, k, r.Class, body)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&file, "file", "", "the request's new body, JSON as in satelle help requests (- reads stdin)")
 	return cmd
 }
 
@@ -154,10 +203,11 @@ func requestGetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get <request> [--json]",
 		Short: "Print a request and its notes",
-		Long: `Print the request the id names (its item, class, addressee, status, state and
-body) and its notes in the order they were added. An id that names no request
-is refused. --json writes the request's row with notes as a list, and
-class_title, the title its class declares, documented in satelle help requests.`,
+		Long: `Print the request the id names (its item, class, addressee, status, state,
+body version and body) and its notes in the order they were added. An id that
+names no request is refused. --json writes the request's row with notes as a
+list, and class_title, the title its class declares, documented in satelle
+help requests.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, err := openReadKernel()
@@ -177,8 +227,8 @@ class_title, the title its class declares, documented in satelle help requests.`
 			if d.ClassTitle != "" {
 				class += " (" + d.ClassTitle + ")"
 			}
-			fmt.Fprintf(out, "id: %s\nitem: %s %s\nclass: %s\naddressee: %s\nstatus: %s\nstate: %s\nbody:\n%s",
-				d.ID, d.Item, d.ItemTitle, class, d.Addressee, d.Status, d.State, d.Body)
+			fmt.Fprintf(out, "id: %s\nitem: %s %s\nclass: %s\naddressee: %s\nstatus: %s\nstate: %s\nbody version: %d\nbody:\n%s",
+				d.ID, d.Item, d.ItemTitle, class, d.Addressee, d.Status, d.State, d.BodyVersion, d.Body)
 			if !strings.HasSuffix(d.Body, "\n") {
 				fmt.Fprintln(out)
 			}
