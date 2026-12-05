@@ -24,6 +24,11 @@ func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, sess
 			return item.Request{}, optionBodyRefusal(class, c.File, notJSON, missing)
 		}
 	}
+	if c.DeclaresAct() {
+		if err := actInputError(class, c, body); err != nil {
+			return item.Request{}, err
+		}
+	}
 	addressee, err := c.Addressee(to, role)
 	if err != nil {
 		return item.Request{}, err
@@ -121,6 +126,11 @@ func (k *Kernel) AmendRequest(id, body, session, actor string) (item.Request, er
 	if c, ok := k.RequestClasses[r.Class]; ok && c.DeclaresOptionAnswer() {
 		if notJSON, missing := item.OptionBodyMissing(body); len(missing) > 0 {
 			return r, optionBodyRefusal(r.Class, c.File, notJSON, missing)
+		}
+	}
+	if c, ok := k.RequestClasses[r.Class]; ok && c.DeclaresAct() {
+		if err := actInputError(r.Class, c, body); err != nil {
+			return r, err
 		}
 	}
 	return k.requestAppend(id, item.KindRequestAmended, actor, func(r item.Request) (any, error) {
@@ -237,6 +247,7 @@ func (k *Kernel) Requests() ([]item.Request, error) {
 		rows[i].Seat = seats[rows[i].Item]
 		if c, ok := k.RequestClasses[rows[i].Class]; ok {
 			rows[i].ClassTitle = c.Title
+			rows[i].Act = actRow(c, rows[i].Body)
 		}
 	}
 	slices.SortStableFunc(rows, func(a, b item.Request) int {

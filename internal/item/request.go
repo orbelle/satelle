@@ -181,6 +181,10 @@ type Request struct {
 	AnswerOption   string         `json:"answer_option,omitempty"`
 	AnswerBody     string         `json:"answer_body,omitempty"`
 	AnswerVersion  *int           `json:"answer_version,omitempty"`
+
+	Act         *RequestAct `json:"act,omitempty"`
+	ActIdentity string      `json:"act_identity,omitempty"`
+	ActResult   string      `json:"act_result,omitempty"`
 }
 
 func (r Request) Open() bool { return r.Status == RequestStatusOpen }

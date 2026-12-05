@@ -37,6 +37,17 @@ the request id on the controlling terminal, as satelle story record does, and
 with no terminal the answer is refused. unverified (the default): any answer
 the edit gate lets through, marked unverified on the ledger and in the list.
 
+A class that declares [act] runs its act script before the answer is
+recorded, on every answer but --option reject (an option, ack, or --text): the
+script under .satelle, run on this machine as you, in your environment without
+satelle's own tokens, with the request, the option and the body's declared act
+parameters as JSON on stdin. It prints identity: <who it acted as> and
+result: <one line>, which request.answered records as act_identity and
+act_result, and this command prints after "acted as". A non-zero exit, a
+timeout or a missing line refuses with the script's output, appends nothing
+and leaves the request open; so does act input the class no longer declares,
+until the request is amended. The proof is unchanged: the act is tracking.
+
 Refused: a request not open (withdrawn or already answered), a body version
 that is not the current one, an identity
 outside its addressee, a named session, and no satelle login. The edit gate
@@ -69,15 +80,22 @@ satelle story record. See satelle help requests.`,
 				}
 				retyped = true
 			}
-			r, err = k.AnswerRequest(r.ID, option, text, sessionFromEnv(), seen, retyped, actor())
+			act, err := k.RunAct(r, c, option, text)
 			if err != nil {
 				return err
 			}
-			if r.AnswerOption != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "answered %s: %s (%s)\n", r.ID, r.AnswerOption, r.AnsweredProof)
-			} else {
-				fmt.Fprintf(cmd.OutOrStdout(), "answered %s with text (%s)\n", r.ID, r.AnsweredProof)
+			r, err = k.AnswerRequest(r.ID, option, text, sessionFromEnv(), seen, retyped, actor(), act)
+			if err != nil {
+				return err
 			}
+			line := fmt.Sprintf("answered %s with text (%s)", r.ID, r.AnsweredProof)
+			if r.AnswerOption != "" {
+				line = fmt.Sprintf("answered %s: %s (%s)", r.ID, r.AnswerOption, r.AnsweredProof)
+			}
+			if r.ActIdentity != "" {
+				line += fmt.Sprintf(" · acted as %s: %s", r.ActIdentity, r.ActResult)
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), line)
 			return nil
 		},
 	}

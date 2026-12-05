@@ -20,6 +20,10 @@ declares the ones it uses, such as decision, approval or action.
     [roles]                       # optional
     ops = ["ada@example.com", "bob@example.com"]
 
+    [act]                         # optional
+    script = "scripts/pr-vote.sh"
+    params = ["pr", "vote"]
+
 - The class name is the file's name (lower-case letters, digits, dashes).
 - `title` is required. `[roles]` maps a role name to its member identities;
   a role has at least one member, and no name or member is empty.
@@ -40,6 +44,27 @@ declares the ones it uses, such as decision, approval or action.
   with no `answer` key is answered by option but stores any body, as the
   requests of approval and action classes, acted on outside satelle, carry no
   options.
+- `[act]` names a script the answering surface runs as the person answering,
+  for an act that needs their own login (a pull request vote with their Azure
+  login, a break-glass script with their Entra login):
+  - `script` is a path relative to `.satelle`, tracked and reviewed like any
+    code. It must resolve inside `.satelle`, symlinks included, and be an
+    executable file; `satelle validate --session <session>` refuses a class
+    whose script does not exist under `.satelle` or resolves outside it,
+    naming the class, and every answer checks it again before it runs.
+  - `params` names the parameters the script takes (lower-case letters,
+    digits, dashes and underscores, each once). A request body supplies their
+    values in its `act` object, never code.
+  - It runs on the answering machine, in the answerer's environment and login
+    without satelle's own tokens (`SATELLE_TOKEN`, `SATELLE_NODE_TOKEN`), from
+    the repository root, with no arguments. Its stdin is one JSON object:
+    `request`, `item`, `class`, `option`, `text` and `params` (the body's
+    declared act parameters). It prints `identity: <who it acted as>` and
+    `result: <one line>` on stdout, each at most 200 characters with no
+    control character, and exits 0.
+  - satelle knows nothing of the external system: the script is the class's
+    declaration. Actions that need no person's identity stay with the worker,
+    which reads the answer from the ledger.
 
 ## Opening a request
 
@@ -57,7 +82,11 @@ any other body is refused, naming each missing field, and nothing is
 appended. Such a body whose question, summary, or an option label or cost
 carries a backtick, a path or an item or request id is opened, with a warning
 naming each such field. Any other class (no `answer` key, or `answer = "text"`) stores its
-body as given. The command appends `request.opened` to the item's
+body as given. Only a class that declares `[act]` checks the body's act
+input, its top-level `act` object: a field that is not one of the class's
+`params`, a value that is not a string, number or boolean, or an `act` that
+is not an object is refused, naming the field, and nothing is appended. A
+class that declares no act stores its body as given, `act` included. The command appends `request.opened` to the item's
 chain, with a new request id (`req_...`), the class, the body, the addressee
 and the item's state, and prints the id. The event also carries `class_title`
 (the class's title), `answer` (its answer kind, `option` or `text`) and, on a
@@ -81,7 +110,8 @@ and each amendment adds one, so the current version equals the number of
 amendments. Refused, appending nothing: an id that names no request, a request
 that is not open (naming its status, `answered` or `withdrawn`, and when), and,
 under a class that declares `answer = "option"`, a body that lacks a question
-or options, with the same refusal open gives.
+or options, with the same refusal open gives; under a class that declares
+`[act]`, act input that open would refuse.
 
 ## Writing a request
 
@@ -117,8 +147,13 @@ to copy (the herdr Approvals tab shows it on its own row with a copy command
 button). It is a convention for surfaces only: the kernel stores the body as
 given and does not read `command`.
 
+Under a class that declares `[act]`, the body carries the act's parameters
+as a top-level `act` object of the class's `params`, each a string, number
+or boolean, such as `"act": {"pr": "3392", "vote": "approve"}`. Only the
+class's script runs; the body supplies its parameters, never code.
+
 A choice a select cannot act on, such as an Azure DevOps vote, is a link
-request, not options. How the tab renders each field is in
+request, not options, unless its class declares `[act]`. How the tab renders each field is in
 `satelle help agents --session <session>`.
 
 A choice, with options:
@@ -225,6 +260,20 @@ The first answer holds.
   row it showed, so an amendment after the tab read the row refuses the
   answer.
 - An answered request can no longer be withdrawn, noted or amended.
+- Under a class that declares `[act]`, every answer but `--option reject`
+  (an option, `ack`, or `--text`) runs the act script first, after the
+  checks above and the terminal retype, and once only. So `ack` under such a
+  class means the person ran the act through the surface. On exit 0 with
+  both lines, `request.answered` records `act_identity` and `act_result`
+  and the command prints `· acted as <identity>: <result>` after the answer.
+  A non-zero exit, a timeout (5 minutes) or a missing or invalid line refuses
+  with the script's output (its last 2 KiB): nothing is appended and the
+  request stays open. Act input that no longer fits the class as declared
+  now (opened before the class declared `[act]` or narrowed its `params`)
+  is refused before anything runs, until the request is amended. An act
+  that ran when the append then failed is named in the refusal.
+- The act is tracking, not proof: `answered_proof` stays `terminal` or
+  `unverified`. A relayed answer runs no act and records no act fields.
 
 The edit gate refuses `satelle request answer` in agent sessions as a
 best-effort guard, at parity with its scan for `satelle story record`; it is
@@ -261,7 +310,8 @@ open role requests in this client only, not on surfaces that read the stamped
 `role_members` of `request.opened`, such as satelle.dev, which keep the
 members at open. Without `--json`, each request prints as one line:
 `id status class item addressee`, and an answered request adds its proof
-(`id answered class item addressee unverified`).
+(`id answered class item addressee unverified`) and, when an act ran,
+`acted as <identity>`.
 
 ## JSON fields
 
@@ -317,6 +367,12 @@ by other surfaces: fields are added, never renamed.
 - `answer_body`: the free-text answer, under a class with `answer = "text"`.
 - `answer_version`: the body version the answer chose from; present only on
   an answered request.
+- `act`: present only when the request's class declares `[act]`: `script`,
+  the script path as `.satelle/<script>`, and `params`, the body's act
+  parameters the class declares (strings, numbers and booleans only), the
+  command a surface shows before the person answers.
+- `act_identity`, `act_result`: the identity the act script acted as and its
+  result line; present only on an answered request whose act ran.
 
 Each of `answered_event`, `answered_proof`, `answer_option` and `answer_body`
 is present only on an answered request that carries it.
@@ -336,7 +392,8 @@ Each note in `satelle request get --json` carries:
 `request.amended` (`request`, `body`, `version`, `session`),
 `request.withdrawn` (`request`, `session`), `request.noted` (`request`,
 `body`, `session`) and `request.answered` (`request`, `option`, `body`,
-`proof`, `session`, `version`; the origin is stamped) sit on the item's chain,
+`proof`, `session`, `version`, and `act_identity` and `act_result` when a
+class's act ran; the origin is stamped) sit on the item's chain,
 and leave the item's status and fields untouched. Only `satelle request open`,
 `satelle request amend`, `satelle request withdraw`, `satelle request note`
 and `satelle request answer` write them: `satelle ledger append` refuses these

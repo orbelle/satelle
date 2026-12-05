@@ -91,10 +91,13 @@ func (k *Kernel) checkAnswer(r item.Request, option, text, session string, versi
 	return c, nil
 }
 
-func (k *Kernel) AnswerRequest(id, option, text, session string, version *int, retyped bool, actor string) (item.Request, error) {
-	return k.requestAppend(id, item.KindRequestAnswered, actor, func(r item.Request) (any, error) {
+func (k *Kernel) AnswerRequest(id, option, text, session string, version *int, retyped bool, actor string, act *item.ActOutcome) (item.Request, error) {
+	got, err := k.requestAppend(id, item.KindRequestAnswered, actor, func(r item.Request) (any, error) {
 		c, err := k.checkAnswer(r, option, text, session, version)
 		if err != nil {
+			return nil, err
+		}
+		if err := checkAct(r, c, option, act); err != nil {
 			return nil, err
 		}
 		proof := item.AnswerProofUnverified
@@ -108,8 +111,16 @@ func (k *Kernel) AnswerRequest(id, option, text, session string, version *int, r
 		if version != nil {
 			v = *version
 		}
-		return item.RequestAnswered{Request: id, Option: option, Body: text, Proof: proof, Session: session, Version: v}, nil
+		p := item.RequestAnswered{Request: id, Option: option, Body: text, Proof: proof, Session: session, Version: v}
+		if act != nil {
+			p.ActIdentity, p.ActResult = act.Identity, act.Result
+		}
+		return p, nil
 	})
+	if err != nil && act != nil {
+		return got, fmt.Errorf("the act ran as %s: %s; nothing was appended: %w", act.Identity, act.Result, err)
+	}
+	return got, err
 }
 
 func versionRefusal(r item.Request, version *int) error {

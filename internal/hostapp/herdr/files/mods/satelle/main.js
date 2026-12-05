@@ -165,7 +165,7 @@ const answeredLongAgo = (row, now) => now - answeredAt(row) > STALE_MS;
 
 function settledLine(row) {
   return ["answered " + (row.answer_option ?? ""), row.answered_by ? "by " + row.answered_by : null,
-    row.answered_at ? when(row.answered_at) : null, row.act_result || null].filter(Boolean).join(" · ");
+    row.answered_at ? when(row.answered_at) : null, row.act_identity ? "acted as " + row.act_identity : null, row.act_result || null].filter(Boolean).join(" · ");
 }
 
 function staleness(row, currentState, now) {
@@ -831,6 +831,8 @@ export default class Satelle extends View {
     const raw = typeof row[ROW_LINK] === "string" ? row[ROW_LINK].trim() : "", noOptions = Boolean(card?.noOptions);
     const fields = row[ROW_SHOWN] && typeof row[ROW_SHOWN] === "object" && !Array.isArray(row[ROW_SHOWN]) ? Object.entries(row[ROW_SHOWN]) : [];
     const rowLink = this.linkControl(row, "link", raw, t), bodyLink = noOptions ? this.linkControl(row, "bodylink", card.link, t) : null;
+    const act = row.act && typeof row.act === "object" && typeof row.act.script === "string" ? row.act : null;
+    const actParams = act?.params && typeof act.params === "object" && !Array.isArray(act.params) ? Object.entries(act.params) : [];
     return v_flex().id("cardcol-" + id).gap(6)
       .when(Boolean(card?.question), (e) => e.child(div().id("cardq-" + id).font_semibold().child(card.question)))
       .when(Boolean(card?.summary), (e) => e.child(div().id("reason-" + id).child(card.summary)))
@@ -843,6 +845,10 @@ export default class Satelle extends View {
         .child(div().id("cmdtext-" + id).flex_1().min_w(0).text_size(11).child(card.command))
         .child(this.control("copycmd-" + id, t).on_click((_e, cx) => { cx.stop_propagation(); this.copy(card.command, cx); })
           .child(this.copied === card.command ? "copied" : "Copy command"))))
+      .when(Boolean(act), (e) => e.child(div().id("act-" + id).text_size(11).child("runs " + act.script)))
+      .when(Boolean(act), (e) => e.child(div().id("actparams-" + id).text_size(11).text_color(t.muted)
+        .child(actParams.length ? "with " + actParams.map(([k, v]) => k + "=" + (typeof v === "string" ? v : JSON.stringify(v))).join(" · ") + " and the option you press"
+          : "with no parameters and the option you press")))
       .child(v_flex().id("options-" + id).gap(6).children(optionBlocks(card).flatMap((b, i) => {
         const block = this.optionBlock(row, b, busy, t);
         return i ? [div().id("optdiv-" + id + "-" + b.id).h(1).bg(t.border), block] : [block];

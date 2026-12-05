@@ -33,7 +33,7 @@ func TestAnswerRequestMarksTheProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := k.AnswerRequest(loose.ID, "a", "", "", nil, true, "me")
+	r, err := k.AnswerRequest(loose.ID, "a", "", "", nil, true, "me", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,13 +44,13 @@ func TestAnswerRequestMarksTheProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.AnswerRequest(strict.ID, "a", "", "", nil, false, "me"); err == nil || !strings.Contains(err.Error(), "terminal proof") {
+	if _, err := k.AnswerRequest(strict.ID, "a", "", "", nil, false, "me", nil); err == nil || !strings.Contains(err.Error(), "terminal proof") {
 		t.Errorf("a terminal class without a retype: %v", err)
 	}
 	if r, _ := k.Request(strict.ID); !r.Open() {
 		t.Errorf("the refused answer changed the request: %+v", r)
 	}
-	if r, err := k.AnswerRequest(strict.ID, "b", "", "", nil, true, "me"); err != nil || r.AnsweredProof != item.AnswerProofTerminal {
+	if r, err := k.AnswerRequest(strict.ID, "b", "", "", nil, true, "me", nil); err != nil || r.AnsweredProof != item.AnswerProofTerminal {
 		t.Errorf("a terminal class retyped: %+v %v", r, err)
 	}
 }
@@ -83,7 +83,7 @@ func TestAnswerRacingAnAmendmentIsRefused(t *testing.T) {
 		}
 	}
 	zero := 0
-	_, err = k.AnswerRequest(r.ID, "a", "", "", &zero, false, "me")
+	_, err = k.AnswerRequest(r.ID, "a", "", "", &zero, false, "me", nil)
 	if err == nil || !strings.Contains(err.Error(), "body version 1") || !strings.Contains(err.Error(), "amended at") {
 		t.Fatalf("an answer to version 0 after an amendment landed: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestAnswerAfterAnUnrelatedEventIsRecorded(t *testing.T) {
 		}
 	}
 	zero := 0
-	got, err := k.AnswerRequest(r.ID, "a", "", "", &zero, false, "me")
+	got, err := k.AnswerRequest(r.ID, "a", "", "", &zero, false, "me", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestRequestAppendStopsWhenTheChainKeepsMoving(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err = k.AnswerRequest(r.ID, "a", "", "", nil, false, "me")
+	_, err = k.AnswerRequest(r.ID, "a", "", "", nil, false, "me", nil)
 	if err == nil || !strings.Contains(err.Error(), "kept moving") {
 		t.Fatalf("a chain moving on every attempt: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestAmendRacingAnAnswerIsRefused(t *testing.T) {
 	}
 	k.requestTailHook = func(string) {
 		k.requestTailHook = nil
-		if _, err := k.AnswerRequest(r.ID, "a", "", "", nil, false, "me"); err != nil {
+		if _, err := k.AnswerRequest(r.ID, "a", "", "", nil, false, "me", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -183,10 +183,10 @@ func TestCheckAnswerAckOnARequestWithNoOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.AnswerRequest(strict.ID, item.Acknowledge, "", "", nil, false, "me"); err == nil || !strings.Contains(err.Error(), "terminal proof") {
+	if _, err := k.AnswerRequest(strict.ID, item.Acknowledge, "", "", nil, false, "me", nil); err == nil || !strings.Contains(err.Error(), "terminal proof") {
 		t.Errorf("ack under the terminal proof without a retype: %v", err)
 	}
-	if r, err := k.AnswerRequest(strict.ID, item.Acknowledge, "", "", nil, true, "me"); err != nil || r.AnswerOption != item.Acknowledge || r.AnsweredProof != item.AnswerProofTerminal {
+	if r, err := k.AnswerRequest(strict.ID, item.Acknowledge, "", "", nil, true, "me", nil); err != nil || r.AnswerOption != item.Acknowledge || r.AnsweredProof != item.AnswerProofTerminal {
 		t.Errorf("ack under the terminal proof retyped: %+v %v", r, err)
 	}
 }

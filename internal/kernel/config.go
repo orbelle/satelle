@@ -692,7 +692,13 @@ func (c *Config) queueProblems() []error {
 func (c *Config) requestClassProblems() []error {
 	var errs []error
 	for _, name := range sortedKeys(c.RequestClasses) {
-		errs = append(errs, c.RequestClasses[name].Validate()...)
+		rc := c.RequestClasses[name]
+		errs = append(errs, rc.Validate()...)
+		if rc.DeclaresAct() && filepath.IsLocal(filepath.FromSlash(rc.Act.Script)) {
+			if _, err := actScriptError(c.Root, rc); err != nil {
+				errs = append(errs, err)
+			}
+		}
 	}
 	return errs
 }

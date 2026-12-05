@@ -112,3 +112,32 @@ func TestRequestClassProofAndAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestClassActShape(t *testing.T) {
+	for body, want := range map[string]string{
+		"title = \"x\"\n[act]\nscript = \"../x.sh\"\n":                         "is not a path under .satelle",
+		"title = \"x\"\n[act]\nscript = \"/abs.sh\"\n":                         "is not a path under .satelle",
+		"title = \"x\"\n[act]\nscript = \"\"\n":                                "script is required",
+		"title = \"x\"\n[act]\nscript = \"s.sh\"\nparams = [\"pr\", \"pr\"]\n": "names \"pr\" twice",
+		"title = \"x\"\n[act]\nscript = \"s.sh\"\nparams = [\"Pr Number\"]\n":  "lower-case",
+	} {
+		dir := t.TempDir()
+		writeClass(t, dir, "c", body)
+		c, err := ParseRequestClass(filepath.Join(dir, "c.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if errs := c.Validate(); len(errs) == 0 || !strings.Contains(errs[0].Error(), want) {
+			t.Errorf("%q: %v, want %q", body, errs, want)
+		}
+	}
+	dir := t.TempDir()
+	writeClass(t, dir, "c", "title = \"x\"\n[act]\nscript = \"scripts/pr-vote.sh\"\nparams = [\"pr\", \"vote\"]\n")
+	c, err := ParseRequestClass(filepath.Join(dir, "c.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errs := c.Validate(); len(errs) != 0 || !c.DeclaresAct() || c.Act.Script != "scripts/pr-vote.sh" {
+		t.Errorf("a valid act: %+v %v", c.Act, errs)
+	}
+}

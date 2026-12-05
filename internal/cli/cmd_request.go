@@ -45,6 +45,12 @@ A class declaring answer = "option" needs a JSON body with a string question
 and at least one option, and refuses any other body, naming each missing
 field and appending nothing; any other class stores its body as given.
 
+A class declaring [act] checks the body's act input, its top-level act object:
+a field that is not one of the class's declared params, a value that is not a
+string, number or boolean, or an act that is not an object is refused, naming
+the field and appending nothing. A class that declares no act stores its body
+as given, act included.
+
 The body is JSON (question, summary, details, and options or a link); its
 format and lifecycle are in satelle help requests.
 
@@ -293,6 +299,9 @@ longer declared).`,
 				line := fmt.Sprintf("%s %s %s %s %s", r.ID, r.Status, r.Class, r.Item, r.Addressee)
 				if r.AnsweredProof != "" {
 					line += " " + r.AnsweredProof
+				}
+				if r.ActIdentity != "" {
+					line += " acted as " + r.ActIdentity
 				}
 				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}

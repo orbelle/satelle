@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -17,7 +18,15 @@ type RequestClass struct {
 	Proof  string              `toml:"proof"`
 	Answer string              `toml:"answer"`
 	Roles  map[string][]string `toml:"roles"`
+	Act    *RequestAct         `toml:"act"`
 }
+
+type RequestAct struct {
+	Script string   `toml:"script"`
+	Params []string `toml:"params"`
+}
+
+var actParam = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
 const (
 	ProofTerminal   = item.AnswerProofTerminal
@@ -38,6 +47,10 @@ func (c *RequestClass) AnswerKind() string {
 		return AnswerOption
 	}
 	return c.Answer
+}
+
+func (c *RequestClass) DeclaresAct() bool {
+	return c != nil && c.Act != nil
 }
 
 func (c *RequestClass) DeclaresOptionAnswer() bool {
@@ -89,6 +102,25 @@ func (c *RequestClass) Validate() []error {
 	}
 	if a := c.AnswerKind(); a != AnswerOption && a != AnswerText {
 		bad("answer %q is not an answer kind; answers: %s, %s", c.Answer, AnswerOption, AnswerText)
+	}
+	if c.Act != nil {
+		script := c.Act.Script
+		switch {
+		case strings.TrimSpace(script) == "":
+			bad("[act] script is required: a path under .satelle")
+		case !filepath.IsLocal(filepath.FromSlash(script)):
+			bad("[act] script %q is not a path under .satelle (relative, inside it)", script)
+		}
+		seen := map[string]bool{}
+		for _, p := range c.Act.Params {
+			switch {
+			case !actParam.MatchString(p):
+				bad("[act] params %q must be lower-case letters, digits, dashes and underscores", p)
+			case seen[p]:
+				bad("[act] params names %q twice", p)
+			}
+			seen[p] = true
+		}
 	}
 	for _, role := range c.RoleNames() {
 		members := c.Roles[role]

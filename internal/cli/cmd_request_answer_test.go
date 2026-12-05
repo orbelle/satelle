@@ -3,6 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -421,5 +423,96 @@ func TestHelpRequestsDescribesAck(t *testing.T) {
 	}
 	if strings.Contains(flat, "read-only, with no select and no reject all") {
 		t.Error("satelle help requests still says a request with no options shows read-only")
+	}
+}
+
+const actClass = "title = \"PR vote\"\n[act]\nscript = \"scripts/act.sh\"\nparams = [\"pr\"]\n"
+
+const actBody = `{"question":"Approve PR 3392?","options":["approve","later"],"act":{"pr":"3392"}}`
+
+func actSetup(t *testing.T, script string) string {
+	t.Helper()
+	isolate(t)
+	must(t, "init")
+	signInAs(t, "ada@example.com", "Ada")
+	path := filepath.Join(".satelle", "scripts", "act.sh")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	declareClass(t, "pr-vote", actClass)
+	declareClass(t, "decision", "title = \"Decision\"\n")
+	return createID(t, "story", "create", "--title", "needs a vote", "--criteria", "c")
+}
+
+const actOK = "#!/bin/sh\ncat > /dev/null\necho 'identity: ada@contoso.com'\necho 'result: voted approve on 3392'\n"
+
+func TestRequestAnswerRunsTheActAndPrintsIt(t *testing.T) {
+	id := actSetup(t, actOK)
+	req := openWithBody(t, id, "pr-vote", actBody, "--to", "ada@example.com")
+	out := must(t, "request", "answer", req, "--option", "approve")
+	if want := "answered " + req + ": approve (unverified) · acted as ada@contoso.com: voted approve on 3392\n"; out != want {
+		t.Errorf("answer printed %q, want %q", out, want)
+	}
+	if p, _ := answeredPayload(t, id); p.ActIdentity != "ada@contoso.com" || p.ActResult != "voted approve on 3392" || p.Proof != item.AnswerProofUnverified {
+		t.Errorf("request.answered %+v", p)
+	}
+}
+
+func TestRequestAnswerActFailureRefuses(t *testing.T) {
+	id := actSetup(t, "#!/bin/sh\necho 'not signed in to Azure DevOps' >&2\nexit 3\n")
+	req := openWithBody(t, id, "pr-vote", actBody, "--to", "ada@example.com")
+	_, err := run(t, "", "request", "answer", req, "--option", "approve")
+	if err == nil || !strings.Contains(err.Error(), "exited 3") || !strings.Contains(err.Error(), "not signed in to Azure DevOps") {
+		t.Errorf("a failing act: %v", err)
+	}
+	if n := countEvents(t, id, item.KindRequestAnswered); n != 0 {
+		t.Errorf("%d request.answered events", n)
+	}
+	if r := requestRow(t, req); !r.Open() {
+		t.Errorf("the request is %s", r.Status)
+	}
+}
+
+func TestRequestListJSONShowsActIdentityAndResult(t *testing.T) {
+	id := actSetup(t, actOK)
+	req := openWithBody(t, id, "pr-vote", actBody, "--to", "ada@example.com")
+	plain := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
+	must(t, "request", "answer", req, "--option", "approve")
+	must(t, "request", "answer", plain, "--option", "a")
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(must(t, "request", "list", "--json")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		switch r["id"] {
+		case req:
+			act, _ := r["act"].(map[string]any)
+			if r["act_identity"] != "ada@contoso.com" || r["act_result"] != "voted approve on 3392" || act["script"] != ".satelle/scripts/act.sh" {
+				t.Errorf("act row %v", r)
+			}
+		case plain:
+			for _, k := range []string{"act", "act_identity", "act_result"} {
+				if _, ok := r[k]; ok {
+					t.Errorf("a class without act carries %s: %v", k, r)
+				}
+			}
+		}
+	}
+	if out := must(t, "request", "list", "--class", "pr-vote"); !strings.Contains(out, " acted as ada@contoso.com") {
+		t.Errorf("text line %q", out)
+	}
+}
+
+func TestRequestOpenRefusesAnUndeclaredActField(t *testing.T) {
+	id := actSetup(t, actOK)
+	_, err := run(t, "", "request", "open", id, "--class", "pr-vote", "--file", writeBody(t, `{"question":"q","options":["a"],"act":{"pr":"1","code":"rm -rf /"}}`), "--to", "ada@example.com")
+	if err == nil || !strings.Contains(err.Error(), "act input field code") {
+		t.Errorf("an undeclared act field: %v", err)
+	}
+	if rows := listRequests(t); len(rows) != 0 {
+		t.Errorf("a refused open added %v", rows)
 	}
 }
