@@ -136,10 +136,8 @@ use a fake server built from the new wire.
 
 ## Remotes
 
-`.satelle/remotes/satelle-cicd/remote.toml` (schema v1: provider, drive, secrets,
-setup, network, lifecycle) is the base of the node contract. A node is one image
-plus a work item or task, credentials and network rules, and it reports its
-setup output, progress, ledger and verdict back.
+A node is one image plus a work item or task, credentials and network rules, and
+it reports its setup output, progress, ledger and verdict back.
 
 - A provider's quirks live in its adapter, never in a definition (today's first
   `on_create` line is a Sprites keep-alive workaround; it moves).
