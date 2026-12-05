@@ -109,8 +109,10 @@ Its checks:
              classes every seat as here (this machine, session running),
              elsewhere (another machine), gone or unverified
   moved      an item migrated through the satelle MCP and placed by this
-             client, with no gate run and not moved since, whose repository's
-             rules now select another workflow than the one it is on; the
+             client, with no gate run and not moved since its latest
+             migration (only the moves and gate runs since its latest
+             migration count for a migrated item), whose repository's rules
+             now select another workflow than the one it is on; the
              issue names that workflow and the state it lands at there
              (satelle <kind> set <id> --reselect <workflow>), and --resolve
              reselects it by the satelle <kind> set --reselect rule: at its
@@ -157,8 +159,9 @@ when it finds nothing and 1 when it finds an issue.
   - a migrated item whose repository's rules now select another workflow: it
     reselects it, as satelle <kind> set --reselect does, landing at its
     moved_state when that workflow has it, else its start state, and reports
-    how many it moved; an item a gate has judged or that has moved since is
-    left untouched;
+    how many it moved; an item a gate has judged or that has moved since its
+    latest migration is left untouched; only the moves and gate runs since its
+    latest migration count for a migrated item;
   - a migrated item whose moved_state named no state of its workflow and
     whose rules select no other workflow: it lists it with its fix and never
     acts on it, since only the owner knows the state the migration meant and

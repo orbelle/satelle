@@ -493,7 +493,7 @@ func TestHerdrHelpDescribesTheIDClick(t *testing.T) {
 
 func TestHelpStatesTheActiveRule(t *testing.T) {
 	isolate(t)
-	const rule = "active hides a story in a terminal state, and a story in its workflow's start state unless its working list is non-empty; all shows every story"
+	const rule = "active hides a story in a terminal state, and a story in its workflow's start state unless its working list is non-empty; open hides only a story in a terminal state; all shows every story"
 	for _, args := range [][]string{
 		{"herdr", "--help"}, {"herdr", "install", "--help"},
 		{"story", "board", "--help"},
@@ -502,6 +502,11 @@ func TestHelpStatesTheActiveRule(t *testing.T) {
 		out := strings.ToLower(strings.Join(strings.Fields(must(t, args...)), " "))
 		if !strings.Contains(out, rule) {
 			t.Errorf("%v does not state the active rule %q", args, rule)
+		}
+		for _, want := range []string{"active and open run", "with --open, all with no filter", "show empty toggle, off by default"} {
+			if !strings.Contains(strings.ReplaceAll(out, "`", ""), want) {
+				t.Errorf("%v lacks %q", args, want)
+			}
 		}
 		if strings.Contains(out, "hides the stories in their workflow's start state") {
 			t.Errorf("%v still states the retired active rule", args)
@@ -517,16 +522,17 @@ func TestHelpDescribesTheOneLook(t *testing.T) {
 		{"story", "board", "--help"},
 	} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
-		for _, want := range []string{"satelle look", "stories panel", "grouped", "working", "newest updated first", "[2]", "count", "highlighted", "accent", "filter", "active or all",
+		for _, want := range []string{"satelle look", "stories panel", "grouped", "working", "newest updated first", "[2]", "count", "highlighted", "accent", "filter", "active, open or all",
 			"start state", "terminal state", "--open", "satelle board top", "satelle board bottom", "retired",
-			"mine switch", "off by default", "kept per space", "--mine", "satelle login"} {
+			"mine switch", "off by default", "kept per space", "--mine", "satelle login",
+			"Show Empty", "zero count muted", "only when it holds a story", "still lists every column"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q", args, want)
 			}
 		}
 		lower := strings.ToLower(out)
 		for _, bad := range []string{"--placement", "placement tab", "placement bottom", "placement right", "as a tab", "own herdr tab", "across the bottom", "placed right", "kanban",
-			"three looks", "three layouts", "chooses one", "at the top or the bottom", "toolbar"} {
+			"three looks", "three layouts", "chooses one", "at the top or the bottom", "toolbar", "the active or all switch", "even when empty, with the count"} {
 			if strings.Contains(lower, bad) {
 				t.Errorf("%v still mentions %q", args, bad)
 			}
