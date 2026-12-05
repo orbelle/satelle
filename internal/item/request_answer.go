@@ -22,44 +22,75 @@ type RequestAnswered struct {
 	ActResult   string `json:"act_result,omitempty"`
 }
 
-func FoldAnswers(rows []Request, answered []ledger.Event) []Request {
+func FoldAnswers(rows []Request, events []ledger.Event) []Request {
 	index := make(map[string]int, len(rows))
 	for i, r := range rows {
 		index[r.ID] = i
 	}
-	for _, e := range answered {
-		p, o, ok := decodeAnswered(e)
-		if !ok {
-			continue
+	for _, e := range events {
+		switch e.Kind {
+		case KindRequestAnswered:
+			foldAnswer(rows, index, e)
+		case KindRequestActioned:
+			foldActioned(rows, index, e)
 		}
-		i, ok := index[p.Request]
-		if !ok {
-			continue
-		}
-		r := &rows[i]
-		if r.Item != e.Item || r.AnsweredAt != nil {
-			continue
-		}
-		switch {
-		case r.Open():
-		case r.Status == RequestStatusWithdrawn && r.WithdrawnAt != nil && r.WithdrawnAt.After(e.At):
-			r.WithdrawnAt, r.WithdrawnBy = nil, nil
-		default:
-			continue
-		}
-		at, by := e.At, o.Identity
-		r.Status, r.AnsweredAt, r.AnsweredBy, r.AnsweredOrigin, r.AnsweredEvent = RequestStatusAnswered, &at, &by, &o, e.ID
-		r.AnsweredProof = p.Proof
-		if r.AnsweredProof == "" {
-			r.AnsweredProof = AnswerProofUnverified
-		}
-		r.AnsweredSource, r.AnsweredLink, r.AnsweredReasoning = p.Source, p.Link, p.Reasoning
-		r.AnswerOption, r.AnswerBody = p.Option, p.Body
-		r.ActIdentity, r.ActResult = p.ActIdentity, p.ActResult
-		v := p.Version
-		r.AnswerVersion = &v
 	}
 	return rows
+}
+
+func foldAnswer(rows []Request, index map[string]int, e ledger.Event) {
+	p, o, ok := decodeAnswered(e)
+	if !ok {
+		return
+	}
+	i, ok := index[p.Request]
+	if !ok {
+		return
+	}
+	r := &rows[i]
+	if r.Item != e.Item {
+		return
+	}
+	switch {
+	case r.Status == RequestStatusAnswered:
+	case r.Open():
+	case r.Status == RequestStatusWithdrawn && r.WithdrawnAt != nil && r.WithdrawnAt.After(e.At):
+		r.WithdrawnAt, r.WithdrawnBy = nil, nil
+	default:
+		return
+	}
+	at, by := e.At, o.Identity
+	if r.firstAnsweredAt == nil {
+		r.firstAnsweredAt = &at
+	}
+	r.Status, r.AnsweredAt, r.AnsweredBy, r.AnsweredOrigin, r.AnsweredEvent = RequestStatusAnswered, &at, &by, &o, e.ID
+	r.AnsweredProof = p.Proof
+	if r.AnsweredProof == "" {
+		r.AnsweredProof = AnswerProofUnverified
+	}
+	r.AnsweredSource, r.AnsweredLink, r.AnsweredReasoning = p.Source, p.Link, p.Reasoning
+	r.AnswerOption, r.AnswerBody = p.Option, p.Body
+	r.ActIdentity, r.ActResult = p.ActIdentity, p.ActResult
+	v := p.Version
+	r.AnswerVersion = &v
+}
+
+func foldActioned(rows []Request, index map[string]int, e ledger.Event) {
+	p, o, ok := decodeActioned(e)
+	if !ok {
+		return
+	}
+	i, ok := index[p.Request]
+	if !ok {
+		return
+	}
+	r := &rows[i]
+	if r.Item != e.Item || r.Status != RequestStatusAnswered || p.Answer == "" || p.Answer != r.AnsweredEvent {
+		return
+	}
+	at, by := e.At, o.Identity
+	r.Status, r.ActionedAt, r.ActionedBy, r.ActionedOrigin = RequestStatusActioned, &at, &by, &o
+	r.ActionedEvent, r.ActionedAnswer = e.ID, p.Answer
 }
 
 func RequestOptions(body string) []string {

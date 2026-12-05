@@ -86,7 +86,7 @@ func (k *Kernel) WithdrawRequest(id, session, actor string) (item.Request, error
 	if err != nil {
 		return r, err
 	}
-	if r.Status == item.RequestStatusAnswered {
+	if r.AnsweredAt != nil {
 		return r, answeredRefusal(r, "it can no longer be withdrawn")
 	}
 	if !r.Open() {
@@ -103,7 +103,7 @@ func (k *Kernel) NoteRequest(id, body, session, actor string) (item.Request, err
 	if err != nil {
 		return r, err
 	}
-	if r.Status == item.RequestStatusAnswered {
+	if r.AnsweredAt != nil {
 		return r, answeredRefusal(r, "a note needs an open request")
 	}
 	if !r.Open() {
@@ -134,7 +134,7 @@ func (k *Kernel) AmendRequest(id, body, session, actor string) (item.Request, er
 		}
 	}
 	return k.requestAppend(id, item.KindRequestAmended, actor, func(r item.Request) (any, error) {
-		if r.Status == item.RequestStatusAnswered {
+		if r.AnsweredAt != nil {
 			return nil, answeredRefusal(r, "it can no longer be amended")
 		}
 		if !r.Open() {
@@ -217,7 +217,7 @@ func (k *Kernel) Requests() ([]item.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	answered, err := k.Cache.Events("", item.KindRequestAnswered)
+	answered, err := k.Cache.ChainEvents(item.KindRequestAnswered, item.KindRequestActioned)
 	if err != nil {
 		return nil, err
 	}

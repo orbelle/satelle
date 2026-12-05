@@ -17,12 +17,14 @@ const (
 	KindRequestNoted     = "request.noted"
 	KindRequestAnswered  = "request.answered"
 	KindRequestAmended   = "request.amended"
+	KindRequestActioned  = "request.actioned"
 )
 
 const (
 	RequestStatusOpen      = "open"
 	RequestStatusWithdrawn = "withdrawn"
 	RequestStatusAnswered  = "answered"
+	RequestStatusActioned  = "actioned"
 )
 
 const RejectAll = "reject"
@@ -199,9 +201,17 @@ type Request struct {
 	AnswerBody        string         `json:"answer_body,omitempty"`
 	AnswerVersion     *int           `json:"answer_version,omitempty"`
 
+	ActionedAt     *time.Time     `json:"actioned_at,omitempty"`
+	ActionedBy     *string        `json:"actioned_by,omitempty"`
+	ActionedOrigin *RequestOrigin `json:"actioned_origin,omitempty"`
+	ActionedEvent  string         `json:"actioned_event,omitempty"`
+	ActionedAnswer string         `json:"actioned_answer,omitempty"`
+
 	Act         *RequestAct `json:"act,omitempty"`
 	ActIdentity string      `json:"act_identity,omitempty"`
 	ActResult   string      `json:"act_result,omitempty"`
+
+	firstAnsweredAt *time.Time
 }
 
 func (r Request) Open() bool { return r.Status == RequestStatusOpen }
@@ -240,6 +250,17 @@ func decodeAnswered(e ledger.Event) (RequestAnswered, RequestOrigin, bool) {
 		return RequestAnswered{}, RequestOrigin{}, false
 	}
 	return p.RequestAnswered, requestOrigin(p.Origin, p.Session), true
+}
+
+func decodeActioned(e ledger.Event) (RequestActioned, RequestOrigin, bool) {
+	var p struct {
+		RequestActioned
+		Origin *ledger.Origin `json:"origin"`
+	}
+	if e.Kind != KindRequestActioned || e.Decode(&p) != nil || p.Request == "" {
+		return RequestActioned{}, RequestOrigin{}, false
+	}
+	return p.RequestActioned, requestOrigin(p.Origin, p.Session), true
 }
 
 func RequestNotes(r Request, noted []ledger.Event) []RequestNote {

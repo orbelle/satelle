@@ -26,10 +26,12 @@ addressee (identities, or one role the class declares). Opened, amended,
 withdrawn and noted are events on the item's chain, and so is an answer:
 request answer, a person's word; request relay, an agent session passing on
 the person's answer; request independent, an independent agent's answer. A
-class's accept says which kinds of answer it takes (person only by default);
-the item's status is untouched. See satelle help requests.`,
+class's accept says which kinds of answer it takes (person only by default).
+The latest answer holds until an agent marks the request actioned with
+request actioned, naming the answer it acts on; after that the answer can no
+longer change. The item's status is untouched. See satelle help requests.`,
 	}
-	cmd.AddCommand(requestOpenCmd(), requestAmendCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd(), requestRelayCmd(), requestIndependentCmd())
+	cmd.AddCommand(requestOpenCmd(), requestAmendCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd(), requestRelayCmd(), requestIndependentCmd(), requestActionedCmd())
 	return cmd
 }
 

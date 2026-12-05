@@ -366,7 +366,23 @@ func (c *Cache) Events(itemID, kind string) ([]ledger.Event, error) {
 	if itemID != "" {
 		order = " ORDER BY seq"
 	}
-	rows, err := c.db.Query(q+order, args...)
+	return c.queryEvents(q+order, args...)
+}
+
+func (c *Cache) ChainEvents(kinds ...string) ([]ledger.Event, error) {
+	if len(kinds) == 0 {
+		return nil, nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(kinds)), ",")
+	args := make([]any, len(kinds))
+	for i, k := range kinds {
+		args[i] = k
+	}
+	return c.queryEvents(`SELECT id, item, kind, at, actor, payload, prev, hash FROM events WHERE kind IN (`+marks+`) ORDER BY item, seq`, args...)
+}
+
+func (c *Cache) queryEvents(q string, args ...any) ([]ledger.Event, error) {
+	rows, err := c.db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}

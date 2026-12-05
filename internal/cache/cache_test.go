@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bobmcallan/satelle/internal/buildinfo"
 	"github.com/bobmcallan/satelle/internal/item"
@@ -169,6 +170,50 @@ func TestReingestIsNoOp(t *testing.T) {
 		t.Fatalf("events %v want %v", eventIDs(got), eventIDs(want))
 	}
 	noDuplicateIDs(t, c)
+}
+
+func TestChainEventsKeepsChainOrderAcrossKinds(t *testing.T) {
+	dir := t.TempDir()
+	l, _ := ledger.Open(dir)
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	l.Now = func() time.Time { return at }
+	c, err := Open(filepath.Join(dir, "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var want []string
+	add := func(itemID, kind string, payload any) {
+		t.Helper()
+		e, err := l.Append(itemID, kind, "me", payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kind == item.KindRequestAnswered || kind == item.KindRequestActioned {
+			want = append(want, e.ID)
+		}
+	}
+	add("b", item.KindCreated, item.Fields{Kind: ptr("k"), Title: ptr("B")})
+	add("b", item.KindRequestAnswered, item.RequestAnswered{Request: "req_b", Option: "a"})
+	add("a", item.KindCreated, item.Fields{Kind: ptr("k"), Title: ptr("A")})
+	add("a", item.KindRequestAnswered, item.RequestAnswered{Request: "req_a", Option: "a"})
+	add("a", item.KindRequestNoted, item.RequestNoted{Request: "req_a", Body: "n"})
+	add("a", item.KindRequestActioned, item.RequestActioned{Request: "req_a", Answer: "x"})
+	add("a", item.KindRequestAnswered, item.RequestAnswered{Request: "req_a", Option: "b"})
+	if err := c.Sync(l); err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.ChainEvents(item.KindRequestAnswered, item.KindRequestActioned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = append(want[1:], want[0])
+	if !reflect.DeepEqual(eventIDs(got), want) {
+		t.Fatalf("events %v want %v (item, then chain order)", eventIDs(got), want)
+	}
+	if none, err := c.ChainEvents(); err != nil || none != nil {
+		t.Fatalf("no kinds: %v %v", none, err)
+	}
 }
 
 func TestSchemaRejectsDuplicateEventID(t *testing.T) {

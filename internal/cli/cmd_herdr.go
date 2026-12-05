@@ -61,9 +61,10 @@ with their counts, an active or all switch beside them, active by default and
 kept per space, and refreshed HH:MM:SS with how long the read took. Waiting on
 you (the default) reads the requests addressed to you ('satelle request list
 --mine') and everyone reads every request ('satelle request list'); under
-active each lists open requests only, and under all each adds its answered and
-withdrawn requests as dim settled lines, so everyone shows settled lines only
-under all. A settled line shows answered with the option, by whom and when, or
+active each lists open requests only, and under all each adds its answered,
+actioned and withdrawn requests as dim settled lines, so everyone shows
+settled lines only under all. A settled line shows answered with the option,
+by whom and when; an actioned one adds actioned, by whom and when; or
 withdrawn, by whom and when. The tab shows N, the count of open
 requests waiting on you, and refreshes on r and every 60 seconds. Keys: j/k or
 up/down select a row, space or right/left expand and collapse, r refresh, e
@@ -80,7 +81,9 @@ value lines, and reads the notes from 'satelle request get' when the notes
 section is opened. An answered request's settled line reads answered, waiting
 on its worker, with the seat's machine and session, and is marked stale when
 it was answered more than 30 minutes ago and its item is still in the state it
-was in when answered.
+was in when answered. An actioned request's settled line shows its answer
+and actioned by whom and when; it is not waiting on its worker and never
+stale.
 
 The files are mods/satelle/main.js, mods/satelle/mod.json, layouts/satelle.json
 and layouts/satelle.svg under herdr's home: ~/.config/herdr-app on Linux, macOS

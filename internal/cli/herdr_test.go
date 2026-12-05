@@ -545,7 +545,7 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 		"active or all switch beside them", "settled lines only under all",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
-		"an ack button and reject all", "copy command button"} {
+		"an ack button and reject all", "copy command button", "answered, actioned and withdrawn requests", "actioned by whom and when", "never stale"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("herdr --help lacks %q", want)
 		}
