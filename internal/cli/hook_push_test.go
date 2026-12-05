@@ -183,13 +183,18 @@ func TestPushVerdictPrefixesNeverUnguardAnItem(t *testing.T) {
 	}
 }
 
-func skillLine(t *testing.T, rel, line string) string {
+func substrateSkillBody(t *testing.T, rel string) string {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join(substratetest.Root(t), "skills", rel))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(body), line) {
+	return string(body)
+}
+
+func skillLine(t *testing.T, rel, line string) string {
+	t.Helper()
+	if !strings.Contains(substrateSkillBody(t, rel), line) {
 		t.Fatalf("%s no longer holds %q", rel, line)
 	}
 	return line
@@ -199,6 +204,8 @@ func TestSkillPushFormsAreRead(t *testing.T) {
 	substrate := skillLine(t, "substrate.md", "git push -u origin <id>")
 	prReady := skillLine(t, "satelle-pr-ready-check/SKILL.md", "git push -u origin <branch>")
 	release := skillLine(t, "release/SKILL.md", "git push origin HEAD:refs/heads/main")
+	toMain := "git push origin <id>:main"
+	substrateToMain := strings.Contains(substrateSkillBody(t, "substrate.md"), toMain)
 
 	dir, a, b := pushFixture(t)
 	for _, line := range []string{strings.ReplaceAll(substrate, "<id>", "X"), strings.ReplaceAll(prReady, "<branch>", "X")} {
@@ -210,11 +217,28 @@ func TestSkillPushFormsAreRead(t *testing.T) {
 		}
 	}
 
+	if substrateToMain {
+		d := createID(t, "story", "create", "--title", "substrate item", "--workflow", "gated")
+		must(t, "story", "seat", d, "--session", "s-d")
+		doneItem(t, dir, d)
+		if deny, why := hookGate(t, dir, "s-d", "Bash", "", strings.ReplaceAll(toMain, "<id>", d)); deny {
+			t.Errorf("a done substrate item's push to main: refused: %s", why)
+		}
+	}
 	r := createID(t, "story", "create", "--title", "release run", "--workflow", "gated")
 	must(t, "story", "seat", r, "--session", "s-r")
 	if deny, why := hookGate(t, dir, "s-r", "Bash", "", release); deny {
 		t.Errorf("the release push to main: refused: %s", why)
 	}
+}
+
+func doneItem(t *testing.T, dir, id string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "ok.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	must(t, "story", "set", id, "--status", "st-two")
+	must(t, "story", "set", id, "--status", "st-three")
 }
 
 func TestEditGateAllowsReleaseAndSubstratePushesToMain(t *testing.T) {
@@ -232,6 +256,10 @@ func TestEditGateAllowsReleaseAndSubstratePushesToMain(t *testing.T) {
 	}
 	d := createID(t, "story", "create", "--title", "substrate item", "--workflow", "gated")
 	must(t, "story", "seat", d, "--session", "s-d")
+	doneItem(t, dir, d)
+	if deny, why := hookGate(t, dir, "s-d", "Bash", "", "git push origin "+d+":main"); deny {
+		t.Errorf("a done substrate item's push to main: refused: %s", why)
+	}
 	if deny, why := hookGate(t, dir, "s-r", "Bash", "", "git push origin main:"+d); !deny || !strings.Contains(why, d) {
 		t.Errorf("a push to item %s's branch from the release session: deny %v, %q", d, deny, why)
 	}
