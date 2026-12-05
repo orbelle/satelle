@@ -2485,8 +2485,162 @@ func TestPanelApprovalsRowExpandsToItsCard(t *testing.T) {
 	if q, _ := nodeOf(plain, "question-req_y"); q != "Ship it **plain**?" {
 		t.Errorf("row question = %q, want the body's first line", q)
 	}
-	if c, _ := nodeOf(plain, "reqcard-req_y"); !strings.Contains(c, "Ship it **plain**?\nmore") {
-		t.Errorf("markdown card = %q, want the body rendered as markdown", c)
+	if c, ok := nodeColor(plain, "reqbody-req_y"); !ok || c != "muted" {
+		t.Errorf("reqbody-req_y colour = %q (shown %v), want the body as plain muted text", c, ok)
+	}
+	for id, want := range map[string]string{"reqline-req_y-0": "Ship it **plain**?", "reqline-req_y-1": "more"} {
+		if got, ok := nodeOf(plain, id); !ok || got != want {
+			t.Errorf("%s = %q (shown %v), want %q verbatim, markdown unrendered", id, got, ok, want)
+		}
+	}
+	if got := nodeIDs(plain, "option-req_y-"); !slices.Equal(got, []string{"option-req_y-ack", "option-req_y-reject"}) {
+		t.Errorf("plain body options = %v, want only ack and reject all", got)
+	}
+}
+
+const markdownDecisionBody = "# Decision on sto_req_m: pick a store\n\n" +
+	"Question. Which store should the cache use?\n\n" +
+	"Redis is cheaper to run here.\n\n" +
+	"Options:\n\n" +
+	"- a: Use Redis (cost: one more service)\n" +
+	"- b: Keep the file store (cost: timeouts under load)\n\n" +
+	"Recommended: a\n\n" +
+	"Answer it with satelle request answer req_m --option <id>.\n"
+
+func TestPanelApprovalsMarkdownBodyShowsDecisionCard(t *testing.T) {
+	m := waitingReq("req_m", map[string]any{"body": markdownDecisionBody})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, m), steps: steps(t, openTab, []any{"snap"}, expand("req_m"), []any{"snap"})})
+	row, s := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	if got, _ := nodeOf(row, "question-req_m"); got != "Which store should the cache use?" {
+		t.Errorf("row question = %q, want the Question paragraph, not the heading", got)
+	}
+	if got, _ := nodeOf(row, "recpill-req_m"); got != "recommended a" {
+		t.Errorf("row pill = %q, want recommended a", got)
+	}
+	for id, want := range map[string]string{
+		"cardq-req_m": "Which store should the cache use?", "reason-req_m": "Redis is cheaper to run here.",
+		"optname-req_m-a": "Option A", "optlabel-req_m-a": "Use Redis", "optcost-req_m-a": "Cost one more service",
+		"optname-req_m-b": "Option B", "optlabel-req_m-b": "Keep the file store", "optcost-req_m-b": "Cost timeouts under load",
+	} {
+		if got, ok := nodeOf(s, id); !ok || got != want {
+			t.Errorf("%s = %q (shown %v), want %q", id, got, ok, want)
+		}
+	}
+	if _, ok := nodeOf(s, "optrec-req_m-a"); !ok {
+		t.Error("option a is not marked recommended")
+	}
+	if _, ok := nodeOf(s, "optrec-req_m-b"); ok {
+		t.Error("option b is marked recommended")
+	}
+	card, _ := nodeOf(s, "reqcard-req_m")
+	for _, gone := range []string{"Decision on", "Recommended:", "Answer it", "Options:"} {
+		if strings.Contains(card, gone) {
+			t.Errorf("card = %q, want no %q", card, gone)
+		}
+	}
+	if _, ok := nodeOf(s, "reqbody-req_m"); ok {
+		t.Error("the markdown body is also shown as text under its card")
+	}
+	if got := nodeIDs(s, "select-req_m-"); !slices.Equal(got, []string{"select-req_m-ack", "select-req_m-reject"}) {
+		t.Errorf("selects = %v, want the listed options display only and ack and reject all selectable", got)
+	}
+}
+
+func TestPanelApprovalsMarkdownOptionsAreDisplayOnly(t *testing.T) {
+	m := waitingReq("req_m", map[string]any{"body": markdownDecisionBody, "status": "answered", "answer_option": "ack",
+		"answered_by": "ada@example.com", "answered_at": "2026-12-04T03:45:00Z"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, m), requests: reqJSON(t, m),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, settledRowClick("req_m"), []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	for _, id := range []string{"option-req_m-a", "option-req_m-b"} {
+		if _, ok := nodeOf(s, id); !ok {
+			t.Errorf("the card has no %s", id)
+		}
+	}
+	if got := append(nodeIDs(s, "change-req_m-"), nodeIDs(s, "select-req_m-")...); len(got) != 0 {
+		t.Errorf("markdown options offer %v, want them display only", got)
+	}
+}
+
+func TestPanelApprovalsNonJSONOpenOffersAckAndRejectAll(t *testing.T) {
+	m := waitingReq("req_m", map[string]any{"body": markdownDecisionBody})
+	y := waitingReq("req_y", map[string]any{"body": "Ship it **plain**?\nmore"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, m, y), env: []string{"FAKE_ACT_LINE=answered req_y: ack"},
+		steps: steps(t, openTab, expand("req_m"), []any{"snap"}, expand("req_y"), []any{"snap"}, []any{"click", "select-req_y-ack"}, []any{"snap"})})
+	for i, id := range []string{"req_m", "req_y"} {
+		s := r.Snaps[len(r.Snaps)-3+i]
+		if got := nodeIDs(s, "select-"+id+"-"); !slices.Equal(got, []string{"select-" + id + "-ack", "select-" + id + "-reject"}) {
+			t.Errorf("%s selects = %v, want ack and reject all", id, got)
+		}
+		if got, _ := nodeOf(s, "optname-"+id+"-ack"); got != "Ack" {
+			t.Errorf("%s ack block = %q, want Ack", id, got)
+		}
+		if got, _ := nodeOf(s, "option-"+id+"-reject"); !strings.Contains(got, "Reject all") {
+			t.Errorf("%s reject block = %q, want Reject all", id, got)
+		}
+		opts := nodeIDs(s, "option-"+id+"-")
+		if len(opts) < 2 || opts[len(opts)-2] != "option-"+id+"-ack" || opts[len(opts)-1] != "option-"+id+"-reject" {
+			t.Errorf("%s options = %v, want ack then reject all last", id, opts)
+		}
+	}
+	at := slices.Index(r.Calls, "request answer req_y --option ack")
+	if at < 0 || at+1 >= len(r.Calls) || r.Calls[at+1] != "as-person argc=5 SATELLE_SESSION=unset" {
+		t.Fatalf("calls = %v, want request answer req_y --option ack run as the person", r.Calls)
+	}
+}
+
+func TestPanelApprovalsSettledNonJSONShowsNeither(t *testing.T) {
+	m := waitingReq("req_m", map[string]any{"body": markdownDecisionBody, "status": "answered", "answer_option": "ack",
+		"answered_by": "ada@example.com", "answered_at": "2026-12-04T03:45:00Z"})
+	y := waitingReq("req_y", map[string]any{"body": "Ship it **plain**?\nmore", "status": "answered", "answer_option": "reject",
+		"answered_by": "ada@example.com", "answered_at": "2026-12-04T03:45:00Z"})
+	w := waitingReq("req_w", map[string]any{"body": "Ship it?", "status": "withdrawn", "withdrawn_by": "cy@example.com",
+		"withdrawn_at": "2026-12-04T03:50:00Z"})
+	c := waitingReq("req_c", map[string]any{"body": "Ship it?", "status": "actioned", "answer_option": "ack",
+		"answered_by": "ada@example.com", "answered_at": "2026-12-04T03:45:00Z", "actioned_by": "worker@example.com"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, m, y, w, c), requests: reqJSON(t, m, y, w, c),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, []any{"click", "asked-everyone"},
+			settledRowClick("req_m"), []any{"snap"}, settledRowClick("req_y"), []any{"snap"},
+			settledRowClick("req_w"), []any{"snap"}, settledRowClick("req_c"), []any{"snap"})})
+	n := len(r.Snaps)
+	for i, tc := range []struct{ id, decision string }{
+		{"req_m", "answered Ack"}, {"req_y", "answered Reject all"}, {"req_w", "withdrawn"}, {"req_c", "answered Ack"},
+	} {
+		s := r.Snaps[n-4+i]
+		if _, ok := nodeOf(s, "reqcard-"+tc.id); !ok {
+			t.Fatalf("%s: no card opened", tc.id)
+		}
+		for _, id := range []string{"option-" + tc.id + "-ack", "option-" + tc.id + "-reject"} {
+			if _, ok := nodeOf(s, id); ok {
+				t.Errorf("settled %s shows %s, want neither ack nor reject all", tc.id, id)
+			}
+		}
+		if got := append(nodeIDs(s, "change-"+tc.id+"-"), nodeIDs(s, "select-"+tc.id+"-")...); len(got) != 0 {
+			t.Errorf("settled %s offers %v", tc.id, got)
+		}
+		if got, _ := nodeOf(s, "decisionopt-"+tc.id); !strings.Contains(got, tc.decision) {
+			t.Errorf("decisionopt-%s = %q, want %q", tc.id, got, tc.decision)
+		}
+	}
+	if _, ok := nodeOf(r.Snaps[n-4], "option-req_m-a"); !ok {
+		t.Error("settled markdown card lost its display option a")
+	}
+}
+
+func TestPanelApprovalsOptionLineNeedsACost(t *testing.T) {
+	z := waitingReq("req_z", map[string]any{"body": "# Note\n- a: Use Redis"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, z), steps: steps(t, openTab, expand("req_z"), []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	if _, ok := nodeOf(s, "reqbody-req_z"); !ok {
+		t.Error("a list without (cost: ...) did not show as plain text")
+	}
+	for _, id := range []string{"option-req_z-a", "cardq-req_z"} {
+		if _, ok := nodeOf(s, id); ok {
+			t.Errorf("a list without (cost: ...) was read as a card: %s shown", id)
+		}
+	}
+	if got, _ := nodeOf(s, "reqline-req_z-0"); got != "# Note" {
+		t.Errorf("reqline-req_z-0 = %q, want the heading unrendered", got)
 	}
 }
 

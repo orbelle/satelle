@@ -208,8 +208,12 @@ or options, with the same refusal open gives; under a class that declares
 ## Writing a request
 
 The body is one JSON object, written to the file given to `--file`. A body
-that is not JSON shows as raw text with nothing a person can select, so do
-not send one. Every body carries:
+that is not JSON keeps the answer contract unchanged (a non-JSON body still
+takes only ack or reject): in the herdr Approvals tab a markdown body with an
+Options list of `id: label (cost: ...)` lines shows in the decision card
+layout with display-only option blocks, any other non-JSON body shows as plain
+muted text, an open non-JSON request keeps ack and reject all, and a settled
+one shows neither; so do not send one. Every body carries:
 
 - `question`: one sentence that ends in `?`.
 - `summary`: why it is asked, in plain words.
@@ -340,7 +344,8 @@ appended, so a changed answer never runs an act.
 - A request whose body lists no options (not JSON, no `question`, or no
   `options`) is answered `--option ack` (the person performed it) or
   `--option reject`; the answer is stored as the option `ack`. `ack` is
-  refused when the body lists options that do not include it.
+  refused when the body lists options that do not include it. The herdr
+  Approvals tab never offers a markdown option as an answer.
 - A class with `answer = "text"` takes `--text` (not empty); an option class
   takes `--option` only. A text class refuses `--option ack`, as it refuses
   every option but reject.

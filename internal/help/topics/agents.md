@@ -512,7 +512,12 @@ link as Open in browser for an http or https link (any other link shown as
 text that copies on click); ack runs satelle request answer <id> --option ack
 as the person once they have performed it. A body with a string command field
 shows the command on its own row with a copy command button that copies
-exactly that text. A body that is not JSON renders as markdown. A request
+exactly that text. A body that is not JSON keeps the answer contract
+unchanged (a non-JSON body still takes only ack or reject): a markdown body
+with an Options list of `id: label (cost: ...)` lines shows in the decision
+card layout with display-only option blocks, any other non-JSON body shows as
+plain muted text, an open non-JSON request keeps ack and reject all, and a
+settled one shows neither. A request
 whose class declares [act] shows, before the selects, runs <script> and its
 parameters (with k=v and the option you press); ack or a select runs the act
 script through satelle request answer as the person, the banner shows the
