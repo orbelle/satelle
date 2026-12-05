@@ -2843,6 +2843,86 @@ func TestPanelApprovalsAnswerRefusal(t *testing.T) {
 	if len(nodeIDs(s, "select-req_x-")) != 3 || requestIDs(s) != "req_x" {
 		t.Errorf("requests %q, selects %v; want the request still open with its selects", requestIDs(s), nodeIDs(s, "select-req_x-"))
 	}
+	if _, ok := nodeOf(s, "reworded-refusal-req_x"); ok {
+		t.Error("a refusal that is not about the version says the request was reworded")
+	}
+}
+
+var rewordedBody = strings.Replace(decisionBody, "Which store?", "Which store now?", 1)
+
+func TestPanelApprovalsMarksReworded(t *testing.T) {
+	x, y := waitingReq("req_x", map[string]any{"body_version": 0}), waitingReq("req_y", map[string]any{"body_version": 0})
+	x1 := waitingReq("req_x", map[string]any{"body_version": 1, "body": rewordedBody})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+		steps: steps(t, openTab, expand("req_x"), []any{"snap", "before"}, []any{"write", "FAKE_REQ_MINE", reqJSON(t, x1, y)},
+			[]any{"tick", 60000}, []any{"snap", "after"}, []any{"click", "select-req_x-a"})})
+	before, after := r.Snaps[1], r.Snaps[2]
+	for _, id := range []string{"rewordpill-req_x", "reworded-req_x"} {
+		if _, ok := nodeOf(before, id); ok {
+			t.Errorf("%s shows before the request was reworded", id)
+		}
+	}
+	if got, _ := nodeOf(after, "rewordpill-req_x"); got != "reworded" {
+		t.Errorf("row pill = %q, want reworded", got)
+	}
+	if got, _ := nodeOf(after, "reworded-req_x"); !strings.Contains(got, "version 0 → 1") || !strings.Contains(got, "read it again before choosing") {
+		t.Errorf("card mark = %q, want the old and new version and a call to read it again before choosing", got)
+	}
+	if got, _ := nodeOf(after, "cardq-req_x"); got != "Which store now?" {
+		t.Errorf("card question = %q, want the new wording", got)
+	}
+	if _, ok := nodeOf(after, "rewordpill-req_y"); ok {
+		t.Error("an unchanged request is marked reworded")
+	}
+	if !slices.Contains(r.Calls, "request answer req_x --option a --version 1") {
+		t.Errorf("calls = %v, want the choice sent against version 1", r.Calls)
+	}
+	t.Run("no body_version", func(t *testing.T) {
+		n := waitingReq("req_n", nil)
+		r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, n),
+			steps: steps(t, openTab, expand("req_n"), []any{"tick", 60000}, []any{"tick", 60000}, []any{"snap"})})
+		s := r.Snaps[len(r.Snaps)-1]
+		if ids := append(nodeIDs(s, "rewordpill-"), nodeIDs(s, "reworded-")...); len(ids) != 0 {
+			t.Errorf("a row without body_version shows %v", ids)
+		}
+	})
+}
+
+func TestPanelApprovalsStaleVersionRefusal(t *testing.T) {
+	const reason = "request req_x was amended at 2026-12-05T10:00:00Z to body version 1; you answered version 0: read it again and answer the current version"
+	x := waitingReq("req_x", map[string]any{"body_version": 0})
+	x1 := waitingReq("req_x", map[string]any{"body_version": 1, "body": rewordedBody})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x), env: []string{"FAKE_ANSWER_REFUSE=" + reason},
+		steps: steps(t, openTab, expand("req_x"), []any{"write", "FAKE_REQ_MINE", reqJSON(t, x1)},
+			[]any{"click", "select-req_x-a"}, []any{"snap"}, []any{"click", "select-req_x-b"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	if !slices.Contains(r.Calls, "request answer req_x --option a --version 0") {
+		t.Errorf("calls = %v, want the first answer sent against version 0", r.Calls)
+	}
+	if got, _ := nodeOf(s, "reworded-refusal-req_x"); !strings.Contains(got, "reworded to version 1 after you read version 0") || !strings.Contains(got, "choose again") {
+		t.Errorf("reworded refusal = %q, want it to say the request was reworded and to choose again", got)
+	}
+	if got, _ := nodeOf(s, "refusal-req_x"); got != reason {
+		t.Errorf("refusal = %q, want satelle's text %q", got, reason)
+	}
+	if got, _ := nodeOf(s, "cardq-req_x"); got != "Which store now?" {
+		t.Errorf("card question = %q, want the new wording", got)
+	}
+	selects := nodeIDs(s, "select-req_x-")
+	if len(selects) != 3 {
+		t.Errorf("selects = %v, want the three options still offered", selects)
+	}
+	for _, id := range selects {
+		if got, _ := nodeOf(s, id); got == "…" {
+			t.Errorf("%s reads %q, want it enabled", id, got)
+		}
+	}
+	if _, ok := nodeOf(s, "reworded-req_x"); !ok {
+		t.Error("the card does not mark the request reworded after the refresh saw version 1")
+	}
+	if !slices.Contains(r.Calls, "request answer req_x --option b --version 1") {
+		t.Errorf("calls = %v, want a new choice sent against version 1", r.Calls)
+	}
 }
 
 func TestPanelApprovalsActBanner(t *testing.T) {

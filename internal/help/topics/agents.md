@@ -541,7 +541,13 @@ satelle request answer as the person, with --version set to the row's
 body_version, so an amendment after the tab read the row refuses the answer.
 A banner under the header shows the time
 and the outcome of the last answer or note until the next one; a refusal shows
-on the card, naming the option that was refused, with the request still open. The card renders the class's declared
+on the card, naming the option that was refused, with the request still open.
+A request reworded after the tab first read it (its body_version rose) is
+marked reworded, on its row and at the top of its card with the old and new
+version, asking the person to read it again before choosing; an answer refused
+because the request was reworded says so on the card under the new wording,
+with the options still enabled for a new choice.
+The card renders the class's declared
 link as Open in browser for an http or https link only, any other link shown
 as text that copies on click, and its shown fields. An answered request's
 settled line reads answered, waiting on its worker, with the seat's machine

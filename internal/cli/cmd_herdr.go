@@ -79,7 +79,11 @@ Selecting an option runs 'satelle request answer' as the person, and the note
 box runs 'satelle request note'; a banner under the header shows the time and
 the outcome line of the last answer or note until the next one, and a refusal
 shows on the card, naming the option that was refused, with the request still
-open. The card renders the class's
+open. A request reworded after the tab first read it (its body_version rose) is
+marked reworded, on its row and at the top of its card with the old and new
+version, asking the person to read it again before choosing; an answer refused
+because the request was reworded says so on the card under the new wording,
+with the options still enabled for a new choice. The card renders the class's
 declared link as Open in browser for an http or https link only (any other
 link is shown as text and copied on click) and its shown fields as label:
 value lines, and reads the notes from 'satelle request get' when the notes
@@ -166,6 +170,11 @@ everyone shows settled lines only under all; the tab shows the count of open req
 refreshes on r and every 60 seconds. Selecting an option runs 'satelle request
 answer' as the signed-in person with SATELLE_SESSION unset, and a note runs
 'satelle request note' the same way.
+A request reworded after the tab first read it (its body_version rose) is
+marked reworded, on its row and at the top of its card with the old and new
+version, asking the person to read it again before choosing; an answer refused
+because the request was reworded says so on the card under the new wording,
+with the options still enabled for a new choice.
 A filter box above the toggles, kept per space, matches request id, story id,
 story title, class and question, and applies under waiting on you and everyone
 and under active and all; the header's count badge and the waiting on you and

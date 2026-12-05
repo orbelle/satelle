@@ -568,6 +568,18 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 	}
 }
 
+func TestHerdrHelpDescribesTheRewordedMark(t *testing.T) {
+	isolate(t)
+	for _, args := range [][]string{{"herdr", "--help"}, {"herdr", "install", "--help"}, {"help", "agents"}} {
+		out := strings.Join(strings.Fields(must(t, args...)), " ")
+		for _, want := range []string{"marked reworded", "read it again before choosing", "an answer refused because the request was reworded"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v lacks %q", args, want)
+			}
+		}
+	}
+}
+
 func TestHerdrHelpNamesTheChoiceColours(t *testing.T) {
 	isolate(t)
 	for _, args := range [][]string{{"herdr", "--help"}, {"help", "agents"}} {
