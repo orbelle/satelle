@@ -843,18 +843,34 @@ func TestBringBackLocalCleansASecretRunsStrings(t *testing.T) {
 	t.Run("a log cut across the value", func(t *testing.T) {
 		d := fireDetached(t, itemFire(t))
 		d.recordSecret(t, "S")
-		d.exit(t, "1", strings.Repeat("x", 1990)+value+strings.Repeat("y", 100))
+		d.exit(t, "1", cutAcrossLog(value))
 		run, out, err := d.bringBackHolding(t, held)
 		if err != nil || run.GetState() != RunStopped || !strings.Contains(run.GetReason(), "the node failed: exit 1") {
 			t.Fatalf("BringBackLocal = %v, %v\n%s", run, err, out)
 		}
-		for i := 0; i+4 <= len(value); i++ {
-			if strings.Contains(run.GetReason()+out, value[i:i+4]) {
-				t.Fatalf("the reason or output holds %q of the value at %d", value[i:i+4], i)
-			}
-		}
+		assertNoSecret(t, "the reason", run.GetReason(), value)
+		assertNoPart(t, "the output", out, value)
 		stoppedThroughStop(t, d)
 	})
+}
+
+func cutAcrossLog(value string) string {
+	return strings.Repeat("x", 1990) + value + strings.Repeat("y", failureLogTail-20)
+}
+
+func TestValuePartFindsOnlyACutPartOfTheValue(t *testing.T) {
+	value := randomHex(t, 16)
+	log := cutAcrossLog(value)
+	if part := valuePart(tailOf(log, failureLogTail), value); part == "" {
+		t.Fatal("a tail cut before redaction keeps value[12:], and valuePart did not find it")
+	}
+	if part := valuePart(Secrets{Redact: []string{value}}.cleanN(log, failureLogTail), value); part != "" {
+		t.Fatalf("the redacted tail %s", part)
+	}
+	collision := "the node nod_" + value[:12] + " is stopped\nthe container satelle-node-" + value[20:32] + " is left"
+	if part := valuePart(collision, value); part != "" {
+		t.Fatalf("a node-id-sized match %s", part)
+	}
 }
 
 func TestBringBackLocalRefusesUntakenRecordedSecrets(t *testing.T) {
