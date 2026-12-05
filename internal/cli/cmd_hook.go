@@ -188,7 +188,7 @@ func registeredCheckouts(k *kernel.Kernel, r repo) []string {
 
 func worktreeItemReason(k *kernel.Kernel, r repo, q hook.WorktreeAdd) string {
 	id, self, tree := q.ID, q.Self, q.Tree
-	it, ok, err := k.Cache.Item(id)
+	it, ok, err := k.CachedItem(id)
 	switch {
 	case err != nil:
 		return "the items cannot be read: " + err.Error()
@@ -282,7 +282,7 @@ func grantAt(k *kernel.Kernel, session, tree string) hook.Grant {
 	}
 	want := kernel.LocalLocation(tree)
 	for _, s := range seats {
-		it, ok, err := k.Cache.Item(s.Item)
+		it, ok, err := k.CachedItem(s.Item)
 		if err != nil || !ok {
 			continue
 		}
@@ -358,7 +358,7 @@ func seatedTargets(k *kernel.Kernel, r repo, session string) []hook.Target {
 	seen := map[string]bool{}
 	want := kernel.LocalLocation(r.Tree)
 	for _, s := range seats {
-		it, ok, err := k.Cache.Item(s.Item)
+		it, ok, err := k.CachedItem(s.Item)
 		if err != nil {
 			if s.Location == want {
 				problems = append(problems, unread(err))
@@ -462,7 +462,7 @@ func targetGrant(k *kernel.Kernel, r repo, session, name string) (hook.Grant, st
 		if s.Location != want {
 			continue
 		}
-		it, ok, err := k.Cache.Item(s.Item)
+		it, ok, err := k.CachedItem(s.Item)
 		if err != nil {
 			return hook.Grant{}, "", fmt.Errorf("this session's seats cannot be read: %w", err)
 		}

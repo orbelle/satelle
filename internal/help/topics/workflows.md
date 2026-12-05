@@ -20,10 +20,16 @@ transitions between them, written out explicitly.
 An item gets its workflow at create: `--workflow`, else the first
 `[[workflows.rule]]` in `satelle.toml` whose `category`, `tag` and `kind` all
 match, else `[workflows] default`. It keeps that workflow, with one
-exception: `satelle <kind> set <id> --reselect <w> --session <session>` moves it to `<w>`'s start
-state when the rules now select `<w>` for it and its workflow has neither
-moved it nor judged it (no transition out of a status, no gate run). A refusal
-for that evidence exits 2; any other refusal exits 1; neither writes anything.
+exception: `satelle <kind> set <id> --reselect <w> --session <session>` moves it to `<w>` when
+the rules now select `<w>` for it and its workflow has neither moved it nor
+judged it (no transition out of a status, no gate run). A client's own migrate
+placement alone is not a move: the placement `satelle ledger pull --session <session>` writes for
+a migrated item does not count. Only the moves and gate runs since its latest
+migration count for a migrated item: those recorded before its latest
+`moved_state` event judged the source project's workflow. The item lands at its `moved_state` when `<w>`
+has that state, else at `<w>`'s start state. A landing in a terminal state
+releases the item's seats, as a transition into one does. A refusal for that
+evidence exits 2; any other refusal exits 1; neither writes anything.
 `satelle workflow select --kind <k> [--tag <t>]... [--category <c>] --session <session>` prints the
 workflow and start state the rules choose for those fields.
 
@@ -31,9 +37,12 @@ A story whose repo is a repository `X` that `.satelle/repos.toml` registers is
 placed first by the `[[workflows.rule]]` and `[workflows] default` of
 `.satelle/repos/X/satelle.toml`, on the workflows under
 `.satelle/repos/X/workflows/`; it falls to the shared rules when none of them
-applies. Such a workflow is recorded and shown as `X/<name>` and serves only
-`X`'s items: an item on it that targets another repository gets no gate, edit,
-push or terminal release, and its repo cannot change. When `X`'s part places a
+applies. Such a workflow is recorded and shown as `X/<name>` and serves `X`'s
+items and items whose repo is a GitHub owner/name equal to the canonical
+origin of `X`'s entry and of no other entry, which this client reads as `X`
+while the ledger keeps the owner/name: an item on it that targets another
+repository gets no gate, edit, push or terminal release, and its repo cannot
+change. When `X`'s part places a
 story, `story create` refuses an explicit `--workflow` other than that one, and
 the refusal names the part's workflow. A `.satelle/repos/<name>/`
 that repos.toml does not register is not loaded, and
@@ -92,28 +101,40 @@ A state may name the board phase it belongs to, `phase = "<name>"`:
 `satelle story board --session <session>` puts a story in the column of its current state's
 phase, columns ordered by `[board] phases` in `satelle.toml`
 (`satelle help configuration --session <session>`), and the grouped view of the stories panel in
-herdr's satelle look lists those phases as groups with the count of their
+herdr's satelle look lists those phases as groups, each with the count of their
 stories after the filter (id, title, status and tag) and the switch, such as
-plan [2], a count above zero highlighted in the theme accent and a zero count
-muted, and the stories under each newest updated first; a row whose state is
-not named as its phase shows its state, so approved reads under release. A
+plan [2], a count above zero highlighted in the theme accent, and the stories
+under each newest updated first. The Show Empty toggle, off by default and kept
+per space, decides whether the grouped view lists a group with no story: off, a
+group shows only when it holds a story after the filter and the switch; on,
+every phase shows as a group, a group with no story with its zero count muted.
+The Group By Repo toggle, off by default and kept per space, makes
+each repository a top-level group with its stories beneath it, in their
+phase groups when grouped is on and newest updated first when working is on;
+a story with no repo sits under self, the control repository.
+`satelle story board --session <session>` itself still lists every column. In
+the grouped view a row whose state is not named as its phase shows its state, so
+approved reads under release. A
 state with no phase, or one the list does not name, goes in the column `other`.
 An item whose workflow does not resolve sits in the column named by its status
 when the board has one, and in `other` otherwise.
 A blank phase is refused. The working view lists every story newest updated
 first with its phase and state. The stories panel on the right holds the
-filter, the grouped or working switch and the active or all switch, which
+filter, the grouped or working switch and the active, open or all switch, which
 reads the state marks, not names: active hides a story in a terminal state, and
-a story in its workflow's start state unless its working list is non-empty; all
-shows every story. The start state is the one marked `start = true` and a
+a story in its workflow's start state unless its working list is non-empty; open
+hides only a story in a terminal state; all shows every story. Active and open
+run `satelle story list --session <session>` (or
+`satelle story board --session <session>`) with `--open`, all with no filter.
+The start state is the one marked `start = true` and a
 terminal state one marked `terminal = true`, what
 `satelle story list --open --session <session>` leaves out; the working list is the `working`
 field of `satelle story board --json --session <session>`. The mine switch, off by default and kept per space, adds `--mine` so
 the panel lists only the stories with an event written under the signed-in
-satelle account's principal, with active or all and grouped or working still
-applying; it needs a satelle login, and without one the panel shows satelle's
-refusal in place of the stories. Beside Stories, the panel's Approvals tab
-lists satelle request list (waiting on you or everyone, with an active or all
+satelle account's principal, with active, open or all and grouped or working
+still applying; it needs a satelle login, and without one the panel shows
+satelle's refusal in place of the stories. Beside Stories, the panel's
+Approvals tab lists satelle request list (waiting on you or everyone, with an active or all
 switch beside them; everyone shows settled lines only under all); its writes are
 satelle request answer and satelle request note, run as the signed-in person
 with `SATELLE_SESSION` unset (`satelle help agents --session <session>`). The retired satelle board top and satelle board bottom looks are

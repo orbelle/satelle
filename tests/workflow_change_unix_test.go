@@ -35,12 +35,16 @@ func TestWorkflowChangeGateIsWiredOnWorkflowRoutes(t *testing.T) {
 	}{
 		{"delivery", "in_progress", "integration", []string{"definition-unchanged", "judge-differs", "format-vet", "build-unit", "security", "constitution"}, []string{"code-ac"}},
 		{"chore", "in_progress", "integration", []string{"judge-differs", "format-vet", "build-unit", "security", "constitution"}, []string{"code-ac"}},
-		{"substrate", "in_progress", "done", []string{"substrate-paths", "substrate-validate", "judge-differs", "volatile-literals"}, []string{"reference-review"}},
+		{"substrate", "in_progress", "", []string{"substrate-paths", "substrate-validate", "judge-differs", "volatile-literals"}, []string{"reference-review"}},
 	} {
 		w, ok := routes[c.workflow]
 		if !ok {
 			t.Errorf("no workflow %s", c.workflow)
 			continue
+		}
+		to := c.to
+		if to == "" {
+			to = substrateBuildTo(w)
 		}
 		g, ok := w.Gates["workflow-change"]
 		if !ok {
@@ -59,9 +63,9 @@ func TestWorkflowChangeGateIsWiredOnWorkflowRoutes(t *testing.T) {
 		if len(g.After) < 2 || g.After[0] != notesRule || g.After[1] != referenceRule {
 			t.Errorf("%s workflow-change after = %v, want [%s %s ...]", c.workflow, g.After, notesRule, referenceRule)
 		}
-		tr, err := w.Find(c.from, c.to, "")
+		tr, err := w.Find(c.from, to, "")
 		if err != nil {
-			t.Errorf("%s %s -> %s: %v", c.workflow, c.from, c.to, err)
+			t.Errorf("%s %s -> %s: %v", c.workflow, c.from, to, err)
 			continue
 		}
 		var order []string
@@ -74,20 +78,20 @@ func TestWorkflowChangeGateIsWiredOnWorkflowRoutes(t *testing.T) {
 		}
 		pos := slices.Index(order, "workflow-change")
 		if pos < 0 {
-			t.Errorf("%s %s -> %s does not list workflow-change (%v)", c.workflow, c.from, c.to, order)
+			t.Errorf("%s %s -> %s does not list workflow-change (%v)", c.workflow, c.from, to, order)
 			continue
 		}
 		if groupMode != workflow.Sequential {
-			t.Errorf("%s %s -> %s workflow-change group mode = %q, want %q", c.workflow, c.from, c.to, groupMode, workflow.Sequential)
+			t.Errorf("%s %s -> %s workflow-change group mode = %q, want %q", c.workflow, c.from, to, groupMode, workflow.Sequential)
 		}
 		for _, earlier := range c.after {
 			if i := slices.Index(order, earlier); i < 0 || i > pos {
-				t.Errorf("%s %s -> %s: %s at %d, want before workflow-change at %d (%v)", c.workflow, c.from, c.to, earlier, i, pos, order)
+				t.Errorf("%s %s -> %s: %s at %d, want before workflow-change at %d (%v)", c.workflow, c.from, to, earlier, i, pos, order)
 			}
 		}
 		for _, later := range c.before {
 			if i := slices.Index(order, later); i < 0 || i < pos {
-				t.Errorf("%s %s -> %s: %s at %d, want after workflow-change at %d (%v)", c.workflow, c.from, c.to, later, i, pos, order)
+				t.Errorf("%s %s -> %s: %s at %d, want after workflow-change at %d (%v)", c.workflow, c.from, to, later, i, pos, order)
 			}
 		}
 	}

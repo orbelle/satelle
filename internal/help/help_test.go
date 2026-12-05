@@ -710,7 +710,8 @@ func TestEditGateTopicDocumentsWorktreeAllowance(t *testing.T) {
 	}
 	for _, want := range []string{"start state", "no seat", "git working tree", "whitespace", "`..`", "`[repo] branch_prefixes`", "-b <prefix><id>", "safe ref fragment", "satelle doctor", "only `-b <id>` is allowed",
 		"past its workflow's start state", "worktree add <path> <item branch>", "live seat", "still exists as a git work tree", "cannot confirm", "terminal", "gone seats",
-		"`--force`", "`--detach`", "`-B`"} {
+		"`--force`", "`--detach`", "`-B`",
+		"git worktree add --no-track -b <id> <path> origin/main", "`--track`"} {
 		if !strings.Contains(bullet, want) {
 			t.Errorf("worktree allowance lacks %q", want)
 		}
@@ -843,14 +844,25 @@ func TestTopicsDocumentTheBoard(t *testing.T) {
 		bodies[top.Name] = top.Body
 	}
 	for topic, wants := range map[string][]string{
-		"agents":        {"grouped view", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted", "mine switch"},
-		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "active or all", "highlighted", "grouped", "mine switch"},
-		"workflows":     {"phase = \"<name>\"", "[board] phases", "active or all", "highlighted", "grouped", "mine switch"},
+		"agents":        {"grouped view", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted", "mine switch", "Show Empty", "still lists every column", "Group By Repo", "top-level group"},
+		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "highlighted", "grouped", "mine switch", "Show Empty", "still lists every column", "Group By Repo", "top-level group"},
+		"workflows":     {"phase = \"<name>\"", "[board] phases", "highlighted", "grouped", "mine switch", "Show Empty", "still lists every column", "Group By Repo", "top-level group"},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(bodies[topic], want) {
 				t.Errorf("%s topic lacks %q", topic, want)
 			}
+		}
+	}
+	for _, topic := range []string{"agents", "configuration", "workflows"} {
+		flat := strings.Join(strings.Fields(bodies[topic]), " ")
+		for _, want := range []string{"the active, open or all switch", "open hides only a story in a terminal state", "Active and open run", "off by default", "zero count muted", "only when it holds a story"} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%s topic lacks %q", topic, want)
+			}
+		}
+		if strings.Contains(flat, "the active or all switch") {
+			t.Errorf("%s topic still names the two-way Stories switch", topic)
 		}
 	}
 	for name, body := range bodies {
@@ -1246,7 +1258,9 @@ func TestRequestsTopicDocumentsRisk(t *testing.T) {
 	for _, want := range []string{"[accept]", "subset", "[assess]", "stays high", "unassessed", "satelle request raise",
 		"satelle request rate", "--risk", "--reason", "is not higher", "named session", "request.assessed", "by gate",
 		"first assessment", "always counts", "accept_by_risk[risk]", "not trusted", "risk:<risk>", "`risk_by`",
-		"(class <c>, risk <r>) accepts <kinds>", "no verb an agent session may run lowers a risk"} {
+		"(class <c>, risk <r>) accepts <kinds>", "no verb an agent session may run lowers a risk",
+		"[review]", "refuses the open", "the repository's substrate", "could not be run", "before request.opened",
+		"request amend", "request note"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}

@@ -162,7 +162,10 @@ Always and never:
   refused naming the reason, and any seat the session holds turns this off
   and the rules for a seated session apply.
 - Creating an item's worktree without a seat. A session that holds no seat at
-  all may run `git worktree add -b <id> <path> origin/main`, with or without
+  all may run `git worktree add -b <id> <path> origin/main`, or
+  `git worktree add --no-track -b <id> <path> origin/main`, which leaves no
+  upstream tracking in the shared repository config, so a busy config lock
+  cannot leave the branch created and the worktree not; either with or without
   `-C <checkout>`, in this repository's main checkout or in the registered
   checkout of the item's repository (not a linked worktree), when the item
   `<id>` is at its workflow's start state with no session seated on it, there
@@ -175,8 +178,9 @@ Always and never:
   judges a line against the tree as it is before the line runs. Every other
   `git worktree` form there is refused naming the reason: a line that holds
   other commands beside it, another base or branch name, an existing branch
-  or path, `-B`,
-  `--force`, `--detach`, `--no-checkout`, `--orphan`, any other option, and
+  or path, `-B`, `--track`,
+  `--force`, `--detach`, `--no-checkout`, `--orphan`, `--no-track` without
+  `-b`, any other option, and
   any other subcommand (`list`, `remove`, `prune`, `move`, `lock`). Any seat
   the session holds turns this off and the rules for a seated session apply.
   The branch may also be `<prefix><id>` for a prefix listed in
@@ -196,7 +200,8 @@ Always and never:
   The order is:
   1. `git -C <checkout> fetch origin main` (the sync allowance above, in
      this repository's main checkout or the registered checkout);
-  2. `git worktree add -b <id> <path> origin/main` (or `-b <prefix><id>`);
+  2. `git worktree add -b <id> <path> origin/main` (or with `--no-track`,
+     or `-b <prefix><id>`);
   3. `satelle story seat <id> --location local:<path> --base origin/main --session <session>`.
 
   Recreating a missing worktree of an item past its start state. When an
@@ -204,8 +209,8 @@ Always and never:
   session that holds no seat may recreate it in the same checkout, under the
   same path, literal-word, checkout and line-alone rules:
   `git [-C <checkout>] worktree add <path> <item branch>` on the item's
-  existing branch, or `git [-C <checkout>] worktree add -b <item branch>
-  <path> origin/main` when no item branch exists. The item branch is `<id>`,
+  existing branch, or `git [-C <checkout>] worktree add [--no-track] -b
+  <item branch> <path> origin/main` when no item branch exists. The item branch is `<id>`,
   or `<prefix><id>` for a prefix in `[repo] branch_prefixes`. Both forms need
   the item not to be in a terminal state, no live seat on it (a seat whose
   session `satelle doctor --session <session>` classes here, elsewhere or

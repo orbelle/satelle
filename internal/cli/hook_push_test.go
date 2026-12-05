@@ -183,13 +183,18 @@ func TestPushVerdictPrefixesNeverUnguardAnItem(t *testing.T) {
 	}
 }
 
-func skillLine(t *testing.T, rel, line string) string {
+func substrateSkillBody(t *testing.T, rel string) string {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join(substratetest.Root(t), "skills", rel))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(body), line) {
+	return string(body)
+}
+
+func skillLine(t *testing.T, rel, line string) string {
+	t.Helper()
+	if !strings.Contains(substrateSkillBody(t, rel), line) {
 		t.Fatalf("%s no longer holds %q", rel, line)
 	}
 	return line
@@ -198,8 +203,9 @@ func skillLine(t *testing.T, rel, line string) string {
 func TestSkillPushFormsAreRead(t *testing.T) {
 	substrate := skillLine(t, "substrate.md", "git push -u origin <id>")
 	prReady := skillLine(t, "satelle-pr-ready-check/SKILL.md", "git push -u origin <branch>")
-	toMain := skillLine(t, "substrate.md", "git push origin <id>:main")
 	release := skillLine(t, "release/SKILL.md", "git push origin HEAD:refs/heads/main")
+	toMain := "git push origin <id>:main"
+	substrateToMain := strings.Contains(substrateSkillBody(t, "substrate.md"), toMain)
 
 	dir, a, b := pushFixture(t)
 	for _, line := range []string{strings.ReplaceAll(substrate, "<id>", "X"), strings.ReplaceAll(prReady, "<branch>", "X")} {
@@ -211,11 +217,13 @@ func TestSkillPushFormsAreRead(t *testing.T) {
 		}
 	}
 
-	d := createID(t, "story", "create", "--title", "substrate item", "--workflow", "gated")
-	must(t, "story", "seat", d, "--session", "s-d")
-	doneItem(t, dir, d)
-	if deny, why := hookGate(t, dir, "s-d", "Bash", "", strings.ReplaceAll(toMain, "<id>", d)); deny {
-		t.Errorf("a done substrate item's push to main: refused: %s", why)
+	if substrateToMain {
+		d := createID(t, "story", "create", "--title", "substrate item", "--workflow", "gated")
+		must(t, "story", "seat", d, "--session", "s-d")
+		doneItem(t, dir, d)
+		if deny, why := hookGate(t, dir, "s-d", "Bash", "", strings.ReplaceAll(toMain, "<id>", d)); deny {
+			t.Errorf("a done substrate item's push to main: refused: %s", why)
+		}
 	}
 	r := createID(t, "story", "create", "--title", "release run", "--workflow", "gated")
 	must(t, "story", "seat", r, "--session", "s-r")

@@ -698,6 +698,7 @@ func (c *Config) requestClassProblems() []error {
 		rc := c.RequestClasses[name]
 		errs = append(errs, rc.Validate()...)
 		errs = append(errs, rc.ValidateAssess(skill, c.Agents.Has)...)
+		errs = append(errs, rc.ValidateReview(skill, c.Agents.Has)...)
 		if rc.DeclaresAct() && filepath.IsLocal(filepath.FromSlash(rc.Act.Script)) {
 			if _, err := actScriptError(c.Root, rc); err != nil {
 				errs = append(errs, err)

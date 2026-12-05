@@ -16,7 +16,7 @@ type SkillWarning struct {
 }
 
 func (w SkillWarning) String() string {
-	return fmt.Sprintf("%s: skill %s: named by no workflow, doctor check, [hook] inject entry or pack.toml, and by no skill or principle one of them reaches", w.File, w.Skill)
+	return fmt.Sprintf("%s: skill %s: named by no workflow, doctor check, [hook] inject entry, pack.toml or request class [assess] or [review] gate, and by no skill or principle one of them reaches", w.File, w.Skill)
 }
 
 var skillPath = regexp.MustCompile(`skills/([A-Za-z0-9_-]+)(?:\.md|/SKILL\.md)`)

@@ -246,7 +246,7 @@ func provisionGate(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree st
 	if err != nil {
 		return g, fmt.Errorf("%s: the seats of %s cannot be read: %w", verb, id, err)
 	}
-	it, ok, err := k.Cache.Item(id)
+	it, ok, err := k.CachedItem(id)
 	if err != nil || !ok {
 		return g, fmt.Errorf("%s: %s cannot be read: %v", verb, id, err)
 	}

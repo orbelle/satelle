@@ -239,7 +239,7 @@ func migrated(t *testing.T, w *world, withWorkflow bool, state string) string {
 
 func checkPlacedAt(t *testing.T, evs []ledger.Event, from, to string) {
 	t.Helper()
-	mv := FindMoved(evs)
+	mv := item.FindMoved(evs)
 	if mv.At < 0 || len(evs) != mv.At+3 {
 		t.Fatalf("chain of %d events, moved at %d", len(evs), mv.At)
 	}
@@ -292,7 +292,7 @@ func TestPullPlacesAnUnknownMovedStateAtStart(t *testing.T) {
 	}
 	evs := chainOf(t, a, id)
 	checkPlacedAt(t, evs, "wip", "backlog")
-	mv := FindMoved(evs)
+	mv := item.FindMoved(evs)
 	if !mv.Unmoved() || mv.PlacedTo != "backlog" || mv.State != "nowhere" {
 		t.Errorf("moved = %+v", mv)
 	}

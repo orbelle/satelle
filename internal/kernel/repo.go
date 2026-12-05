@@ -71,6 +71,7 @@ func (k *Kernel) checkRepoChange(it item.Item, events []ledger.Event, name strin
 }
 
 func (k *Kernel) CheckTarget(it item.Item) error {
+	it = k.resolved(it)
 	if k.RepoRegistered(it.Target()) {
 		return k.Resolver().Refusal(it)
 	}
