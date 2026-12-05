@@ -119,6 +119,74 @@ func TestStoryBoardWithoutPhasesHasOneColumnPerState(t *testing.T) {
 	}
 }
 
+const boardFlowSecond = `name = "second"
+[states.idea]
+start = true
+[states.review]
+[states.checking]
+[states.drafting]
+[states.shipped]
+terminal = true
+[[transition]]
+from = ["idea"]
+to = "review"
+[[transition]]
+from = ["review"]
+to = "checking"
+[[transition]]
+from = ["checking"]
+to = "drafting"
+[[transition]]
+from = ["drafting"]
+to = "shipped"
+`
+
+func TestStoryBoardOrdersSeveralWorkflowsStartFirstTerminalLast(t *testing.T) {
+	ids := boardSetup(t, "")
+	writeFile(t, filepath.Join(".satelle", "workflows", "second.toml"), boardFlowSecond)
+	must(t, "validate")
+	second := map[string]string{}
+	for at, steps := range map[string][]string{"review": {"review"}, "drafting": {"review", "checking", "drafting"}} {
+		id := createID(t, "story", "create", "--title", "second at "+at, "--workflow", "second")
+		for _, step := range steps {
+			must(t, "story", "set", id, "--status", step)
+		}
+		second[at] = id
+	}
+	names, at, _ := readBoard(t)
+	want := []string{"idea", "making", "checking", "review", "drafting", "shipped"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("columns = %v, want start first, each workflow's declared order with a shared state at its earliest position, terminal last: %v", names, want)
+	}
+	for state, id := range ids {
+		if at[id] != state {
+			t.Errorf("story %s in column %q, want %q", id, at[id], state)
+		}
+	}
+	for state, id := range second {
+		if at[id] != state {
+			t.Errorf("story %s in column %q, want %q", id, at[id], state)
+		}
+	}
+}
+
+func TestHelpStatesTheBoardOrderWithoutPhases(t *testing.T) {
+	isolate(t)
+	const rule = "the start states first, then the states in the order each workflow declares them, a state shared by several workflows at its earliest position, and the terminal states last"
+	for _, args := range [][]string{
+		{"story", "board", "--help"}, {"herdr", "--help"}, {"herdr", "install", "--help"},
+		{"help", "configuration"}, {"help", "agents"},
+	} {
+		out := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(must(t, args...), "`", "")), " "))
+		if !strings.Contains(out, rule) {
+			t.Errorf("%v does not state %q", args, rule)
+		}
+		if strings.Contains(out, "main path from the start state") {
+			t.Errorf("%v still states the main path from the start state", args)
+		}
+	}
+}
+
 func TestHerdrHelpDescribesTheBoard(t *testing.T) {
 	isolate(t)
 	out := must(t, "herdr", "--help")

@@ -1938,6 +1938,33 @@ func TestPanelGroupByRepo(t *testing.T) {
 	}
 }
 
+const declaredColumns = `{"columns":[` +
+	`{"name":"zeta","stories":[` +
+	`{"id":"sto_z1","title":"Self zeta","status":"zeta","updated_at":"2026-01-01T00:00:00Z"},` +
+	`{"id":"sto_z2","title":"Web zeta","status":"zeta","repo":"web","updated_at":"2026-01-02T00:00:00Z"}]},` +
+	`{"name":"alpha","stories":[` +
+	`{"id":"sto_a1","title":"Web alpha","status":"alpha","repo":"web","updated_at":"2026-01-05T00:00:00Z"},` +
+	`{"id":"sto_a2","title":"Self alpha","status":"alpha","updated_at":"2026-01-06T00:00:00Z"}]},` +
+	`{"name":"mid","stories":[{"id":"sto_m1","title":"Web mid","status":"mid","repo":"web","updated_at":"2026-01-07T00:00:00Z"}]},` +
+	`{"name":"done","stories":[{"id":"sto_d1","title":"Self done","status":"done","updated_at":"2026-01-08T00:00:00Z"}]}]}`
+
+func TestPanelGroupsFollowTheBoardColumnOrder(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "steps", board: declaredColumns, steps: steps(t, []any{"click", "by-repo"}, []any{"snap"})})
+	if len(r.Snaps) != 2 {
+		t.Fatalf("driver rendered %d times, want 2", len(r.Snaps))
+	}
+	wantGroups(t, "grouped", r.Snaps[0], []wantGroup{
+		{"group-zeta", "[2]", "accent", "sto_z2,sto_z1"},
+		{"group-alpha", "[2]", "accent", "sto_a2,sto_a1"},
+		{"group-mid", "[1]", "accent", "sto_m1"},
+		{"group-done", "[1]", "accent", "sto_d1"},
+	})
+	wantRepos(t, "grouped by repo", r.Snaps[1], []wantRepo{
+		{"repogroup-self", "[3]", "group-zeta,group-alpha,group-done", "sto_z1,sto_a2,sto_d1"},
+		{"repogroup-web", "[3]", "group-zeta,group-alpha,group-mid", "sto_z2,sto_a1,sto_m1"},
+	})
+}
+
 func TestPanelViewSwitchFollowsSpace(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "store.json")
 	r := runPanel(t, panelCase{scenario: "views", storeFile: file, board: phaseColumns})

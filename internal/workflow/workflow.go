@@ -32,6 +32,7 @@ type Workflow struct {
 	File        string           `toml:"-"`
 	Part        string           `toml:"-"`
 	Source      []byte           `toml:"-"`
+	Declared    []string         `toml:"-"`
 }
 
 func (w *Workflow) PanelName() string {
@@ -152,18 +153,23 @@ func DecodeStrict(path string, v any) error {
 }
 
 func decodeStrictData(path string, data []byte, v any) error {
+	_, err := decodeStrictMeta(path, data, v)
+	return err
+}
+
+func decodeStrictMeta(path string, data []byte, v any) (toml.MetaData, error) {
 	md, err := toml.Decode(string(data), v)
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return md, fmt.Errorf("%s: %w", path, err)
 	}
 	if un := md.Undecoded(); len(un) > 0 {
 		keys := make([]string, len(un))
 		for i, k := range un {
 			keys[i] = k.String()
 		}
-		return fmt.Errorf("%s: unknown key %s", path, strings.Join(keys, ", "))
+		return md, fmt.Errorf("%s: unknown key %s", path, strings.Join(keys, ", "))
 	}
-	return nil
+	return md, nil
 }
 
 func Parse(path string) (*Workflow, error) {
@@ -176,11 +182,17 @@ func Parse(path string) (*Workflow, error) {
 
 func ParseData(path string, data []byte) (*Workflow, error) {
 	var w Workflow
-	if err := decodeStrictData(path, data, &w); err != nil {
+	md, err := decodeStrictMeta(path, data, &w)
+	if err != nil {
 		if hint := afterNotAList(path, data); hint != nil {
 			return nil, hint
 		}
 		return nil, err
+	}
+	for _, k := range md.Keys() {
+		if len(k) == 2 && k[0] == "states" && !slices.Contains(w.Declared, k[1]) {
+			w.Declared = append(w.Declared, k[1])
+		}
 	}
 	if w.Name == "" {
 		w.Name = strings.TrimSuffix(filepath.Base(path), ".toml")
@@ -296,30 +308,53 @@ func (w *Workflow) StateNames() []string {
 	return names
 }
 
-func (w *Workflow) StateOrder() []string {
-	var path []string
-	at := w.StartState()
-	for at != "" && !slices.Contains(path, at) {
-		path = append(path, at)
-		if w.States[at].Terminal {
-			break
+func (w *Workflow) DeclaredStates() []string {
+	var out []string
+	for _, n := range w.Declared {
+		if _, ok := w.States[n]; ok && !slices.Contains(out, n) {
+			out = append(out, n)
 		}
-		next := ""
-		for _, t := range w.Transitions {
-			st, ok := w.States[t.To]
-			if ok && !st.Park && slices.Contains(t.From, at) && !slices.Contains(path, t.To) {
-				next = t.To
-				break
+	}
+	for _, n := range w.stateNames() {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func BoardOrder(flows []*Workflow) []string {
+	const (
+		start = iota
+		middle
+		terminal
+	)
+	class := map[string]int{}
+	for _, w := range flows {
+		for name, st := range w.States {
+			c, seen := class[name]
+			switch {
+			case st.Start:
+				c = start
+			case st.Terminal && (!seen || c != start):
+				c = terminal
+			case !seen:
+				c = middle
+			}
+			class[name] = c
+		}
+	}
+	var out []string
+	for _, pass := range []int{start, middle, terminal} {
+		for _, w := range flows {
+			for _, n := range w.DeclaredStates() {
+				if class[n] == pass && !slices.Contains(out, n) {
+					out = append(out, n)
+				}
 			}
 		}
-		at = next
 	}
-	for _, n := range w.StateNames() {
-		if !slices.Contains(path, n) {
-			path = append(path, n)
-		}
-	}
-	return path
+	return out
 }
 
 func (w *Workflow) IsTerminal(s string) bool {

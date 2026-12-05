@@ -142,7 +142,10 @@ folds or unfolds it; the folded groups are kept per space. A workflow state
 names its phase with phase = "<name>" in its workflow file; a story whose state
 declares no phase, or a phase not in the list, counts under a last phase named
 other. An item whose workflow does not resolve sits in the column named by its
-status when the board has one, and in other otherwise. With no [board] phases, there is one phase per state in workflow order.
+status when the board has one, and in other otherwise. With no [board] phases,
+there is one phase per state, in workflow order: the start states first, then
+the states in the order each workflow declares them, a state shared by several
+workflows at its earliest position, and the terminal states last.
 The working view lists every story newest updated first with its phase and
 state. Child stories sit under their parent.
 
@@ -234,8 +237,11 @@ a story with no repo sits under self, the control repository.
 grouped view a row whose state is not named as its phase shows its state. A story whose state
 declares no phase, or a phase not in the list, counts under a last phase named
 other. An item whose workflow does not resolve sits in the column named by its
-status when the board has one, and in other otherwise. Selecting a group folds
-or unfolds it, kept per space. The working view lists every story newest
+status when the board has one, and in other otherwise. With no [board] phases,
+there is one phase per state, in workflow order: the start states first, then
+the states in the order each workflow declares them, a state shared by several
+workflows at its earliest position, and the terminal states last. Selecting a
+group folds or unfolds it, kept per space. The working view lists every story newest
 updated first with its phase and state. The mine switch, off by default and kept per space, adds --mine so
 the panel lists only the stories with an event written under the signed-in
 satelle account's principal, with active, open or all and grouped or working
