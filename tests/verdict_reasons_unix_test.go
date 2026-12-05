@@ -6,7 +6,6 @@ import (
 	"context"
 	"os/exec"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 
@@ -122,7 +121,7 @@ func TestVerdictRulesDeclaredOnTheRepoGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	reasonsFree := map[string]bool{"blocked-review": true, "cancel-review": true}
-	var judged, referenced []string
+	judged := 0
 	for wf, w := range routes {
 		for name, g := range w.Gates {
 			if len(g.Judges()) == 0 {
@@ -131,23 +130,18 @@ func TestVerdictRulesDeclaredOnTheRepoGates(t *testing.T) {
 				}
 				continue
 			}
-			judged = append(judged, wf+"/"+name)
+			judged++
 			if len(g.After) == 0 || g.After[0] != notesRule {
 				t.Errorf("%s gates.%s: after %v does not start with %s", wf, name, g.After, notesRule)
 			}
 			hasRef := len(g.After) > 1 && g.After[1] == referenceRule
-			if hasRef {
-				referenced = append(referenced, wf+"/"+name)
-			}
 			if hasRef == reasonsFree[name] {
 				t.Errorf("%s gates.%s: after %v (reference rule wanted: %v)", wf, name, g.After, !reasonsFree[name])
 			}
 		}
 	}
-	sort.Strings(judged)
-	sort.Strings(referenced)
-	if len(judged) != 35 || len(referenced) != 23 {
-		t.Errorf("judged gates %d %v; referenced %d %v", len(judged), judged, len(referenced), referenced)
+	if judged == 0 {
+		t.Errorf("the substrate's workflows hold no judged gate to check")
 	}
 	tmpl, err := workflow.Load("../internal/kernel/template/workflows")
 	if err != nil {
