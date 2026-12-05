@@ -109,7 +109,7 @@ func seatedInject(k *kernel.Kernel, r repo, session string) (files []string, bod
 	}
 	var items []item.Item
 	for _, s := range seats {
-		it, ok, err := k.Cache.Item(s.Item)
+		it, ok, err := k.CachedItem(s.Item)
 		if err != nil {
 			return []string{}, nil, noInjectNote("this session's seats cannot be read: " + reporeg.Literal(err.Error()))
 		}

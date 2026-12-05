@@ -21,7 +21,7 @@ func reviewFor(shared workflow.Review, parts map[string]*Part, target string) wo
 }
 
 func (k *Kernel) ReviewFor(it item.Item) workflow.Review {
-	return reviewFor(k.Settings.Review, k.Parts, it.Target())
+	return reviewFor(k.Settings.Review, k.Parts, k.resolved(it).Target())
 }
 
 func (c *Config) reviewOf(part string) workflow.Review {

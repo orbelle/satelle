@@ -914,9 +914,11 @@ func engagedHere(items []readItem, res kernel.Resolver, home, here string) []eng
 	return out
 }
 
-func readItems(in *doctorInput) ([]readItem, error) { return readItemsAt(in.r.Runtime) }
+func readItems(in *doctorInput) ([]readItem, error) {
+	return readItemsAt(in.r.Runtime, in.cfg.Resolver())
+}
 
-func readItemsAt(runtime string) ([]readItem, error) {
+func readItemsAt(runtime string, res kernel.Resolver) ([]readItem, error) {
 	st, err := ledger.OpenExisting(runtime)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -938,7 +940,7 @@ func readItemsAt(runtime string) ([]readItem, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, readItem{it: it, seats: item.FoldSeats(evs), moved: ledgerrepl.FindMoved(evs)})
+		out = append(out, readItem{it: res.Item(it), seats: item.FoldSeats(evs), moved: ledgerrepl.FindMoved(evs)})
 	}
 	return out, nil
 }
