@@ -306,7 +306,7 @@ func (k *Kernel) Update(id string, f item.Fields, actor string) (item.Item, erro
 		if err := k.checkRepoChange(it, events, *f.Repo); err != nil {
 			return it, err
 		}
-		if item.HeldSeat(events) {
+		if item.HeldSeatSinceMoved(events) {
 			f.Repo = nil
 		} else if *f.Repo != it.Target() && f.Base == nil {
 			base := ""

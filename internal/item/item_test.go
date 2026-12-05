@@ -162,6 +162,59 @@ func TestAssigneesOf(t *testing.T) {
 	}
 }
 
+func TestHeldSeatSinceMoved(t *testing.T) {
+	created := movedEv(KindCreated, "me", Fields{Title: ptr("t")})
+	seat := movedEv(KindSeatBound, "me", Seat{Session: "s1", Location: "local:/a"})
+	moved := movedEv(KindUpdated, "satelle-server", map[string]any{"moved_state": "build"})
+	cases := []struct {
+		name  string
+		chain []ledger.Event
+		want  bool
+	}{
+		{"no migration, seated", []ledger.Event{created, seat}, true},
+		{"no migration, never seated", []ledger.Event{created}, false},
+		{"seated then migrated", []ledger.Event{created, seat, moved}, false},
+		{"migrated then seated", []ledger.Event{created, moved, seat}, true},
+		{"the latest migration counts", []ledger.Event{created, seat, moved, seat, moved}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := HeldSeatSinceMoved(c.chain); got != c.want {
+				t.Errorf("HeldSeatSinceMoved = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestFoldAppliesRepoSinceMigration(t *testing.T) {
+	s, _ := ledger.Open(t.TempDir())
+	s.Append("i", KindCreated, "me", Fields{Title: ptr("t"), Repo: ptr("web")})
+	s.Append("i", KindSeatBound, "me", Seat{Session: "s1", Location: "local:/a"})
+	s.Append("i", KindSeatReleased, "me", SeatRelease{Session: "s1"})
+	s.Append("i", KindUpdated, "satelle-server", map[string]any{"moved_state": "build", "repo": "api"})
+	fold := func() Item {
+		t.Helper()
+		events, _ := s.Read("i")
+		it, err := Fold(events)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	if it := fold(); it.Repo != "api" {
+		t.Fatalf("migrate event's repo not applied: %q", it.Repo)
+	}
+	s.Append("i", KindUpdated, "me", Fields{Repo: ptr("x")})
+	if it := fold(); it.Repo != "x" {
+		t.Fatalf("repo set since migration not applied: %q", it.Repo)
+	}
+	s.Append("i", KindSeatBound, "me", Seat{Session: "s2", Location: "local:/a"})
+	s.Append("i", KindUpdated, "me", Fields{Repo: ptr("y")})
+	if it := fold(); it.Repo != "x" {
+		t.Fatalf("repo after a seat since migration applied: %q", it.Repo)
+	}
+}
+
 func TestFoldIgnoresRepoAfterSeat(t *testing.T) {
 	s, _ := ledger.Open(t.TempDir())
 	s.Append("i", KindCreated, "me", Fields{Title: ptr("t"), Repo: ptr("web")})

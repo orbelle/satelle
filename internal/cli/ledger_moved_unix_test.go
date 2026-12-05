@@ -269,28 +269,7 @@ func migrateOwnerNamesWith(t *testing.T, states []string, names []string, origin
 		ids = append(ids, id)
 	}
 	must(t, "ledger", "push")
-	b := newMachine(t)
-	writeGatedWorkflow(t, b.dir)
-	var reg, local strings.Builder
-	checkouts = map[string]string{}
-	for _, n := range names {
-		origin := "https://github.com/o/" + n
-		if o, ok := origins[n]; ok {
-			origin = o
-		}
-		reg.WriteString("[repos." + n + "]\norigin = \"" + origin + "\"\n")
-		checkouts[n] = checkoutWith(t, origin)
-		local.WriteString("[repos." + n + "]\npath = \"" + checkouts[n] + "\"\n")
-	}
-	sat := filepath.Join(b.dir, ".satelle")
-	writeFile(t, filepath.Join(sat, reporeg.TrackedFile), reg.String())
-	writeFile(t, filepath.Join(sat, reporeg.LocalFile), local.String())
-	part := filepath.Join(sat, "repos", "x")
-	writeFile(t, filepath.Join(part, "satelle.toml"), "[[workflows.rule]]\nworkflow = \"infra\"\ncategory = \"c\"\n")
-	writeFile(t, filepath.Join(part, "workflows", "infra.toml"), movedPartWorkflow)
-	writeFile(t, filepath.Join(part, "skills", "part-ok.md"), "---\ntype: check\n---\n```sh\necho part-gate-ran\n```\n")
-	must(t, "validate")
-	storeOn(t, b, root)
+	checkouts = partMachine(t, root, names, origins)
 	if pull, want := must(t, "ledger", "pull"), fmt.Sprintf("Placed %d item(s)", len(states)); !strings.Contains(pull, want) {
 		t.Fatalf("pull, want %q:\n%s", want, pull)
 	}
@@ -663,4 +642,66 @@ func TestDoctorHelpDescribesMovedReselect(t *testing.T) {
 	if strings.Contains(out, "--resolve leaves it: only the owner knows the right state") {
 		t.Error("satelle doctor --help still says --resolve leaves every migrated item")
 	}
+}
+
+func TestMigratedStorySeatedAtSourceTakesRepoAndReselects(t *testing.T) {
+	root := t.TempDir()
+	a := newMachine(t)
+	storeOn(t, a, root)
+	id := createID(t, "story", "create", "--title", "migrated", "--criteria", "c", "--category", "c")
+	must(t, "story", "seat", id, "--session", "s-1")
+	must(t, "story", "release", id, "--session", "s-1")
+	_, w := storyFlow(t, id)
+	must(t, "story", "set", id, "--status", otherState(t, w))
+	if _, err := runtimeLedger(t).Append(id, item.KindUpdated, "satelle-server", map[string]any{"moved_state": "build", "moved_from": "src"}); err != nil {
+		t.Fatal(err)
+	}
+	must(t, "ledger", "push")
+	partMachine(t, root, []string{"x"}, nil)
+	if pull := must(t, "ledger", "pull"); !strings.Contains(pull, "Placed 1 item(s)") {
+		t.Fatalf("pull:\n%s", pull)
+	}
+	it, _ := storyFlow(t, id)
+	if it.Target() != "self" || strings.HasPrefix(it.Workflow, "x/") {
+		t.Fatalf("pull placed the story with repo %s on %s, want self off the part workflow", it.Target(), it.Workflow)
+	}
+
+	must(t, "story", "set", id, "--repo", "x")
+	if got := itemJSON(t, "story", id); got["repo"] != "x" {
+		t.Fatalf("story get repo %v, want x", got["repo"])
+	}
+	out := must(t, "story", "set", id, "--reselect", "x/infra")
+	if want := "moved to workflow x/infra (" + it.Status + " -> build)"; !strings.Contains(out, want) {
+		t.Fatalf("story set --reselect printed %q, want %q", out, want)
+	}
+	if got := itemJSON(t, "story", id); got["workflow"] != "x/infra" || got["status"] != "build" {
+		t.Fatalf("story get workflow %v status %v, want x/infra build", got["workflow"], got["status"])
+	}
+}
+
+func partMachine(t *testing.T, root string, names []string, origins map[string]string) (checkouts map[string]string) {
+	t.Helper()
+	b := newMachine(t)
+	writeGatedWorkflow(t, b.dir)
+	var reg, local strings.Builder
+	checkouts = map[string]string{}
+	for _, n := range names {
+		origin := "https://github.com/o/" + n
+		if o, ok := origins[n]; ok {
+			origin = o
+		}
+		reg.WriteString("[repos." + n + "]\norigin = \"" + origin + "\"\n")
+		checkouts[n] = checkoutWith(t, origin)
+		local.WriteString("[repos." + n + "]\npath = \"" + checkouts[n] + "\"\n")
+	}
+	sat := filepath.Join(b.dir, ".satelle")
+	writeFile(t, filepath.Join(sat, reporeg.TrackedFile), reg.String())
+	writeFile(t, filepath.Join(sat, reporeg.LocalFile), local.String())
+	part := filepath.Join(sat, "repos", "x")
+	writeFile(t, filepath.Join(part, "satelle.toml"), "[[workflows.rule]]\nworkflow = \"infra\"\ncategory = \"c\"\n")
+	writeFile(t, filepath.Join(part, "workflows", "infra.toml"), movedPartWorkflow)
+	writeFile(t, filepath.Join(part, "skills", "part-ok.md"), "---\ntype: check\n---\n```sh\necho part-gate-ran\n```\n")
+	must(t, "validate")
+	storeOn(t, b, root)
+	return checkouts
 }

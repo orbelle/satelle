@@ -61,11 +61,11 @@ func (k *Kernel) checkRepoChange(it item.Item, events []ledger.Event, name strin
 		return fmt.Errorf("item %s is on workflow %s of repository %s; its repo cannot change to %s: create the item again with --repo %s",
 			it.ID, reporeg.Literal(w.Name), reporeg.Literal(w.Part), reporeg.Literal(name), reporeg.Literal(name))
 	}
-	if !item.HeldSeat(events) {
+	if !item.HeldSeatSinceMoved(events) {
 		return k.checkRepo(name)
 	}
 	if name != it.Target() {
-		return fmt.Errorf("item %s has held a seat, so its repo is set: it targets %s; a repo is set once, before the first seat", it.ID, reporeg.Literal(it.Target()))
+		return fmt.Errorf("item %s has held a seat, so its repo is set: it targets %s; a repo is set once, before the first seat (for a migrated item, the first seat since its migration)", it.ID, reporeg.Literal(it.Target()))
 	}
 	return nil
 }

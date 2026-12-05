@@ -229,6 +229,9 @@ func Fold(events []ledger.Event) (Item, error) {
 				return it, fmt.Errorf("item: %s: %w", e.Item, err)
 			}
 			f.Status = nil
+			if movedState(e) != "" {
+				seated = false
+			}
 			if seated {
 				f.Repo = nil
 			}

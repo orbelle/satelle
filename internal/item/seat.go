@@ -40,6 +40,10 @@ func HeldSeat(events []ledger.Event) bool {
 	return slices.ContainsFunc(events, func(e ledger.Event) bool { return e.Kind == KindSeatBound })
 }
 
+func HeldSeatSinceMoved(events []ledger.Event) bool {
+	return HeldSeat(events[FindMoved(events).At+1:])
+}
+
 func FoldSeats(events []ledger.Event) []Seat {
 	var seats []Seat
 	drop := func(session string) {

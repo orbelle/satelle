@@ -173,6 +173,62 @@ func TestItemRepoSetOnceAfterSeat(t *testing.T) {
 	}
 }
 
+func TestItemRepoSetOnceSinceMigration(t *testing.T) {
+	dir := isolate(t)
+	must(t, "init")
+	writeRepos(t, dir, "web", "api")
+	mapRepos(t, dir, "web", "api")
+	id := createID(t, "story", "create", "--title", "a")
+	must(t, "story", "seat", id, "--session", "s-1")
+	must(t, "story", "release", id, "--session", "s-1")
+	if out, err := run(t, "", "story", "set", id, "--repo", "web"); err == nil || !strings.Contains(out+err.Error(), "has held a seat") {
+		t.Fatalf("set before the migration: %v\n%s", err, out)
+	}
+	status, _ := itemJSON(t, "story", id)["status"].(string)
+	if _, err := runtimeLedger(t).Append(id, item.KindUpdated, "satelle-server", map[string]any{"moved_state": status, "moved_from": "src"}); err != nil {
+		t.Fatal(err)
+	}
+	must(t, "ledger", "rebuild")
+
+	before := chainBytes(t, id)
+	must(t, "story", "set", id, "--repo", "web")
+	if m := itemJSON(t, "story", id); m["repo"] != "web" {
+		t.Fatalf("repo %v after a set since the migration, want web", m["repo"])
+	}
+	_, evs := readChain(t, id)
+	if added := evs[len(evs)-1]; added.Kind != item.KindUpdated || !bytes.Contains(added.Payload, []byte(`"repo":"web"`)) || len(chainBytes(t, id)) <= len(before) {
+		t.Fatalf("the set wrote %s %s, want one item.updated carrying repo web", added.Kind, added.Payload)
+	}
+
+	must(t, "story", "seat", id, "--session", "s-2")
+	must(t, "story", "release", id, "--session", "s-2")
+	before = chainBytes(t, id)
+	out, err := run(t, "", "story", "set", id, "--repo", "api")
+	if err == nil || !strings.Contains(out+err.Error(), "has held a seat") || !strings.Contains(out+err.Error(), "set once") {
+		t.Fatalf("set after a seat since the migration: %v\n%s", err, out)
+	}
+	if !bytes.Equal(before, chainBytes(t, id)) {
+		t.Fatal("a refused set changed the chain")
+	}
+	if m := itemJSON(t, "story", id); m["repo"] != "web" {
+		t.Fatalf("repo %v after a refused set", m["repo"])
+	}
+	must(t, "story", "set", id, "--repo", "web")
+	if after := chainBytes(t, id); bytes.Contains(after[len(before):], []byte(`"repo"`)) {
+		t.Fatalf("setting the same repo after a seat since the migration wrote it:\n%s", after[len(before):])
+	}
+}
+
+func TestRepoHelpNamesFirstSeatSinceMigration(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	for _, args := range [][]string{{"story", "set", "--help"}, {"story", "create", "--help"}, {"help", "satelle"}} {
+		if out := strings.Join(strings.Fields(must(t, args...)), " "); !strings.Contains(out, "the first seat since its migration") {
+			t.Errorf("satelle %s lacks %q", strings.Join(args, " "), "the first seat since its migration")
+		}
+	}
+}
+
 func TestItemRepoDefaultsToSelf(t *testing.T) {
 	isolate(t)
 	must(t, "init")
