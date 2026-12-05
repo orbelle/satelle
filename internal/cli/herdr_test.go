@@ -550,7 +550,10 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 		"active or all switch beside them", "settled lines only under all",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
-		"an ack button and reject all", "copy command button"} {
+		"an ack button and reject all", "copy command button",
+		"filter box", "request id, story id, story title, class and question",
+		"count badge and the waiting on you and everyone counts show the filtered numbers",
+		"the tab's own count stays the unfiltered count of open requests waiting on you"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("herdr --help lacks %q", want)
 		}
@@ -585,7 +588,10 @@ func TestHerdrInstallHelpNamesTheRequestsSwitch(t *testing.T) {
 	isolate(t)
 	out := strings.Join(strings.Fields(must(t, "herdr", "install", "--help")), " ")
 	for _, want := range []string{"Approvals tab", "waiting on you (N)", "everyone (M)", "active or all switch beside them", "active by default",
-		"settled lines only under all"} {
+		"settled lines only under all",
+		"filter box", "request id, story id, story title, class and question",
+		"count badge and the waiting on you and everyone counts show the filtered numbers",
+		"the tab's own count stays the unfiltered count of open requests waiting on you"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("herdr install --help lacks %q", want)
 		}

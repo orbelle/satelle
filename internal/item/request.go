@@ -17,6 +17,7 @@ const (
 	KindRequestNoted     = "request.noted"
 	KindRequestAnswered  = "request.answered"
 	KindRequestAmended   = "request.amended"
+	KindRequestAssessed  = "request.assessed"
 )
 
 const (
@@ -45,6 +46,22 @@ const (
 var AcceptKinds = []string{AcceptPerson, AcceptRelayed, AcceptIndependent}
 
 func AcceptsKind(r Request, kind string) bool { return slices.Contains(r.Accept, kind) }
+
+const (
+	RiskLow    = "low"
+	RiskMedium = "medium"
+	RiskHigh   = "high"
+)
+
+var Risks = []string{RiskLow, RiskMedium, RiskHigh}
+
+func RiskRank(risk string) int { return slices.Index(Risks, risk) }
+
+const (
+	AssessedByGate   = "gate"
+	AssessedByRaise  = "raise"
+	AssessedByPerson = "person"
+)
 
 const RequestPrefix = "req"
 
@@ -118,6 +135,20 @@ type RequestOpened struct {
 	ClassTitle  string    `json:"class_title"`
 	Answer      string    `json:"answer"`
 	Accept      []string  `json:"accept,omitempty"`
+
+	AcceptByRisk map[string][]string `json:"accept_by_risk,omitempty"`
+}
+
+type RequestAssessed struct {
+	Request string   `json:"request"`
+	Risk    string   `json:"risk"`
+	Reason  string   `json:"reason"`
+	By      string   `json:"by"`
+	Session string   `json:"session"`
+	Binding string   `json:"binding,omitempty"`
+	Skill   string   `json:"skill,omitempty"`
+	Model   string   `json:"model,omitempty"`
+	Accept  []string `json:"accept"`
 }
 
 type RequestWithdrawn struct {
@@ -171,6 +202,9 @@ type Request struct {
 	Addressee    Addressee     `json:"addressee"`
 	State        string        `json:"state"`
 	Accept       []string      `json:"accept"`
+	Risk         string        `json:"risk,omitempty"`
+	RiskReason   string        `json:"risk_reason,omitempty"`
+	RiskBy       string        `json:"risk_by,omitempty"`
 	Status       string        `json:"status"`
 	Body         string        `json:"body"`
 	AmendedAt    *time.Time    `json:"amended_at,omitempty"`
@@ -199,12 +233,40 @@ type Request struct {
 	AnswerBody        string         `json:"answer_body,omitempty"`
 	AnswerVersion     *int           `json:"answer_version,omitempty"`
 
-	Act         *RequestAct `json:"act,omitempty"`
-	ActIdentity string      `json:"act_identity,omitempty"`
-	ActResult   string      `json:"act_result,omitempty"`
+	Act          *RequestAct `json:"act,omitempty"`
+	ActIdentity  string      `json:"act_identity,omitempty"`
+	ActResult    string      `json:"act_result,omitempty"`
+	acceptByRisk map[string][]string
 }
 
 func (r Request) Open() bool { return r.Status == RequestStatusOpen }
+
+func (r Request) PerRisk() bool {
+	for _, risk := range Risks {
+		if len(r.acceptByRisk[risk]) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (r Request) KindsForRisk(risk string) ([]string, bool) {
+	kinds, ok := r.acceptByRisk[risk]
+	if !ok || !r.PerRisk() {
+		return nil, false
+	}
+	return slices.Clone(kinds), true
+}
+
+func (r Request) CurrentRisk() string {
+	switch {
+	case !r.PerRisk():
+		return ""
+	case r.Risk != "":
+		return r.Risk
+	}
+	return RiskHigh
+}
 
 type RequestNote struct {
 	Event  string        `json:"event"`
@@ -273,6 +335,10 @@ func FoldRequests(opened, withdrawn, noted []ledger.Event) []Request {
 		}
 		r.OpenedBy = r.OpenedOrigin.Identity
 		r.Accept = p.Accept
+		r.acceptByRisk = p.AcceptByRisk
+		if high, ok := r.KindsForRisk(RiskHigh); ok {
+			r.Accept = high
+		}
 		if len(r.Accept) == 0 {
 			r.Accept = []string{AcceptPerson}
 		}

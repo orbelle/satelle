@@ -530,7 +530,12 @@ settled lines only under all. A settled line shows answered with the option,
 by whom and when, or withdrawn, by whom and when. The tab shows N, the
 count of open requests waiting on you, and refreshes on r and every 60
 seconds. Keys: j/k or up/down select, space or right/left expand and collapse,
-r refresh, e toggle; a footer line lists them. Selecting an option runs
+r refresh, e toggle; a footer line lists them. A filter box above the toggles,
+kept per space, matches request id, story id, story title, class and question,
+and applies under waiting on you and everyone and under active and all; the
+header's count badge and the waiting on you and everyone counts show the
+filtered numbers, while the tab's own count stays the unfiltered count of open
+requests waiting on you. Selecting an option runs
 satelle request answer as the person, with --version set to the row's
 body_version, so an amendment after the tab read the row refuses the answer.
 A banner under the header shows the time

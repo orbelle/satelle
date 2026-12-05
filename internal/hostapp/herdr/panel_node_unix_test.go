@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -187,6 +188,7 @@ const snap = (view, label) => {
     cards: find(root, (n) => typeof n.id === "string" && n.id.startsWith("card-")).length,
     chip: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-") && n.bg).map((n) => n.id).join(","),
     filter: view.input.value(),
+    reqFilter: view.reqInput?.value() ?? null,
     filterBoxes: find(root, (n) => n.id === "satelle-filter").length,
     switches: find(root, (n) => typeof n.id === "string" && n.id.startsWith("mode-")).length,
     viewChip: find(root, (n) => typeof n.id === "string" && n.id.startsWith("view-") && n.bg).map((n) => n.id).join(","),
@@ -356,6 +358,7 @@ const scenarios = {
       else if (verb === "fire") await fire();
       else if (verb === "type") { view.render(cx); view.noteInputs[arg].__type(more, cx); }
       else if (verb === "focus") { view.render(cx); view.noteInputs[arg].__focus(cx); }
+      else if (verb === "filter") { view.render(cx); view.reqInput.__type(arg, cx); }
       else if (verb === "write") fs.writeFileSync(process.env[arg], more);
       else if (verb === "snap") out.snaps.push(snap(view, arg));
       else if (verb === "enter") await enter(view, arg);
@@ -481,6 +484,7 @@ type panelSnap struct {
 	List         string                       `json:"list"`
 	Chip         string                       `json:"chip"`
 	Filter       string                       `json:"filter"`
+	ReqFilter    string                       `json:"reqFilter"`
 	FilterBoxes  int                          `json:"filterBoxes"`
 	Switches     int                          `json:"switches"`
 	ViewChip     string                       `json:"viewChip"`
@@ -867,7 +871,7 @@ func noLocalState(t *testing.T, label string, s panelSnap) {
 	t.Helper()
 	for scope, kept := range s.Local {
 		for k := range kept {
-			for _, kind := range []string{"phase:", "filter:", "mode:", "view:", "folded:", "mine:", "tab:", "asked:", "reqscope:"} {
+			for _, kind := range []string{"phase:", "filter:", "mode:", "view:", "folded:", "mine:", "tab:", "asked:", "reqscope:", "reqfilter:"} {
 				if strings.HasPrefix(k, kind) {
 					t.Errorf("%s: localStorage scope %s holds %s=%q, want the state only in herdr's shared store", label, scope, k, kept[k])
 				}
@@ -2599,6 +2603,138 @@ func TestPanelApprovalsActiveOrAllPerSpace(t *testing.T) {
 	if s := r.Snaps[0]; s.ReqScope != "reqscope-active" || requestIDs(s) != "req_x" {
 		t.Errorf("bogus stored scope: scope %q, requests %q; want active", s.ReqScope, requestIDs(s))
 	}
+}
+
+func nodeIndex(s panelSnap, id string) int {
+	return slices.IndexFunc(s.Nodes, func(n panelText) bool { return n.ID == id })
+}
+
+func approvalsFilterFixture(t *testing.T) (mine, everyone string) {
+	t.Helper()
+	x := waitingReq("req_x", nil)
+	y := waitingReq("req_y", map[string]any{"class": "approval", "addressee": []string{"bob@example.com"},
+		"body": `{"question":"Merge the pull request?","options":[{"id":"a","label":"Yes"}]}`})
+	a := answeredReq("req_a")
+	w := waitingReq("req_w", map[string]any{"status": "withdrawn", "withdrawn_by": "cy@example.com", "withdrawn_at": "2026-12-04T03:50:00Z"})
+	return reqJSON(t, x, a), reqJSON(t, x, y, a, w)
+}
+
+func TestPanelApprovalsFilter(t *testing.T) {
+	mine, everyone := approvalsFilterFixture(t)
+	views := []struct{ label, asked, scope string }{
+		{"mine active", "asked-mine", "reqscope-active"},
+		{"everyone active", "asked-everyone", "reqscope-active"},
+		{"everyone all", "asked-everyone", "reqscope-all"},
+		{"mine all", "asked-mine", "reqscope-all"},
+	}
+	viewSteps := [][]any{{"snap"}, {"click", "asked-everyone"}, {"snap"}, {"click", "reqscope-all"}, {"snap"}, {"click", "asked-mine"}, {"snap"}}
+	cases := []struct {
+		field, filter string
+		ids           [4]string
+		mineN, allN   int
+	}{
+		{"request id", "req_y", [4]string{"", "req_y", "req_y", ""}, 0, 1},
+		{"story id", "sto_req_x", [4]string{"req_x", "req_x", "req_x", "req_x"}, 1, 1},
+		{"story title", "pick for req_a", [4]string{"", "", "req_a", "req_a"}, 0, 0},
+		{"class", "approval", [4]string{"", "req_y", "req_y", ""}, 0, 1},
+		{"question", "MERGE", [4]string{"", "req_y", "req_y", ""}, 0, 1},
+	}
+	for _, c := range cases {
+		st := append([][]any{openTab, {"filter", c.filter}}, viewSteps...)
+		r := runPanel(t, panelCase{scenario: "steps", reqMine: mine, requests: everyone, steps: steps(t, st...)})
+		for i, v := range views {
+			s := r.Snaps[1+i]
+			label := c.field + " " + c.filter + " / " + v.label
+			if s.Asked != v.asked || s.ReqScope != v.scope {
+				t.Fatalf("%s: asked %q scope %q, want %q %q", label, s.Asked, s.ReqScope, v.asked, v.scope)
+			}
+			if s.ReqFilter != c.filter {
+				t.Errorf("%s: filter box = %q, want %q", label, s.ReqFilter, c.filter)
+			}
+			if requestIDs(s) != c.ids[i] {
+				t.Errorf("%s: requests %q, want %q", label, requestIDs(s), c.ids[i])
+			}
+			if got, _ := nodeOf(s, "approvals-badge"); got != strconv.Itoa(len(s.Requests)) {
+				t.Errorf("%s: badge %q, want %d, the filtered shown count", label, got, len(s.Requests))
+			}
+			if got, want := func() string { g, _ := nodeOf(s, "asked-mine"); return g }(), "waiting on you ("+strconv.Itoa(c.mineN)+")"; got != want {
+				t.Errorf("%s: asked-mine = %q, want %q", label, got, want)
+			}
+			if got, want := func() string { g, _ := nodeOf(s, "asked-everyone"); return g }(), "everyone ("+strconv.Itoa(c.allN)+")"; got != want {
+				t.Errorf("%s: asked-everyone = %q, want %q", label, got, want)
+			}
+			if s.ApprovalsCount == nil || *s.ApprovalsCount != "1" {
+				t.Errorf("%s: tab count %v, want 1, the unfiltered open requests waiting on you", label, s.ApprovalsCount)
+			}
+			if c.ids[i] == "" {
+				if got := *s.Approvals; !strings.Contains(got, "No requests match") {
+					t.Errorf("%s: empty list = %q, want No requests match", label, got)
+				}
+			}
+		}
+	}
+
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: mine, requests: everyone,
+		steps: steps(t, openTab, []any{"click", "asked-everyone"}, []any{"snap"}, []any{"filter", "zzz"}, []any{"snap"},
+			[]any{"click", "approvals-filter-clear"}, []any{"snap"})})
+	empty, none, cleared := r.Snaps[1], r.Snaps[2], r.Snaps[3]
+	if fi, ai := nodeIndex(empty, "approvals-filter"), nodeIndex(empty, "asked-mine"); fi < 0 || ai < 0 || fi > ai {
+		t.Errorf("approvals-filter at %d, asked-mine at %d; want the filter box above the toggles", fi, ai)
+	}
+	if _, ok := nodeOf(empty, "approvals-filter-clear"); ok {
+		t.Error("clear all shows with an empty filter")
+	}
+	if _, ok := nodeOf(none, "approvals-filter-clear"); !ok {
+		t.Error("no clear all with filter text")
+	}
+	if requestIDs(none) != "" || !strings.Contains(*none.Approvals, "No requests match") {
+		t.Errorf("zzz: requests %q, list %q; want none and No requests match", requestIDs(none), *none.Approvals)
+	}
+	if got, _ := nodeOf(none, "asked-everyone"); got != "everyone (0)" {
+		t.Errorf("zzz: asked-everyone = %q, want everyone (0)", got)
+	}
+	if cleared.ReqFilter != "" || requestIDs(cleared) != "req_x,req_y" {
+		t.Errorf("cleared: filter %q, requests %q; want empty and req_x,req_y", cleared.ReqFilter, requestIDs(cleared))
+	}
+	if got, _ := nodeOf(cleared, "asked-everyone"); got != "everyone (2)" {
+		t.Errorf("cleared: asked-everyone = %q, want everyone (2)", got)
+	}
+	if cleared.Filter != "" {
+		t.Errorf("stories filter = %q, want untouched", cleared.Filter)
+	}
+}
+
+func TestPanelApprovalsFilterKept(t *testing.T) {
+	mine, everyone := approvalsFilterFixture(t)
+	z := waitingReq("req_z", nil)
+	x, y := waitingReq("req_x", nil), waitingReq("req_y", map[string]any{"class": "approval", "addressee": []string{"bob@example.com"}})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: mine, requests: everyone,
+		steps: steps(t, openTab, []any{"filter", "req_x"}, []any{"snap", "typed"},
+			[]any{"click", "asked-everyone"}, []any{"snap", "everyone"},
+			[]any{"click", "reqscope-all"}, []any{"snap", "all"},
+			[]any{"write", "FAKE_REQUESTS", reqJSON(t, x, y, z)}, []any{"press", "r"}, []any{"snap", "r"},
+			[]any{"tick", 60000}, []any{"snap", "timer"},
+			[]any{"click", "tab-stories"}, []any{"click", "tab-approvals"}, []any{"snap", "tabs"},
+			[]any{"enter", "s2"}, []any{"snap", "s2"}, []any{"enter", "s1"}, []any{"snap", "back"})})
+	for _, s := range r.Snaps[1:] {
+		if s.View == "s2" {
+			if s.ReqFilter != "" || requestIDs(s) == "req_x" {
+				t.Errorf("s2: filter %q, requests %q; want an empty filter and its unfiltered rows", s.ReqFilter, requestIDs(s))
+			}
+			continue
+		}
+		if s.ReqFilter != "req_x" || requestIDs(s) != "req_x" {
+			t.Errorf("%s: filter %q, requests %q; want req_x kept and only req_x listed", s.View, s.ReqFilter, requestIDs(s))
+		}
+	}
+	if got := requestIDs(r.Snaps[4]); strings.Contains(got, "req_z") {
+		t.Errorf("after refresh: requests %q, want req_z filtered out", got)
+	}
+	last := r.Snaps[len(r.Snaps)-1]
+	if last.Store["reqfilter:s1"] != "req_x" || last.Store["filter:s1"] != "" {
+		t.Errorf("store = %v, want reqfilter:s1=req_x and the stories filter untouched", last.Store)
+	}
+	noLocalState(t, "approvals filter", last)
 }
 
 func TestPanelApprovalsRowShowsNoGuess(t *testing.T) {
