@@ -108,9 +108,16 @@ func Refused(err error) bool {
 type Resolver struct {
 	Workflows  map[string]*workflow.Workflow
 	Unresolved map[string][]error
+	Repos      reporeg.Registry
+}
+
+func (r Resolver) Item(it item.Item) item.Item {
+	it.ResolveWith(r.Repos)
+	return it
 }
 
 func (r Resolver) Refusal(it item.Item) error {
+	it = r.Item(it)
 	t := it.Target()
 	if ps := r.Unresolved[t]; len(ps) > 0 {
 		return &PartUnresolved{Item: it.ID, Repo: t, Problems: ps}
@@ -119,6 +126,7 @@ func (r Resolver) Refusal(it item.Item) error {
 }
 
 func (r Resolver) Serves(w *workflow.Workflow, it item.Item) error {
+	it = r.Item(it)
 	if err := r.Refusal(it); err != nil {
 		return err
 	}
@@ -129,6 +137,7 @@ func (r Resolver) Serves(w *workflow.Workflow, it item.Item) error {
 }
 
 func (r Resolver) ItemWorkflow(it item.Item) (*workflow.Workflow, error) {
+	it = r.Item(it)
 	if err := r.Refusal(it); err != nil {
 		return nil, err
 	}
@@ -143,14 +152,16 @@ func (r Resolver) ItemWorkflow(it item.Item) (*workflow.Workflow, error) {
 }
 
 func (k *Kernel) Resolver() Resolver {
-	return Resolver{Workflows: k.Workflows, Unresolved: k.Unresolved}
+	return Resolver{Workflows: k.Workflows, Unresolved: k.Unresolved, Repos: k.Repos}
 }
+
+func (k *Kernel) resolved(it item.Item) item.Item { return k.Resolver().Item(it) }
 
 func (c *Config) Resolver() Resolver {
 	if c == nil {
 		return Resolver{}
 	}
-	return Resolver{Workflows: c.Workflows, Unresolved: c.Unresolved()}
+	return Resolver{Workflows: c.Workflows, Unresolved: c.Unresolved(), Repos: c.Repos}
 }
 
 func (k *Kernel) ItemWorkflow(it item.Item) (*workflow.Workflow, error) {

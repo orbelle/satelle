@@ -70,6 +70,7 @@ func (k *Kernel) load(id string) (item.Item, []ledger.Event, error) {
 	it, err := item.Fold(events)
 	if err == nil {
 		k.overlayQueue(&it)
+		it.ResolveWith(k.Repos)
 	}
 	return it, events, err
 }
@@ -84,11 +85,23 @@ func (k *Kernel) List(q cache.Query) ([]item.Item, error) {
 	}
 	for i := range items {
 		k.overlayQueue(&items[i])
+		items[i].ResolveWith(k.Repos)
 	}
 	return items, nil
 }
 
+func (k *Kernel) CachedItem(id string) (item.Item, bool, error) {
+	it, ok, err := k.Cache.Item(id)
+	if err != nil || !ok {
+		return it, ok, err
+	}
+	k.overlayQueue(&it)
+	it.ResolveWith(k.Repos)
+	return it, true, nil
+}
+
 func (k *Kernel) WorkflowFor(it item.Item) (workflow, start string, err error) {
+	it = k.resolved(it)
 	if err := k.Resolver().Refusal(it); err != nil {
 		return "", "", err
 	}

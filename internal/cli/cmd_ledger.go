@@ -193,7 +193,11 @@ repo's rules at its workflow's start state. A chain migrated through the
 satelle MCP, whose latest item.updated carries moved_state, is placed too,
 with or without a workflow: the workflow this repo's rules choose is stamped
 and the item moves to moved_state when that names a state of that workflow,
-else to the start state, which satelle doctor reports. A chain this client
+else to the start state, which satelle doctor reports. An item whose repo is
+a GitHub owner/name equal to the canonical origin of exactly one
+.satelle/repos.toml entry is read as that entry, so its part's rules choose;
+the ledger keeps the owner/name, and an owner/name matching no entry or
+several is read as it is. A chain this client
 already placed after its moved_state event is left as it is, as is an item
 with a workflow and no moved_state. With the local store pull says so and
 makes no store or network call.

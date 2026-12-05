@@ -82,6 +82,8 @@ type Item struct {
 	Repo      string     `json:"repo,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
+
+	RegisteredAs string `json:"-"`
 }
 
 type Fields struct {
@@ -190,10 +192,20 @@ func (f Fields) Apply(it *Item) {
 }
 
 func (it Item) Target() string {
+	if it.RegisteredAs != "" {
+		return it.RegisteredAs
+	}
 	if it.Repo == "" {
 		return reporeg.Self
 	}
 	return it.Repo
+}
+
+func (it *Item) ResolveWith(reg reporeg.Registry) {
+	it.RegisteredAs = ""
+	if r := reg.Resolve(it.Repo); r != it.Repo {
+		it.RegisteredAs = r
+	}
 }
 
 func Fold(events []ledger.Event) (Item, error) {

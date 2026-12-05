@@ -501,7 +501,7 @@ func repoRemove(cmd *cobra.Command, name string) error {
 		return fmt.Errorf("%s: %s is neither registered in .satelle/%s nor mapped in %s; satelle repo list lists the registered repositories",
 			verb, reporeg.Literal(name), kernel.ReposFile, show(shared))
 	}
-	items, err := readItemsAt(r.Runtime)
+	items, err := readItemsAt(r.Runtime, kernel.Resolver{Repos: reg})
 	if err != nil {
 		return fmt.Errorf("%s: cannot read the items that might target %s: %w", verb, reporeg.Literal(name), err)
 	}

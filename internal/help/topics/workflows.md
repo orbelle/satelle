@@ -31,9 +31,12 @@ A story whose repo is a repository `X` that `.satelle/repos.toml` registers is
 placed first by the `[[workflows.rule]]` and `[workflows] default` of
 `.satelle/repos/X/satelle.toml`, on the workflows under
 `.satelle/repos/X/workflows/`; it falls to the shared rules when none of them
-applies. Such a workflow is recorded and shown as `X/<name>` and serves only
-`X`'s items: an item on it that targets another repository gets no gate, edit,
-push or terminal release, and its repo cannot change. When `X`'s part places a
+applies. Such a workflow is recorded and shown as `X/<name>` and serves `X`'s
+items and items whose repo is a GitHub owner/name equal to the canonical
+origin of `X`'s entry and of no other entry, which this client reads as `X`
+while the ledger keeps the owner/name: an item on it that targets another
+repository gets no gate, edit, push or terminal release, and its repo cannot
+change. When `X`'s part places a
 story, `story create` refuses an explicit `--workflow` other than that one, and
 the refusal names the part's workflow. A `.satelle/repos/<name>/`
 that repos.toml does not register is not loaded, and

@@ -19,7 +19,8 @@ type RequestClass struct {
 	Proof  string              `toml:"proof"`
 	Answer string              `toml:"answer"`
 	Accept *AcceptPolicy       `toml:"accept"`
-	Assess *AssessGate         `toml:"assess"`
+	Assess *RequestGate        `toml:"assess"`
+	Review *RequestGate        `toml:"review"`
 	Roles  map[string][]string `toml:"roles"`
 	Act    *RequestAct         `toml:"act"`
 }
@@ -93,7 +94,7 @@ func (a *AcceptPolicy) KindsByRisk() map[string][]string {
 	return out
 }
 
-type AssessGate struct {
+type RequestGate struct {
 	Skill   string   `toml:"skill"`
 	Agent   string   `toml:"agent"`
 	Panel   []string `toml:"panel"`
@@ -101,7 +102,7 @@ type AssessGate struct {
 	Timeout string   `toml:"timeout"`
 }
 
-func (a AssessGate) Gate() Gate {
+func (a RequestGate) Gate() Gate {
 	g := Gate{Skill: a.Skill, Agent: a.Agent, Panel: slices.Clone(a.Panel), Combine: a.Combine, Timeout: a.Timeout}
 	if len(g.Panel) > 0 && g.Combine == "" {
 		g.Combine = CombineAll
@@ -135,6 +136,10 @@ func (c *RequestClass) AnswerKind() string {
 		return AnswerOption
 	}
 	return c.Answer
+}
+
+func (c *RequestClass) DeclaresReview() bool {
+	return c != nil && c.Review != nil
 }
 
 func (c *RequestClass) DeclaresAct() bool {
@@ -221,6 +226,11 @@ func (c *RequestClass) Validate() []error {
 			bad("[assess] timeout %q is not a positive duration (e.g. \"5m\")", c.Assess.Timeout)
 		}
 	}
+	if c.Review != nil {
+		if d, err := c.Review.Gate().Bound(); c.Review.Timeout != "" && (err != nil || d <= 0) {
+			bad("[review] timeout %q is not a positive duration (e.g. \"5m\")", c.Review.Timeout)
+		}
+	}
 	for _, role := range c.RoleNames() {
 		members := c.Roles[role]
 		switch {
@@ -294,16 +304,24 @@ func checkKinds(label string, list []string, bad func(string, ...any)) {
 }
 
 func (c *RequestClass) ValidateAssess(skill SkillLookup, agent AgentLookup) []error {
-	if c.Assess == nil {
+	return c.validateJudgeGate("[assess]", c.Assess, "an assessment is judged by an agent", skill, agent)
+}
+
+func (c *RequestClass) ValidateReview(skill SkillLookup, agent AgentLookup) []error {
+	return c.validateJudgeGate("[review]", c.Review, "a review is judged by an agent", skill, agent)
+}
+
+func (c *RequestClass) validateJudgeGate(label string, rg *RequestGate, what string, skill SkillLookup, agent AgentLookup) []error {
+	if rg == nil {
 		return nil
 	}
 	var errs []error
 	bad := func(format string, a ...any) {
-		errs = append(errs, fmt.Errorf("%s: [assess] %s", c.File, fmt.Sprintf(format, a...)))
+		errs = append(errs, fmt.Errorf("%s: %s %s", c.File, label, fmt.Sprintf(format, a...)))
 	}
-	g := c.Assess.Gate()
+	g := rg.Gate()
 	if sk, ok := judgeGateProblems(g, skill, agent, bad); ok && sk.IsCheck() {
-		bad("skill %q is a check; an assessment is judged by an agent", g.Skill)
+		bad("skill %q is a check; %s", g.Skill, what)
 	}
 	return errs
 }

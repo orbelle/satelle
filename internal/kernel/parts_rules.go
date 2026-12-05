@@ -390,6 +390,7 @@ func ruleFilesFor(shared RuleFiles, parts map[string]RuleFiles, target string) R
 }
 
 func (k *Kernel) RuleFilesFor(it item.Item) (RuleFiles, error) {
+	it = k.resolved(it)
 	if err := k.Resolver().Refusal(it); err != nil {
 		return RuleFiles{}, err
 	}

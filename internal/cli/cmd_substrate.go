@@ -136,7 +136,7 @@ func sessionStartReport(v targetView, cfg *kernel.Config) sessionStartLoad {
 	r := v.control
 	session := sessionFromEnv()
 	res := cfg.Resolver()
-	items, readErr := readItemsAt(r.Runtime)
+	items, readErr := readItemsAt(r.Runtime, res)
 	src := &sessionSource{
 		Session: session, Dir: v.Tree, Settings: cfg.Settings, Harness: cfg.Harness, NoDoctor: v.mapped(),
 		Seats: func(s string) []seatView {

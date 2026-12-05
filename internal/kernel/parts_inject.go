@@ -112,6 +112,7 @@ func (c *Config) InjectFor(it item.Item) ([]InjectFile, error) {
 }
 
 func partInjectFor(res Resolver, inject map[string][]string, shared RuleFiles, partRules map[string]RuleFiles, substrate string, it item.Item) ([]InjectFile, error) {
+	it = res.Item(it)
 	if err := res.Refusal(it); err != nil {
 		return nil, err
 	}
