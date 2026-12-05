@@ -10,8 +10,7 @@ A substrate item changes `.satelle/` only, and tests in this repo read it:
 `grep -rln '\.satelle' --include=*_test.go internal tests` lists the test
 files that name it. That set grows with the code, so this check runs both whole
 suites rather than a list that would go stale. Both run through
-`scripts/hermetic.sh`, as satelle-build-unit-check's unit run does, so they see
-an isolated home and no host docker rather than the machine's own.
+`scripts/hermetic.sh`, so they see an isolated home and no host docker rather than the machine's own.
 
 Where the gate sits on the substrate route is in `satelle workflow show
 substrate --session <session>`. How a reject in one group stops the groups
