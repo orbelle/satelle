@@ -1,0 +1,81 @@
+[
+  {
+    "kind": "request.opened",
+    "at": "2026-12-04T11:24:08.791559274Z",
+    "actor": "ses_orchestrator",
+    "payload": {
+      "addressee": "operator",
+      "body": "{\"question\":\"Split the queue settings fix into two stories?\",\"summary\":\"The fix for id4me's split service-api release queue is held at blocked after three story reviews. The reviewer wants the story in As a / I want / so that form, split in two, with criteria a fixture can prove, and with the rejoin done by pull, not push. The cause is found: leftover worktrees with an old queue file recorded empty settings against main's full ones; both are now removed and the rewrites have stopped.\",\"options\":[{\"id\":\"a\",\"label\":\"Split: A) only the main checkout records a queue's settings, and nothing is written when they are unchanged; B) satelle ledger pull re-bases a fork whose store-side events are only setting rewrites matching the local copy. Both proven with fixtures.\",\"cost\":\"Two stories instead of one; id4me's queue rejoins once B ships.\"},{\"id\":\"b\",\"label\":\"Keep one story, rewritten in proper form with fixture criteria.\",\"cost\":\"Larger story; the reviewer has already asked for the split once.\"},{\"id\":\"c\",\"label\":\"Only B: the cause is gone, so fix just the rejoin.\",\"cost\":\"Another stale worktree could start the rewrites again.\"}],\"recommended\":\"a\",\"details\":\"Held story: sto_3b45b7d5 (w-qflap, agents machine). Store has 2530 events, home 2201, diverged at 2186; no new rewrites since the worktrees were removed.\"}",
+      "class": "decision",
+      "origin": {
+        "machine": "machine-home",
+        "role": "session",
+        "harness": "claude",
+        "worktree": "/work/factory",
+        "identity": "operator@example.com",
+        "principal": "usr_00000000"
+      },
+      "request": "req_c431173b",
+      "session": "ses_orchestrator",
+      "state": "blocked"
+    }
+  },
+  {
+    "kind": "request.answered",
+    "at": "2026-12-04T18:45:29.97093441Z",
+    "actor": "operator",
+    "payload": {
+      "option": "a",
+      "origin": {
+        "machine": "machine-home",
+        "role": "session",
+        "worktree": "/work/factory",
+        "identity": "operator@example.com",
+        "principal": "usr_00000000"
+      },
+      "proof": "unverified",
+      "request": "req_c431173b",
+      "session": ""
+    }
+  },
+  {
+    "kind": "request.opened",
+    "at": "2026-12-04T23:26:37.390853728Z",
+    "actor": "ses_orchestrator",
+    "payload": {
+      "addressee": "operator",
+      "body": "{\"question\":\"This machine's copy of the queue-settings fix is stuck on an old status. How should I unstick it so the fix can be released?\",\"summary\":\"The fix is approved everywhere except this machine, whose copy holds your answer 'a' (split the story) that never reached satelle.dev. The release runs from this machine, so it left the fix out. Unsticking it means either replacing this machine's copy with satelle.dev's, which drops your answer from the record unless I save it first, or waiting for the sync fix that keeps such answers.\",\"options\":[{\"id\":\"a\",\"label\":\"Save your answer as a note on the story, then replace this machine's copy with satelle.dev's, and release the fix next\",\"cost\":\"your answer survives as a saved note rather than as the original record; the fix ships within the hour\"},{\"id\":\"b\",\"label\":\"Wait for the sync fix that keeps such answers, then release\",\"cost\":\"the queue-settings fix waits until that fix is built and released\"}],\"recommended\":\"a\",\"details\":\"sto_3b45b7d5: home 26 events, store 107+, diverged at 24; home's tail is request.opened req_c431173b and request.answered option a (2026-12-04 18:45 UTC). a: attach both events' JSON as forked-request-events, add a request note, then satelle ledger adopt sto_3b45b7d5 (the operator's command per the sync principle). b: start sto_882b6486 (req_cf5033f4) first.\"}",
+      "class": "decision",
+      "origin": {
+        "machine": "machine-home",
+        "role": "session",
+        "harness": "claude",
+        "worktree": "/work/factory",
+        "identity": "operator@example.com",
+        "principal": "usr_00000000"
+      },
+      "request": "req_ff209b78",
+      "session": "ses_orchestrator",
+      "state": "blocked"
+    }
+  },
+  {
+    "kind": "request.answered",
+    "at": "2026-12-04T23:46:18.656247355Z",
+    "actor": "operator",
+    "payload": {
+      "option": "a",
+      "origin": {
+        "machine": "machine-home",
+        "role": "session",
+        "worktree": "/work/factory",
+        "identity": "operator@example.com",
+        "principal": "usr_00000000"
+      },
+      "proof": "unverified",
+      "request": "req_ff209b78",
+      "session": "",
+      "version": 0
+    }
+  }
+]

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -451,6 +453,195 @@ func TestRewriteForkWithOtherStoreKindsKeepsTheExistingRules(t *testing.T) {
 		before.check(t, b, o, res)
 		if !strings.Contains(out, "conflict: it at event") {
 			t.Errorf("output lacks the conflict:\n%s", out)
+		}
+	})
+}
+
+func storyCreated(status string) step {
+	kind, title := "story", "s"
+	return app(item.KindCreated, item.Fields{Kind: &kind, Title: &title, Status: &status})
+}
+
+type recorded struct {
+	Kind    string          `json:"kind"`
+	Actor   string          `json:"actor"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+func fixtureSteps(t *testing.T) []step {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "forked-request-events.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var evs []recorded
+	if err := json.Unmarshal(b, &evs); err != nil {
+		t.Fatal(err)
+	}
+	steps := make([]step, 0, len(evs))
+	for _, e := range evs {
+		steps = append(steps, func(t *testing.T, s *ledger.Store) {
+			t.Helper()
+			if _, err := s.Append("it", e.Kind, e.Actor, e.Payload); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	return steps
+}
+
+func requestsOf(events []ledger.Event) []item.Request {
+	by := map[string][]ledger.Event{}
+	for _, e := range events {
+		by[e.Kind] = append(by[e.Kind], e)
+	}
+	rows := item.FoldRequests(by[item.KindRequestOpened], by[item.KindRequestWithdrawn], by[item.KindRequestNoted])
+	return item.FoldAnswers(item.FoldAmendments(rows, by[item.KindRequestAmended]), by[item.KindRequestAnswered])
+}
+
+func gateStep(verdict string) step {
+	return app("gate.run", map[string]string{"gate": "g", "verdict": verdict})
+}
+
+var storeWork = []step{moveStep("plan", "in_progress"), gateStep("accept"), moveStep("in_progress", "blocked"), moveStep("blocked", "in_progress")}
+
+func checkRequestRebase(t *testing.T, a, b *ledger.Store, tail []ledger.Event) {
+	t.Helper()
+	theirs, mine := chain(t, a, "it"), chain(t, b, "it")
+	if !slices.Equal(hashesOf(mine[:len(theirs)]), hashesOf(theirs)) {
+		t.Error("B's chain does not start with the store's")
+	}
+	sameContent(t, mine[len(theirs):], tail)
+	if err := ledger.VerifyChain("it", mine); err != nil {
+		t.Fatal(err)
+	}
+	it, err := item.Fold(mine)
+	if err != nil || it.Status != "in_progress" {
+		t.Errorf("item folds to %q (%v), want the store's in_progress", it.Status, err)
+	}
+	answers := map[string]string{}
+	for _, r := range requestsOf(mine) {
+		answers[r.ID] = r.Status + " " + r.AnswerOption
+	}
+	if want := map[string]string{"req_c431173b": "answered a", "req_ff209b78": "answered a"}; !maps.Equal(answers, want) {
+		t.Errorf("requests %v, want %v", answers, want)
+	}
+}
+
+func TestPullRebasesLocalRequestEventsPastTransitionsAndGates(t *testing.T) {
+	prefix := []step{storyCreated("plan"), bindStep("x")}
+	a, b, o := forkWith(t, prefix, storeWork, fixtureSteps(t))
+	tail := slices.Clone(chain(t, b, "it")[len(prefix):])
+	res, out := pull(t, b, o)
+	if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+		t.Fatalf("pull %+v\n%s", res, out)
+	}
+	if !strings.Contains(out, "rebased: it:") {
+		t.Errorf("output lacks the rebase:\n%s", out)
+	}
+	checkRequestRebase(t, a, b, tail)
+	if res, out := push(t, b, o); res.Failed() || res.Events != len(tail) {
+		t.Fatalf("push %+v\n%s", res, out)
+	}
+	sameAsStore(t, "B", b, o)
+}
+
+func TestSyncRebasesLocalRequestEventsPastTransitionsAndGates(t *testing.T) {
+	prefix := []step{storyCreated("plan"), bindStep("x")}
+	a, b, o := forkWith(t, prefix, storeWork, fixtureSteps(t))
+	tail := slices.Clone(chain(t, b, "it")[len(prefix):])
+	res, out := syncOut(t, b, o)
+	if res.Failed() || !slices.Equal(res.Pull.Rebased, []string{"it"}) {
+		t.Fatalf("sync %+v\n%s", res, out)
+	}
+	if got := forksDir(t, b); len(got) != 0 {
+		t.Errorf("set aside %v", got)
+	}
+	checkRequestRebase(t, a, b, tail)
+	sameAsStore(t, "B", b, o)
+}
+
+func requestStep(kind, id string) step {
+	switch kind {
+	case item.KindRequestOpened:
+		return app(kind, item.RequestOpened{Request: id, Class: "decision", Body: "b", Addressee: item.RoleAddressee("operator")})
+	case item.KindRequestAmended:
+		return app(kind, item.RequestAmended{Request: id, Body: "b2", Version: 1})
+	case item.KindRequestNoted:
+		return app(kind, item.RequestNoted{Request: id, Body: "n"})
+	case item.KindRequestWithdrawn:
+		return app(kind, item.RequestWithdrawn{Request: id})
+	}
+	return app(kind, item.RequestAnswered{Request: id, Option: "a", Proof: item.AnswerProofUnverified})
+}
+
+func TestPullKeepsAConflictForARequestBesideAnotherLocalEvent(t *testing.T) {
+	prefix := []step{storyCreated("plan"), bindStep("x")}
+	workflow := "triage"
+	at := len(prefix)
+	for _, tc := range []struct {
+		name   string
+		store  step
+		local  []step
+		lseq   int
+		lk, sk string
+	}{
+		{"update after a request", moveStep("plan", "in_progress"), []step{requestStep(item.KindRequestOpened, "r1"), app(item.KindUpdated, item.Fields{Workflow: &workflow})}, at + 1, "item.updated", "transition plan → in_progress"},
+		{"transition after an answer", moveStep("plan", "in_progress"), []step{requestStep(item.KindRequestOpened, "r1"), requestStep(item.KindRequestAnswered, "r1"), moveStep("plan", "blocked")}, at + 2, "transition plan → blocked", "transition plan → in_progress"},
+		{"gate.run before a note", moveStep("plan", "in_progress"), []step{gateStep("accept"), requestStep(item.KindRequestNoted, "r1")}, at, "gate.run", "transition plan → in_progress"},
+		{"attachment after a request", gateStep("accept"), []step{requestStep(item.KindRequestOpened, "r1"), attachStep(false)}, at + 1, "attachment.added", "gate.run"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, b, o := forkWith(t, prefix, []step{tc.store}, tc.local)
+			before := snapshot(t, b, o)
+			res, out := syncOut(t, b, o)
+			before.check(t, b, o, res)
+			want := fmt.Sprintf("conflict: it at event %d: this runtime's %s does not commute with the store's %s (event %d)", tc.lseq, tc.lk, tc.sk, at)
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q:\n%s", want, out)
+			}
+		})
+	}
+}
+
+func TestPullReportsASameRequestFork(t *testing.T) {
+	prefix := []step{storyCreated("plan"), bindStep("x"), requestStep(item.KindRequestOpened, "r1")}
+	at := len(prefix)
+	answerB := app(item.KindRequestAnswered, item.RequestAnswered{Request: "r1", Option: "b", Proof: item.AnswerProofUnverified})
+	for _, tc := range []struct {
+		name   string
+		store  []step
+		local  step
+		sseq   int
+		lk, sk string
+	}{
+		{"two answers", []step{answerB}, requestStep(item.KindRequestAnswered, "r1"), at, item.KindRequestAnswered, item.KindRequestAnswered},
+		{"an answer past a withdrawal", []step{requestStep(item.KindRequestWithdrawn, "r1")}, requestStep(item.KindRequestAnswered, "r1"), at, item.KindRequestAnswered, item.KindRequestWithdrawn},
+		{"an amendment past a transition and an answer", []step{moveStep("plan", "in_progress"), answerB}, requestStep(item.KindRequestAmended, "r1"), at + 1, item.KindRequestAmended, item.KindRequestAnswered},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, b, o := forkWith(t, prefix, tc.store, []step{tc.local})
+			before := snapshot(t, b, o)
+			res, out := syncOut(t, b, o)
+			before.check(t, b, o, res)
+			want := fmt.Sprintf("conflict: it at event %d: this runtime's %s does not commute with the store's %s (event %d)", at, tc.lk, tc.sk, tc.sseq)
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q:\n%s", want, out)
+			}
+			if len(res.Pull.Diverged) != 1 {
+				t.Fatalf("diverged %+v", res.Pull.Diverged)
+			}
+			c := res.Pull.Diverged[0].Conflict
+			if c == nil || c.LocalKind != tc.lk || c.StoreKind != tc.sk || c.LocalSeq != at || c.StoreSeq != tc.sseq {
+				t.Fatalf("conflict %+v", c)
+			}
+		})
+	}
+	t.Run("another request's answer re-bases", func(t *testing.T) {
+		_, b, o := forkWith(t, prefix, []step{requestStep(item.KindRequestOpened, "r2"), requestStep(item.KindRequestAnswered, "r2")}, []step{requestStep(item.KindRequestAnswered, "r1")})
+		res, out := pull(t, b, o)
+		if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+			t.Fatalf("pull %+v\n%s", res, out)
 		}
 	})
 }

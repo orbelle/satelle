@@ -140,7 +140,9 @@ The rules are the same for every store:
   seat release, except beside a bind of the same session, and a queue add,
   beside adds of other items or of the same cause, removes of other items, seat
   events, and a fire that neither claimed nor kept its item on a queue with no
-  input filter. Its events keep their ids and content and are re-linked onto
+  input filter, and a request event (`request.opened`, `request.amended`,
+  `request.noted`, `request.withdrawn` or `request.answered`), beside every
+  store event but a request event of the same request. Its events keep their ids and content and are re-linked onto
   the store's head, `rebased: <item>: ...`; nothing is set aside, and the next
   push (or the same automatic pass) writes them. A queue fork whose store side
   holds only setting rewrites already on the local chain is re-based too, the
@@ -149,7 +151,8 @@ The rules are the same for every store:
   `item.updated` (actor `satelle`, cause `queue file <path>`) setting the
   title, inputs and trigger to values this runtime's chain already held after
   one of its own events. Any other fork, every status
-  transition included, is a conflict, `conflict: <item> at event <seq>: this
+  transition and every store request event of the same request included, is a
+  conflict, `conflict: <item> at event <seq>: this
   runtime's <kind or transition> does not commute with the store's <kind or
   transition> (event <seq>); nothing re-based, ...`: one such event leaves the
   whole tail un-re-based, this runtime's events are kept for adopt (below), and

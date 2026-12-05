@@ -3,6 +3,7 @@ package item
 import (
 	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -308,6 +309,106 @@ func TestQueueSettingsRewritesOnly(t *testing.T) {
 			}
 			if QueueSettingsRewritesOnly(tc.local, fork, tc.newer) {
 				t.Fatal("re-based")
+			}
+		})
+	}
+}
+
+func requestEvents(t *testing.T, id string) map[string]ledger.Event {
+	return map[string]ledger.Event{
+		KindRequestOpened:    ev(t, KindRequestOpened, RequestOpened{Request: id, Class: "decision", Body: "b", Addressee: RoleAddressee("operator")}),
+		KindRequestAmended:   ev(t, KindRequestAmended, RequestAmended{Request: id, Body: "b2", Version: 1}),
+		KindRequestNoted:     ev(t, KindRequestNoted, RequestNoted{Request: id, Body: "n"}),
+		KindRequestWithdrawn: ev(t, KindRequestWithdrawn, RequestWithdrawn{Request: id}),
+		KindRequestAnswered:  ev(t, KindRequestAnswered, RequestAnswered{Request: id, Option: "a", Proof: AnswerProofUnverified}),
+	}
+}
+
+func ofKind(events []ledger.Event, kind string) []ledger.Event {
+	var out []ledger.Event
+	for _, e := range events {
+		if e.Kind == kind {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func registerOf(events []ledger.Event) []Request {
+	rows := FoldRequests(ofKind(events, KindRequestOpened), ofKind(events, KindRequestWithdrawn), ofKind(events, KindRequestNoted))
+	return FoldAnswers(FoldAmendments(rows, ofKind(events, KindRequestAmended)), ofKind(events, KindRequestAnswered))
+}
+
+func TestCommutesRequestEvents(t *testing.T) {
+	kind := "story"
+	prefix := one(ev(t, KindCreated, Fields{Kind: &kind, Title: new(string)}), bound(t, "S"), requestEvents(t, "r1")[KindRequestOpened])
+	stores := map[string]ledger.Event{
+		"transition":          moved(t, "", "in_progress"),
+		"gate":                ev(t, "gate.run", map[string]string{"gate": "g", "verdict": "accept"}),
+		"update":              ev(t, KindUpdated, Fields{Title: new(string)}),
+		"operator attachment": ev(t, KindAttachmentAdd, Attachment{Name: "n", SHA256: "x", Operator: true}),
+		"attachment":          ev(t, KindAttachmentAdd, Attachment{Name: "n", SHA256: "x"}),
+		"bind":                bound(t, "T"),
+		"release":             released(t, "S"),
+		"queue add":           added(t, "id", "c"),
+		"fire":                fired(t),
+	}
+	for k, e := range requestEvents(t, "r2") {
+		stores[k+" r2"] = e
+	}
+	for lk, l := range requestEvents(t, "r1") {
+		for name, s := range stores {
+			ok, err := Commutes(prefix, l, s)
+			if err != nil || !ok {
+				t.Errorf("%s{r1} beside %s: %v %v", lk, name, ok, err)
+				continue
+			}
+			ab, ba := cat(prefix, one(l, s)), cat(prefix, one(s, l))
+			x, errA := Fold(ab)
+			y, errB := Fold(ba)
+			if errA != nil || errB != nil || !reflect.DeepEqual(x, y) {
+				t.Errorf("%s{r1} beside %s folds the item %+v one way and %+v the other", lk, name, x, y)
+			}
+			if a, b := registerOf(ab), registerOf(ba); !reflect.DeepEqual(a, b) {
+				t.Errorf("%s{r1} beside %s folds the requests %+v one way and %+v the other", lk, name, a, b)
+			}
+			if a, b := FoldSeats(ab), FoldSeats(ba); !slices.Equal(a, b) {
+				t.Errorf("%s{r1} beside %s folds the seats %v one way and %v the other", lk, name, a, b)
+			}
+		}
+	}
+}
+
+func TestCommutesRefusesASameRequestEvent(t *testing.T) {
+	prefix := one(requestEvents(t, "r1")[KindRequestOpened])
+	for lk, l := range requestEvents(t, "r1") {
+		for sk, s := range requestEvents(t, "r1") {
+			if ok, err := Commutes(prefix, l, s); ok || err != nil {
+				t.Errorf("%s{r1} beside the store's %s{r1}: %v %v", lk, sk, ok, err)
+			}
+		}
+	}
+	store := moved(t, "plan", "in_progress")
+	for _, tc := range []struct {
+		name     string
+		local    ledger.Event
+		store    ledger.Event
+		wantsErr bool
+	}{
+		{"undecodable local request", raw(KindRequestAnswered, `{"request":1}`), store, true},
+		{"undecodable store request", requestEvents(t, "r1")[KindRequestNoted], raw(KindRequestAnswered, `{"request":1}`), true},
+		{"local request with no id", raw(KindRequestAnswered, `{"option":"a"}`), store, false},
+		{"update past a store request", ev(t, KindUpdated, Fields{}), requestEvents(t, "r2")[KindRequestOpened], false},
+		{"gate.run past a store request", ev(t, "gate.run", map[string]string{}), requestEvents(t, "r2")[KindRequestAnswered], false},
+		{"transition past a store request", moved(t, "plan", "blocked"), requestEvents(t, "r2")[KindRequestOpened], false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ok, err := Commutes(prefix, tc.local, tc.store)
+			if ok {
+				t.Fatal("commutes")
+			}
+			if (err != nil) != tc.wantsErr {
+				t.Fatalf("error %v, want one: %v", err, tc.wantsErr)
 			}
 		})
 	}
