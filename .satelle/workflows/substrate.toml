@@ -1,20 +1,36 @@
 name = "substrate"
 
 [states.backlog]
+phase = "backlog"
 start = true
 
 [states.in_progress]
+phase = "build"
 performer = { agent = "executor", skill = "substrate" }
 hold = { rounds = 3, to = "blocked" }
 
+[states.integration]
+phase = "review"
+hold = { rounds = 3, to = "blocked" }
+
+[states.in_review]
+phase = "review"
+
+[states.approved]
+phase = "waiting"
+enqueue = ["release"]
+
 [states.blocked]
+phase = "blocked"
 park = true
 resumes = true
 
 [states.done]
+phase = "done"
 terminal = true
 
 [states.cancelled]
+phase = "done"
 terminal = true
 
 [gates.substrate-pushed]
@@ -57,6 +73,46 @@ combine = "all"
 carry = true
 after = ["satelle-verdict-notes-check", "satelle-verdict-reference-check"]
 
+[gates.code-ac]
+skill = "satelle-code-ac-review"
+panel = ["reviewer-gemini-4-hydrogen-high", "reviewer-grok-4.7"]
+combine = "all"
+carry = true
+after = ["satelle-verdict-notes-check", "satelle-verdict-reference-check"]
+
+[gates.pr-pending]
+skill = "satelle-gate-status-publish"
+
+[gates.pr-ready]
+skill = "satelle-pr-ready-check"
+after = ["satelle-gate-status-publish"]
+
+[gates.pr-review]
+skill = "satelle-pr-approve-from-review"
+after = ["satelle-gate-status-publish"]
+
+[gates.pr-approval]
+skill = "satelle-pr-approval-check"
+after = ["satelle-gate-status-publish"]
+
+[gates.change-judged]
+skill = "satelle-change-judged-check"
+
+[gates.release-run]
+skill = "satelle-release-run-check"
+
+[gates.version-stamp]
+skill = "satelle-version-stamp-check"
+
+[gates.changelog-entry]
+skill = "satelle-changelog-entry-check"
+
+[gates.ci-published]
+skill = "satelle-ci-published-check"
+
+[gates.release-installed]
+skill = "satelle-release-installed-check"
+
 [gates.blocked-review]
 skill = "satelle-story-blocked-review"
 panel = ["reviewer-gemini-4-hydrogen-high"]
@@ -75,15 +131,46 @@ to = "in_progress"
 
 [[transition]]
 from = ["in_progress"]
-to = "done"
+to = "integration"
 groups = [
   { mode = "sequential", gates = ["substrate-pushed", "substrate-paths", "substrate-validate", "judge-differs", "volatile-literals", "substrate-suite"] },
   { mode = "sequential", gates = ["workflow-change", "test-change", "reference-review"] },
+  { mode = "sequential", gates = ["code-ac"] },
 ]
 
 [[transition]]
-from = ["in_progress"]
+from = ["integration"]
+to = "in_review"
+groups = [
+  { mode = "sequential", gates = ["pr-pending", "pr-ready", "pr-review"] },
+]
+
+[[transition]]
+from = ["in_review"]
+to = "approved"
+groups = [
+  { mode = "sequential", gates = ["pr-approval"] },
+]
+
+[[transition]]
+from = ["approved"]
+to = "done"
+groups = [
+  { mode = "sequential", gates = ["change-judged", "release-run", "version-stamp", "changelog-entry", "ci-published", "release-installed"] },
+]
+
+[[transition]]
+from = ["integration", "in_review", "approved"]
+to = "in_progress"
+
+[[transition]]
+from = ["in_progress", "integration", "in_review"]
 to = "blocked"
+
+[[transition]]
+from = ["approved"]
+to = "blocked"
+groups = [{ mode = "sequential", gates = ["blocked-review"] }]
 
 [[transition]]
 from = ["backlog"]

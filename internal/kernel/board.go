@@ -55,13 +55,7 @@ func Board(items []item.Item, phases []string, r Resolver) []BoardColumn {
 			}
 		}
 		sort.Slice(flows, func(i, j int) bool { return flows[i].Name < flows[j].Name })
-		for _, w := range flows {
-			for _, s := range w.StateOrder() {
-				if !slices.Contains(names, s) {
-					names = append(names, s)
-				}
-			}
-		}
+		names = workflow.BoardOrder(flows)
 	}
 	column := func(it item.Item, w *workflow.Workflow) string {
 		if w == nil {

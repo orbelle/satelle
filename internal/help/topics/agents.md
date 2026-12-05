@@ -615,7 +615,9 @@ file; a story whose current state declares no phase, or a phase not in the
 list, counts under a last phase named `other`. An item whose workflow does
 not resolve sits in the column named by its status when the board has one, and
 in `other` otherwise. With no `[board] phases`, there
-is one phase per state, in workflow order. The working view lists every story
+is one phase per state, in workflow order: the start states first, then the
+states in the order each workflow declares them, a state shared by several
+workflows at its earliest position, and the terminal states last. The working view lists every story
 newest updated first with its phase and state. The states come from the
 workflow files: the panel writes no state or phase name, and no colour of its
 own, only herdr's theme tokens. The rows of
