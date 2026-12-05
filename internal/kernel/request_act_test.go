@@ -504,3 +504,56 @@ func TestClassWithoutActStoresBodyAsGiven(t *testing.T) {
 		t.Errorf("a class without act changed the body: %q, act %+v", r.Body, r.Act)
 	}
 }
+
+const prVoteAllKinds = "title = \"PR vote\"\naccept = [\"person\", \"relayed\", \"independent\"]\n[act]\nscript = \"scripts/act.sh\"\nparams = [\"pr\"]\n"
+
+func wantActRefusal(t *testing.T, what string, err error, first string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), "declares act .satelle/scripts/act.sh") || !strings.Contains(err.Error(), first) ||
+		!strings.Contains(err.Error(), "before any script runs") {
+		t.Errorf("%s: %v", what, err)
+	}
+}
+
+func TestActClassKeepsItsFirstAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name, first string
+		ran         int
+	}{
+		{"after an answer that ran the act", "approve", 1},
+		{"after reject, which ran none", item.RejectAll, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k, id, dir := actKernel(t, prVoteAllKinds)
+			req := openAct(t, k, id, "pr-vote", actBody)
+			first, err := answerWithAct(k, req.ID, tc.first, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			other := "approve"
+			if tc.first == other {
+				other = item.RejectAll
+			}
+			_, _, err = k.CheckAnswer(req.ID, other, "", "", nil)
+			wantActRefusal(t, "CheckAnswer", err, first.AnsweredEvent)
+			_, err = answerWithAct(k, req.ID, "approve", "")
+			wantActRefusal(t, "a further answer", err, first.AnsweredEvent)
+			_, err = k.AnswerRequest(req.ID, other, "", "", nil, false, "me", nil)
+			wantActRefusal(t, "AnswerRequest", err, first.AnsweredEvent)
+			_, err = k.RelayAnswer(req.ID, "approve", "", "chat", "", "s-1", nil, "me")
+			wantActRefusal(t, "relay", err, first.AnsweredEvent)
+			_, err = k.IndependentAnswer(req.ID, "approve", "", "r.md", "s-1", nil, "me")
+			wantActRefusal(t, "independent", err, first.AnsweredEvent)
+			if n := ranCount(t, dir); n != tc.ran {
+				t.Errorf("the act ran %d times, want %d", n, tc.ran)
+			}
+			if n := chainCount(t, k, id, item.KindRequestAnswered); n != 1 {
+				t.Errorf("request.answered events: %d, want 1", n)
+			}
+			r, err := k.ActionRequest(req.ID, first.AnsweredEvent, "s-1", "me")
+			if err != nil || r.Status != item.RequestStatusActioned || r.AnswerOption != tc.first {
+				t.Errorf("an act class marked actioned on its first answer: %+v %v", r, err)
+			}
+		})
+	}
+}

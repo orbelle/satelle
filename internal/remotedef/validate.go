@@ -305,10 +305,8 @@ func validKey(k string) bool { return keyPattern.MatchString(k) }
 
 func (v *validator) checkSecrets(def Definition) {
 	s := def.Secrets
-	switch s.Provider {
-	case "", SecretsProviderSatelle:
-	default:
-		v.fail("secrets.provider", `is not "`+SecretsProviderSatelle+`", the one secrets backend (the satelle vault)`)
+	if s.Provider != "" {
+		v.fail("secrets.provider", "names a secrets provider, but the satelle vault, its one backend, is retired: a remote's secrets come from the repository's untracked .satelle/.env (or the firing shell); omit secrets.provider")
 	}
 	seen := map[string]int{}
 	for i, n := range s.Names {
