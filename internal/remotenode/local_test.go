@@ -661,18 +661,23 @@ func assertNoSecret(t *testing.T, where, s, value string) {
 
 func assertNoPart(t *testing.T, where, s, value string) {
 	t.Helper()
+	if part := valuePart(s, value); part != "" {
+		t.Errorf("%s %s", where, part)
+	}
+}
+
+func valuePart(s, value string) string {
 	for i := 0; i+16 <= len(value); i++ {
 		if strings.Contains(s, value[i:i+16]) {
-			t.Errorf("%s holds a 16-byte window of the value at %d", where, i)
-			return
+			return "holds a 16-byte window of the value at " + strconv.Itoa(i)
 		}
 	}
 	for _, line := range strings.Split(value, "\n") {
 		if len(line) >= 8 && strings.Contains(s, line) {
-			t.Errorf("%s holds a line of the value", where)
-			return
+			return "holds a line of the value"
 		}
 	}
+	return ""
 }
 
 func gateNotes(t *testing.T, runtime, id string) []string {
