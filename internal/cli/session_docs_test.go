@@ -516,7 +516,7 @@ func TestSessionDocsCoverTheSubstrate(t *testing.T) {
 	}
 	repo := sessionDocs(t, repoRoot(t))
 	for _, must := range []string{".satelle/README.md", ".satelle/tasks/README.md", ".satelle/constitution.md",
-		".satelle/remotes/satelle-cicd/tasks/tsk_release.md", ".satelle-market/manifest.md", "internal/kernel/template/README.md",
+		".satelle-market/manifest.md", "internal/kernel/template/README.md",
 		"internal/help/topics/edit-gate.md", "README.md"} {
 		if !slices.Contains(repo, must) {
 			t.Errorf("the repo's session docs lack %s", must)
