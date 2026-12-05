@@ -36,7 +36,7 @@ the same push, then pull, for each project on this machine whose store is not
 local. A fork whose local events are all seat releases, queue adds and request
 events that commute with the store's newer events is re-based onto the store's
 head (a queue add passes a fire only when the fire did not claim or keep its
-item; a request event, opened, amended, noted, withdrawn or answered, passes
+item; a request event, opened, amended, noted, withdrawn, answered or assessed, passes
 every store event but a request event of the same request, which is a
 conflict); a queue
 fork whose store side holds only setting rewrites already on the local chain
@@ -174,8 +174,8 @@ when every local event past the fork commutes with each of the store's newer
 events: a seat release, except beside a bind of the same session, and a queue
 add, beside adds of other items or the same cause, removes of other items, seat
 events, and a fire that neither claimed nor kept its item on a queue with no
-input filter, and a request event (request.opened, amended, noted, withdrawn or
-answered), beside every store event but a request event of the same request.
+input filter, and a request event (request.opened, amended, noted, withdrawn,
+answered or assessed), beside every store event but a request event of the same request.
 A queue fork whose store side holds only setting rewrites
 already on the local chain (the queue file's mirror item.updated events, each
 setting a title, inputs and trigger this runtime's chain already held) is
@@ -323,7 +323,8 @@ func ledgerAppendCmd() *cobra.Command {
 		Long: `Append an event of a kind satelle carries but never reads. The kinds satelle
 reads (its item, seat, attachment and request events, such as
 item.transitioned, attachment.added, request.opened, request.amended,
-request.withdrawn, request.noted and request.answered) are refused: only
+request.withdrawn, request.noted, request.answered and request.assessed) are
+refused: only
 satelle's own verbs write them.
 
 Every event carries the writer's origin in its payload (machine id, worker

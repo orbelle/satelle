@@ -693,9 +693,11 @@ func (c *Config) queueProblems() []error {
 
 func (c *Config) requestClassProblems() []error {
 	var errs []error
+	skill := func(n string) (workflow.Skill, bool) { s, ok := c.Skills[n]; return s, ok }
 	for _, name := range sortedKeys(c.RequestClasses) {
 		rc := c.RequestClasses[name]
 		errs = append(errs, rc.Validate()...)
+		errs = append(errs, rc.ValidateAssess(skill, c.Agents.Has)...)
 		if rc.DeclaresAct() && filepath.IsLocal(filepath.FromSlash(rc.Act.Script)) {
 			if _, err := actScriptError(c.Root, rc); err != nil {
 				errs = append(errs, err)

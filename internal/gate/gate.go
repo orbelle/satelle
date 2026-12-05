@@ -176,6 +176,7 @@ type Run struct {
 	Guard        func() error
 	Tags         func() ([]string, error)
 	Staged       *Staged
+	Lead         string
 
 	skipWarning string
 	tier        string
@@ -901,7 +902,12 @@ func (r Run) ask(ctx context.Context, b agent.Binding, skill workflow.Skill, pro
 
 func (r Run) judgePrompt(rest, brief string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Judge item %s moving from %q to %q.\n\n", r.Item.ID, r.From, r.To)
+	if lead := strings.TrimSpace(r.Lead); lead != "" {
+		b.WriteString(lead)
+		b.WriteString("\n\n")
+	} else {
+		fmt.Fprintf(&b, "Judge item %s moving from %q to %q.\n\n", r.Item.ID, r.From, r.To)
+	}
 	if trimmed := strings.TrimSpace(brief); trimmed != "" {
 		b.WriteString("Brief:\n")
 		b.WriteString(trimmed)

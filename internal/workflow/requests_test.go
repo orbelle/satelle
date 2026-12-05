@@ -171,3 +171,119 @@ func TestRequestClassAccept(t *testing.T) {
 		}
 	}
 }
+
+const perRiskAccept = "[accept]\nlow = [\"person\", \"relayed\", \"independent\"]\nmedium = [\"person\", \"relayed\"]\nhigh = [\"person\"]\n"
+
+func parseClass(t *testing.T, body string) *RequestClass {
+	t.Helper()
+	dir := t.TempDir()
+	writeClass(t, dir, "risky", body)
+	c, err := ParseRequestClass(filepath.Join(dir, "risky.toml"))
+	if err != nil {
+		t.Fatalf("%q: %v", body, err)
+	}
+	return c
+}
+
+func TestRequestClassAcceptPerRisk(t *testing.T) {
+	c := parseClass(t, "title = \"Risky\"\n"+perRiskAccept)
+	if errs := c.Validate(); len(errs) != 0 {
+		t.Fatalf("a valid per-risk accept: %v", errs)
+	}
+	if !c.Accept.PerRisk() || strings.Join(c.AcceptedKinds(), ",") != "person" {
+		t.Errorf("PerRisk %v, AcceptedKinds %v", c.Accept.PerRisk(), c.AcceptedKinds())
+	}
+	by := c.Accept.KindsByRisk()
+	if strings.Join(by["low"], ",") != "person,relayed,independent" || strings.Join(by["medium"], ",") != "person,relayed" || strings.Join(by["high"], ",") != "person" {
+		t.Errorf("KindsByRisk %v", by)
+	}
+	by["high"][0] = "relayed"
+	by["low"] = nil
+	if again := c.Accept.KindsByRisk(); again["high"][0] != "person" || len(again["low"]) != 3 {
+		t.Errorf("mutating KindsByRisk changed the class: %v", again)
+	}
+	list := parseClass(t, "title = \"List\"\naccept = [\"person\", \"relayed\"]\n")
+	if errs := list.Validate(); len(errs) != 0 || list.Accept.PerRisk() || list.Accept.KindsByRisk() != nil {
+		t.Errorf("the list form: %v %v", errs, list.Accept.KindsByRisk())
+	}
+	var none *AcceptPolicy
+	if none.KindsByRisk() != nil || strings.Join(none.AcceptedKinds(), ",") != "person" {
+		t.Errorf("no accept key: %v", none.AcceptedKinds())
+	}
+}
+
+func TestRequestClassAcceptPerRiskRefusals(t *testing.T) {
+	for body, want := range map[string]string{
+		"[accept]\nlow = [\"person\"]\nhigh = [\"person\"]\n":                                                      "accept table lacks medium; a per-risk accept names low, medium, high",
+		perRiskAccept + "critical = [\"person\"]\n":                                                                "accept table key \"critical\" is not a risk; risks: low, medium, high",
+		"[accept]\nlow = []\nmedium = [\"person\"]\nhigh = [\"person\"]\n":                                         "accept.low is empty",
+		"[accept]\nlow = [\"person\"]\nmedium = [\"person\"]\nhigh = [\"bot\"]\n":                                  "accept.high \"bot\" is not an answer kind",
+		"[accept]\nlow = [\"person\"]\nmedium = [\"person\", \"person\"]\nhigh = [\"person\"]\n":                   "accept.medium lists \"person\" more than once",
+		"[accept]\nlow = [\"person\", \"relayed\"]\nmedium = [\"person\"]\nhigh = [\"person\", \"relayed\"]\n":     "accept.high lists relayed, which accept.medium does not; high's kinds must be a subset of medium's, and medium's of low's",
+		"[accept]\nlow = [\"person\", \"relayed\"]\nmedium = [\"person\", \"independent\"]\nhigh = [\"person\"]\n": "accept.medium lists independent, which accept.low does not",
+		"[assess]\nskill = \"assess-risk\"\nagent = \"judge\"\n":                                                   "[assess] needs a per-risk accept",
+		"accept = [\"person\"]\n[assess]\nskill = \"assess-risk\"\nagent = \"judge\"\n":                            "[assess] needs a per-risk accept",
+		perRiskAccept + "[assess]\nskill = \"assess-risk\"\nagent = \"judge\"\ntimeout = \"soon\"\n":               "[assess] timeout \"soon\" is not a positive duration",
+		perRiskAccept + "[assess]\nskill = \"assess-risk\"\nagent = \"judge\"\ntimeout = \"0s\"\n":                 "[assess] timeout \"0s\" is not a positive duration",
+	} {
+		c := parseClass(t, "title = \"Risky\"\n"+body)
+		errs := c.Validate()
+		if len(errs) == 0 {
+			t.Errorf("%q: accepted, want %q", body, want)
+			continue
+		}
+		found := false
+		for _, err := range errs {
+			found = found || (strings.Contains(err.Error(), want) && strings.Contains(err.Error(), c.File))
+		}
+		if !found {
+			t.Errorf("%q: %v, want one naming the file and %q", body, errs, want)
+		}
+	}
+	dir := t.TempDir()
+	writeClass(t, dir, "scalar", "title = \"S\"\naccept = \"person\"\n")
+	if _, err := ParseRequestClass(filepath.Join(dir, "scalar.toml")); err == nil || !strings.Contains(err.Error(), "a table [accept] with low, medium and high") {
+		t.Errorf("a scalar accept: %v", err)
+	}
+	writeClass(t, dir, "paths", "title = \"P\"\n"+perRiskAccept+"[assess]\nskill = \"s\"\nagent = \"a\"\npaths = [\"x\"]\n")
+	if _, err := ParseRequestClass(filepath.Join(dir, "paths.toml")); err == nil || !strings.Contains(err.Error(), "assess.paths") {
+		t.Errorf("an [assess] paths key: %v", err)
+	}
+}
+
+func TestRequestClassValidateAssess(t *testing.T) {
+	skills := map[string]Skill{
+		"assess-risk": {Name: "assess-risk", Meta: map[string]string{}},
+		"lint":        {Name: "lint", Meta: map[string]string{"type": "check"}},
+	}
+	skill := func(n string) (Skill, bool) { s, ok := skills[n]; return s, ok }
+	agent := func(n string) bool { return n == "judge" || n == "j2" }
+	ok := parseClass(t, "title = \"R\"\n"+perRiskAccept+"[assess]\nskill = \"assess-risk\"\npanel = [\"judge\", \"j2\"]\ntimeout = \"5m\"\n")
+	if errs := append(ok.Validate(), ok.ValidateAssess(skill, agent)...); len(errs) != 0 {
+		t.Fatalf("a valid [assess]: %v", errs)
+	}
+	if g := ok.Assess.Gate(); g.Combine != CombineAll || len(g.Judges()) != 2 {
+		t.Errorf("Gate() %+v", g)
+	}
+	if errs := parseClass(t, "title = \"R\"\n").ValidateAssess(skill, agent); len(errs) != 0 {
+		t.Errorf("no [assess]: %v", errs)
+	}
+	for assess, want := range map[string]string{
+		"skill = \"missing\"\nagent = \"judge\"\n":                           "skill \"missing\" is not in skills/",
+		"skill = \"lint\"\n":                                                 "skill \"lint\" is a check; an assessment is judged by an agent",
+		"skill = \"assess-risk\"\nagent = \"judge\"\npanel = [\"j2\"]\n":     "names both agent and panel",
+		"skill = \"assess-risk\"\nagent = \"stranger\"\n":                    "agent \"stranger\" is not in the agents catalog",
+		"skill = \"assess-risk\"\npanel = [\"judge\"]\ncombine = \"some\"\n": "combine \"some\" is not",
+		"skill = \"assess-risk\"\n":                                          "names neither agent nor panel",
+	} {
+		c := parseClass(t, "title = \"R\"\n"+perRiskAccept+"[assess]\n"+assess)
+		errs := c.ValidateAssess(skill, agent)
+		found := false
+		for _, err := range errs {
+			found = found || (strings.Contains(err.Error(), want) && strings.Contains(err.Error(), c.File) && strings.Contains(err.Error(), "[assess]"))
+		}
+		if !found {
+			t.Errorf("%q: %v, want %q", assess, errs, want)
+		}
+	}
+}
