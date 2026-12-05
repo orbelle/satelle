@@ -333,17 +333,16 @@ func (v *validator) checkSecrets(def Definition) {
 	}
 }
 
-const overrideForms = `must be { provider = "github-app", permissions = { <name> = "read" or "write" } }; a repository secret is listed in [secrets] names and read from the untracked .satelle/.env`
-
-const satelleOverrideRefused = `is a "satelle:<name>" override, which is refused: satelle no longer holds team values; secrets come from the repository's untracked .satelle/.env: list the key in [secrets] names, or use { provider = "github-app", permissions = { <name> = "read" or "write" } }`
+const overrideForms = `must be "satelle:<name>" (a team value satelle holds, granted to the remote) or { provider = "github-app", permissions = { <name> = "read" or "write" } }`
 
 func (v *validator) checkOverride(at string, val OverrideValue, def Definition) {
 	switch t := val.(type) {
 	case string:
-		if strings.HasPrefix(t, overrideSatellePrefix) {
-			v.fail(at, satelleOverrideRefused)
-		} else {
+		name, ok := strings.CutPrefix(t, overrideSatellePrefix)
+		if !ok {
 			v.fail(at, overrideForms)
+		} else if !validKey(name) {
+			v.fail(at, "names a satelle value that is not a well-formed key name (A-Z, 0-9 and _)")
 		}
 	case map[string]any:
 		for _, k := range sortedKeys(t) {

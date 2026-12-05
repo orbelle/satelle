@@ -33,8 +33,8 @@ const nodeDefinition = `version = 1
 provider = "docker-local"
 satelle_version = "0.0.900"
 
-[secrets]
-names = ["NOTE"]
+[secrets.override]
+NOTE = "satelle:NOTE"
 
 [setup]
 on_create = ["test \"$NOTE\" = '` + nodeSecret + `' && echo setup-ok", "echo leaked=$NOTE", "printf '%s\\n' \"$SATELLE_SUBSTRATE_DIR\" > ../substrate-seen && test -f \"$SATELLE_SUBSTRATE_DIR/satelle.toml\""]

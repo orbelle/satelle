@@ -38,6 +38,7 @@ ref = "main"
 names = ["B_KEY", "A_KEY"]
 [secrets.override]
 GH = { provider = "github-app", permissions = { contents = "read" } }
+NOTE = "satelle:NOTES"
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +48,7 @@ GH = { provider = "github-app", permissions = { contents = "read" } }
 		key  string
 		src  SecretSource
 		name string
-	}{{"B_KEY", SourceBackend, "B_KEY"}, {"A_KEY", SourceBackend, "A_KEY"}, {"GH", SourceRunToken, "GH"}}
+	}{{"B_KEY", SourceBackend, "B_KEY"}, {"A_KEY", SourceBackend, "A_KEY"}, {"GH", SourceRunToken, "GH"}, {"NOTE", SourceSatelle, "NOTES"}}
 	if len(got) != len(want) {
 		t.Fatalf("entries = %+v", got)
 	}
