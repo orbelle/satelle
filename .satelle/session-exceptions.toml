@@ -4,11 +4,6 @@ text = "satelle story record <id> --file F"
 why = "E2: the operator's verb; a named session is refused"
 
 [[exception]]
-file = ".satelle/remotes/satelle-cicd/tasks/tsk_release.md"
-text = "satelle execution record"
-why = "E2: the operator's verb; a named session is refused"
-
-[[exception]]
 file = "*"
 text = "satelle hook gate"
 why = "E3: the harness's call; the session arrives in its payload"
