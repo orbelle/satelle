@@ -30,13 +30,14 @@ list', and the requests waiting on a person from 'satelle request list' and
 so satelle's own proof and refusals stand; it writes no attachment and moves
 no item itself.
 
-The Approvals tab sits beside Stories. It lists one compact two-line row per
-request: the item id, raised by and the request's age; the question with the
-item title beside it; the request id (req_<hex>), which copies on click, asked
-by, and the opening origin's role or harness when the record carries one; a
-recommended pill when the request recommends an option, a pill with the class,
-and waits on with the addressee. A field the record does not carry shows
-nothing. A row expands on a click, space or right to its card under it, every
+The Approvals tab sits beside Stories. It lists one row per request laid out
+like a story row: the question (or the story title when there is none) with a
+status badge and the request id (req_<hex>), which copies on click, on the
+right; below it chips for the story id, which copies on click, the class and
+the state the story was in, then raised by and the request's age, asked by,
+the opening origin's role or harness, a recommended chip when the request
+recommends an option, and waits on with the addressee. A field the record does
+not carry shows nothing. A row expands on a click, space or right to its card under it, every
 part a row at one left edge: the question on its own row, the request's
 reasoning in plain words, then each option as its own block divided from the
 next: a header row with its name (Option A for id a), a recommended marker on
@@ -154,8 +155,11 @@ replaces it. When the home came from $` + herdr.EnvHome + ` and is not herdr's d
 install records it as the machine setting herdr.home, so a later refresh finds
 it without the variable.
 
-The panel's Approvals tab, beside Stories, lists one compact two-line row per
-request from 'satelle request list', expanded on demand to its card, one row
+The panel's Approvals tab, beside Stories, lists one row per request from
+'satelle request list', laid out like a story row: the question (or the story
+title) with a status badge and the request id on the right, and chips below for
+the story id, the class, the state the story was in and the request's other
+fields, expanded on demand to its card, one row
 open at a time, under a header with waiting on you (N) and everyone (M) and
 their counts and an active or all switch beside them, active by default;
 everyone shows settled lines only under all; the tab shows the count of open requests waiting on you and

@@ -540,7 +540,8 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 	for _, want := range []string{"Approvals tab", "waiting on you", "everyone", "--mine", "count of open requests", "r and every 60 seconds",
 		"satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "as the signed-in person",
 		"Open in browser", "req_<hex>", "stale", "30 minutes",
-		"one compact two-line row per request", "waiting on you (N)", "everyone (M)", "class_title", "settled lines", "banner",
+		"laid out like a story row", "status badge and the request id", "the state the story was in", "or the story title",
+		"waiting on you (N)", "everyone (M)", "class_title", "settled lines", "banner",
 		"j/k", "e toggle", "one row is open at a time", "satelle request list --mine",
 		"active or all switch beside them", "settled lines only under all",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
@@ -555,6 +556,9 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 	}
 	if strings.Contains(out, "each option with its cost and a select") {
 		t.Error("herdr --help still puts each option's cost and select on one row")
+	}
+	if strings.Contains(out, "two-line row") {
+		t.Error("herdr --help still describes the old two-line Approvals row")
 	}
 	if strings.Contains(out, "panel is read-only") {
 		t.Error("herdr --help still says the panel is read-only")
@@ -584,6 +588,7 @@ func TestHerdrInstallHelpNamesTheRequestsSwitch(t *testing.T) {
 	out := strings.Join(strings.Fields(must(t, "herdr", "install", "--help")), " ")
 	for _, want := range []string{"Approvals tab", "waiting on you (N)", "everyone (M)", "active or all switch beside them", "active by default",
 		"settled lines only under all",
+		"laid out like a story row", "status badge and the request id on the right", "the state the story was in",
 		"filter box", "request id, story id, story title, class and question",
 		"count badge and the waiting on you and everyone counts show the filtered numbers",
 		"the tab's own count stays the unfiltered count of open requests waiting on you"} {

@@ -676,7 +676,7 @@ export default class Satelle extends View {
           .hover((st) => st.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { cx.stop_propagation(); this.closeStory(cx); }).child("← Back"))
         .child(div().flex_1().min_w(0).font_semibold().child(s.title ?? id))
-        .child(div().id("detail-state").px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(s.status ?? "")))
+        .child(this.badge("detail-state", s.status ?? "", color)))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("satelle-detail-body").absolute().inset_0().overflow_y_scroll().px(12).py(10).gap(10)
           .child(h_flex().flex_wrap().gap(4).items_center().text_size(10)
@@ -727,9 +727,7 @@ export default class Satelle extends View {
         const next = (had ? words.filter((w) => w.toLowerCase() !== token.toLowerCase()) : [...words, token]).join(" ");
         this.input.set_value(next); this.setFilter(next, cx);
       });
-    const kv = (k, v, color, extra) => pick(h_flex().px(5).rounded(3).bg(color + "22").text_color(color), k + ":" + v)
-      .child(div().font_semibold().child(k)).child(div().opacity(0.55).child(":")).child(div().child(v))
-      .when(Boolean(extra), (e) => e.child(div().opacity(0.55).px(3).child("·")).child(div().font_semibold().child(extra)));
+    const kv = (k, v, color, extra) => pick(this.chip(k, v, color, extra), k + ":" + v);
     const out = [kv("repo", repoOf(s), t.ansi2)];
     if (root && s.parent) out.push(kv("parent", s.parent, t.muted));
     if (s.category) out.push(kv("category", s.category, t.ansi3));
@@ -745,6 +743,16 @@ export default class Satelle extends View {
   copy(id, cx) {
     cx.write_to_clipboard(id); this.copied = id; cx.notify();
     cx.timer.after(1500, (cx) => { if (this.copied === id) { this.copied = null; cx.notify(); } });
+  }
+
+  chip(k, v, color, extra) {
+    return h_flex().px(5).rounded(3).bg(color + "22").text_color(color)
+      .child(div().font_semibold().child(k)).child(div().opacity(0.55).child(":")).child(div().child(v))
+      .when(Boolean(extra), (e) => e.child(div().opacity(0.55).px(3).child("·")).child(div().font_semibold().child(extra)));
+  }
+
+  badge(elId, text, color) {
+    return div().id(elId).px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(text);
   }
 
   idLink(elId, story, t) {
@@ -766,7 +774,7 @@ export default class Satelle extends View {
             .child(div().flex_1().min_w(0).child(s.title))
             .when(busy, (e) => e.child(div().mt(6).size(6).flex_none().rounded(3).bg(t.ansi2).loop("opacity", { from: 0.35, to: 1, period: 1200 })))
             .when(Boolean(phase), (e) => e.child(div().id("row-phase-" + s.id).py(1).flex_none().text_size(10).text_color(t.muted).child(phase)))
-            .when(group === undefined || s.status !== group, (e) => e.child(div().id("state-" + s.id).px(5).py(1).flex_none().rounded(4).border_1().border_color(color).text_size(10).text_color(color).child(s.status))))
+            .when(group === undefined || s.status !== group, (e) => e.child(this.badge("state-" + s.id, s.status, color))))
           .child(h_flex().flex_wrap().gap(4).text_size(10).children(this.chips(s, t, root))))
         .child(this.idLink("id-" + s.id, s.id, t)))
       .when(kids.length > 0, (e) => e.child(v_flex().id("children-" + s.id).ml(7).pl(9).border_l(1).border_color(t.border).gap(2).children(kids)));
@@ -820,31 +828,35 @@ export default class Satelle extends View {
 
   requestRow(row, t, now) {
     const id = row.id, card = decisionCard(row.body), open = this.expanded === id;
-    const question = questionOf(row), by = typeof row.opened_by === "string" ? row.opened_by : "";
+    const head = questionOf(row) || (typeof row.item_title === "string" ? row.item_title : "");
+    const by = typeof row.opened_by === "string" ? row.opened_by : "";
     const origin = row.opened_origin?.role || row.opened_origin?.harness || "", addressee = addresseeOf(row);
     const raised = [by ? "raised by " + by : null, age(row.opened_at, now) || null].filter(Boolean).join(" · ");
-    const pill = (pid, color, text) => div().id(pid).flex_none().px(5).rounded(3).text_size(10).bg(color + "22").text_color(color).child(text);
+    const status = typeof row.status === "string" ? row.status : "";
+    const tone = status === ANSWERED ? t.done : status === WITHDRAWN ? t.muted : t.working;
+    const pill = (pid, color, text) => div().id(pid).flex_none().px(5).rounded(3).bg(color + "22").text_color(color).child(text);
+    const storyChip = () => this.chip("story", this.copied === row.item ? "copied" : row.item, t.ansi2).id("reqitem-" + id).cursor_pointer()
+      .hover((st) => st.opacity(0.75)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); this.copy(row.item, cx); });
     return v_flex().id("request-" + id).flex_none().rounded(7).border_1().border_color(open ? t.accent : t.border)
       .child(h_flex().id("reqrow-" + id).flex_none().px(8).py(5).gap(8).items_start().rounded(7).cursor_pointer()
         .when(this.selected === id, (e) => e.bg(t.selected)).hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => this.toggleRow(id, cx))
         .child(div().id("chevron-" + id).w(10).flex_none().text_color(t.muted).child(open ? "▾" : "▸"))
-        .child(v_flex().w(110).flex_none().gap(2)
-          .when(Boolean(row.item), (e) => e.child(this.idLink("reqitem-" + id, row.item, t)))
-          .child(div().id("raised-" + id).min_w(0).truncate().text_size(10).text_color(t.dim).child(raised)))
-        .child(v_flex().flex_1().min_w(0).gap(2)
-          .child(h_flex().min_w(0).gap(6).items_center()
-            .when(Boolean(question), (e) => e.child(div().id("question-" + id).min_w(0).truncate().font_semibold().child(question)))
-            .when(Boolean(row.item_title), (e) => e.child(div().id("rowtitle-" + id).min_w(0).truncate().text_size(11).text_color(t.muted).child(row.item_title))))
-          .child(h_flex().min_w(0).gap(6).items_center().text_size(10).text_color(t.dim)
-            .child(this.idLink("reqid-" + id, id, t))
-            .when(Boolean(by), (e) => e.child(div().id("askedby-" + id).flex_none().child("asked by " + by)))
-            .when(Boolean(origin), (e) => e.child(div().id("origin-" + id).flex_none().text_color(t.muted).child(origin)))))
-        .child(v_flex().flex_none().gap(2).items_end()
-          .child(h_flex().gap(4)
+        .child(v_flex().flex_1().min_w(0).gap(4)
+          .child(h_flex().id("reqhead-" + id).items_start().gap(8)
+            .when(Boolean(head), (e) => e.child(div().id("question-" + id).flex_1().min_w(0).truncate().font_semibold().child(head)))
+            .when(Boolean(status), (e) => e.child(this.badge("reqstatus-" + id, status, tone))))
+          .child(h_flex().id("reqchips-" + id).flex_wrap().gap(4).text_size(10)
+            .when(Boolean(row.item), (e) => e.child(storyChip()))
+            .when(Boolean(row.class), (e) => e.child(this.chip("class", row.class, t.ansi4).id("classpill-" + id)))
+            .when(Boolean(row.state), (e) => e.child(this.chip("state", row.state, t.ansi3).id("reqstate-" + id)))
+            .when(Boolean(raised), (e) => e.child(pill("raised-" + id, t.muted, raised)))
+            .when(Boolean(by), (e) => e.child(pill("askedby-" + id, t.muted, "asked by " + by)))
+            .when(Boolean(origin), (e) => e.child(pill("origin-" + id, t.muted, origin)))
             .when(Boolean(card?.recommended), (e) => e.child(pill("recpill-" + id, t.ansi2, "recommended " + card?.recommended)))
-            .when(Boolean(row.class), (e) => e.child(pill("classpill-" + id, t.ansi4, row.class))))
-          .when(Boolean(addressee), (e) => e.child(div().id("waits-" + id).text_size(10).text_color(t.ansi5).child("waits on " + addressee)))))
+            .when(Boolean(addressee), (e) => e.child(pill("waits-" + id, t.ansi5, "waits on " + addressee)))))
+        .child(this.idLink("reqid-" + id, id, t)))
       .when(open, (e) => e.child(div().id("reqcard-" + id).pl(24).pr(8).pb(8).child(this.requestCard(row, t))));
   }
 

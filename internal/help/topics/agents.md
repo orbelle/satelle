@@ -488,13 +488,14 @@ re-read on each refresh, or "unknown" when it cannot be read.
 The panel's only writes are satelle request answer and satelle request note,
 run as the signed-in person with `SATELLE_SESSION` unset, so satelle's own
 proof and refusals stand; it writes no attachment and moves no item itself.
-Its Approvals tab, beside Stories, lists satelle request list as one compact
-two-line row per request: the item id, raised by and age; the question with
-the item title; the request id (req_<hex>), which copies on click, asked by,
-and the opening origin's role or harness when the record carries one; a
-recommended pill when the request recommends an option, the class pill, and
-waits on with the addressee. A field the record lacks shows nothing, never a
-guess. A row expands on a click, space or right to its card, every part a row
+Its Approvals tab, beside Stories, lists satelle request list as one row per
+request laid out like a story row: the question (or the story title when there
+is none) with a status badge and the request id (req_<hex>), which copies on
+click, on the right; below it chips for the story id, the class and the state
+the story was in, then raised by and age, asked by, the opening origin's role
+or harness when the record carries one, a recommended chip when the request
+recommends an option, and waits on with the addressee. A field the record
+lacks shows nothing, never a guess. A row expands on a click, space or right to its card, every part a row
 at one left edge: the question on its own row, the request's reasoning in plain
 words, then each option as its own block divided from the next: a header row
 with its name (Option A for id a), a recommended marker on the recommended
