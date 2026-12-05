@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/bobmcallan/satelle/internal/gate"
@@ -50,13 +51,20 @@ func (k *Kernel) assessOpened(ctx context.Context, r item.Request, c *workflow.R
 	if k.QuotaFile != "" {
 		run.Quota = &judgequota.Book{Path: k.QuotaFile, Now: k.Now, Cooldown: k.CapacityCooldown}
 	}
-	rec, err := k.record(it, events, recordPointers)
+	tree, err := os.MkdirTemp("", "satelle-assess-tree-")
+	if err != nil {
+		out.Why = "the assessor's empty work tree could not be made: " + err.Error()
+		return out
+	}
+	defer os.RemoveAll(tree)
+	rec, err := k.targetRecord(it, events, recordPointers, worktree{dir: tree})
 	if err != nil {
 		out.Why = "the item's record could not be written: " + err.Error()
 		return out
 	}
 	defer rec.Close()
 	run.Record, run.RecordDir, run.Scratch = rec.Section, rec.Dir, rec.Scratch
+	run.Worktree, run.TargetEnv = tree, k.Settings.Dispatch.TargetEnv
 	if d, _ := g.Bound(); d > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, d)

@@ -5,6 +5,7 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -116,6 +117,11 @@ func TestAssessGateRecordsTheVerdictsRisk(t *testing.T) {
 	}
 	if len(d.calls) != 1 || d.calls[0] != string(agent.Judge)+":judge" {
 		t.Fatalf("dispatched %v", d.calls)
+	}
+	if tg := d.reqs[0].Target; tg == nil || tg.Worktree == "" || tg.Scratch == "" || tg.Worktree == tg.Scratch || d.reqs[0].Dir != tg.Worktree {
+		t.Errorf("the assessor was not dispatched as a confined target: %+v", tg)
+	} else if _, err := os.Stat(tg.Worktree); !os.IsNotExist(err) {
+		t.Errorf("the assessor's empty work tree %s outlived the run: %v", tg.Worktree, err)
 	}
 	prompt := d.reqs[0].Prompt
 	if !strings.HasPrefix(prompt, "Assess the risk of request "+r.ID+" (class risky) on item "+id+", opened by session s-1.") ||
