@@ -940,4 +940,35 @@ groups = [{ gates = ["no"] }]
 		t.Fatal(err)
 	}
 	refused("migrated then judged", gated, "wb", true, "has a gate run under workflow wa")
+
+	sourced := func(state string) item.Item {
+		t.Helper()
+		it := story(true, "")
+		appendEv(it.ID, item.KindTransitioned, "src-session", item.Move{From: "a0", To: "a1"})
+		appendEv(it.ID, gate.KindRun, "src-session", gate.Result{Gate: "no", Result: gate.Reject})
+		appendEv(it.ID, item.KindUpdated, "satelle-server", map[string]string{"moved_state": state})
+		appendEv(it.ID, item.KindUpdated, item.PlacementActor, map[string]string{"workflow": "wa"})
+		appendEv(it.ID, item.KindTransitioned, item.PlacementActor, item.Move{From: "a1", To: "a0"})
+		return it
+	}
+	reselected("source history, moved_state the workflow has", sourced("b5"), "b5", nil)
+	reselected("source history, moved_state the workflow lacks", sourced("nowhere"), "b0", nil)
+
+	srcMoved := sourced("b5")
+	if _, err := k.Transition(ctx, srcMoved.ID, "a1", "me"); err != nil {
+		t.Fatal(err)
+	}
+	refused("source history then moved", srcMoved, "wb", true, "was moved by workflow wa (a0 -> a1)")
+	srcGated := sourced("b5")
+	if _, err := k.Transition(ctx, srcGated.ID, "a2", "me"); err != nil {
+		t.Fatal(err)
+	}
+	refused("source history then judged", srcGated, "wb", true, "has a gate run under workflow wa")
+
+	twice := sourced("b5")
+	appendEv(twice.ID, item.KindTransitioned, "user", item.Move{From: "a0", To: "a1"})
+	appendEv(twice.ID, item.KindUpdated, "satelle-server", map[string]string{"moved_state": "b5"})
+	appendEv(twice.ID, item.KindUpdated, item.PlacementActor, map[string]string{"workflow": "wa"})
+	appendEv(twice.ID, item.KindTransitioned, item.PlacementActor, item.Move{From: "a1", To: "a0"})
+	reselected("migrated twice", twice, "b5", nil)
 }

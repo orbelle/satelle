@@ -24,7 +24,9 @@ exception: `satelle <kind> set <id> --reselect <w> --session <session>` moves it
 the rules now select `<w>` for it and its workflow has neither moved it nor
 judged it (no transition out of a status, no gate run). A client's own migrate
 placement alone is not a move: the placement `satelle ledger pull --session <session>` writes for
-a migrated item does not count. The item lands at its `moved_state` when `<w>`
+a migrated item does not count. Only the moves and gate runs since its latest
+migration count for a migrated item: those recorded before its latest
+`moved_state` event judged the source project's workflow. The item lands at its `moved_state` when `<w>`
 has that state, else at `<w>`'s start state. A landing in a terminal state
 releases the item's seats, as a transition into one does. A refusal for that
 evidence exits 2; any other refusal exits 1; neither writes anything.

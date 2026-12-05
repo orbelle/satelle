@@ -250,11 +250,19 @@ func migrateOwnerName(t *testing.T, state string, names []string, origins map[st
 
 func migrateOwnerNames(t *testing.T, states []string, names []string, origins map[string]string) (ids []string, checkouts map[string]string) {
 	t.Helper()
+	return migrateOwnerNamesWith(t, states, names, origins, nil)
+}
+
+func migrateOwnerNamesWith(t *testing.T, states []string, names []string, origins map[string]string, history func(t *testing.T, id string)) (ids []string, checkouts map[string]string) {
+	t.Helper()
 	root := t.TempDir()
 	a := newMachine(t)
 	storeOn(t, a, root)
 	for _, state := range states {
 		id := createID(t, "story", "create", "--title", "migrated", "--criteria", "c", "--category", "c")
+		if history != nil {
+			history(t, id)
+		}
 		if _, err := runtimeLedger(t).Append(id, item.KindUpdated, "satelle-server", map[string]any{"moved_state": state, "moved_from": "src", "repo": "o/x"}); err != nil {
 			t.Fatal(err)
 		}
@@ -440,16 +448,81 @@ func TestReselectRefusesAMigratedStoryAUserMoved(t *testing.T) {
 	}
 }
 
+func sourceHistory(t *testing.T, id string) {
+	t.Helper()
+	_, w := storyFlow(t, id)
+	l := runtimeLedger(t)
+	if _, err := l.Append(id, item.KindTransitioned, "src-session", item.Move{From: w.StartState(), To: otherState(t, w)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Append(id, gate.KindRun, "src-session", gate.Result{Gate: "g1", Result: gate.Accept}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReselectIgnoresMovesAndGateRunsBeforeMigration(t *testing.T) {
+	ids, checkouts := migrateOwnerNamesWith(t, []string{"build", "nowhere"}, []string{"x", "x2"}, map[string]string{"x2": "https://github.com/o/x"}, sourceHistory)
+	_, w := storyFlow(t, ids[0])
+	registerOnlyX(t, checkouts)
+
+	out := must(t, "story", "set", ids[0], "--reselect", "x/infra")
+	if want := "moved to workflow x/infra (" + w.StartState() + " -> build)"; !strings.Contains(out, want) {
+		t.Fatalf("story set --reselect printed %q, want %q", out, want)
+	}
+	if got := itemJSON(t, "story", ids[0]); got["workflow"] != "x/infra" || got["status"] != "build" {
+		t.Fatalf("story get workflow %v status %v, want x/infra build", got["workflow"], got["status"])
+	}
+
+	rep := doctorResolveReport(t)
+	if acts := reselectActions(rep); rep.Reselected != 1 || acts[ids[1]].Result != resultReselected {
+		t.Fatalf("doctor --resolve reselected %d: %+v, want %s", rep.Reselected, rep.Actions, ids[1])
+	}
+	if got := itemJSON(t, "story", ids[1]); got["workflow"] != "x/infra" || got["status"] != "intake" {
+		t.Errorf("story get %s workflow %v status %v, want x/infra intake", ids[1], got["workflow"], got["status"])
+	}
+	if is := movedIssues(t); len(is) != 0 {
+		t.Errorf("doctor reports %+v after the reselects", is)
+	}
+}
+
+func TestReselectRefusesSourceHistoryStoriesMovedOrJudgedSinceMigration(t *testing.T) {
+	ids, checkouts := migrateOwnerNamesWith(t, []string{"build", "build"}, []string{"x", "x2"}, map[string]string{"x2": "https://github.com/o/x"}, sourceHistory)
+	moved, judged := ids[0], ids[1]
+	_, w := storyFlow(t, moved)
+	must(t, "story", "set", moved, "--status", otherState(t, w))
+	if _, err := runtimeLedger(t).Append(judged, gate.KindRun, "satelle", gate.Result{Gate: "g1", Result: gate.Accept}); err != nil {
+		t.Fatal(err)
+	}
+	registerOnlyX(t, checkouts)
+	kept := map[string][]byte{moved: chainBytes(t, moved), judged: chainBytes(t, judged)}
+
+	if rep := doctorResolveReport(t); rep.Reselected != 0 {
+		t.Fatalf("doctor --resolve reselected %d: %+v, want none", rep.Reselected, rep.Actions)
+	}
+	for id, chain := range kept {
+		if !bytes.Equal(chain, chainBytes(t, id)) {
+			t.Errorf("doctor --resolve wrote %s", id)
+		}
+	}
+	for id, want := range map[string]string{moved: "was moved by workflow", judged: "has a gate run"} {
+		out, err := run(t, "", "story", "set", id, "--reselect", "x/infra")
+		var ee *exitError
+		if !errors.As(err, &ee) || ee.code != ExitBlocked || !strings.Contains(out+err.Error(), want) {
+			t.Errorf("reselect of %s: %v, want exit %d with %q\n%s", id, err, ExitBlocked, want, out)
+		}
+	}
+}
+
 func TestReselectHelpDescribesMigratePlacement(t *testing.T) {
 	newMachine(t)
 	for _, args := range [][]string{{"help", "workflows"}, {"story", "set", "--help"}} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
-		wants := []string{"migrate placement alone is not a move", "moved_state", "else", "start state"}
+		wants := []string{"migrate placement alone is not a move", "moved_state", "else", "start state", "only the moves and gate runs since its latest migration count for a migrated item"}
 		if args[0] == "help" {
 			wants = append(wants, "releases the item's seats")
 		}
 		for _, want := range wants {
-			if !strings.Contains(out, want) {
+			if !strings.Contains(strings.ToLower(out), strings.ToLower(want)) {
 				t.Errorf("satelle %s lacks %q", strings.Join(args, " "), want)
 			}
 		}
@@ -582,8 +655,8 @@ func TestResolveLeavesJudgedAndMovedMigratedStories(t *testing.T) {
 func TestDoctorHelpDescribesMovedReselect(t *testing.T) {
 	newMachine(t)
 	out := strings.Join(strings.Fields(must(t, "doctor", "--help")), " ")
-	for _, want := range []string{"--reselect", "rules now select", "moved_state", "else its start state", "reports how many it moved", "gate has judged", "left to the owner"} {
-		if !strings.Contains(out, want) {
+	for _, want := range []string{"--reselect", "rules now select", "moved_state", "else its start state", "reports how many it moved", "gate has judged", "left to the owner", "only the moves and gate runs since its latest migration count for a migrated item", "moved since its latest migration"} {
+		if !strings.Contains(strings.ToLower(out), strings.ToLower(want)) {
 			t.Errorf("satelle doctor --help lacks %q", want)
 		}
 	}

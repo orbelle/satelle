@@ -139,6 +139,9 @@ func (r Resolver) Reselection(it item.Item, events []ledger.Event) (workflow, la
 	}
 	mv := item.FindMoved(events)
 	for i, e := range events {
+		if i < mv.At {
+			continue
+		}
 		switch e.Kind {
 		case gate.KindRun:
 			return name, "", fmt.Errorf("%w: %s has a gate run under workflow %s", ErrKeepsWorkflow, it.ID, it.Workflow)
