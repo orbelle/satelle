@@ -18,16 +18,18 @@ func boardCmd(kind string) *cobra.Command {
 		Long: `board lists the items as columns, one per phase. Its phases, in order, are
 the groups of the grouped view in the one stories panel of herdr's satelle
 look, on the right of the panes. The grouped view, the default, shows each
-phase with the count of its stories after the filter and the switch, such as
-plan [2], a count above zero highlighted in the theme accent and a zero count
-muted, and its stories under it newest updated first; a row whose state is not
+phase, even when empty, with the count of its stories after the filter and the
+switch, such as plan [2], a count above zero highlighted in the theme accent
+and a zero count muted, and its stories under it newest updated first; a row whose state is not
 named as its phase shows its state, so approved reads under release. Selecting
 a group folds or unfolds it. The working view lists every story newest updated
 first with its phase and state. The stories panel holds the story filter (id,
-title, status and tag, an epic id included), the active or all switch, active
-by default, and the grouped or working switch, each kept per space. Active
+title, status and tag, an epic id included), the active, open or all switch,
+active by default, and the grouped or working switch, each kept per space. Active
 hides a story in a terminal state, and a story in its workflow's start state
-unless its working list is non-empty; all shows every story. The start state is
+unless its working list is non-empty; open hides only a story in a terminal
+state; all shows every story. Active and open run 'satelle story list' (or
+'satelle story board') with --open, all with no filter. The start state is
 the state marked start = true and a terminal state one marked terminal = true in
 the workflow files (--open leaves out the terminal ones; --mine keeps only
 items with an event written under the signed-in account's principal, and
@@ -35,9 +37,9 @@ items with an event written under the signed-in account's principal, and
 that tag in .satelle/repos.toml); the working list is
 the working field of --json. The mine switch, off by default and kept per space, adds --mine so
 the panel lists only the stories with an event written under the signed-in
-satelle account's principal, with active or all and grouped or working still
-applying; it needs a satelle login, and without one the panel shows satelle's
-refusal in place of the stories. Install and refresh
+satelle account's principal, with active, open or all and grouped or working
+still applying; it needs a satelle login, and without one the panel shows
+satelle's refusal in place of the stories. Install and refresh
 remove the retired satelle board top and satelle board bottom looks satelle
 wrote unchanged.
 

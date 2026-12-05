@@ -551,7 +551,13 @@ func TestEmbeddedPanelNamesNoStateOrPhase(t *testing.T) {
 	if len(names) < 6 {
 		t.Fatalf("read only %v from the workflow files", names)
 	}
+	for _, mode := range []string{"active", "open", "all"} {
+		delete(names, mode)
+	}
 	main := string(Files()[0].Body)
+	if m := regexp.MustCompile(`status\s*[!=]==?\s*["'\x60]`).FindString(main); m != "" {
+		t.Errorf("embedded main.js compares a status with a literal (%q); it reads the start and terminal marks", m)
+	}
 	for _, lit := range stringLiterals(main) {
 		if why, ok := names[lit]; ok {
 			t.Errorf("embedded main.js writes %q, %s", lit, why)
