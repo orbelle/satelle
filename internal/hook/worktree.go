@@ -65,7 +65,7 @@ func gitWorktreeForm(values []string) (worktreeAdd, string) {
 		return add, "git worktree " + args[0] + " is not allowed without a seat"
 	}
 	var pos []string
-	hasBranch := false
+	hasBranch, noTrack := false, false
 	rest := args[1:]
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
@@ -74,6 +74,8 @@ func gitWorktreeForm(values []string) (worktreeAdd, string) {
 			hasBranch = true
 			i++
 			add.branch = rest[i]
+		case a == "--no-track" && !noTrack:
+			noTrack = true
 		case a == "-B" || strings.HasPrefix(a, "-B"):
 			return add, "-B resets an existing branch; use -b <id>"
 		case strings.HasPrefix(a, "-"):
@@ -83,6 +85,8 @@ func gitWorktreeForm(values []string) (worktreeAdd, string) {
 		}
 	}
 	switch {
+	case noTrack && !hasBranch:
+		return add, "--no-track is allowed only with -b <branch>"
 	case hasBranch && len(pos) == 0:
 		return add, "no <path> is given"
 	case hasBranch && len(pos) == 1:
@@ -175,11 +179,11 @@ func (g Gate) worktreeVerdict(w WorktreeDest) Verdict {
 		return allow
 	}
 	return Verdict{Path: tree, Reason: fmt.Sprintf("satelle: git worktree at %s blocked: %s. "+
-		"A session that holds no seat may run only git [-C <checkout>] worktree add -b <id> <path> origin/main (or -b <prefix><id> for a prefix in [repo] branch_prefixes), "+
+		"A session that holds no seat may run only git [-C <checkout>] worktree add [--no-track] -b <id> <path> origin/main (or -b <prefix><id> for a prefix in [repo] branch_prefixes), "+
 		"in this repository's main checkout or the registered checkout of the item's repository, "+
 		"for an item at its workflow's start state that no session is seated on, with no branch <id>; "+
 		"or, for an item past its start state and not terminal, with no live seat and no seat whose recorded local:<dir> still exists (or cannot be confirmed gone) as a git work tree, "+
-		"git [-C <checkout>] worktree add <path> <item branch> on its existing item branch, or worktree add -b <item branch> <path> origin/main when no item branch exists, never with --force, --detach or -B; "+
+		"git [-C <checkout>] worktree add <path> <item branch> on its existing item branch, or worktree add [--no-track] -b <item branch> <path> origin/main when no item branch exists, never with --force, --detach or -B; "+
 		"-C, the branch and <path> single literal words with no whitespace and no .. component, "+
 		"and <path> not existing and outside the control repository, every registered checkout and every git working tree after following symlinks; "+
 		"then satelle story seat <id> --location local:<path> --session <session> (with --base origin/main for a new branch). "+

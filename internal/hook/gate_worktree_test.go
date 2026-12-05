@@ -95,6 +95,46 @@ func TestGateWorktreeAddAllowed(t *testing.T) {
 	}
 }
 
+func TestGateWorktreeAddNoTrack(t *testing.T) {
+	f := newSyncFixture(t)
+	s := scratchDir(t)
+	g, stub := worktreeGate(f)
+	g.BranchPrefixes = []string{"feature/"}
+	origin := gittest.Git(t, f.main, "rev-parse", "origin/main")
+
+	first := "git worktree add --no-track -b sto_1 " + s + "/wt1 origin/main"
+	for _, row := range []struct{ cmd, cwd string }{
+		{first, f.main},
+		{"git worktree add -b sto_2 --no-track " + s + "/wt2 origin/main", f.main},
+		{"git -C " + f.main + " worktree add --no-track -b sto_3 " + s + "/wt3 origin/main", s},
+		{"git worktree add --no-track -b feature/sto_4 " + s + "/wt4 origin/main", f.main},
+	} {
+		wantAllowed(t, g, row.cmd, row.cwd)
+	}
+	var ids []string
+	for _, c := range stub.calls {
+		ids = append(ids, c.id)
+		if !c.self || c.tree != f.main || c.existing {
+			t.Errorf("WorktreeItem saw %+v, want a new-branch call, self at %s", c, f.main)
+		}
+	}
+	if strings.Join(ids, " ") != "sto_1 sto_2 sto_3 sto_4" {
+		t.Errorf("WorktreeItem saw ids %q, want sto_1 sto_2 sto_3 sto_4", ids)
+	}
+
+	runGit(t, f.main, first)
+	if head := headOf(t, filepath.Join(s, "wt1")); head != origin {
+		t.Errorf("wt1 at %s, want origin/main %s", head, origin)
+	}
+	if head := gittest.Git(t, f.main, "rev-parse", "refs/heads/sto_1"); head != origin {
+		t.Errorf("sto_1 at %s, want origin/main %s", head, origin)
+	}
+	probe := gittest.Command(t, f.main, "config", "--get", "branch.sto_1.merge")
+	if out, err := probe.Output(); err == nil {
+		t.Errorf("branch.sto_1.merge is %q, want no upstream tracking in the shared config", strings.TrimSpace(string(out)))
+	}
+}
+
 func TestGateWorktreeAddBranchPrefix(t *testing.T) {
 	f := newSyncFixture(t)
 	s := scratchDir(t)
@@ -164,6 +204,12 @@ func TestGateWorktreeOtherForms(t *testing.T) {
 		{"add --no-checkout -b sto_1 <s>/a origin/main", "--no-checkout is not allowed"},
 		{"add --orphan sto_1 <s>/a", "--orphan is not allowed"},
 		{"add -B sto_1 <s>/a origin/main", "-B resets an existing branch"},
+		{"add --track -b sto_1 <s>/a origin/main", "--track is not allowed"},
+		{"add --no-track=x -b sto_1 <s>/a origin/main", "--no-track=x is not allowed"},
+		{"add --no-track --no-track -b sto_1 <s>/a origin/main", "--no-track is not allowed"},
+		{"add --no-track --force -b sto_1 <s>/a origin/main", "--force is not allowed"},
+		{"add --no-track <s>/a sto_9", "--no-track is allowed only with -b"},
+		{"add --no-track -b sto_1 <s>/a origin/feature", "the base is origin/feature, not origin/main"},
 		{"add <s>/a origin/main", "origin/main is not an item id"},
 		{"add --force <s>/a sto_9", "--force is not allowed"},
 		{"add --detach <s>/a sto_9", "--detach is not allowed"},
