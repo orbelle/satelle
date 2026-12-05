@@ -691,8 +691,10 @@ func (c *Config) queueProblems() []error {
 
 func (c *Config) requestClassProblems() []error {
 	var errs []error
+	skill := func(n string) (workflow.Skill, bool) { s, ok := c.Skills[n]; return s, ok }
 	for _, name := range sortedKeys(c.RequestClasses) {
 		errs = append(errs, c.RequestClasses[name].Validate()...)
+		errs = append(errs, c.RequestClasses[name].ValidateAssess(skill, c.Agents.Has)...)
 	}
 	return errs
 }

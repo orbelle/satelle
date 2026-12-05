@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -12,13 +13,33 @@ import (
 	"github.com/bobmcallan/satelle/internal/cache"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, session, actor string) (item.Request, error) {
+	r, _, err := k.OpenRequestAssessed(context.Background(), itemID, class, body, to, role, session, actor)
+	return r, err
+}
+
+func (k *Kernel) OpenRequestAssessed(ctx context.Context, itemID, class, body string, to []string, role, session, actor string) (item.Request, Assessment, error) {
 	c, ok := k.RequestClasses[class]
 	if !ok {
-		return item.Request{}, k.undeclaredClass(class)
+		return item.Request{}, Assessment{}, k.undeclaredClass(class)
 	}
+	r, err := k.openRequest(c, itemID, class, body, to, role, session, actor)
+	if err != nil || c.Assess == nil {
+		return r, Assessment{}, err
+	}
+	a := k.assessOpened(ctx, r, c, actor)
+	if a.Recorded {
+		if after, err := k.Request(r.ID); err == nil {
+			r = after
+		}
+	}
+	return r, a, nil
+}
+
+func (k *Kernel) openRequest(c *workflow.RequestClass, itemID, class, body string, to []string, role, session, actor string) (item.Request, error) {
 	if c.DeclaresOptionAnswer() {
 		if notJSON, missing := item.OptionBodyMissing(body); len(missing) > 0 {
 			return item.Request{}, optionBodyRefusal(class, c.File, notJSON, missing)
@@ -40,7 +61,7 @@ func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, sess
 	for slices.ContainsFunc(rows, func(r item.Request) bool { return r.ID == id }) {
 		id = item.NewID(item.RequestPrefix)
 	}
-	p := item.RequestOpened{Request: id, Class: class, Body: body, Addressee: addressee, State: it.Status, Session: session, ClassTitle: c.Title, Answer: c.AnswerKind(), Accept: c.AcceptedKinds()}
+	p := item.RequestOpened{Request: id, Class: class, Body: body, Addressee: addressee, State: it.Status, Session: session, ClassTitle: c.Title, Answer: c.AnswerKind(), Accept: c.AcceptedKinds(), AcceptByRisk: c.Accept.KindsByRisk()}
 	if role := addressee.Role(); role != "" {
 		p.RoleMembers = slices.Clone(c.Members(role))
 	}
@@ -215,7 +236,11 @@ func (k *Kernel) Requests() ([]item.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows := item.FoldAmendments(item.FoldAnswers(item.FoldRequests(opened, withdrawn, noted), answered), amended)
+	assessed, err := k.Cache.Events("", item.KindRequestAssessed)
+	if err != nil {
+		return nil, err
+	}
+	rows := item.FoldAmendments(item.FoldAnswers(item.FoldAssessments(item.FoldRequests(opened, withdrawn, noted), assessed), answered), amended)
 	items, err := k.Cache.Items(cache.Query{})
 	if err != nil {
 		return nil, err

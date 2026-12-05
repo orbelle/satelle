@@ -27,9 +27,13 @@ withdrawn and noted are events on the item's chain, and so is an answer:
 request answer, a person's word; request relay, an agent session passing on
 the person's answer; request independent, an independent agent's answer. A
 class's accept says which kinds of answer it takes (person only by default);
-the item's status is untouched. See satelle help requests.`,
+a class may declare them per risk, starting each request at high: its
+[assess] gate may record a lower risk at open, request raise records only a
+higher one, and request rate, the person's verb, sets any. The item's status
+is untouched. See satelle help requests.`,
 	}
-	cmd.AddCommand(requestOpenCmd(), requestAmendCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd(), requestRelayCmd(), requestIndependentCmd())
+	cmd.AddCommand(requestOpenCmd(), requestAmendCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd(), requestRelayCmd(), requestIndependentCmd(),
+		requestRaiseCmd(), requestRateCmd())
 	return cmd
 }
 
@@ -43,6 +47,13 @@ func requestOpenCmd() *cobra.Command {
 the body (the file's bytes; --file - reads stdin), the addressee and the
 item's state, and print the id. The class must be declared in
 .satelle/requests/<class>.toml; --role must name a role in its [roles].
+
+A class that declares accept per risk stamps each risk's kinds on the event,
+and the request starts at high. When the class names an [assess] gate, satelle
+runs it on the item and records the risk its verdict names (request.assessed,
+by gate), printing the risk on stderr; a reject, an error, a timeout or a
+verdict naming no risk records nothing, says so on stderr, and the request
+stays high. Opening never fails because the gate did.
 
 A class declaring answer = "option" needs a JSON body with a string question
 and at least one option, and refuses any other body, naming each missing
@@ -70,11 +81,17 @@ request id still opens, with a warning on stderr naming each such field.`,
 				return err
 			}
 			defer k.Close()
-			r, err := k.OpenRequest(args[0], class, body, to, role, sessionFromEnv(), actor())
+			r, a, err := k.OpenRequestAssessed(cmd.Context(), args[0], class, body, to, role, sessionFromEnv(), actor())
 			if err != nil {
 				return err
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), r.ID)
+			switch {
+			case a.Recorded:
+				fmt.Fprintf(cmd.ErrOrStderr(), "request %s: risk %s by gate (accepts %s)\n", r.ID, a.Risk, strings.Join(r.Accept, ", "))
+			case a.Ran:
+				fmt.Fprintf(cmd.ErrOrStderr(), "request %s: the assessment gate recorded nothing (%s); it stays high and accepts %s\n", r.ID, a.Why, strings.Join(r.Accept, ", "))
+			}
 			printRequestWarnings(cmd, k, class, string(body))
 			return nil
 		},
@@ -302,6 +319,9 @@ longer declared).`,
 					line += " " + r.AnsweredSource
 				case item.AnswerProofIndependent:
 					line += " " + r.AnsweredReasoning
+				}
+				if r.PerRisk() {
+					line += " risk:" + r.CurrentRisk()
 				}
 				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
