@@ -544,6 +544,7 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 		"waiting on you (N)", "everyone (M)", "class_title", "settled lines", "banner",
 		"j/k", "e toggle", "one row is open at a time", "satelle request list --mine",
 		"active or all switch beside them", "settled lines only under all",
+		"expands it to its card", "the option chosen with its label", "how (its proof)", "change button", "not yet actioned", "offers no change",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
 		"an ack button and reject all", "copy command button", "answered, actioned and withdrawn requests", "actioned by whom and when", "never stale",
@@ -600,6 +601,7 @@ func TestHerdrInstallHelpNamesTheRequestsSwitch(t *testing.T) {
 	out := strings.Join(strings.Fields(must(t, "herdr", "install", "--help")), " ")
 	for _, want := range []string{"Approvals tab", "waiting on you (N)", "everyone (M)", "active or all switch beside them", "active by default",
 		"settled lines only under all",
+		"expands it to its card", "the option chosen with its label", "how (its proof)", "change button", "not yet actioned", "offers no change",
 		"laid out like a story row", "status badge and the request id on the right", "the state the story was in",
 		"filter box", "request id, story id, story title, class and question",
 		"count badge and the waiting on you and everyone counts show the filtered numbers",

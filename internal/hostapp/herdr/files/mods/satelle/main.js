@@ -118,6 +118,7 @@ const ROW_LINK = "link", ROW_SHOWN = "shown";
 const STALE_MS = 30 * 60 * 1000, REQUESTS_EVERY = 60000;
 const ANSWERED = "answered", WITHDRAWN = "withdrawn", ACTIONED = "actioned";
 const settledStatus = (row) => row.status === ANSWERED || row.status === WITHDRAWN || row.status === ACTIONED;
+const changeable = (row, mineIds) => row.status === ANSWERED && mineIds.has(row.id);
 const STORIES = "stories", APPROVALS = "approvals", TABS = [STORIES, APPROVALS];
 const ASKED_MINE = "mine", ASKED_EVERYONE = "everyone", ASKED = [ASKED_MINE, ASKED_EVERYONE];
 const APPROVALS_KEYS = "j/k or ↑/↓ select · space or →/← expand and collapse · r refresh · e waiting on you / everyone";
@@ -391,7 +392,7 @@ export default class Satelle extends View {
 
   requestModel(asked = this.asked) { return listModel(this.mineRows, this.everyoneRows, asked, this.reqScope, filterWords(this.reqFilter)); }
 
-  viewRows() { return this.requestModel().open; }
+  viewRows() { const { open, settled } = this.requestModel(); return [...open, ...settled]; }
 
   keepSelection() {
     const ids = this.viewRows().map((row) => row.id);
@@ -874,8 +875,9 @@ export default class Satelle extends View {
       .when(open, (e) => e.child(div().id("reqcard-" + id).pl(24).pr(8).pb(8).child(this.requestCard(row, t))));
   }
 
-  requestCard(row, t) {
-    const id = row.id, card = decisionCard(row.body), busy = Boolean(this.answering[id]);
+  requestCard(row, t, mode = "select") {
+    const id = row.id, card = decisionCard(row.body), busy = Boolean(this.answering[id]), settled = settledStatus(row);
+    const chosen = settled && row.status !== WITHDRAWN ? row.answer_option : null;
     const raw = typeof row[ROW_LINK] === "string" ? row[ROW_LINK].trim() : "", noOptions = Boolean(card?.noOptions);
     const fields = row[ROW_SHOWN] && typeof row[ROW_SHOWN] === "object" && !Array.isArray(row[ROW_SHOWN]) ? Object.entries(row[ROW_SHOWN]) : [];
     const rowLink = this.linkControl(row, "link", raw, t), bodyLink = noOptions ? this.linkControl(row, "bodylink", card.link, t) : null;
@@ -888,6 +890,7 @@ export default class Satelle extends View {
         .child("Reworded since this tab loaded it (version " + reworded?.from + " → " + reworded?.to + "): read it again before choosing.")))
       .when(Boolean(card?.question), (e) => e.child(div().id("cardq-" + id).font_semibold().child(card.question)))
       .when(Boolean(card?.summary), (e) => e.child(div().id("reason-" + id).child(card.summary)))
+      .when(settled, (e) => e.child(this.decisionBlock(row, card, t)))
       .when(!card && Boolean(row.body), (e) => e.child(TextView.markdown("reqbody-" + id, row.body).selectable(true)))
       .when(fields.length > 0, (e) => e.child(v_flex().id("shown-" + id).gap(1).text_size(11).text_color(t.muted)
         .children(fields.map(([k, v]) => div().child(k + ": " + (typeof v === "string" ? v : JSON.stringify(v)))))))
@@ -902,7 +905,7 @@ export default class Satelle extends View {
         .child(actParams.length ? "with " + actParams.map(([k, v]) => k + "=" + (typeof v === "string" ? v : JSON.stringify(v))).join(" · ") + " and the option you press"
           : "with no parameters and the option you press")))
       .child(v_flex().id("options-" + id).gap(6).children(optionBlocks(card).flatMap((b, i) => {
-        const block = this.optionBlock(row, b, busy, t);
+        const block = this.optionBlock(row, b, busy, t, mode, b.id === chosen);
         return i ? [div().id("optdiv-" + id + "-" + b.id).h(1).bg(t.border), block] : [block];
       })))
       .when(Boolean(card?.details), (e) => e.child(div().id("details-" + id)
@@ -926,27 +929,56 @@ export default class Satelle extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); this.copy(raw, cx); }).child(this.copied === raw ? "copied" : raw);
   }
 
-  optionBlock(row, b, busy, t) {
+  decisionBlock(row, card, t) {
+    const id = row.id, withdrawn = row.status === WITHDRAWN;
+    const b = optionBlocks(card).find((o) => o.id === row.answer_option);
+    const line = (lid, parts, color) => {
+      const text = parts.filter(Boolean).join(" · ");
+      return text ? div().id(lid).text_color(color).child(text) : null;
+    };
+    const lines = withdrawn
+      ? [line("decisionopt-" + id, ["withdrawn"], t.foreground),
+        line("decisionby-" + id, [row.withdrawn_by ? "by " + row.withdrawn_by : null, row.withdrawn_at ? when(row.withdrawn_at) : null], t.muted)]
+      : [line("decisionopt-" + id, ["answered " + (b ? b.name : row.answer_option ?? ""), b?.label], t.foreground),
+        line("decisionby-" + id, [row.answered_by ? "by " + row.answered_by : null, row.answered_at ? when(row.answered_at) : null], t.muted),
+        line("decisionhow-" + id, [row.answered_proof ? "proof " + row.answered_proof : null, row.answered_source ? "via " + row.answered_source : null,
+          row.answered_origin?.harness || null], t.muted),
+        line("decisionact-" + id, [row.act_identity ? "acted as " + row.act_identity : null, row.act_result || null], t.muted),
+        row.status === ACTIONED ? line("actioned-" + id, ["actioned" + (row.actioned_by ? " by " + row.actioned_by : ""),
+          row.actioned_at ? when(row.actioned_at) : null], t.done) : null];
+    return v_flex().id("decision-" + id).gap(1).text_size(11).children(lines.filter(Boolean));
+  }
+
+  optionBlock(row, b, busy, t, mode = "select", chosen = false) {
     const k = row.id + "-" + b.id, reject = b.id === REJECT_ALL, tone = reject ? t.ansi1 : b.recommended ? t.ansi2 : null;
+    const press = (_e, cx) => { cx.stop_propagation(); this.answer(row, b.id, cx); };
     return v_flex().id("option-" + k).gap(2)
       .child(h_flex().id("opthead-" + k).gap(6).items_center()
         .child(div().id("optname-" + k).flex_none().font_semibold().when(reject, (e) => e.text_color(t.ansi1)).child(b.name))
         .when(b.recommended, (e) => e.child(div().id("optrec-" + k).flex_none().px(4).rounded(3).text_size(10).text_color(t.ansi2).child("recommended")))
+        .when(chosen, (e) => e.child(div().id("optchosen-" + k).flex_none().px(4).rounded(3).text_size(10).text_color(t.done).child("chosen")))
         .child(div().flex_1())
-        .child(this.control("select-" + k, t, tone).on_click((_e, cx) => { cx.stop_propagation(); this.answer(row, b.id, cx); }).child(busy ? "…" : b.button)))
+        .when(mode === "select", (e) => e.child(this.control("select-" + k, t, tone).on_click(press).child(busy ? "…" : b.button)))
+        .when(mode === "change", (e) => e.child(this.control("change-" + k, t, tone).on_click(press).child(busy ? "…" : "Change"))))
       .when(Boolean(b.label), (e) => e.child(div().id("optlabel-" + k).child(b.label)))
       .when(Boolean(b.cost), (e) => e.child(div().id("optcost-" + k).text_size(11).text_color(t.muted).child("Cost " + b.cost)))
       .when(Boolean(b.description), (e) => e.child(div().id("optdesc-" + k).text_size(11).text_color(t.dim).child(b.description)));
   }
 
-  settledRow(row, t, now) {
-    const id = row.id, seat = row.seat ?? {}, stale = staleness(row, this.itemState[row.item], now);
+  settledRow(row, t, now, mineIds) {
+    const id = row.id, seat = row.seat ?? {}, stale = staleness(row, this.itemState[row.item], now), open = this.expanded === id;
     const what = row.status === WITHDRAWN ? ["withdrawn" + (row.withdrawn_by ? " by " + row.withdrawn_by : ""), row.withdrawn_at ? when(row.withdrawn_at) : null]
       : row.status === ACTIONED ? [settledLine(row), "actioned" + (row.actioned_by ? " by " + row.actioned_by : ""), row.actioned_at ? when(row.actioned_at) : null]
       : [settledLine(row), "answered, waiting on its worker", seat.machine || null, seat.session || null];
-    return h_flex().id("request-" + id).flex_none().px(8).py(2).gap(6).items_center().text_size(11).text_color(t.dim)
-      .child(div().id("settled-" + id).flex_1().min_w(0).truncate().child([id, row.item, row.item_title, ...what].filter(Boolean).join(" · ")))
-      .when(stale, (e) => e.child(div().id("stale-" + id).flex_none().px(4).rounded(3).border_1().border_color(t.blocked).text_color(t.blocked).child("stale")));
+    return v_flex().id("request-" + id).flex_none().rounded(6).text_color(t.dim).when(open, (e) => e.border_1().border_color(t.accent))
+      .child(h_flex().id("settledrow-" + id).flex_none().px(8).py(2).gap(6).items_center().rounded(6).text_size(11).cursor_pointer()
+        .when(this.selected === id, (e) => e.bg(t.selected)).hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => this.toggleRow(id, cx))
+        .child(div().id("chevron-" + id).w(10).flex_none().text_color(t.muted).child(open ? "▾" : "▸"))
+        .child(div().id("settled-" + id).flex_1().min_w(0).truncate().child([id, row.item, row.item_title, ...what].filter(Boolean).join(" · ")))
+        .when(stale, (e) => e.child(div().id("stale-" + id).flex_none().px(4).rounded(3).border_1().border_color(t.blocked).text_color(t.blocked).child("stale"))))
+      .when(open, (e) => e.child(div().id("reqcard-" + id).pl(24).pr(8).pb(8).text_color(t.foreground)
+        .child(this.requestCard(row, t, changeable(row, mineIds) ? "change" : "none"))));
   }
 
   notesSection(row, t) {
@@ -970,7 +1002,7 @@ export default class Satelle extends View {
   }
 
   approvalsView(t) {
-    const { open, settled } = this.requestModel(), now = Date.now(), shown = [...open, ...settled];
+    const { open, settled } = this.requestModel(), now = Date.now(), shown = [...open, ...settled], mineIds = new Set(this.mineRows.map((row) => row.id));
     const titles = [...new Set(shown.map((row) => row.class_title).filter((x) => typeof x === "string" && x))];
     const counts = { [ASKED_MINE]: this.mineError || typeof this.waitingCount !== "number" ? null : this.requestModel(ASKED_MINE).open.length,
       [ASKED_EVERYONE]: this.everyoneError ? null : this.requestModel(ASKED_EVERYONE).open.length };
@@ -993,7 +1025,7 @@ export default class Satelle extends View {
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("approvals-list").absolute().inset_0().overflow_y_scroll().p(6).gap(4)
           .children(open.map((row) => this.requestRow(row, t, now)))
-          .children(settled.map((row) => this.settledRow(row, t, now)))
+          .children(settled.map((row) => this.settledRow(row, t, now, mineIds)))
           .when(!shown.length, (e) => e.child(div().p(8).text_color(error ? t.blocked : t.dim).child(empty))))
         .child(Scrollbar.vertical("approvals-list").absolute().inset_0()))
       .child(div().id("approvals-keys").flex_none().px(12).py(3).border_t(1).border_color(t.border).text_size(10).text_color(t.dim).child(APPROVALS_KEYS));

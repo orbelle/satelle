@@ -584,6 +584,7 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"Approvals tab", "satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "--version",
 		"waiting on you (N)", "settled lines", "one row is open at a time",
 		"active or all switch beside them", "settled lines only under all", "satelle request list --mine",
+		"expands it to its card", "the option chosen with its label", "how (its proof)", "change button", "not yet actioned", "offers no change",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
 		"an ack button and reject all", "copy command button", "reject all and its select in a muted red",

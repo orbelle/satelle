@@ -66,7 +66,14 @@ active each lists open requests only, and under all each adds its answered,
 actioned and withdrawn requests as dim settled lines, so everyone shows
 settled lines only under all. A settled line shows answered with the option,
 by whom and when; an actioned one adds actioned, by whom and when; or
-withdrawn, by whom and when. The tab shows N, the count of open
+withdrawn, by whom and when. A click, space or right on a settled line expands
+it to its card: the question, reasoning, options, details and notes, and the
+decision: the option chosen with its label, who answered, when and how (its
+proof), and the act result when there is one, or withdrawn, by whom and when.
+On an answered request not yet actioned and addressed to you, each option
+shows a change button that runs 'satelle request answer' again as the person,
+and the card shows the new answer; an actioned request's card shows actioned,
+by whom and when, and offers no change. The tab shows N, the count of open
 requests waiting on you, and refreshes on r and every 60 seconds. Keys: j/k or
 up/down select a row, space or right/left expand and collapse, r refresh, e
 toggle between waiting on you and everyone; a footer line lists them.
@@ -169,7 +176,14 @@ the story id, the class, the state the story was in and the request's other
 fields, expanded on demand to its card, one row
 open at a time, under a header with waiting on you (N) and everyone (M) and
 their counts and an active or all switch beside them, active by default;
-everyone shows settled lines only under all; the tab shows the count of open requests waiting on you and
+everyone shows settled lines only under all; a click, space or right on a
+settled line expands it to its card: the question, reasoning, options, details
+and notes, and the decision: the option chosen with its label, who answered,
+when and how (its proof), and the act result when there is one, or withdrawn,
+by whom and when. On an answered request not yet actioned and addressed to
+you, each option shows a change button that runs 'satelle request answer'
+again as the person, and the card shows the new answer; an actioned request's
+card shows actioned, by whom and when, and offers no change. The tab shows the count of open requests waiting on you and
 refreshes on r and every 60 seconds. Selecting an option runs 'satelle request
 answer' as the signed-in person with SATELLE_SESSION unset, and a note runs
 'satelle request note' the same way.

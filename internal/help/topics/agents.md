@@ -529,7 +529,14 @@ list; under active each lists open requests only, and under all each adds its
 answered, actioned and withdrawn requests as dim settled lines, so everyone
 shows settled lines only under all. A settled line shows answered with the
 option, by whom and when; an actioned one adds actioned, by whom and when; or
-withdrawn, by whom and when. The tab shows N, the count of open requests
+withdrawn, by whom and when. A click, space or right on a settled line expands
+it to its card: the question, reasoning, options, details and notes, and the
+decision: the option chosen with its label, who answered, when and how (its
+proof), and the act result when there is one, or withdrawn, by whom and when.
+On an answered request not yet actioned and addressed to you, each option
+shows a change button that runs satelle request answer again as the person,
+and the card shows the new answer; an actioned request's card shows actioned,
+by whom and when, and offers no change. The tab shows N, the count of open requests
 waiting on you, and refreshes on r and every 60 seconds. Keys: j/k or up/down select, space or right/left expand and collapse,
 r refresh, e toggle; a footer line lists them. A filter box above the toggles,
 kept per space, matches request id, story id, story title, class and question,

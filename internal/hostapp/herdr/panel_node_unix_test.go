@@ -2419,13 +2419,15 @@ func TestPanelApprovalsSettledLines(t *testing.T) {
 		t.Errorf("settled-req_w = %q, want withdrawn and the withdrawer", got)
 	}
 	for _, id := range []string{"req_a", "req_w"} {
-		for _, prefix := range []string{"reqrow-", "reqcard-", "chevron-"} {
+		for _, prefix := range []string{"reqrow-", "reqcard-"} {
 			if _, ok := nodeOf(everyone, prefix+id); ok {
-				t.Errorf("%s has %s: a settled line is not a row", id, prefix)
+				t.Errorf("%s has %s: a collapsed settled line is not an open row and shows no card", id, prefix)
 			}
 		}
-		if got := nodeIDs(everyone, "select-"+id); len(got) != 0 {
-			t.Errorf("%s offers %v", id, got)
+		for _, prefix := range []string{"select-", "change-"} {
+			if got := nodeIDs(everyone, prefix+id); len(got) != 0 {
+				t.Errorf("%s offers %v", id, got)
+			}
 		}
 		for _, n := range everyone.Nodes {
 			if n.ID == "request-"+id && n.Color != "dim" {
@@ -2438,6 +2440,133 @@ func TestPanelApprovalsSettledLines(t *testing.T) {
 	}
 	if requestIDs(mine) != "req_x" || len(nodeIDs(mine, "settled-")) != 0 {
 		t.Errorf("waiting on you under active: requests %q, settled %v; want only the open request", requestIDs(mine), nodeIDs(mine, "settled-"))
+	}
+}
+
+func settledRowClick(id string) []any { return []any{"click", "settledrow-" + id} }
+
+func TestPanelApprovalsSettledCardShowsDecision(t *testing.T) {
+	a := answeredReq("req_a")
+	maps.Copy(a, map[string]any{"answered_proof": "terminal", "answered_source": "cli", "act_identity": "ada", "act_result": "merged"})
+	w := waitingReq("req_w", map[string]any{"status": "withdrawn", "withdrawn_by": "cy@example.com", "withdrawn_at": "2026-12-04T03:50:00Z"})
+	r := runPanel(t, panelCase{scenario: "steps", requests: reqJSON(t, a, w),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, []any{"click", "asked-everyone"},
+			settledRowClick("req_a"), []any{"snap"}, settledRowClick("req_w"), []any{"snap"})})
+	s, sw := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	if _, ok := nodeOf(s, "reqcard-req_a"); !ok {
+		t.Fatalf("clicking the settled line opened no card; nodes %v", nodeIDs(s, "req"))
+	}
+	if got, _ := nodeOf(s, "cardq-req_a"); got != "Which store?" {
+		t.Errorf("question = %q", got)
+	}
+	for _, id := range []string{"reason-req_a", "option-req_a-a", "option-req_a-b", "option-req_a-reject", "details-req_a", "note-req_a", "sec-req_a:notes", "optchosen-req_a-a"} {
+		if _, ok := nodeOf(s, id); !ok {
+			t.Errorf("the settled card has no %s", id)
+		}
+	}
+	for id, wants := range map[string][]string{
+		"decisionopt-req_a": {"answered", "Option A", "Redis"},
+		"decisionby-req_a":  {"ada@example.com"},
+		"decisionhow-req_a": {"proof terminal", "via cli"},
+		"decisionact-req_a": {"acted as ada", "merged"},
+	} {
+		got, _ := nodeOf(s, id)
+		for _, want := range wants {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s = %q, want %q", id, got, want)
+			}
+		}
+	}
+	if _, ok := nodeOf(s, "optchosen-req_a-b"); ok {
+		t.Error("an option not chosen is marked chosen")
+	}
+	if _, ok := nodeOf(s, "actioned-req_a"); ok {
+		t.Error("an answered request not yet actioned shows actioned")
+	}
+	if got := nodeIDs(s, "change-req_a-"); len(got) != 0 {
+		t.Errorf("change = %v, want none on a request not addressed to me", got)
+	}
+	if _, ok := nodeOf(sw, "reqcard-req_a"); ok {
+		t.Error("req_a stayed open after opening req_w; want one card open at a time")
+	}
+	if got, _ := nodeOf(sw, "decisionopt-req_w"); !strings.Contains(got, "withdrawn") {
+		t.Errorf("decisionopt-req_w = %q, want withdrawn", got)
+	}
+	if got, _ := nodeOf(sw, "decisionby-req_w"); !strings.Contains(got, "cy@example.com") {
+		t.Errorf("decisionby-req_w = %q, want the withdrawer", got)
+	}
+	if got := append(nodeIDs(sw, "change-req_w-"), nodeIDs(sw, "select-req_w-")...); len(got) != 0 {
+		t.Errorf("withdrawn card offers %v", got)
+	}
+	if got, _ := nodeColor(sw, "request-req_w"); got != "dim" {
+		t.Errorf("request-req_w color = %q, want the settled line still dim", got)
+	}
+}
+
+func TestPanelApprovalsChangeAnswer(t *testing.T) {
+	a := answeredReq("req_a")
+	a["body_version"] = 2
+	changed := answeredReq("req_a")
+	maps.Copy(changed, map[string]any{"body_version": 2, "answer_option": "b"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, a), requests: reqJSON(t, a),
+		reqMineAnswered: reqJSON(t, changed), requestsAnswered: reqJSON(t, changed),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, settledRowClick("req_a"), []any{"snap"},
+			[]any{"click", "change-req_a-b"}, []any{"snap"})})
+	before, after := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	if got := nodeIDs(before, "change-req_a-"); !slices.Equal(got, []string{"change-req_a-a", "change-req_a-b", "change-req_a-reject"}) {
+		t.Errorf("change = %v, want a change button on each option", got)
+	}
+	if got := nodeIDs(before, "select-req_a-"); len(got) != 0 {
+		t.Errorf("select = %v, want none on an answered request", got)
+	}
+	at := slices.Index(r.Calls, "request answer req_a --option b --version 2")
+	if at < 0 || at+1 >= len(r.Calls) || r.Calls[at+1] != "as-person argc=7 SATELLE_SESSION=unset" {
+		t.Fatalf("calls = %v, want request answer req_a --option b --version 2 run as the person", r.Calls)
+	}
+	if callAfter(r, at+1, mineCall) < 0 {
+		t.Errorf("calls = %v, want the list re-read after the change", r.Calls)
+	}
+	if _, ok := nodeOf(after, "reqcard-req_a"); !ok {
+		t.Fatal("the card closed across the refresh after the change")
+	}
+	if got, _ := nodeOf(after, "decisionopt-req_a"); !strings.Contains(got, "Option B") {
+		t.Errorf("decisionopt-req_a = %q, want the new answer Option B", got)
+	}
+	if _, ok := nodeOf(after, "optchosen-req_a-b"); !ok {
+		t.Error("option b is not marked chosen after the change")
+	}
+	if got, _ := nodeOf(after, "approvals-banner"); !strings.Contains(got, "answered req_a: b") {
+		t.Errorf("banner = %q, want satelle's answer", got)
+	}
+}
+
+func TestPanelApprovalsChangeNeedsMine(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "steps", requests: reqJSON(t, answeredReq("req_a")),
+		steps: steps(t, openTab, []any{"click", "asked-everyone"}, []any{"click", "reqscope-all"}, settledRowClick("req_a"), []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	if _, ok := nodeOf(s, "reqcard-req_a"); !ok {
+		t.Fatal("no card for the answered request")
+	}
+	if got := nodeIDs(s, "change-req_a-"); len(got) != 0 {
+		t.Errorf("change = %v, want none on a request not addressed to me", got)
+	}
+}
+
+func TestPanelApprovalsActionedCardOffersNoChange(t *testing.T) {
+	c := answeredReq("req_c")
+	maps.Copy(c, map[string]any{"status": "actioned", "actioned_by": "worker@example.com", "actioned_at": "2026-12-04T04:00:00Z"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, c), requests: reqJSON(t, c),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, settledRowClick("req_c"), []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	got, ok := nodeOf(s, "actioned-req_c")
+	if !ok || !strings.Contains(got, "actioned by worker@example.com") || !strings.Contains(got, " · ") {
+		t.Errorf("actioned-req_c = %q (%v), want actioned, by whom and when", got, ok)
+	}
+	if got, _ := nodeOf(s, "decisionopt-req_c"); !strings.Contains(got, "Option A") {
+		t.Errorf("decisionopt-req_c = %q, want the answer kept", got)
+	}
+	if got := append(nodeIDs(s, "change-req_c-"), nodeIDs(s, "select-req_c-")...); len(got) != 0 {
+		t.Errorf("actioned card offers %v, want no change", got)
 	}
 }
 
