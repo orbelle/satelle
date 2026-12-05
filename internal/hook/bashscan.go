@@ -20,6 +20,7 @@ type BashTargets struct {
 	InlineRaw      []string
 	OperatorRecord bool
 	RequestAnswer  bool
+	RequestRate    bool
 	CdWrite        bool
 	Unreadable     string
 	Pushes         []PushDest
@@ -60,6 +61,7 @@ func ScanBashWith(command, cwd, root string, isFile func(string) bool, data Data
 	pc := newProseCheck(data)
 	t.OperatorRecord = operatorCommand(command, 0, pc, recordVerb)
 	t.RequestAnswer = operatorCommand(command, 0, pc, answerVerb)
+	t.RequestRate = operatorCommand(command, 0, pc, rateVerb)
 	segs, why := readPlainLine(command)
 	gitWrites := false
 	if why == "" {
@@ -1649,10 +1651,18 @@ var operatorRecordText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'
 const (
 	requestAnswerNoun = "request"
 	requestAnswerVerb = "answer"
+	requestRateVerb   = "rate"
 )
 
-var requestAnswerText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + requestAnswerNoun +
-	`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + requestAnswerVerb + `(?:$|[\s'",\])])`)
+var (
+	requestAnswerText = requestVerbText(requestAnswerVerb)
+	requestRateText   = requestVerbText(requestRateVerb)
+)
+
+func requestVerbText(verb string) *regexp.Regexp {
+	return regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + requestAnswerNoun +
+		`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + verb + `(?:$|[\s'",\])])`)
+}
 
 type operatorVerb struct {
 	words func([]bashTok) bool
@@ -1662,6 +1672,7 @@ type operatorVerb struct {
 var (
 	recordVerb = operatorVerb{operatorRecordWords, operatorRecordText}
 	answerVerb = operatorVerb{requestAnswerWords, requestAnswerText}
+	rateVerb   = operatorVerb{requestRateWords, requestRateText}
 )
 
 var dataCommands = map[string]bool{
@@ -2054,8 +2065,12 @@ func operatorRecordWords(toks []bashTok) bool {
 	return recordVerbIn(expandedWords(shellArgWords(toks))) || recordVerbIn(expandedWords(bareWords(toks)))
 }
 
-func requestAnswerWords(toks []bashTok) bool {
-	return requestAnswerIn(expandedWords(shellArgWords(toks))) || requestAnswerIn(expandedWords(bareWords(toks)))
+func requestAnswerWords(toks []bashTok) bool { return requestVerbWords(toks, requestAnswerVerb) }
+
+func requestRateWords(toks []bashTok) bool { return requestVerbWords(toks, requestRateVerb) }
+
+func requestVerbWords(toks []bashTok, verb string) bool {
+	return requestVerbIn(expandedWords(shellArgWords(toks)), verb) || requestVerbIn(expandedWords(bareWords(toks)), verb)
 }
 
 func expandedWords(words []string) []string {
@@ -2080,7 +2095,7 @@ func recordVerbIn(words []string) bool {
 	return false
 }
 
-func requestAnswerIn(words []string) bool {
+func requestVerbIn(words []string, verb string) bool {
 	for i, w := range words {
 		if !globMatches(path.Base(commandName(w)), "satelle") {
 			continue
@@ -2090,7 +2105,7 @@ func requestAnswerIn(words []string) bool {
 				continue
 			}
 			for k := j + 1; k < len(words); k++ {
-				if globMatches(verbWord(words[k]), requestAnswerVerb) && !takesSeparateValue(words[k-1]) {
+				if globMatches(verbWord(words[k]), verb) && !takesSeparateValue(words[k-1]) {
 					return true
 				}
 			}
@@ -2322,7 +2337,7 @@ func listedProse(toks, cmd []bashTok, pc proseCheck) bool {
 			return false
 		}
 	}
-	if operatorRecordWords(cmd) || requestAnswerWords(cmd) {
+	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) {
 		return false
 	}
 	mentions := false
