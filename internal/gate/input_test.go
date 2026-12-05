@@ -75,6 +75,23 @@ func TestInputIsWhatTheGateReceives(t *testing.T) {
 	}
 }
 
+func TestLeadReplacesTheJudgeLine(t *testing.T) {
+	gates := map[string]workflow.Gate{"one": {Skill: "judge", Agent: "y1"}}
+	r, d := setup([]workflow.Group{{Mode: workflow.Sequential, Gates: []string{"one"}}}, gates)
+	rest, _ := r.promptRest("one", gates["one"])
+	if p := r.judgePrompt(rest, ""); !strings.HasPrefix(p, "Judge item i1 moving from \"s0\" to \"s1\".\n\n") {
+		t.Fatalf("without a lead the prompt starts %q", p[:min(len(p), 60)])
+	}
+	r.Lead = "Assess the risk of request req_1."
+	p := r.judgePrompt(rest, "")
+	if !strings.HasPrefix(p, "Assess the risk of request req_1.\n\n") || strings.Contains(p, "moving from") || !strings.HasSuffix(p, rest) {
+		t.Fatalf("with a lead the prompt is %q", p)
+	}
+	if res := r.Gate(context.Background(), "one"); res.Result != Accept || !strings.HasPrefix(d.prompts["y1"], r.Lead) {
+		t.Fatalf("dispatched %+v %q", res, d.prompts["y1"])
+	}
+}
+
 func TestPromptNamesTargetWorktree(t *testing.T) {
 	gates := map[string]workflow.Gate{"one": {Skill: "judge", Agent: "y1"}}
 	r, _ := setup([]workflow.Group{{Mode: workflow.Sequential, Gates: []string{"one"}}}, gates)

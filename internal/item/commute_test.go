@@ -316,7 +316,9 @@ func TestQueueSettingsRewritesOnly(t *testing.T) {
 
 func requestEvents(t *testing.T, id string) map[string]ledger.Event {
 	return map[string]ledger.Event{
-		KindRequestOpened:    ev(t, KindRequestOpened, RequestOpened{Request: id, Class: "decision", Body: "b", Addressee: RoleAddressee("operator")}),
+		KindRequestOpened: ev(t, KindRequestOpened, RequestOpened{Request: id, Class: "decision", Body: "b", Addressee: RoleAddressee("operator"),
+			AcceptByRisk: map[string][]string{RiskLow: {AcceptPerson, AcceptRelayed}, RiskMedium: {AcceptPerson}, RiskHigh: {AcceptPerson}}}),
+		KindRequestAssessed:  ev(t, KindRequestAssessed, RequestAssessed{Request: id, Risk: RiskLow, Reason: "r", By: AssessedByPerson}),
 		KindRequestAmended:   ev(t, KindRequestAmended, RequestAmended{Request: id, Body: "b2", Version: 1}),
 		KindRequestNoted:     ev(t, KindRequestNoted, RequestNoted{Request: id, Body: "n"}),
 		KindRequestWithdrawn: ev(t, KindRequestWithdrawn, RequestWithdrawn{Request: id}),
@@ -336,7 +338,8 @@ func ofKind(events []ledger.Event, kinds ...string) []ledger.Event {
 }
 
 func registerOf(events []ledger.Event) []Request {
-	rows := FoldRequests(ofKind(events, KindRequestOpened), ofKind(events, KindRequestWithdrawn), ofKind(events, KindRequestNoted))
+	rows := FoldAssessments(FoldRequests(ofKind(events, KindRequestOpened), ofKind(events, KindRequestWithdrawn), ofKind(events, KindRequestNoted)),
+		ofKind(events, KindRequestAssessed))
 	return FoldAnswers(FoldAmendments(rows, ofKind(events, KindRequestAmended)), ofKind(events, KindRequestAnswered, KindRequestActioned))
 }
 
