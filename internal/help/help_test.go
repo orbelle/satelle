@@ -55,6 +55,18 @@ func TestProjectAndWorkspaceDefinedOnce(t *testing.T) {
 	}
 }
 
+func TestWorkspaceSetupDocumented(t *testing.T) {
+	conf, ok := Get("configuration")
+	if !ok {
+		t.Fatal("no configuration topic")
+	}
+	for _, want := range []string{"satelle setup check --help", "satelle validate"} {
+		if !strings.Contains(conf.Body, want) {
+			t.Errorf("the configuration topic's setup checklist section lacks %q", want)
+		}
+	}
+}
+
 func TestQueueFilesDocumented(t *testing.T) {
 	for topic, wants := range map[string][]string{
 		"queues":    {".satelle/queues/<name>.toml", `enqueue = ["release"]`, "satelle queue set` refuses"},
