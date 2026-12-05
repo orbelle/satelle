@@ -21,7 +21,7 @@ func (r *Replicator) place(ctx context.Context, res *Result, id string) error {
 		if err != nil {
 			return nil
 		}
-		mv := FindMoved(local)
+		mv := item.FindMoved(local)
 		if it.Workflow != "" && !mv.Pending() {
 			return nil
 		}
@@ -97,7 +97,7 @@ func (r *Replicator) place(ctx context.Context, res *Result, id string) error {
 	return nil
 }
 
-func (r *Replicator) placeAt(it item.Item, name, start string, mv Moved) string {
+func (r *Replicator) placeAt(it item.Item, name, start string, mv item.Moved) string {
 	if !mv.Pending() {
 		return start
 	}

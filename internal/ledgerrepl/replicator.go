@@ -38,7 +38,7 @@ type FileMirrors interface {
 	Remirror(id string) (wrote bool, err error)
 }
 
-const Actor = "satelle"
+const Actor = item.PlacementActor
 
 const (
 	ChainsPrefix = "chains/"

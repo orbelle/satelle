@@ -20,10 +20,14 @@ transitions between them, written out explicitly.
 An item gets its workflow at create: `--workflow`, else the first
 `[[workflows.rule]]` in `satelle.toml` whose `category`, `tag` and `kind` all
 match, else `[workflows] default`. It keeps that workflow, with one
-exception: `satelle <kind> set <id> --reselect <w> --session <session>` moves it to `<w>`'s start
-state when the rules now select `<w>` for it and its workflow has neither
-moved it nor judged it (no transition out of a status, no gate run). A refusal
-for that evidence exits 2; any other refusal exits 1; neither writes anything.
+exception: `satelle <kind> set <id> --reselect <w> --session <session>` moves it to `<w>` when
+the rules now select `<w>` for it and its workflow has neither moved it nor
+judged it (no transition out of a status, no gate run). A client's own migrate
+placement alone is not a move: the placement `satelle ledger pull --session <session>` writes for
+a migrated item does not count. The item lands at its `moved_state` when `<w>`
+has that state, else at `<w>`'s start state. A landing in a terminal state
+releases the item's seats, as a transition into one does. A refusal for that
+evidence exits 2; any other refusal exits 1; neither writes anything.
 `satelle workflow select --kind <k> [--tag <t>]... [--category <c>] --session <session>` prints the
 workflow and start state the rules choose for those fields.
 
