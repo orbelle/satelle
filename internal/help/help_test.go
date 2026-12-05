@@ -1210,7 +1210,9 @@ func TestRequestsTopicDocumentsRisk(t *testing.T) {
 	for _, want := range []string{"[accept]", "subset", "[assess]", "stays high", "unassessed", "satelle request raise",
 		"satelle request rate", "--risk", "--reason", "is not higher", "named session", "request.assessed", "by gate",
 		"first assessment", "always counts", "accept_by_risk[risk]", "not trusted", "risk:<risk>", "`risk_by`",
-		"(class <c>, risk <r>) accepts <kinds>", "no verb an agent session may run lowers a risk"} {
+		"(class <c>, risk <r>) accepts <kinds>", "no verb an agent session may run lowers a risk",
+		"[review]", "refuses the open", "the repository's substrate", "could not be run", "before request.opened",
+		"request amend", "request note"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}

@@ -29,8 +29,9 @@ the person's answer; request independent, an independent agent's answer. A
 class's accept says which kinds of answer it takes (person only by default);
 a class may declare them per risk, starting each request at high: its
 [assess] gate may record a lower risk at open, request raise records only a
-higher one, and request rate, the person's verb, sets any. The item's status
-is untouched. See satelle help requests.`,
+higher one, and request rate, the person's verb, sets any. A class's [review]
+gate may refuse an open, an amend or a note. The item's status is untouched.
+See satelle help requests.`,
 	}
 	cmd.AddCommand(requestOpenCmd(), requestAmendCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd(), requestRelayCmd(), requestIndependentCmd(),
 		requestRaiseCmd(), requestRateCmd())
@@ -53,7 +54,14 @@ and the request starts at high. When the class names an [assess] gate, satelle
 runs it on the item and records the risk its verdict names (request.assessed,
 by gate), printing the risk on stderr; a reject, an error, a timeout or a
 verdict naming no risk records nothing, says so on stderr, and the request
-stays high. Opening never fails because the gate did.
+stays high. Opening never fails because the [assess] gate did.
+
+When the class names a [review] gate, satelle runs it on the request before
+anything is recorded. A reject refuses the open, printing the gate's notes and
+appending nothing. A gate that cannot be run (its judge and fallback
+unavailable, or a timeout) also refuses the open, naming the gate, so no
+request reaches a person unreviewed. An accepted request opens as above, and
+the [assess] gate, if any, runs after it.
 
 A class declaring answer = "option" needs a JSON body with a string question
 and at least one option, and refuses any other body, naming each missing
@@ -134,7 +142,8 @@ amendments and body_version.
 Refused, appending nothing: an id that names no request, a request that is
 not open (answered or withdrawn, named), and, under a class declaring
 answer = "option", a body that lacks a question or options, with the refusal
-open gives. A field the operator chooses from that carries technical words is
+open gives, and, under a class declaring a [review] gate, a new body the gate
+rejects (its notes printed) or a gate that cannot be run (named). A field the operator chooses from that carries technical words is
 amended with a warning on stderr, as open warns. To ask a different question, withdraw the request and open a new
 one. See satelle help requests.`,
 		Args: cobra.ExactArgs(1),
@@ -201,7 +210,9 @@ func requestNoteCmd() *cobra.Command {
 		Long: `Append request.noted to the chain of the request's item, naming the request
 and the text; the event's origin records who wrote it. Either party may note a
 request, and the request stays open. A withdrawn request and an empty body are
-refused.`,
+refused. Under a class declaring a [review] gate, the note is reviewed first:
+a reject refuses it, printing the gate's notes, and a gate that cannot be run
+refuses it, naming the gate; nothing is appended.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(body) == "" {

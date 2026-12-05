@@ -225,6 +225,8 @@ func TestRequestClassAcceptPerRiskRefusals(t *testing.T) {
 		"accept = [\"person\"]\n[assess]\nskill = \"assess-risk\"\nagent = \"judge\"\n":                            "[assess] needs a per-risk accept",
 		perRiskAccept + "[assess]\nskill = \"assess-risk\"\nagent = \"judge\"\ntimeout = \"soon\"\n":               "[assess] timeout \"soon\" is not a positive duration",
 		perRiskAccept + "[assess]\nskill = \"assess-risk\"\nagent = \"judge\"\ntimeout = \"0s\"\n":                 "[assess] timeout \"0s\" is not a positive duration",
+		"[review]\nskill = \"review-request\"\nagent = \"judge\"\ntimeout = \"soon\"\n":                            "[review] timeout \"soon\" is not a positive duration",
+		"[review]\nskill = \"review-request\"\nagent = \"judge\"\ntimeout = \"0s\"\n":                              "[review] timeout \"0s\" is not a positive duration",
 	} {
 		c := parseClass(t, "title = \"Risky\"\n"+body)
 		errs := c.Validate()
@@ -284,6 +286,43 @@ func TestRequestClassValidateAssess(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("%q: %v, want %q", assess, errs, want)
+		}
+	}
+}
+
+func TestRequestClassValidateReview(t *testing.T) {
+	skills := map[string]Skill{
+		"review-request": {Name: "review-request", Meta: map[string]string{}},
+		"lint":           {Name: "lint", Meta: map[string]string{"type": "check"}},
+	}
+	skill := func(n string) (Skill, bool) { s, ok := skills[n]; return s, ok }
+	agent := func(n string) bool { return n == "judge" || n == "j2" }
+	ok := parseClass(t, "title = \"R\"\naccept = [\"person\"]\n[review]\nskill = \"review-request\"\nagent = \"judge\"\ntimeout = \"5m\"\n")
+	if errs := append(ok.Validate(), ok.ValidateReview(skill, agent)...); len(errs) != 0 {
+		t.Fatalf("a valid [review] on a list-form accept: %v", errs)
+	}
+	if !ok.DeclaresReview() || ok.Review.Gate().Agent != "judge" {
+		t.Errorf("review %+v", ok.Review)
+	}
+	if c := parseClass(t, "title = \"R\"\n"); c.DeclaresReview() || len(c.ValidateReview(skill, agent)) != 0 {
+		t.Errorf("no [review] declared or problems: %v", c.ValidateReview(skill, agent))
+	}
+	for review, want := range map[string]string{
+		"skill = \"missing\"\nagent = \"judge\"\n":                              "skill \"missing\" is not in skills/",
+		"skill = \"lint\"\n":                                                    "skill \"lint\" is a check; a review is judged by an agent",
+		"skill = \"review-request\"\nagent = \"judge\"\npanel = [\"j2\"]\n":     "names both agent and panel",
+		"skill = \"review-request\"\nagent = \"stranger\"\n":                    "agent \"stranger\" is not in the agents catalog",
+		"skill = \"review-request\"\npanel = [\"judge\"]\ncombine = \"some\"\n": "combine \"some\" is not",
+		"skill = \"review-request\"\n":                                          "names neither agent nor panel",
+	} {
+		c := parseClass(t, "title = \"R\"\n[review]\n"+review)
+		errs := c.ValidateReview(skill, agent)
+		found := false
+		for _, err := range errs {
+			found = found || (strings.Contains(err.Error(), want) && strings.Contains(err.Error(), c.File) && strings.Contains(err.Error(), "[review]"))
+		}
+		if !found {
+			t.Errorf("%q: %v, want %q", review, errs, want)
 		}
 	}
 }

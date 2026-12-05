@@ -131,8 +131,32 @@ declares the ones it uses, such as decision, approval or action.
   highest that its accepting members name. The fail-to-high rule: a reject,
   an error, a timeout or a `class` that is not a risk appends nothing, the
   request opens, and it stays high; `satelle request open` says why on
-  stderr. Opening never fails because the gate did. The binary records what
-  the gate returns and never rates a request itself.
+  stderr. Opening never fails because the `[assess]` gate did. The binary
+  records what the gate returns and never rates a request itself.
+- `[review]` names a review gate, on any class. It takes the same keys as
+  `[assess]`, checked at load the same way. Its `skill` is a judge skill
+  from the repository's substrate, `.satelle/skills`: satelle ships no
+  review policy, and the skill says what a request may and may not ask.
+
+      [review]
+      skill = "review-request"
+      agent = "cold-reviewer"
+      timeout = "5m"
+
+  When a request of the class opens, satelle runs that gate on the item
+  before request.opened is appended, with the would-be request's class,
+  item, session, addressee and body in the prompt. When the gate rejects,
+  satelle refuses the open: it prints the gate's notes and appends nothing.
+  When the gate could not be run (its judge and fallback unavailable, a
+  timeout, no dispatcher), satelle also refuses the open, naming the gate,
+  so no request reaches a person unreviewed. When the gate accepts, the
+  request opens as without it, and the `[assess]` gate, if any, runs after
+  it. The same gate also reviews each `request amend` (the new body) and each
+  `request note` (its text) before they are appended, with the same
+  refusals, so the content a person sees is reviewed for the life of the
+  request. The cheap refusals (an answered or withdrawn request, an empty
+  note, a body that lacks a question or options) come first and cost no
+  judge call.
 
 ## Opening a request
 

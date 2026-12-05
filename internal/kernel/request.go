@@ -26,7 +26,7 @@ func (k *Kernel) OpenRequestAssessed(ctx context.Context, itemID, class, body st
 	if !ok {
 		return item.Request{}, Assessment{}, k.undeclaredClass(class)
 	}
-	r, err := k.openRequest(c, itemID, class, body, to, role, session, actor)
+	r, err := k.openRequest(ctx, c, itemID, class, body, to, role, session, actor)
 	if err != nil || c.Assess == nil {
 		return r, Assessment{}, err
 	}
@@ -39,7 +39,7 @@ func (k *Kernel) OpenRequestAssessed(ctx context.Context, itemID, class, body st
 	return r, a, nil
 }
 
-func (k *Kernel) openRequest(c *workflow.RequestClass, itemID, class, body string, to []string, role, session, actor string) (item.Request, error) {
+func (k *Kernel) openRequest(ctx context.Context, c *workflow.RequestClass, itemID, class, body string, to []string, role, session, actor string) (item.Request, error) {
 	if c.DeclaresOptionAnswer() {
 		if notJSON, missing := item.OptionBodyMissing(body); len(missing) > 0 {
 			return item.Request{}, optionBodyRefusal(class, c.File, notJSON, missing)
@@ -57,6 +57,11 @@ func (k *Kernel) openRequest(c *workflow.RequestClass, itemID, class, body strin
 	it, err := k.Get(itemID)
 	if err != nil {
 		return item.Request{}, err
+	}
+	if c.DeclaresReview() {
+		if err := k.reviewChange(ctx, c, reviewSubject{Verb: reviewOpening, Item: itemID, ItemTitle: it.Title, Session: session, Addressee: addressee, Text: body}); err != nil {
+			return item.Request{}, err
+		}
 	}
 	rows, err := k.Requests()
 	if err != nil {
@@ -133,6 +138,11 @@ func (k *Kernel) NoteRequest(id, body, session, actor string) (item.Request, err
 	if strings.TrimSpace(body) == "" {
 		return r, fmt.Errorf("a note needs a body")
 	}
+	if c := k.RequestClasses[r.Class]; c.DeclaresReview() {
+		if err := k.reviewChange(context.Background(), c, reviewSubject{Verb: reviewNote, Item: r.Item, Request: r.ID, Session: session, Addressee: r.Addressee, Current: r.Body, Text: body}); err != nil {
+			return r, err
+		}
+	}
 	if _, err := k.append(r.Item, item.KindRequestNoted, actor, item.RequestNoted{Request: id, Body: body, Session: session}); err != nil {
 		return item.Request{}, err
 	}
@@ -154,15 +164,30 @@ func (k *Kernel) AmendRequest(id, body, session, actor string) (item.Request, er
 			return r, err
 		}
 	}
-	return k.requestAppend(id, item.KindRequestAmended, actor, func(r item.Request) (any, error) {
-		if r.Status == item.RequestStatusAnswered {
-			return nil, answeredRefusal(r, "it can no longer be amended")
+	if err := amendRefusal(r); err != nil {
+		return r, err
+	}
+	if c := k.RequestClasses[r.Class]; c.DeclaresReview() {
+		if err := k.reviewChange(context.Background(), c, reviewSubject{Verb: reviewAmendment, Item: r.Item, Request: r.ID, Session: session, Addressee: r.Addressee, Current: r.Body, Text: body}); err != nil {
+			return r, err
 		}
-		if !r.Open() {
-			return nil, fmt.Errorf("request %s was withdrawn at %s; it can no longer be amended", id, stamp(r.WithdrawnAt))
+	}
+	return k.requestAppend(id, item.KindRequestAmended, actor, func(r item.Request) (any, error) {
+		if err := amendRefusal(r); err != nil {
+			return nil, err
 		}
 		return item.RequestAmended{Request: id, Body: body, Version: r.BodyVersion + 1, Session: session}, nil
 	})
+}
+
+func amendRefusal(r item.Request) error {
+	if r.Status == item.RequestStatusAnswered {
+		return answeredRefusal(r, "it can no longer be amended")
+	}
+	if !r.Open() {
+		return fmt.Errorf("request %s was withdrawn at %s; it can no longer be amended", r.ID, stamp(r.WithdrawnAt))
+	}
+	return nil
 }
 
 const requestAppendAttempts = 3

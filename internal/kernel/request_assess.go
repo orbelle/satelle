@@ -24,55 +24,10 @@ type Assessment struct {
 
 func (k *Kernel) assessOpened(ctx context.Context, r item.Request, c *workflow.RequestClass, actor string) Assessment {
 	out := Assessment{Ran: true}
-	if k.Dispatcher == nil {
-		out.Why = "no agent dispatcher is configured"
-		return out
-	}
-	it, events, err := k.load(r.Item)
-	if err != nil {
-		out.Why = err.Error()
-		return out
-	}
 	g := c.Assess.Gate()
-	run := gate.Run{
-		Item: it, From: it.Status, To: it.Status,
-		Workflow:     &workflow.Workflow{Name: "request class " + c.Name, Gates: map[string]workflow.Gate{assessGateName: g}},
-		Skills:       k.Skills,
-		Agents:       k.Agents,
-		Dispatcher:   k.Dispatcher,
-		Dir:          k.Dir,
-		Substrate:    k.SubstrateDir(),
-		CheckTimeout: k.CheckTimeout,
-		Logs:         k.Logs,
-		Redact:       k.Redact,
-		Guard:        k.Guard,
-		Lead:         assessLead(r),
-	}
-	if k.QuotaFile != "" {
-		run.Quota = &judgequota.Book{Path: k.QuotaFile, Now: k.Now, Cooldown: k.CapacityCooldown}
-	}
-	tree, err := os.MkdirTemp("", "satelle-assess-tree-")
-	if err != nil {
-		out.Why = "the assessor's empty work tree could not be made: " + err.Error()
-		return out
-	}
-	defer os.RemoveAll(tree)
-	rec, err := k.targetRecord(it, events, recordPointers, worktree{dir: tree})
-	if err != nil {
-		out.Why = "the item's record could not be written: " + err.Error()
-		return out
-	}
-	defer rec.Close()
-	run.Record, run.RecordDir, run.Scratch = rec.Section, rec.Dir, rec.Scratch
-	run.Worktree, run.TargetEnv = tree, k.Settings.Dispatch.TargetEnv
-	if d, _ := g.Bound(); d > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, d)
-		defer cancel()
-	}
-	res := run.Gate(ctx, assessGateName)
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		out.Why = fmt.Sprintf("the gate timed out after %s", g.Timeout)
+	res, why := k.runRequestGate(ctx, r.Item, c, assessGateName, g, assessLead(r))
+	if why != "" {
+		out.Why = why
 		return out
 	}
 	if res.Result != gate.Accept {
@@ -84,7 +39,7 @@ func (k *Kernel) assessOpened(ctx context.Context, r item.Request, c *workflow.R
 		out.Why = fmt.Sprintf("the verdict's class %q is not a risk (%s)", risk, strings.Join(item.Risks, ", "))
 		return out
 	}
-	_, err = k.requestAppend(r.ID, item.KindRequestAssessed, actor, func(cur item.Request) (any, error) {
+	_, err := k.requestAppend(r.ID, item.KindRequestAssessed, actor, func(cur item.Request) (any, error) {
 		if !cur.Open() {
 			return nil, fmt.Errorf("request %s is %s", cur.ID, cur.Status)
 		}
@@ -101,6 +56,55 @@ func (k *Kernel) assessOpened(ctx context.Context, r item.Request, c *workflow.R
 	}
 	out.Recorded, out.Risk = true, risk
 	return out
+}
+
+func (k *Kernel) runRequestGate(ctx context.Context, itemID string, c *workflow.RequestClass, name string, g workflow.Gate, lead string) (gate.Result, string) {
+	if k.Dispatcher == nil {
+		return gate.Result{}, "no agent dispatcher is configured"
+	}
+	it, events, err := k.load(itemID)
+	if err != nil {
+		return gate.Result{}, err.Error()
+	}
+	run := gate.Run{
+		Item: it, From: it.Status, To: it.Status,
+		Workflow:     &workflow.Workflow{Name: "request class " + c.Name, Gates: map[string]workflow.Gate{name: g}},
+		Skills:       k.Skills,
+		Agents:       k.Agents,
+		Dispatcher:   k.Dispatcher,
+		Dir:          k.Dir,
+		Substrate:    k.SubstrateDir(),
+		CheckTimeout: k.CheckTimeout,
+		Logs:         k.Logs,
+		Redact:       k.Redact,
+		Guard:        k.Guard,
+		Lead:         lead,
+	}
+	if k.QuotaFile != "" {
+		run.Quota = &judgequota.Book{Path: k.QuotaFile, Now: k.Now, Cooldown: k.CapacityCooldown}
+	}
+	tree, err := os.MkdirTemp("", "satelle-"+name+"-tree-")
+	if err != nil {
+		return gate.Result{}, "the judge's empty work tree could not be made: " + err.Error()
+	}
+	defer os.RemoveAll(tree)
+	rec, err := k.targetRecord(it, events, recordPointers, worktree{dir: tree})
+	if err != nil {
+		return gate.Result{}, "the item's record could not be written: " + err.Error()
+	}
+	defer rec.Close()
+	run.Record, run.RecordDir, run.Scratch = rec.Section, rec.Dir, rec.Scratch
+	run.Worktree, run.TargetEnv = tree, k.Settings.Dispatch.TargetEnv
+	if d, _ := g.Bound(); d > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d)
+		defer cancel()
+	}
+	res := run.Gate(ctx, name)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return res, fmt.Sprintf("the gate timed out after %s", g.Timeout)
+	}
+	return res, ""
 }
 
 func assessedRisk(res gate.Result) (string, string) {
