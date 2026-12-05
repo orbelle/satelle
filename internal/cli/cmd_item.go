@@ -688,8 +688,9 @@ gates' bounds.
 
 --reselect <workflow> moves the item to that workflow, when the repo's rules
 now select that workflow for it and its own workflow has neither moved nor
-judged it; a client's own migrate placement alone is not a move. The item
-lands at its moved_state when that workflow has that state, else at its start
+judged it; a client's own migrate placement alone is not a move. Only the
+moves and gate runs since its latest migration count for a migrated item. The
+item lands at its moved_state when that workflow has that state, else at its start
 state; a landing in a terminal state releases its seats. It takes no other
 field flag and no --status. A refusal
 for the evidence on the item's chain exits 2; any other refusal exits 1.
@@ -762,7 +763,7 @@ Nothing is written on a refusal.`,
 	}
 	f.register(cmd, kind, false)
 	cmd.Flags().StringVar(&status, "status", "", "present the transition to this state")
-	cmd.Flags().StringVar(&reselect, "reselect", "", "move the item to this workflow (at its moved_state when the workflow has it, else its start state), when the rules now select it and its workflow has neither moved nor judged it; a client's own migrate placement alone is not a move")
+	cmd.Flags().StringVar(&reselect, "reselect", "", "move the item to this workflow (at its moved_state when the workflow has it, else its start state), when the rules now select it and its workflow has neither moved nor judged it; a client's own migrate placement alone is not a move; only the moves and gate runs since its latest migration count for a migrated item")
 	asJSON = jsonFlag(cmd)
 	return cmd
 }
