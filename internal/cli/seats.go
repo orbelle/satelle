@@ -27,7 +27,7 @@ func seatsOf(k *kernel.Kernel, session string) ([]seatView, error) {
 	}
 	var out []seatView
 	for _, s := range seats {
-		it, ok, err := k.Cache.Item(s.Item)
+		it, ok, err := k.CachedItem(s.Item)
 		if err != nil {
 			return nil, err
 		}

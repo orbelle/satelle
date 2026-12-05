@@ -219,3 +219,24 @@ func TestPartInjectResolvesShared(t *testing.T) {
 		check(t, root, []string{ConstitutionFile}, []string{"SHARED CON\n"})
 	})
 }
+
+func TestPartInjectResolvesOwnerName(t *testing.T) {
+	root := injectPart(t, true, "[hook]\ninject = [\"constitution.md\"]\n")
+	k, _ := openSkills(t, root)
+	cfg, err := LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(k.SubstrateDir(), PartsDir, "x", ConstitutionFile)}
+	for name, inject := range map[string]func(item.Item) ([]InjectFile, error){"kernel": k.InjectFor, "config": cfg.InjectFor} {
+		for _, repo := range []string{"x", "o/x"} {
+			got, err := inject(item.Item{ID: "i", Repo: repo})
+			if err != nil {
+				t.Fatalf("%s %s: %v", name, repo, err)
+			}
+			if !reflect.DeepEqual(injectPaths(got), want) || string(got[0].Body) != "X CONSTITUTION\n" {
+				t.Errorf("%s repo %s: inject %q, want x's committed constitution %q", name, repo, injectPaths(got), want)
+			}
+		}
+	}
+}

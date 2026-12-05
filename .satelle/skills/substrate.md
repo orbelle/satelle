@@ -1,7 +1,7 @@
 ---
 name: substrate
 type: skill
-description: The in_progress performer of this repo's substrate workflow, bound to the interactive session. Edit .satelle/ only, on the item's own branch; write references, not restated values; validate; commit; present done, whose gates are the validation; once they accept, fast-forward main to the branch. No version, tag, publish or install.
+description: The in_progress performer of this repo's substrate workflow, bound to the interactive session. Edit .satelle/ only, on the item's own branch; write references, not restated values; validate; commit and push; attach a changelog; open a pull request; present integration, in_review and approved through their gates. The release run lands the pull request on main; nothing pushes main directly.
 ---
 
 # Substrate (in_progress performer)
@@ -11,9 +11,11 @@ You are the performer of `in_progress` in the substrate workflow
 (`executor`, `command = "session"`): nothing is dispatched. A substrate item
 changes this repo's process under `.satelle/` (workflows, skills, principles,
 tasks, configuration), and the tests under `tests/` its change makes assert
-the wrong behaviour ([[satelle-split-authored-process]]). It has no plan state, no integration
-and no release: the gates on `in_progress -> done` are the validation, and the
-landing is a fast-forward of main to the item's branch.
+the wrong behaviour ([[satelle-split-authored-process]]). It has no plan state. The gates on `in_progress -> integration` are the
+validation, the item reaches main only through its pull request, and the
+release run that takes it from the release queue lands that pull
+request; no step pushes main directly (operator, 2026-12-05: "there is a
+reason the workflow and PR process exists").
 
 A change that needs any other file (binary source, a script, docs) is not
 substrate: it belongs on a chore or delivery item. Say so and cancel or
@@ -53,7 +55,7 @@ satelle -C ../<id> story seat <id> --session <session>
 - Process stays substrate ([[satelle-mechanism-vs-substrate]]): nothing here
   asks the binary to know about it.
 
-## 4. Validate and commit
+## 4. Validate, commit and push
 
 ```bash
 satelle validate --session <session>
@@ -61,92 +63,39 @@ satelle validate --session <session>
 
 It must report the configuration valid with no substrate finding and no
 volatile line. Commit on the item's branch with a conventional subject ending
-in the item id. Push the branch (`git push -u origin <id>`) so the work is
-not only local.
+in the item id, and push the branch (`git push -u origin <id>`).
 
-## 5. Present done
+## 5. Changelog and pull request
 
-```bash
-satelle story set <id> --status done --session <session>
-```
-
-The gates on that move (`satelle workflow show substrate --session
-<session>`) check that every changed path is under `.satelle/`, that the
-configuration validates, that no volatile line is listed, and have the reference
-judge read the diff. A reject returns the notes; fix each finding and present
-again. After the round cap the item is held at `blocked`: follow
-`.satelle/session.md`.
-
-## 6. Land: fast-forward main
-
-Only after the item is `done`, land exactly the commits the gates judged. Run
-these from the main checkout, as written, with no `-C`:
+Attach the item's changelog, the lines the release notes take for it, and open
+a pull request against main whose title ends with the item id in parentheses
+(its description filled from the branch's commits):
 
 ```bash
-git fetch origin
-git push origin <id>:main
+satelle story attach <id> --name changelog --file <file> --session <session>
+gh pr create --base main --head <id> --title '<subject> (<id>)' --fill
 ```
 
-A done item's seat allows no edits, and the edit gate reads `git -C <worktree>`
-with a subcommand that is not read-only as acting on that tree
-(`satelle help edit-gate --session <session>`), so the same commands with `-C`
-are refused. The push names the branch, not the worktree, so it needs neither.
+## 6. Present the moves
 
-The push is a plain fast-forward: git refuses it when `origin/main` has moved
-past the branch's base. Main's ruleset asks for a pull request, so the remote
-prints that the push bypassed that rule; for a done substrate item this is
-expected, because its gates on `in_progress -> done` are the review. When the
-fast-forward is refused, land the item by the merge below.
+```bash
+satelle story set <id> --status integration --session <session>
+satelle story set <id> --status in_review --session <session>
+satelle story set <id> --status approved --session <session>
+```
 
-### When main has moved
-
-When main has changed none of the item's files since their merge base, merge
-`origin/main` into the item's branch, validate the merged tree, and push the
-merge to main as a fast-forward, without asking the operator
-([[satelle-operator-rulings]], 2026-11-28). A done item's seat allows no tree
-edits, so build the merge from git objects, never in a worktree. Run each
-command on its own from the main checkout, putting in the value the step
-before printed:
-
-1. `git fetch origin`
-2. `git merge-base origin/main origin/<id>` prints `<base>`.
-3. `git diff --name-only <base> origin/<id>` lists the item's files.
-4. `git diff --name-only <base> origin/main -- <the files of step 3>` lists
-   the item's files that main changed. If it prints any path, stop: report
-   those files to the operator, and push nothing.
-5. `git merge-tree --write-tree origin/main origin/<id>` prints `<tree>` on
-   its first line. A non-zero exit is a conflict: stop, report it, and push
-   nothing.
-6. `git commit-tree <tree> -p origin/<id> -p origin/main -m 'Merge origin/main into <id> to land it (<id>)'`
-   prints `<merge>`.
-7. Validate the merged tree outside every worktree. Make an empty `<tmp>/tree`,
-   then run `git archive --output=<tmp>/merge.tar <merge>`,
-   `tar -xf <tmp>/merge.tar -C <tmp>/tree` and
-   `satelle -C <tmp>/tree validate --session <session>`. If it reports anything
-   but a valid configuration with no substrate finding, stop, report it, and
-   push nothing.
-8. `git push origin <merge>:main`, a fast-forward because `<merge>` has
-   `origin/main` as a parent. Push nothing to the item's branch: main now
-   carries the work, and the edit gate refuses a push to a done item's branch
-   (`satelle help edit-gate --session <session>`). If main moved again after
-   step 1, git refuses the push: start again from step 1.
-
-The operator ruled this landing interim on 2026-11-28
-([[satelle-operator-rulings]]): it retires when the substrate moves to
-satelle-factory, apart from the product repositories
-([[satelle-control-plane-architecture]] §1). Whether that move has happened
-is the state of the epic's stories
-(`satelle story list --parent sto_5afbd604 --session <session>`).
-
-Then bring the main checkout to `origin/main` (`git merge --ff-only origin/main`,
-run in the main checkout) and remove the item's worktree
-(`git worktree remove <path>`).
+The gates on each move are in `satelle workflow show substrate --session
+<session>`. A reject returns the notes; fix each finding, commit, push and
+present again. After the round cap the item is held at `blocked`: follow
+`.satelle/session.md`. At `approved` the item waits in the release
+queue; the release run lands its pull request and carries it to `done`
+(`.satelle/skills/release/SKILL.md`).
 
 ## Do not
 
 - Edit a path outside `.satelle/` and the tests under `tests/` this change
   needs; the paths gate refuses it.
-- Bump a version, edit `docs/releases/`, tag, publish, or install: the binary is
-  unchanged, so nothing is released.
-- Merge to main before the item is `done`, or merge anything but a fast-forward.
+- Bump a version, edit `docs/releases/`, tag, publish or install: the release
+  run does what the item needs.
+- Push main, or merge the pull request yourself: the release run lands it.
 - Move past a rejecting gate, or change the item's status any other way.

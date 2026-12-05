@@ -16,6 +16,8 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+const gitHubHost = "github.com"
+
 const (
 	TrackedFile   = "repos.toml"
 	LocalFile     = "repos.local.toml"
@@ -175,6 +177,33 @@ func (r Registry) UndeclaredRefs() []string {
 func (r Registry) EntryOK(name string) bool {
 	e, ok := r.Tracked[name]
 	return ok && len(CheckEntry(name, e)) == 0
+}
+
+func (r Registry) Resolve(repo string) string {
+	if repo == "" || repo == Self || ValidName(repo) || HasUnsafe(repo) {
+		return repo
+	}
+	want, err := NormaliseOrigin("https://" + gitHubHost + "/" + repo)
+	if err != nil {
+		return repo
+	}
+	match := ""
+	for _, name := range sortedKeys(r.Tracked) {
+		if name == Self || !r.EntryOK(name) {
+			continue
+		}
+		if got, err := NormaliseOrigin(r.Tracked[name].URL); err != nil || got != want {
+			continue
+		}
+		if match != "" {
+			return repo
+		}
+		match = name
+	}
+	if match == "" {
+		return repo
+	}
+	return match
 }
 
 func (r Registry) LocalPath(name string) (path string, mapped, ok bool) {

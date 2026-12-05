@@ -116,6 +116,10 @@ func TestBoardColumnsFollowPhases(t *testing.T) {
 	if len(cols[2].Items) != 0 {
 		t.Errorf("ship column holds %d items, want an empty column kept", len(cols[2].Items))
 	}
+	names, _ = boardView(Board(items, []string{"build", "design"}, boardResolver(t)))
+	if !slices.Equal(names, []string{"build", "design"}) {
+		t.Errorf("columns = %v, want the phase order [build design] over the declared order", names)
+	}
 }
 
 func TestBoardOtherColumnIsLast(t *testing.T) {
@@ -145,12 +149,9 @@ func TestBoardWithoutPhasesHasOneColumnPerState(t *testing.T) {
 	r := boardResolver(t)
 	items := []item.Item{boardItem("a1", "alpha", "build", 0), boardItem("a2", "alpha", "blocked", 0)}
 	names, at := boardView(Board(items, nil, r))
-	want := r.Workflows["alpha"].StateOrder()
+	want := []string{"backlog", "plan", "build", "review", "blocked", "done"}
 	if !slices.Equal(names, want) {
-		t.Fatalf("columns = %v, want the workflow order %v", names, want)
-	}
-	if !slices.Equal(want, []string{"backlog", "plan", "build", "review", "done", "blocked"}) {
-		t.Errorf("alpha StateOrder = %v", want)
+		t.Fatalf("columns = %v, want the declared order %v", names, want)
 	}
 	if at["a1"] != "build" || at["a2"] != "blocked" {
 		t.Errorf("items at %v, want each in its status column", at)
@@ -158,7 +159,7 @@ func TestBoardWithoutPhasesHasOneColumnPerState(t *testing.T) {
 	items = append(items, boardItem("b1", "beta", "making", 0), boardItem("x1", "missing", "plan", 0))
 	cols := Board(items, []string{}, r)
 	names, at = boardView(cols)
-	wantAll := append(slices.Clone(want), "todo", "making", "shipped")
+	wantAll := []string{"backlog", "todo", "plan", "build", "review", "blocked", "making", "done", "shipped"}
 	if !slices.Equal(names, wantAll) {
 		t.Errorf("columns = %v, want %v", names, wantAll)
 	}

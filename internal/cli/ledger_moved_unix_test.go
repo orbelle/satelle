@@ -5,14 +5,21 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/gate"
+	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/ledgerrepl"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -91,7 +98,7 @@ func pulledAfterMove(t *testing.T, id string) []ledger.Event {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mv := ledgerrepl.FindMoved(evs)
+	mv := item.FindMoved(evs)
 	if mv.At < 0 {
 		t.Fatalf("%s carries no moved_state event", id)
 	}
@@ -200,10 +207,460 @@ func TestPullHelpDescribesMovedState(t *testing.T) {
 	newMachine(t)
 	for _, args := range [][]string{{"help", "ledger-store"}, {"ledger", "pull", "--help"}} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
-		for _, want := range []string{"moved_state", "else to the start state", "already placed after its", "is left as it is"} {
+		for _, want := range []string{"moved_state", "else to the start state", "already placed after its", "is left as it is", "canonical origin of exactly one", "the ledger keeps the owner/name"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("satelle %s lacks %q", strings.Join(args, " "), want)
 			}
 		}
+	}
+}
+
+func TestWorkflowsHelpDescribesOwnerNameParts(t *testing.T) {
+	newMachine(t)
+	out := strings.Join(strings.Fields(must(t, "help", "workflows")), " ")
+	for _, want := range []string{"canonical origin of", "the ledger keeps the owner/name"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("satelle help workflows lacks %q", want)
+		}
+	}
+}
+
+const movedPartWorkflow = `[states.intake]
+start = true
+[states.build]
+performer = { agent = "agent-x9", skill = "work" }
+[states.shipped]
+terminal = true
+[gates.format-vet]
+skill = "part-ok"
+[[transition]]
+from = ["intake"]
+to = "build"
+[[transition]]
+from = ["build"]
+to = "shipped"
+groups = [{ mode = "sequential", gates = ["format-vet"] }]
+`
+
+func migrateOwnerName(t *testing.T, state string, names []string, origins map[string]string) (id string, checkouts map[string]string) {
+	t.Helper()
+	ids, checkouts := migrateOwnerNames(t, []string{state}, names, origins)
+	return ids[0], checkouts
+}
+
+func migrateOwnerNames(t *testing.T, states []string, names []string, origins map[string]string) (ids []string, checkouts map[string]string) {
+	t.Helper()
+	return migrateOwnerNamesWith(t, states, names, origins, nil)
+}
+
+func migrateOwnerNamesWith(t *testing.T, states []string, names []string, origins map[string]string, history func(t *testing.T, id string)) (ids []string, checkouts map[string]string) {
+	t.Helper()
+	root := t.TempDir()
+	a := newMachine(t)
+	storeOn(t, a, root)
+	for _, state := range states {
+		id := createID(t, "story", "create", "--title", "migrated", "--criteria", "c", "--category", "c")
+		if history != nil {
+			history(t, id)
+		}
+		if _, err := runtimeLedger(t).Append(id, item.KindUpdated, "satelle-server", map[string]any{"moved_state": state, "moved_from": "src", "repo": "o/x"}); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	must(t, "ledger", "push")
+	b := newMachine(t)
+	writeGatedWorkflow(t, b.dir)
+	var reg, local strings.Builder
+	checkouts = map[string]string{}
+	for _, n := range names {
+		origin := "https://github.com/o/" + n
+		if o, ok := origins[n]; ok {
+			origin = o
+		}
+		reg.WriteString("[repos." + n + "]\norigin = \"" + origin + "\"\n")
+		checkouts[n] = checkoutWith(t, origin)
+		local.WriteString("[repos." + n + "]\npath = \"" + checkouts[n] + "\"\n")
+	}
+	sat := filepath.Join(b.dir, ".satelle")
+	writeFile(t, filepath.Join(sat, reporeg.TrackedFile), reg.String())
+	writeFile(t, filepath.Join(sat, reporeg.LocalFile), local.String())
+	part := filepath.Join(sat, "repos", "x")
+	writeFile(t, filepath.Join(part, "satelle.toml"), "[[workflows.rule]]\nworkflow = \"infra\"\ncategory = \"c\"\n")
+	writeFile(t, filepath.Join(part, "workflows", "infra.toml"), movedPartWorkflow)
+	writeFile(t, filepath.Join(part, "skills", "part-ok.md"), "---\ntype: check\n---\n```sh\necho part-gate-ran\n```\n")
+	must(t, "validate")
+	storeOn(t, b, root)
+	if pull, want := must(t, "ledger", "pull"), fmt.Sprintf("Placed %d item(s)", len(states)); !strings.Contains(pull, want) {
+		t.Fatalf("pull, want %q:\n%s", want, pull)
+	}
+	return ids, checkouts
+}
+
+func chainKeepsOwnerName(t *testing.T, id string) {
+	t.Helper()
+	evs, err := runtimeLedger(t).Read(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mv := item.FindMoved(evs)
+	var moved map[string]any
+	if err := json.Unmarshal(evs[mv.At].Payload, &moved); err != nil || moved["repo"] != "o/x" {
+		t.Errorf("moved event = %s, want repo o/x", evs[mv.At].Payload)
+	}
+	for _, e := range evs[mv.At+1:] {
+		var f map[string]any
+		if json.Unmarshal(e.Payload, &f) == nil && f["repo"] != nil {
+			t.Errorf("%s after the moved event writes repo: %s", e.Kind, e.Payload)
+		}
+	}
+	it, err := item.Fold(evs)
+	if err != nil || it.Repo != "o/x" {
+		t.Errorf("raw fold repo %q (%v), want o/x", it.Repo, err)
+	}
+}
+
+func TestPullPlacesOwnerNameMigrationOnThePartWorkflow(t *testing.T) {
+	id, checkouts := migrateOwnerName(t, "build", []string{"x"}, nil)
+	got := itemJSON(t, "story", id)
+	if got["workflow"] != "x/infra" || got["status"] != "build" || got["repo"] != "x" {
+		t.Fatalf("story get workflow %v status %v repo %v, want x/infra build x", got["workflow"], got["status"], got["repo"])
+	}
+	checkPlacement(t, pulledAfterMove(t, id), "build")
+	chainKeepsOwnerName(t, id)
+
+	gittest.Git(t, checkouts["x"], "commit", "-q", "--allow-empty", "-m", "x")
+	must(t, "story", "seat", id, "--session", "s-1", "--base", "HEAD")
+	out := must(t, "gate", "run", "x/infra/format-vet", "--item", id)
+	if !strings.Contains(out, "gate format-vet  accept") || !strings.Contains(out, "part-gate-ran") {
+		t.Fatalf("part gate:\n%s", out)
+	}
+
+	r, err := findRepo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := kernel.LoadConfig(r.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := readItemsAt(r.Runtime, cfg.Resolver())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, ri := range items {
+		if ri.it.ID == id {
+			found = true
+			if ri.it.Target() != "x" || ri.it.Repo != "o/x" {
+				t.Errorf("readItemsAt: target %q repo %q, want x and o/x", ri.it.Target(), ri.it.Repo)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("readItemsAt lacks %s", id)
+	}
+	if out, err := run(t, "", "repo", "remove", "x"); err == nil || !strings.Contains(out+err.Error(), "x is the target of open items "+id) {
+		t.Fatalf("repo remove x was not refused for %s: %v\n%s", id, err, out)
+	}
+}
+
+func TestPullPlacesOwnerNameMigrationAtPartStartWhenStateMissing(t *testing.T) {
+	id, _ := migrateOwnerName(t, "nowhere", []string{"x"}, nil)
+	got := itemJSON(t, "story", id)
+	if got["workflow"] != "x/infra" || got["status"] != "intake" {
+		t.Fatalf("story get workflow %v status %v, want x/infra intake", got["workflow"], got["status"])
+	}
+	checkPlacement(t, pulledAfterMove(t, id), "intake")
+	chainKeepsOwnerName(t, id)
+}
+
+func TestPullReadsAmbiguousOwnerNameAsToday(t *testing.T) {
+	id, _ := migrateOwnerName(t, "build", []string{"x", "x2"}, map[string]string{"x2": "https://github.com/o/x"})
+	got := itemJSON(t, "story", id)
+	if w, _ := got["workflow"].(string); strings.HasPrefix(w, "x/") {
+		t.Fatalf("an owner/name matching two entries was placed on part workflow %s", w)
+	}
+	if got["repo"] != "o/x" {
+		t.Errorf("story get repo %v, want o/x", got["repo"])
+	}
+	_, w := storyFlow(t, id)
+	if got["status"] != w.StartState() {
+		t.Errorf("story get status %v, want the shared workflow's start state %s", got["status"], w.StartState())
+	}
+	chainKeepsOwnerName(t, id)
+}
+
+func registerOnlyX(t *testing.T, checkouts map[string]string) {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sat := filepath.Join(dir, ".satelle")
+	writeFile(t, filepath.Join(sat, reporeg.TrackedFile), "[repos.x]\norigin = \"https://github.com/o/x\"\n")
+	writeFile(t, filepath.Join(sat, reporeg.LocalFile), "[repos.x]\npath = \""+checkouts["x"]+"\"\n")
+	must(t, "validate")
+}
+
+func TestReselectMovesAMigratedStoryOntoItsPartWorkflow(t *testing.T) {
+	id, checkouts := migrateOwnerName(t, "build", []string{"x", "x2"}, map[string]string{"x2": "https://github.com/o/x"})
+	it, w := storyFlow(t, id)
+	if strings.HasPrefix(it.Workflow, "x/") || it.Status != w.StartState() {
+		t.Fatalf("pull placed the story at %s/%s, want the shared workflow's start state", it.Workflow, it.Status)
+	}
+	evs, err := runtimeLedger(t).Read(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mv := item.FindMoved(evs); mv.Placed < 0 {
+		t.Fatalf("pull left no placement: %+v", mv)
+	}
+	registerOnlyX(t, checkouts)
+
+	out := must(t, "story", "set", id, "--reselect", "x/infra")
+	if want := "moved to workflow x/infra (" + w.StartState() + " -> build)"; !strings.Contains(out, want) {
+		t.Fatalf("story set --reselect printed %q, want %q", out, want)
+	}
+	got := itemJSON(t, "story", id)
+	if got["workflow"] != "x/infra" || got["status"] != "build" {
+		t.Fatalf("story get workflow %v status %v, want x/infra build", got["workflow"], got["status"])
+	}
+	if is := movedIssues(t); len(is) != 0 {
+		t.Errorf("doctor reports %+v after the reselect", is)
+	}
+}
+
+func TestReselectRefusesAMigratedStoryAUserMoved(t *testing.T) {
+	id, checkouts := migrateOwnerName(t, "build", []string{"x", "x2"}, map[string]string{"x2": "https://github.com/o/x"})
+	_, w := storyFlow(t, id)
+	next := otherState(t, w)
+	must(t, "story", "set", id, "--status", next)
+	if got := itemJSON(t, "story", id); got["status"] != next {
+		t.Fatalf("the user move left the story at %v, want %s", got["status"], next)
+	}
+	registerOnlyX(t, checkouts)
+
+	out, err := run(t, "", "story", "set", id, "--reselect", "x/infra")
+	var ee *exitError
+	if !errors.As(err, &ee) || ee.code != ExitBlocked || !strings.Contains(out+err.Error(), "was moved by workflow") {
+		t.Fatalf("reselect after a user move: %v\n%s", err, out)
+	}
+}
+
+func sourceHistory(t *testing.T, id string) {
+	t.Helper()
+	_, w := storyFlow(t, id)
+	l := runtimeLedger(t)
+	if _, err := l.Append(id, item.KindTransitioned, "src-session", item.Move{From: w.StartState(), To: otherState(t, w)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Append(id, gate.KindRun, "src-session", gate.Result{Gate: "g1", Result: gate.Accept}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReselectIgnoresMovesAndGateRunsBeforeMigration(t *testing.T) {
+	ids, checkouts := migrateOwnerNamesWith(t, []string{"build", "nowhere"}, []string{"x", "x2"}, map[string]string{"x2": "https://github.com/o/x"}, sourceHistory)
+	_, w := storyFlow(t, ids[0])
+	registerOnlyX(t, checkouts)
+
+	out := must(t, "story", "set", ids[0], "--reselect", "x/infra")
+	if want := "moved to workflow x/infra (" + w.StartState() + " -> build)"; !strings.Contains(out, want) {
+		t.Fatalf("story set --reselect printed %q, want %q", out, want)
+	}
+	if got := itemJSON(t, "story", ids[0]); got["workflow"] != "x/infra" || got["status"] != "build" {
+		t.Fatalf("story get workflow %v status %v, want x/infra build", got["workflow"], got["status"])
+	}
+
+	rep := doctorResolveReport(t)
+	if acts := reselectActions(rep); rep.Reselected != 1 || acts[ids[1]].Result != resultReselected {
+		t.Fatalf("doctor --resolve reselected %d: %+v, want %s", rep.Reselected, rep.Actions, ids[1])
+	}
+	if got := itemJSON(t, "story", ids[1]); got["workflow"] != "x/infra" || got["status"] != "intake" {
+		t.Errorf("story get %s workflow %v status %v, want x/infra intake", ids[1], got["workflow"], got["status"])
+	}
+	if is := movedIssues(t); len(is) != 0 {
+		t.Errorf("doctor reports %+v after the reselects", is)
+	}
+}
+
+func TestReselectRefusesSourceHistoryStoriesMovedOrJudgedSinceMigration(t *testing.T) {
+	ids, checkouts := migrateOwnerNamesWith(t, []string{"build", "build"}, []string{"x", "x2"}, map[string]string{"x2": "https://github.com/o/x"}, sourceHistory)
+	moved, judged := ids[0], ids[1]
+	_, w := storyFlow(t, moved)
+	must(t, "story", "set", moved, "--status", otherState(t, w))
+	if _, err := runtimeLedger(t).Append(judged, gate.KindRun, "satelle", gate.Result{Gate: "g1", Result: gate.Accept}); err != nil {
+		t.Fatal(err)
+	}
+	registerOnlyX(t, checkouts)
+	kept := map[string][]byte{moved: chainBytes(t, moved), judged: chainBytes(t, judged)}
+
+	if rep := doctorResolveReport(t); rep.Reselected != 0 {
+		t.Fatalf("doctor --resolve reselected %d: %+v, want none", rep.Reselected, rep.Actions)
+	}
+	for id, chain := range kept {
+		if !bytes.Equal(chain, chainBytes(t, id)) {
+			t.Errorf("doctor --resolve wrote %s", id)
+		}
+	}
+	for id, want := range map[string]string{moved: "was moved by workflow", judged: "has a gate run"} {
+		out, err := run(t, "", "story", "set", id, "--reselect", "x/infra")
+		var ee *exitError
+		if !errors.As(err, &ee) || ee.code != ExitBlocked || !strings.Contains(out+err.Error(), want) {
+			t.Errorf("reselect of %s: %v, want exit %d with %q\n%s", id, err, ExitBlocked, want, out)
+		}
+	}
+}
+
+func TestReselectHelpDescribesMigratePlacement(t *testing.T) {
+	newMachine(t)
+	for _, args := range [][]string{{"help", "workflows"}, {"story", "set", "--help"}} {
+		out := strings.Join(strings.Fields(must(t, args...)), " ")
+		wants := []string{"migrate placement alone is not a move", "moved_state", "else", "start state", "only the moves and gate runs since its latest migration count for a migrated item"}
+		if args[0] == "help" {
+			wants = append(wants, "releases the item's seats")
+		}
+		for _, want := range wants {
+			if !strings.Contains(strings.ToLower(out), strings.ToLower(want)) {
+				t.Errorf("satelle %s lacks %q", strings.Join(args, " "), want)
+			}
+		}
+	}
+}
+
+func doctorResolveReport(t *testing.T) resolveReport {
+	t.Helper()
+	out, _ := run(t, "", "doctor", "--resolve", "--json")
+	var rep resolveReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("doctor --resolve --json: %v\n%s", err, out)
+	}
+	return rep
+}
+
+func reselectActions(rep resolveReport) map[string]resolveAction {
+	out := map[string]resolveAction{}
+	for _, a := range rep.Actions {
+		if a.Resolve == resolveReselect {
+			for _, f := range strings.Fields(a.Problem) {
+				if strings.HasPrefix(f, "sto_") {
+					out[f] = a
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+func TestResolveReselectsMigratedStoriesOntoTheirPartWorkflow(t *testing.T) {
+	ids, checkouts := migrateOwnerNames(t, []string{"build", "nowhere"}, []string{"x", "x2"}, map[string]string{"x2": "https://github.com/o/x"})
+	shared := map[string]string{}
+	for _, id := range ids {
+		it, w := storyFlow(t, id)
+		if strings.HasPrefix(it.Workflow, "x/") || it.Status != w.StartState() {
+			t.Fatalf("pull placed %s at %s/%s, want the shared workflow's start state", id, it.Workflow, it.Status)
+		}
+		shared[id] = it.Workflow
+	}
+	registerOnlyX(t, checkouts)
+
+	is := movedIssues(t)
+	if len(is) != 2 {
+		t.Fatalf("doctor's moved issues = %+v, want one reselect per migrated story", is)
+	}
+	for _, id := range ids {
+		found := false
+		for _, i := range is {
+			if i.Resolve == resolveReselect && i.Fix == "satelle story set "+id+" --reselect x/infra" && strings.Contains(i.Problem, id) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("doctor lists no reselect onto x/infra for %s: %+v", id, is)
+		}
+	}
+	text, _ := run(t, "", "doctor")
+	var n int
+	if i := strings.Index(text, "satelle doctor --resolve acts on "); i < 0 {
+		t.Fatalf("doctor names nothing --resolve acts on:\n%s", text)
+	} else if _, err := fmt.Sscanf(text[i:], "satelle doctor --resolve acts on %d", &n); err != nil || n < 2 {
+		t.Fatalf("doctor counts %d (%v) --resolve acts on, want at least the 2 reselects:\n%s", n, err, text)
+	}
+
+	out, _ := run(t, "", "doctor", "--resolve")
+	if !strings.Contains(out, "reselected 2 migrated item(s) onto the workflow their repository's rules select") {
+		t.Fatalf("doctor --resolve reports no count of 2:\n%s", out)
+	}
+	for _, id := range ids {
+		if !strings.Contains(out, "reselected: moved: "+id) || !strings.Contains(out, "workflow "+shared[id]+" -> x/infra") {
+			t.Errorf("doctor --resolve lists no reselect of %s:\n%s", id, out)
+		}
+	}
+	for id, want := range map[string]string{ids[0]: "build", ids[1]: "intake"} {
+		got := itemJSON(t, "story", id)
+		if got["workflow"] != "x/infra" || got["status"] != want {
+			t.Errorf("story get %s workflow %v status %v, want x/infra %s", id, got["workflow"], got["status"], want)
+		}
+	}
+
+	if is := movedIssues(t); len(is) != 0 {
+		t.Errorf("doctor still reports %+v after --resolve", is)
+	}
+	before := map[string][]byte{}
+	for _, id := range ids {
+		before[id] = chainBytes(t, id)
+	}
+	rep := doctorResolveReport(t)
+	if rep.Reselected != 0 || len(reselectActions(rep)) != 0 {
+		t.Errorf("a second --resolve reselected %d: %+v", rep.Reselected, rep.Actions)
+	}
+	for _, id := range ids {
+		if !bytes.Equal(before[id], chainBytes(t, id)) {
+			t.Errorf("a second --resolve wrote %s", id)
+		}
+	}
+}
+
+func TestResolveLeavesJudgedAndMovedMigratedStories(t *testing.T) {
+	ids, checkouts := migrateOwnerNames(t, []string{"build", "build", "build"}, []string{"x", "x2"}, map[string]string{"x2": "https://github.com/o/x"})
+	a, moved, judged := ids[0], ids[1], ids[2]
+	it, w := storyFlow(t, moved)
+	must(t, "story", "set", moved, "--status", otherState(t, w))
+	if _, err := runtimeLedger(t).Append(judged, gate.KindRun, "satelle", gate.Result{Gate: "g1", Result: gate.Accept}); err != nil {
+		t.Fatal(err)
+	}
+	registerOnlyX(t, checkouts)
+	kept := map[string][]byte{moved: chainBytes(t, moved), judged: chainBytes(t, judged)}
+
+	rep := doctorResolveReport(t)
+	acts := reselectActions(rep)
+	if rep.Reselected != 1 || len(acts) != 1 || acts[a].Result != resultReselected {
+		t.Fatalf("doctor --resolve reselected %d: %+v, want only %s", rep.Reselected, rep.Actions, a)
+	}
+	if got := itemJSON(t, "story", a); got["workflow"] != "x/infra" || got["status"] != "build" {
+		t.Errorf("story get %s workflow %v status %v, want x/infra build", a, got["workflow"], got["status"])
+	}
+	for id, chain := range kept {
+		if !bytes.Equal(chain, chainBytes(t, id)) {
+			t.Errorf("doctor --resolve wrote %s", id)
+		}
+		if got := itemJSON(t, "story", id); got["workflow"] != it.Workflow {
+			t.Errorf("story get %s workflow %v, want it kept on %s", id, got["workflow"], it.Workflow)
+		}
+	}
+}
+
+func TestDoctorHelpDescribesMovedReselect(t *testing.T) {
+	newMachine(t)
+	out := strings.Join(strings.Fields(must(t, "doctor", "--help")), " ")
+	for _, want := range []string{"--reselect", "rules now select", "moved_state", "else its start state", "reports how many it moved", "gate has judged", "left to the owner", "only the moves and gate runs since its latest migration count for a migrated item", "moved since its latest migration"} {
+		if !strings.Contains(strings.ToLower(out), strings.ToLower(want)) {
+			t.Errorf("satelle doctor --help lacks %q", want)
+		}
+	}
+	if strings.Contains(out, "--resolve leaves it: only the owner knows the right state") {
+		t.Error("satelle doctor --help still says --resolve leaves every migrated item")
 	}
 }

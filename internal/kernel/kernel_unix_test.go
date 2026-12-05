@@ -753,7 +753,7 @@ from = ["a0"]
 to = "a2"
 groups = [{ gates = ["no"] }]
 `)
-	write(t, filepath.Join(root, "workflows", "wb.toml"), "[states.b0]\nstart = true\n[states.b9]\nterminal = true\n[[transition]]\nfrom = [\"b0\"]\nto = \"b9\"\n")
+	write(t, filepath.Join(root, "workflows", "wb.toml"), "[states.b0]\nstart = true\n[states.b5]\n[states.b9]\nterminal = true\n[[transition]]\nfrom = [\"b0\"]\nto = \"b5\"\n[[transition]]\nfrom = [\"b0\"]\nto = \"b9\"\n")
 	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
@@ -799,9 +799,12 @@ groups = [{ gates = ["no"] }]
 	refused := func(name string, it item.Item, want string, sentinel bool, wantMsg string) {
 		t.Helper()
 		before := chain(it.ID)
-		_, err := k.Reselect(it.ID, want, "me")
+		_, released, err := k.Reselect(it.ID, want, "me")
 		if err == nil {
 			t.Fatalf("%s: reselect to %s was not refused", name, want)
+		}
+		if len(released) != 0 {
+			t.Errorf("%s: the refused reselect released %v", name, released)
 		}
 		if errors.Is(err, ErrKeepsWorkflow) != sentinel {
 			t.Errorf("%s: errors.Is(ErrKeepsWorkflow) = %v, want %v (%v)", name, !sentinel, sentinel, err)
@@ -816,9 +819,12 @@ groups = [{ gates = ["no"] }]
 
 	u := story(true, "")
 	before := chain(u.ID)
-	got, err := k.Reselect(u.ID, "wb", "me")
+	got, released, err := k.Reselect(u.ID, "wb", "me")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(released) != 0 {
+		t.Errorf("a start-state reselect released %v", released)
 	}
 	if got.ID != u.ID || got.Workflow != "wb" || got.Status != "b0" {
 		t.Fatalf("reselected to %s %s/%s", got.ID, got.Workflow, got.Status)
@@ -856,4 +862,113 @@ groups = [{ gates = ["no"] }]
 	if _, err := k.Update(plain.ID, item.Fields{Workflow: ptr("wb")}, "me"); err == nil {
 		t.Error("Update changed an item's workflow")
 	}
+
+	appendEv := func(id, kind, actor string, payload any) {
+		t.Helper()
+		if _, err := k.Ledger.Append(id, kind, actor, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	migrated := func(state, placer string) item.Item {
+		t.Helper()
+		it := story(true, "")
+		appendEv(it.ID, item.KindUpdated, "satelle-server", map[string]string{"moved_state": state})
+		appendEv(it.ID, item.KindUpdated, placer, map[string]string{"workflow": "wa"})
+		appendEv(it.ID, item.KindTransitioned, placer, item.Move{From: "a0", To: "a0"})
+		return it
+	}
+	reselected := func(name string, it item.Item, wantStatus string, wantReleased []string) []string {
+		t.Helper()
+		before := chain(it.ID)
+		got, released, err := k.Reselect(it.ID, "wb", "me")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got.Workflow != "wb" || got.Status != wantStatus {
+			t.Errorf("%s: reselected to %s/%s, want wb/%s", name, got.Workflow, got.Status, wantStatus)
+		}
+		if !reflect.DeepEqual(released, wantReleased) {
+			t.Errorf("%s: released %v, want %v", name, released, wantReleased)
+		}
+		after := chain(it.ID)
+		if !reflect.DeepEqual(after[:len(before)], before) {
+			t.Fatalf("%s: reselect rewrote the chain", name)
+		}
+		written := after[len(before):]
+		if want := []string{item.KindUpdated + ` {"workflow":"wb"}`, item.KindTransitioned + ` {"from":"a0","to":"` + wantStatus + `"}`}; len(written) < 2 || !reflect.DeepEqual(written[:2], want) {
+			t.Errorf("%s: reselect wrote %v, want it to start %v", name, written, want)
+		}
+		for _, e := range written {
+			if strings.HasPrefix(e, gate.KindRun) {
+				t.Errorf("%s: reselect ran a gate: %s", name, e)
+			}
+		}
+		return written
+	}
+	if w := reselected("moved_state the workflow has", migrated("b5", item.PlacementActor), "b5", nil); len(w) != 2 {
+		t.Errorf("a non-terminal landing wrote %v", w)
+	}
+	if w := reselected("moved_state the workflow lacks", migrated("nowhere", item.PlacementActor), "b0", nil); len(w) != 2 {
+		t.Errorf("a start-state landing wrote %v", w)
+	}
+
+	seated := migrated("b9", item.PlacementActor)
+	appendEv(seated.ID, item.KindSeatBound, "me", item.Seat{Session: "s-mig", Location: "local:x"})
+	w := reselected("terminal moved_state", seated, "b9", []string{"s-mig"})
+	if want := item.KindSeatReleased + ` {"session":"s-mig"}`; len(w) != 3 || w[2] != want {
+		t.Errorf("a terminal landing wrote %v, want it to end %s", w, want)
+	}
+	evs, err := k.Ledger.Read(seated.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := evs[len(evs)-1]; last.Actor != "me" {
+		t.Errorf("the seat was released by %q, want the caller", last.Actor)
+	}
+	if seats := item.FoldSeats(evs); len(seats) != 0 {
+		t.Errorf("a terminal landing left seats %v", seats)
+	}
+
+	userMoved := migrated("b5", item.PlacementActor)
+	if _, err := k.Transition(ctx, userMoved.ID, "a1", "me"); err != nil {
+		t.Fatal(err)
+	}
+	refused("migrated then moved", userMoved, "wb", true, "was moved by workflow wa (a0 -> a1)")
+	refused("placed by another actor", migrated("b5", "me"), "wb", true, "was moved by workflow wa (a0 -> a0)")
+	gated := migrated("b5", item.PlacementActor)
+	if _, err := k.Transition(ctx, gated.ID, "a2", "me"); err != nil {
+		t.Fatal(err)
+	}
+	refused("migrated then judged", gated, "wb", true, "has a gate run under workflow wa")
+
+	sourced := func(state string) item.Item {
+		t.Helper()
+		it := story(true, "")
+		appendEv(it.ID, item.KindTransitioned, "src-session", item.Move{From: "a0", To: "a1"})
+		appendEv(it.ID, gate.KindRun, "src-session", gate.Result{Gate: "no", Result: gate.Reject})
+		appendEv(it.ID, item.KindUpdated, "satelle-server", map[string]string{"moved_state": state})
+		appendEv(it.ID, item.KindUpdated, item.PlacementActor, map[string]string{"workflow": "wa"})
+		appendEv(it.ID, item.KindTransitioned, item.PlacementActor, item.Move{From: "a1", To: "a0"})
+		return it
+	}
+	reselected("source history, moved_state the workflow has", sourced("b5"), "b5", nil)
+	reselected("source history, moved_state the workflow lacks", sourced("nowhere"), "b0", nil)
+
+	srcMoved := sourced("b5")
+	if _, err := k.Transition(ctx, srcMoved.ID, "a1", "me"); err != nil {
+		t.Fatal(err)
+	}
+	refused("source history then moved", srcMoved, "wb", true, "was moved by workflow wa (a0 -> a1)")
+	srcGated := sourced("b5")
+	if _, err := k.Transition(ctx, srcGated.ID, "a2", "me"); err != nil {
+		t.Fatal(err)
+	}
+	refused("source history then judged", srcGated, "wb", true, "has a gate run under workflow wa")
+
+	twice := sourced("b5")
+	appendEv(twice.ID, item.KindTransitioned, "user", item.Move{From: "a0", To: "a1"})
+	appendEv(twice.ID, item.KindUpdated, "satelle-server", map[string]string{"moved_state": "b5"})
+	appendEv(twice.ID, item.KindUpdated, item.PlacementActor, map[string]string{"workflow": "wa"})
+	appendEv(twice.ID, item.KindTransitioned, item.PlacementActor, item.Move{From: "a1", To: "a0"})
+	reselected("migrated twice", twice, "b5", nil)
 }

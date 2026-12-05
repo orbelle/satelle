@@ -8,7 +8,8 @@ const memory = {};
 const shared = (k) => typeof herdr.shared === "function" ? herdr.shared(k) : memory[k];
 const setShared = (k, v) => { if (typeof herdr.setShared === "function") herdr.setShared(k, v); else memory[k] = v; };
 
-const MODES = ["active", "all"];
+const STORY_MODES = ["active", "open", "all"], REQ_SCOPES = ["active", "all"];
+const fetchesOpen = (mode) => mode !== "all";
 const GROUPED = "grouped", VIEWS = [GROUPED, "working"];
 const MAX_ROWS = 200;
 const board = () => Boolean(props()?.board);
@@ -281,14 +282,14 @@ export default class Satelle extends View {
 
   refresh(cx) {
     if (this.loading) { this.again = true; return; }
-    const { cwd, on } = location(), context = key(), mode = this.mode, mine = this.mine;
-    this.context = context; this.loadedMode = mode; this.loadedMine = mine;
+    const { cwd, on } = location(), context = key(), onlyOpen = fetchesOpen(this.mode), mine = this.mine;
+    this.context = context; this.loadedOpen = onlyOpen; this.loadedMine = mine;
     this.loadVersion(cwd, on, cx);
     if (!cwd) { this.error = "No folder"; this.stories = []; this.phases = []; this.phaseOf = {}; return; }
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec("satelle", ["story", board() ? "board" : "list", "--json", ...(mode === "all" ? [] : ["--open"]), ...(mine ? ["--mine"] : [])], { cwd, on });
+        const r = await exec("satelle", ["story", board() ? "board" : "list", "--json", ...(onlyOpen ? ["--open"] : []), ...(mine ? ["--mine"] : [])], { cwd, on });
         if (r.code !== 0) throw new Error(refusalOf(r));
         const out = JSON.parse(r.stdout || "[]") ?? [];
         if (key() !== context) return;
@@ -512,9 +513,9 @@ export default class Satelle extends View {
 
   stored(id) {
     const mode = shared("mode:" + id), view = shared("view:" + id), tab = shared("tab:" + id), asked = shared("asked:" + id), reqScope = shared("reqscope:" + id);
-    return { mode: MODES.includes(mode) ? mode : "active", filter: shared("filter:" + id) ?? "", view: VIEWS.includes(view) ? view : GROUPED, mine: shared("mine:" + id) === "on", folded: foldedOf(shared("folded:" + id)),
+    return { mode: STORY_MODES.includes(mode) ? mode : "active", filter: shared("filter:" + id) ?? "", view: VIEWS.includes(view) ? view : GROUPED, mine: shared("mine:" + id) === "on", showEmpty: shared("empty:" + id) === "on", byRepo: shared("byrepo:" + id) === "on", folded: foldedOf(shared("folded:" + id)),
       tab: TABS.includes(tab) ? tab : STORIES, asked: ASKED.includes(asked) ? asked : ASKED_MINE,
-      reqScope: MODES.includes(reqScope) ? reqScope : "active", reqFilter: shared("reqfilter:" + id) ?? "" };
+      reqScope: REQ_SCOPES.includes(reqScope) ? reqScope : "active", reqFilter: shared("reqfilter:" + id) ?? "" };
   }
 
   enterSpace(id) {
@@ -526,7 +527,7 @@ export default class Satelle extends View {
 
   pull() {
     const now = this.stored(this.space);
-    if (now.mode === this.mode && now.mine === this.mine && now.filter === this.filter && now.view === this.view && foldKey(now.folded) === foldKey(this.folded)
+    if (now.mode === this.mode && now.mine === this.mine && now.showEmpty === this.showEmpty && now.byRepo === this.byRepo && now.filter === this.filter && now.view === this.view && foldKey(now.folded) === foldKey(this.folded)
       && now.tab === this.tab && now.asked === this.asked && now.reqScope === this.reqScope && now.reqFilter === this.reqFilter) return false;
     Object.assign(this, now);
     if (!this.typing && this.input.value() !== this.filter) this.input.set_value(this.filter);
@@ -536,13 +537,23 @@ export default class Satelle extends View {
 
   setMode(mode, cx) {
     this.mode = mode; setShared("mode:" + this.space, mode);
-    if (mode !== this.loadedMode) this.refresh(cx);
+    if (fetchesOpen(mode) !== this.loadedOpen) this.refresh(cx);
     cx.notify();
   }
 
   setMine(on, cx) {
     this.mine = on; setShared("mine:" + this.space, on ? "on" : "off");
     if (on !== this.loadedMine) this.refresh(cx);
+    cx.notify();
+  }
+
+  setShowEmpty(on, cx) {
+    this.showEmpty = on; setShared("empty:" + this.space, on ? "on" : "off");
+    cx.notify();
+  }
+
+  setByRepo(on, cx) {
+    this.byRepo = on; setShared("byrepo:" + this.space, on ? "on" : "off");
     cx.notify();
   }
 
@@ -579,7 +590,11 @@ export default class Satelle extends View {
 
   words() { return filterWords(this.filter); }
 
-  shown(s) { return this.mode === "all" || (!s.terminal && (!s.start || (s.working ?? []).length > 0)); }
+  shown(s) {
+    if (this.mode === "all") return true;
+    if (this.mode === "open") return !s.terminal;
+    return !s.terminal && (!s.start || (s.working ?? []).length > 0);
+  }
 
   matches(s, words) {
     if (!words.length) return true;
@@ -800,16 +815,24 @@ export default class Satelle extends View {
       .when(on, (e) => e.bg(t.selected)).hover((st) => st.bg(t.hover));
   }
 
-  modesSwitch(prefix, current, set, t) {
-    return h_flex().flex_none().gap(4).children(MODES.map((m) => this.pill(prefix + m, current === m, t).on_click((_e, cx) => set(m, cx)).child(m)));
+  modesSwitch(prefix, modes, current, set, t) {
+    return h_flex().flex_none().gap(4).children(modes.map((m) => this.pill(prefix + m, current === m, t).on_click((_e, cx) => set(m, cx)).child(m)));
   }
 
   modeSwitch(t) {
-    return this.modesSwitch("mode-", this.mode, (m, cx) => this.setMode(m, cx), t);
+    return this.modesSwitch("mode-", STORY_MODES, this.mode, (m, cx) => this.setMode(m, cx), t);
   }
 
   mineSwitch(t) {
     return this.pill("mine", this.mine, t).on_click((_e, cx) => this.setMine(!this.mine, cx)).child("mine");
+  }
+
+  emptySwitch(t) {
+    return this.pill("show-empty", this.showEmpty, t).on_click((_e, cx) => this.setShowEmpty(!this.showEmpty, cx)).child("Show Empty");
+  }
+
+  byRepoSwitch(t) {
+    return this.pill("by-repo", this.byRepo, t).on_click((_e, cx) => this.setByRepo(!this.byRepo, cx)).child("Group By Repo");
   }
 
   viewSwitch(t) {
@@ -823,7 +846,7 @@ export default class Satelle extends View {
   }
 
   reqScopeSwitch(t) {
-    return this.modesSwitch("reqscope-", this.reqScope, (m, cx) => this.setReqScope(m, cx), t);
+    return this.modesSwitch("reqscope-", REQ_SCOPES, this.reqScope, (m, cx) => this.setReqScope(m, cx), t);
   }
 
   tabs(t) {
@@ -1043,6 +1066,23 @@ export default class Satelle extends View {
       .when(!folded, (e) => e.children(place(list, name)));
   }
 
+  repoNames(rows) {
+    const names = [...new Set(rows.map(repoOf))];
+    return names.filter((r) => r === "self").concat(names.filter((r) => r !== "self").sort());
+  }
+
+  repoGroup(name, list, t, inner) {
+    const folded = this.folded.has("repo:" + name), n = list.length;
+    return v_flex().id("repogroup-" + name).flex_none().gap(2)
+      .child(h_flex().id("repohead-" + name).flex_none().px(8).py(4).gap(6).items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.foreground)
+        .hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => this.toggleGroup("repo:" + name, cx))
+        .child(div().w(10).child(folded ? "▸" : "▾"))
+        .child(div().font_semibold().child(name))
+        .child(div().id("repo-count-" + name).text_color(n > 0 ? t.accent : t.muted).child("[" + n + "]")))
+      .when(!folded, (e) => e.children(inner(list)));
+  }
+
   filterBox(t, prefix, state, value, set) {
     return h_flex().flex_1().min_w(0).gap(6).items_center()
       .child(div().id(prefix).flex_1().min_w(0).h(30).px(10).flex().items_center().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text()
@@ -1076,7 +1116,7 @@ export default class Satelle extends View {
       if (spaceId() !== this.space) this.enterSpace(spaceId());
       else this.pull();
       if (key() !== this.context) this.open = null;
-      if (key() !== this.context || this.mode !== this.loadedMode || this.mine !== this.loadedMine) this.refresh(cx);
+      if (key() !== this.context || fetchesOpen(this.mode) !== this.loadedOpen || this.mine !== this.loadedMine) this.refresh(cx);
       if (key() !== this.requestsContext) this.refreshRequests(cx);
     }
     const t = theme(), approvals = this.tab === APPROVALS;
@@ -1093,10 +1133,15 @@ export default class Satelle extends View {
       for (const n of this.tree(newest(list))) if (left > 0) out.push(draw(n, true, group));
       return out;
     };
-    const shown = grouped ? this.phases.map((p) => this.group(p, rows.filter((s) => this.phaseOf[s.id] === p), t, place)) : place(rows);
-    const listed = grouped ? rows.filter((s) => !this.folded.has(this.phaseOf[s.id])).length : rows.length;
+    const body = (list) => grouped
+      ? this.phases.map((p) => [p, list.filter((s) => this.phaseOf[s.id] === p)]).filter(([, l]) => this.showEmpty || l.length > 0).map(([p, l]) => this.group(p, l, t, place))
+      : place(list);
+    const shown = this.byRepo
+      ? this.repoNames(rows).map((r) => this.repoGroup(r, rows.filter((s) => repoOf(s) === r), t, body))
+      : body(rows);
+    const listed = rows.filter((s) => !(this.byRepo && this.folded.has("repo:" + repoOf(s))) && !(grouped && this.folded.has(this.phaseOf[s.id]))).length;
     const repo = (this.cwd ?? location().cwd ?? "").split("/").filter(Boolean).pop() ?? "";
-    const empty = this.error || (this.loading ? "Loading stories…" : this.filter ? "No stories match" : "No " + (this.mode === "all" ? "" : "active ") + "stories");
+    const empty = this.error || (this.loading ? "Loading stories…" : this.filter ? "No stories match" : "No " + (this.mode === "all" ? "" : this.mode + " ") + "stories");
     return this.frame("satelle", t).relative()
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(this.tabs(t))
@@ -1112,7 +1157,9 @@ export default class Satelle extends View {
         .child(h_flex().flex_none().gap(8).items_center()
           .child(this.modeSwitch(t))
           .child(this.mineSwitch(t))
-          .when(board(), (e) => e.child(this.viewSwitch(t)))))
+          .child(this.byRepoSwitch(t))
+          .when(board(), (e) => e.child(this.viewSwitch(t)))
+          .when(grouped, (e) => e.child(this.emptySwitch(t)))))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("satelle-list").absolute().inset_0().overflow_y_scroll().p(6).gap(2)
           .children(shown)

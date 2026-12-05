@@ -131,12 +131,14 @@ key, runtime path, satelle.dev binding and stories; the standing suite
 
 ## 4. An item's repository is set once
 
-An item names its target repository in `repo`, set when it is created (`self`
-when omitted) and validated against `.satelle/repos.toml`. It does not change
-once the item has held a seat. An item whose chain records no repo is `self`,
-read without appending an event; one naming a repository the registry lacks is
-shown with that name and refused a seat (sto_2c7df39d). satelle-server reads
-the same field to choose the GitHub repository (§6).
+An item names its target repository in `repo`, set at creation (`self` when
+omitted, or when its chain records none, read without an event) and checked
+against `.satelle/repos.toml`. A GitHub owner/name that exactly one registered
+repository's canonical origin names is read as that repository on every client
+read, the ledger value kept; any other name the registry lacks is shown and
+refused a seat. It does not change once the item has held a seat, counting for a
+migrated item only seats since its latest move. satelle-server reads it to
+choose the GitHub repository (§6).
 
 ## 5. A skill reaches its substrate by variable
 
