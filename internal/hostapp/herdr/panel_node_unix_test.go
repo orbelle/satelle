@@ -196,6 +196,14 @@ const snap = (view, label) => {
     mine: find(root, (n) => n.id === "mine").map((n) => n.bg ? "on" : "off").join(","),
     mineSwitches: find(root, (n) => n.id === "mine").length,
     showEmpty: find(root, (n) => n.id === "show-empty").map((n) => n.bg ? "on" : "off").join(","),
+    byRepo: find(root, (n) => n.id === "by-repo").map((n) => n.bg ? "on" : "off").join(","),
+    byRepoSwitches: find(root, (n) => n.id === "by-repo").length,
+    repos: find(root, (n) => typeof n.id === "string" && n.id.startsWith("repogroup-")).map((n) => {
+      const name = n.id.slice("repogroup-".length), head = find(n, (k) => k.id === "repohead-" + name)[0], count = find(n, (k) => k.id === "repo-count-" + name)[0];
+      return { id: n.id, count: count ? text(count) : "", folded: Boolean(head) && text(head).startsWith("▸"),
+        groups: find(n, (k) => typeof k.id === "string" && k.id.startsWith("grouped-")).map((k) => "group-" + k.id.slice("grouped-".length)),
+        rows: find(n, (k) => typeof k.id === "string" && k.id.startsWith("story-")).map((k) => k.id.slice("story-".length)) };
+    }),
     clear: find(root, (n) => n.id === "satelle-filter-clear").map(text),
     detail: find(root, (n) => n.id === "satelle-detail").map(text)[0] ?? null,
     details: find(root, (n) => n.id === "satelle-detail").length,
@@ -478,35 +486,38 @@ type panelSnap struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
 	} `json:"kids"`
-	Columns      []panelColumn                `json:"columns"`
-	Cards        int                          `json:"cards"`
-	Nested       map[string]string            `json:"nested"`
-	Rails        map[string]panelRail         `json:"rails"`
-	List         string                       `json:"list"`
-	Chip         string                       `json:"chip"`
-	Filter       string                       `json:"filter"`
-	ReqFilter    string                       `json:"reqFilter"`
-	FilterBoxes  int                          `json:"filterBoxes"`
-	Switches     int                          `json:"switches"`
-	ViewChip     string                       `json:"viewChip"`
-	ViewSwitches int                          `json:"viewSwitches"`
-	Mine         string                       `json:"mine"`
-	MineSwitches int                          `json:"mineSwitches"`
-	ShowEmpty    string                       `json:"showEmpty"`
-	Clear        []string                     `json:"clear"`
-	Store        map[string]string            `json:"store"`
-	Local        map[string]map[string]string `json:"local"`
-	Steps        []panelStep                  `json:"steps"`
-	Gates        []panelStep                  `json:"gates"`
-	Detail       *string                      `json:"detail"`
-	Details      int                          `json:"details"`
-	State        string                       `json:"state"`
-	Lists        int                          `json:"lists"`
-	Attachments  []string                     `json:"attachments"`
-	Events       []panelText                  `json:"events"`
-	Clipboard    []string                     `json:"clipboard"`
-	IDs          []panelID                    `json:"ids"`
-	CopyControls []string                     `json:"copyControls"`
+	Columns        []panelColumn                `json:"columns"`
+	Cards          int                          `json:"cards"`
+	Nested         map[string]string            `json:"nested"`
+	Rails          map[string]panelRail         `json:"rails"`
+	List           string                       `json:"list"`
+	Chip           string                       `json:"chip"`
+	Filter         string                       `json:"filter"`
+	ReqFilter      string                       `json:"reqFilter"`
+	FilterBoxes    int                          `json:"filterBoxes"`
+	Switches       int                          `json:"switches"`
+	ViewChip       string                       `json:"viewChip"`
+	ViewSwitches   int                          `json:"viewSwitches"`
+	Mine           string                       `json:"mine"`
+	MineSwitches   int                          `json:"mineSwitches"`
+	ShowEmpty      string                       `json:"showEmpty"`
+	ByRepo         string                       `json:"byRepo"`
+	ByRepoSwitches int                          `json:"byRepoSwitches"`
+	Repos          []panelRepo                  `json:"repos"`
+	Clear          []string                     `json:"clear"`
+	Store          map[string]string            `json:"store"`
+	Local          map[string]map[string]string `json:"local"`
+	Steps          []panelStep                  `json:"steps"`
+	Gates          []panelStep                  `json:"gates"`
+	Detail         *string                      `json:"detail"`
+	Details        int                          `json:"details"`
+	State          string                       `json:"state"`
+	Lists          int                          `json:"lists"`
+	Attachments    []string                     `json:"attachments"`
+	Events         []panelText                  `json:"events"`
+	Clipboard      []string                     `json:"clipboard"`
+	IDs            []panelID                    `json:"ids"`
+	CopyControls   []string                     `json:"copyControls"`
 }
 
 type panelID struct {
@@ -537,6 +548,14 @@ type panelGroup struct {
 	CountColor string   `json:"countColor"`
 	Folded     bool     `json:"folded"`
 	Rows       []string `json:"rows"`
+}
+
+type panelRepo struct {
+	ID     string   `json:"id"`
+	Count  string   `json:"count"`
+	Folded bool     `json:"folded"`
+	Groups []string `json:"groups"`
+	Rows   []string `json:"rows"`
 }
 
 type panelColumn struct {
@@ -1797,6 +1816,125 @@ func TestPanelShowEmptyBringsBackEmptyGroups(t *testing.T) {
 	r = runPanel(t, panelCase{stories: switchStories})
 	if s := r.Snaps[0]; s.ShowEmpty != "" {
 		t.Errorf("list look: Show Empty %q, want no pill", s.ShowEmpty)
+	}
+}
+
+const repoColumns = `{"columns":[` +
+	`{"name":"queue","stories":[{"id":"sto_q","title":"Queued one","status":"queued","start":true,"repo":"web","updated_at":"2026-01-01T06:00:00Z"}]},` +
+	`{"name":"plan","stories":[` +
+	`{"id":"sto_a1","title":"Self plan","status":"plan","updated_at":"2026-01-02T00:00:00Z"},` +
+	`{"id":"sto_w1","title":"Web plan","status":"plan","repo":"web","updated_at":"2026-01-07T00:00:00Z"},` +
+	`{"id":"sto_x1","title":"Api plan","status":"plan","repo":"api","updated_at":"2026-01-03T00:00:00Z"}]},` +
+	`{"name":"release","stories":[` +
+	`{"id":"sto_s2","title":"Self release","status":"release","repo":"self","updated_at":"2026-01-05T00:00:00Z"},` +
+	`{"id":"sto_w2","title":"Web release","status":"release","repo":"web","updated_at":"2026-01-04T00:00:00Z"}]},` +
+	`{"name":"other","stories":[{"id":"sto_x2","title":"Api parked","status":"park","park":true,"repo":"api","updated_at":"2026-01-06T00:00:00Z"}]}]}`
+
+type wantRepo struct{ id, count, groups, rows string }
+
+func wantRepos(t *testing.T, label string, s panelSnap, want []wantRepo) {
+	t.Helper()
+	if len(s.Repos) != len(want) {
+		t.Fatalf("%s: %d repo groups %+v, want %d", label, len(s.Repos), s.Repos, len(want))
+	}
+	for i, w := range want {
+		g := s.Repos[i]
+		if g.ID != w.id || g.Count != w.count || strings.Join(g.Groups, ",") != w.groups || strings.Join(g.Rows, ",") != w.rows {
+			t.Errorf("%s: repo %d = %s %s groups %q rows %q, want %s %s groups %q rows %q", label, i,
+				g.ID, g.Count, strings.Join(g.Groups, ","), strings.Join(g.Rows, ","), w.id, w.count, w.groups, w.rows)
+		}
+	}
+}
+
+func TestPanelGroupByRepo(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "steps", board: repoColumns, steps: steps(t,
+		[]any{"click", "by-repo"}, []any{"snap"},
+		[]any{"click", "show-empty"}, []any{"snap"},
+		[]any{"click", "show-empty"}, []any{"click", "view-working"}, []any{"snap"},
+		[]any{"click", "repohead-web"}, []any{"snap"},
+		[]any{"enter", "s2"}, []any{"snap"},
+		[]any{"enter", "s1"}, []any{"snap"},
+		[]any{"click", "by-repo"}, []any{"click", "view-grouped"}, []any{"snap"})})
+	if len(r.Snaps) != 8 {
+		t.Fatalf("driver rendered %d times, want 8", len(r.Snaps))
+	}
+	off := r.Snaps[0]
+	if off.ByRepo != "off" || off.ByRepoSwitches != 1 || len(off.Repos) != 0 {
+		t.Errorf("default: Group By Repo %q with %d pills and repos %+v; want one pill, off, no repo groups", off.ByRepo, off.ByRepoSwitches, off.Repos)
+	}
+	plain := []wantGroup{
+		{"group-plan", "[3]", "accent", "sto_w1,sto_x1,sto_a1"},
+		{"group-release", "[2]", "accent", "sto_s2,sto_w2"},
+		{"group-other", "[1]", "accent", "sto_x2"},
+	}
+	wantGroups(t, "default", off, plain)
+
+	on := r.Snaps[1]
+	if on.ByRepo != "on" || on.Store["byrepo:s1"] != "on" {
+		t.Errorf("on: Group By Repo %q, store %v; want on with byrepo:s1=on", on.ByRepo, on.Store)
+	}
+	wantRepos(t, "grouped", on, []wantRepo{
+		{"repogroup-self", "[2]", "group-plan,group-release", "sto_a1,sto_s2"},
+		{"repogroup-api", "[2]", "group-plan,group-other", "sto_x1,sto_x2"},
+		{"repogroup-web", "[2]", "group-plan,group-release", "sto_w1,sto_w2"},
+	})
+	if on.Headers != 6 {
+		t.Errorf("grouped: %d phase headers, want 6 (the phases holding each repository's stories)", on.Headers)
+	}
+
+	wantRepos(t, "show empty", r.Snaps[2], []wantRepo{
+		{"repogroup-self", "[2]", "group-queue,group-plan,group-release,group-other", "sto_a1,sto_s2"},
+		{"repogroup-api", "[2]", "group-queue,group-plan,group-release,group-other", "sto_x1,sto_x2"},
+		{"repogroup-web", "[2]", "group-queue,group-plan,group-release,group-other", "sto_w1,sto_w2"},
+	})
+
+	working := r.Snaps[3]
+	wantRepos(t, "working", working, []wantRepo{
+		{"repogroup-self", "[2]", "", "sto_s2,sto_a1"},
+		{"repogroup-api", "[2]", "", "sto_x2,sto_x1"},
+		{"repogroup-web", "[2]", "", "sto_w1,sto_w2"},
+	})
+	if working.Headers != 0 || working.PhasesOf["sto_w1"] != "plan" || working.PhasesOf["sto_x2"] != "other" {
+		t.Errorf("working: %d phase headers, phase labels %v; want none and each row labelled with its phase", working.Headers, working.PhasesOf)
+	}
+
+	folded := r.Snaps[4]
+	wantRepos(t, "web folded", folded, []wantRepo{
+		{"repogroup-self", "[2]", "", "sto_s2,sto_a1"},
+		{"repogroup-api", "[2]", "", "sto_x2,sto_x1"},
+		{"repogroup-web", "[2]", "", ""},
+	})
+	if !folded.Repos[2].Folded || folded.Repos[0].Folded || folded.Repos[1].Folded {
+		t.Errorf("web folded: repos %+v, want only web folded", folded.Repos)
+	}
+
+	if s := r.Snaps[5]; s.ByRepo != "off" || len(s.Repos) != 0 {
+		t.Errorf("space s2: Group By Repo %q with repos %+v, want off: the toggle is kept per space", s.ByRepo, s.Repos)
+	}
+	if s := r.Snaps[6]; s.ByRepo != "on" || len(s.Repos) != 3 || !s.Repos[2].Folded {
+		t.Errorf("back on s1: Group By Repo %q with repos %+v, want on with web still folded", s.ByRepo, s.Repos)
+	}
+	back := r.Snaps[7]
+	if back.ByRepo != "off" || back.Store["byrepo:s1"] != "off" || len(back.Repos) != 0 {
+		t.Errorf("off again: Group By Repo %q, store %v, repos %+v; want off with byrepo:s1=off and no repo groups", back.ByRepo, back.Store, back.Repos)
+	}
+	wantGroups(t, "off again", back, plain)
+	noLocalState(t, "group by repo", back)
+	if len(r.Runs) != 0 {
+		t.Errorf("runs = %+v, want no herdr command", r.Runs)
+	}
+
+	r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"byrepo:s1":"on"}`, board: repoColumns})
+	if s := r.Snaps[0]; s.ByRepo != "on" || len(s.Repos) != 3 {
+		t.Errorf("stored on: Group By Repo %q with %d repos, want on with 3", s.ByRepo, len(s.Repos))
+	}
+	r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"byrepo:s1":"bogus"}`, board: repoColumns})
+	if s := r.Snaps[0]; s.ByRepo != "off" || len(s.Repos) != 0 {
+		t.Errorf("stored bogus: Group By Repo %q with %d repos, want off with none", s.ByRepo, len(s.Repos))
+	}
+	r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"byrepo:s1":"on"}`, stories: treeStories})
+	if s := r.Snaps[0]; s.ByRepo != "on" || len(s.Repos) == 0 {
+		t.Errorf("list look: Group By Repo %q with repos %+v, want the pill on and repo groups without a board", s.ByRepo, s.Repos)
 	}
 }
 

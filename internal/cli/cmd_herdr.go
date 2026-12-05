@@ -131,6 +131,10 @@ highlighted in the theme accent. The Show Empty toggle, off by default and kept
 per space, decides whether the grouped view lists a group with no story: off, a
 group shows only when it holds a story after the filter and the switch; on,
 every phase shows as a group, a group with no story with its zero count muted.
+The Group By Repo toggle, off by default and kept per space, makes
+each repository a top-level group with its stories beneath it, in their
+phase groups when grouped is on and newest updated first when working is on;
+a story with no repo sits under self, the control repository.
 'satelle story board' itself still lists every column. A group's stories are
 listed under it, newest updated first, and a row whose state is not named as
 its phase shows its state, so approved reads under release. Selecting a group
@@ -221,7 +225,12 @@ and its stories under it newest updated first. The Show Empty toggle, off by
 default and kept per space, decides whether the grouped view lists a group with
 no story: off, a group shows only when it holds a story after the filter and the
 switch; on, every phase shows as a group, a group with no story with its zero
-count muted. 'satelle story board' itself still lists every column. In the
+count muted.
+The Group By Repo toggle, off by default and kept per space, makes
+each repository a top-level group with its stories beneath it, in their
+phase groups when grouped is on and newest updated first when working is on;
+a story with no repo sits under self, the control repository.
+'satelle story board' itself still lists every column. In the
 grouped view a row whose state is not named as its phase shows its state. A story whose state
 declares no phase, or a phase not in the list, counts under a last phase named
 other. An item whose workflow does not resolve sits in the column named by its

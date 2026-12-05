@@ -525,7 +525,8 @@ func TestHelpDescribesTheOneLook(t *testing.T) {
 		for _, want := range []string{"satelle look", "stories panel", "grouped", "working", "newest updated first", "[2]", "count", "highlighted", "accent", "filter", "active, open or all",
 			"start state", "terminal state", "--open", "satelle board top", "satelle board bottom", "retired",
 			"mine switch", "off by default", "kept per space", "--mine", "satelle login",
-			"Show Empty", "zero count muted", "only when it holds a story", "still lists every column"} {
+			"Show Empty", "zero count muted", "only when it holds a story", "still lists every column",
+			"Group By Repo", "each repository a top-level group", "in their phase groups when grouped is on"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q", args, want)
 			}
