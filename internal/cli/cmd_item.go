@@ -61,7 +61,7 @@ func resolveItem(k *kernel.Kernel, kind, ref string) (string, error) {
 
 type fieldFlags struct {
 	title, body, category, parent, workflow  string
-	repo                                     string
+	repo, repoTag                            string
 	criteria, tags, addTags, removeTags      []string
 	addCriteria, removeCriteria              []string
 	assignees, addAssignees, removeAssignees []string
@@ -91,6 +91,9 @@ func (f *fieldFlags) register(cmd *cobra.Command, kind string, create bool) {
 	fl.StringVar(&f.parent, "parent", "", "parent item id")
 	if kind != item.QueueKind {
 		fl.StringVar(&f.repo, "repo", "", "the repository the item targets: self, or a name in .satelle/repos.toml (default self); set once, before the first seat")
+		if create {
+			fl.StringVar(&f.repoTag, "repo-tag", "", "the repository the item targets, by a tag exactly one registered repository carries in .satelle/repos.toml")
+		}
 	}
 	fl.StringArrayVar(&f.assignees, "assignee", nil, "an assignee (repeatable; on set, replaces the list only with --replace)")
 	fl.StringVar(&f.inKind, "input-kind", "", "input selection (a task's inputs, a queue's filter): item kind")
@@ -314,6 +317,16 @@ func itemCreateCmd(kind string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if cmd.Flags().Changed("repo-tag") {
+				if cmd.Flags().Changed("repo") {
+					return errors.New("give --repo or --repo-tag, not both")
+				}
+				name, err := k.RepoForTag(f.repoTag)
+				if err != nil {
+					return err
+				}
+				fields.Repo = &name
+			}
 			kd := kind
 			fields.Kind = &kd
 			it, err := k.Create(fields, actor())
@@ -500,6 +513,7 @@ func printItem(w io.Writer, it item.Item, users, working []string, repo string) 
 func itemListCmd(kind string) *cobra.Command {
 	var q cache.Query
 	var asJSON, onlyOpen *bool
+	var repoTag *string
 	var mine func() (string, error)
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -516,7 +530,7 @@ func itemListCmd(kind string) *cobra.Command {
 				return err
 			}
 			defer k.Close()
-			items, err := listedItems(k, kind, q, *onlyOpen)
+			items, err := listedItems(k, kind, q, *onlyOpen, *repoTag)
 			if err != nil {
 				return err
 			}
@@ -541,6 +555,7 @@ func itemListCmd(kind string) *cobra.Command {
 	fl.StringVar(&q.Parent, "parent", "", "only children of this item")
 	fl.StringVar(&q.Workflow, "workflow", "", "only items under this workflow")
 	onlyOpen = openFlag(cmd)
+	repoTag = repoTagFlag(cmd)
 	mine = mineFlag(cmd)
 	asJSON = jsonFlag(cmd)
 	return cmd
@@ -570,17 +585,35 @@ func openFlag(cmd *cobra.Command) *bool {
 	return &onlyOpen
 }
 
-func listedItems(k *kernel.Kernel, kind string, q cache.Query, onlyOpen bool) ([]item.Item, error) {
+func repoTagFlag(cmd *cobra.Command) *string {
+	var tag string
+	cmd.Flags().StringVar(&tag, "repo-tag", "", "only items whose repo carries this tag in .satelle/repos.toml")
+	return &tag
+}
+
+func listedItems(k *kernel.Kernel, kind string, q cache.Query, onlyOpen bool, repoTag string) ([]item.Item, error) {
+	var repos []string
+	if repoTag != "" {
+		names, err := k.ReposTagged(repoTag)
+		if err != nil {
+			return nil, err
+		}
+		repos = names
+	}
 	q.Kind = kind
 	items, err := k.List(q)
-	if err != nil || !onlyOpen {
+	if err != nil || (!onlyOpen && repoTag == "") {
 		return items, err
 	}
 	kept := items[:0]
 	for _, it := range items {
-		if !itemTerminal(it, k.Resolver()) {
-			kept = append(kept, it)
+		if onlyOpen && itemTerminal(it, k.Resolver()) {
+			continue
 		}
+		if repoTag != "" && !slices.Contains(repos, it.Target()) {
+			continue
+		}
+		kept = append(kept, it)
 	}
 	return kept, nil
 }

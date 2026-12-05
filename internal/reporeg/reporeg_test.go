@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -221,6 +222,7 @@ origin = "https://github.com/o/self"
 [repos.r]
 origin = "https://github.com/o/r"
 fetch = "git fetch\u001b[31m"
+tags = ["ok", "tok3n_SECRET\u001b"]
 [repos.s]
 origin = "https://github.com/o/s"
 tier = "secret"
@@ -244,6 +246,7 @@ path = "relative/dir"
 		"repos.toml: repos.self: self is the control repository itself",
 		"repos.toml: repos.r: fetch holds a control or format character",
 		"repos.toml: repos.s: tier is not standard or protected",
+		"repos.toml: repos.r: tags[1] is not lower-case letters, digits and dashes",
 		`repos.toml: repos."x\u2028y": a name is`,
 		"repos.local.toml: repos.r: path is not absolute",
 	} {
@@ -257,7 +260,7 @@ path = "relative/dir"
 	if _, ok := reg.Local["ghost"]; ok || strings.Contains(got, "ghost") {
 		t.Errorf("an undeclared name stays in Local or in Problems:\n%s", got)
 	}
-	for _, leak := range []string{"\u2028", "\u001b", "secret", "relative/dir", "/tmp/ghost", "github.com"} {
+	for _, leak := range []string{"\u2028", "\u001b", "secret", "tok3n", "relative/dir", "/tmp/ghost", "github.com"} {
 		if strings.Contains(got, leak) {
 			t.Errorf("problems hold %q:\n%s", leak, got)
 		}
@@ -318,12 +321,12 @@ func TestLoadRefusesSymlinkAndQuietDropsBadEntries(t *testing.T) {
 
 func TestRenderRoundTrips(t *testing.T) {
 	dir := t.TempDir()
-	tracked := map[string]Entry{"b": {URL: "https://github.com/o/b"}, "a": {URL: "git@github.com:o/a.git", Base: "dev", Fetch: "git fetch", Tier: TierProtected}}
+	tracked := map[string]Entry{"b": {URL: "https://github.com/o/b"}, "a": {URL: "git@github.com:o/a.git", Base: "dev", Fetch: "git fetch", Tier: TierProtected, Tags: []string{"backend", "infra"}}}
 	body, err := RenderTracked(tracked)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(body), "tier = \"\"") || strings.Index(string(body), "repos.a") > strings.Index(string(body), "repos.b") {
+	if strings.Contains(string(body), "tier = \"\"") || strings.Contains(string(body), "tags = []") || strings.Index(string(body), "repos.a") > strings.Index(string(body), "repos.b") {
 		t.Errorf("render:\n%s", body)
 	}
 	if err := Write(filepath.Join(dir, TrackedFile), body); err != nil {
@@ -334,7 +337,7 @@ func TestRenderRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	reg, err := Load(dir)
-	if err != nil || reg.Tracked["a"] != tracked["a"] || reg.Tracked["b"] != tracked["b"] || reg.Local["a"].Path != "/p" {
+	if err != nil || !reflect.DeepEqual(reg.Tracked["a"], tracked["a"]) || !reflect.DeepEqual(reg.Tracked["b"], tracked["b"]) || reg.Local["a"].Path != "/p" {
 		t.Errorf("round trip: %v %+v", err, reg)
 	}
 }
@@ -355,10 +358,71 @@ func TestDecodeTracked(t *testing.T) {
 	if err != nil || len(m) != 1 || m["web"].URL != "https://github.com/o/web" || m["web"].Tier != TierProtected {
 		t.Fatalf("DecodeTracked = %+v %v", m, err)
 	}
+	if m, err := DecodeTracked([]byte("[repos.web]\norigin = \"https://github.com/o/web\"\ntags = [\"backend\"]\n")); err != nil || !reflect.DeepEqual(m["web"].Tags, []string{"backend"}) {
+		t.Errorf("DecodeTracked tags = %+v %v", m, err)
+	}
 	if _, err := DecodeTracked([]byte("[repos.web]\norigin = \"x\"\nbogus = 1\n")); err == nil || !strings.Contains(err.Error(), `unknown key "repos"."web"."bogus"`) {
 		t.Errorf("unknown key: %v", err)
 	}
 	if _, err := DecodeTracked([]byte("[repos.web]\norigin = \n")); err == nil || !strings.Contains(err.Error(), "not valid TOML at line 2") {
 		t.Errorf("bad TOML: %v", err)
+	}
+}
+
+func TestCheckTags(t *testing.T) {
+	if errs := CheckTags("api", []string{"backend", "infra-2"}); len(errs) != 0 {
+		t.Fatalf("valid tags refused: %v", errs)
+	}
+	errs := CheckTags("api", []string{"", "Backend", "back_end", "a b", "ok"})
+	if len(errs) != 4 {
+		t.Fatalf("CheckTags = %v, want four problems", errs)
+	}
+	got := joined(errs)
+	for _, want := range []string{
+		"repos.toml: repos.api: tags[0] is empty",
+		"repos.toml: repos.api: tags[1] is not lower-case letters, digits and dashes",
+		"repos.toml: repos.api: tags[2] is not lower-case letters, digits and dashes",
+		"repos.toml: repos.api: tags[3] is not lower-case letters, digits and dashes",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("problems lack %q:\n%s", want, got)
+		}
+	}
+	for _, leak := range []string{"Backend", "back_end", "a b"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("problems hold the value %q:\n%s", leak, got)
+		}
+	}
+	if errs := CheckEntry("api", Entry{URL: "https://github.com/o/api", Tags: []string{"Bad"}}); len(errs) != 1 {
+		t.Errorf("CheckEntry does not check tags: %v", errs)
+	}
+}
+
+func TestTargetsTextAndTagLookups(t *testing.T) {
+	reg := Registry{Tracked: map[string]Entry{
+		"api":      {URL: "https://github.com/o/api", Tags: []string{"backend", "infra"}},
+		"ops":      {URL: "https://github.com/o/ops", Tags: []string{"infra"}},
+		"web":      {URL: "https://github.com/o/web"},
+		"bad":      {URL: "https://github.com/o/bad", Tags: []string{"infra", "Bad"}},
+		"x\u2028y": {URL: "https://github.com/o/x", Tags: []string{"backend"}},
+	}}
+	want := "self, api (tags: backend, infra), bad, ops (tags: infra), web, " + Literal("x\u2028y")
+	if got := reg.TargetsText(); got != want {
+		t.Errorf("TargetsText = %q, want %q", got, want)
+	}
+	if got := reg.Tagged("infra"); !reflect.DeepEqual(got, []string{"api", "ops"}) {
+		t.Errorf("Tagged(infra) = %v", got)
+	}
+	if got := reg.Tagged("backend"); !reflect.DeepEqual(got, []string{"api"}) {
+		t.Errorf("Tagged(backend) = %v", got)
+	}
+	if got := reg.Tagged("frontend"); got != nil {
+		t.Errorf("Tagged(frontend) = %v", got)
+	}
+	if got := reg.KnownTags(); !reflect.DeepEqual(got, []string{"backend", "infra"}) {
+		t.Errorf("KnownTags = %v", got)
+	}
+	if reg.TagsOf(Self) != nil || reg.TagsOf("bad") != nil || reg.TagsOf("missing") != nil {
+		t.Error("TagsOf returns tags for self, an invalid entry or an unknown name")
 	}
 }

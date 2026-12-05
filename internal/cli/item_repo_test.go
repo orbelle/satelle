@@ -132,6 +132,11 @@ func TestItemRepoRefusesUnregistered(t *testing.T) {
 	if err == nil || !strings.Contains(out+err.Error(), "repo '$(id)' is not registered") || strings.Contains(out+err.Error(), `"$(id)"`) {
 		t.Fatalf("create --repo $(id): %v\n%s", err, out)
 	}
+	writeFile(t, filepath.Join(dir, ".satelle", reporeg.TrackedFile), "[repos.api]\norigin = \"https://github.com/o/api\"\ntags = [\"backend\"]\n[repos.web]\norigin = \"https://github.com/o/web\"\n")
+	out, err = run(t, "", "story", "create", "--title", "v", "--repo", "nope")
+	if err == nil || !strings.Contains(out+err.Error(), "repo nope is not registered") || !strings.Contains(out+err.Error(), "registered: self, api (tags: backend), web)") {
+		t.Fatalf("create --repo nope with a tagged repository: %v\n%s", err, out)
+	}
 	if err := os.Remove(filepath.Join(dir, ".satelle", reporeg.TrackedFile)); err != nil {
 		t.Fatal(err)
 	}
