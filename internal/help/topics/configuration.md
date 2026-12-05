@@ -159,23 +159,27 @@ its `commands` key.
   `[board]` is decoded strictly; a blank entry, an entry listed twice and the
   entry `other` are refused, as is a blank `phase` on a state. The stories
   panel on the right holds the story filter (id, title, status and tag, an epic
-  id included), the active or all switch and a grouped or working switch, each
-  kept per space: active hides a story in a terminal state, and a story in its
-  workflow's start state unless its working list is non-empty; all shows every
-  story. The start state is the state marked `start = true` and a terminal
+  id included), the active, open or all switch and a grouped or working switch,
+  each kept per space: active hides a story in a terminal state, and a story in its
+  workflow's start state unless its working list is non-empty; open hides only a
+  story in a terminal state; all shows every story. Active and open run
+  `satelle story list --session <session>` (or
+  `satelle story board --session <session>`) with `--open`, all with no filter.
+  The start state is the state marked `start = true` and a terminal
   state one marked `terminal = true`, terminal being what
   `satelle story list --open --session <session>` leaves out; the working list is the `working`
-  field of `satelle story board --json --session <session>`. The grouped view, the default, shows each phase as a group with the
-  count of its stories after the filter and the switch, such as plan [2], a
+  field of `satelle story board --json --session <session>`. The grouped view,
+  the default, shows each phase as a group, even when empty, with the count of
+  its stories after the filter and the switch, such as plan [2], a
   count above zero highlighted in the theme accent and a zero count muted, and
   its stories under it newest updated first; a row whose state is not named as
   its phase shows its state. Selecting a group folds or unfolds it. The working
   view lists every story newest updated first with its phase and state. The mine switch, off by default and kept per space, adds `--mine` so
   the panel lists only the stories with an event written under the signed-in
-  satelle account's principal, with active or all and grouped or working still
-  applying; it needs a satelle login, and without one the panel shows satelle's
-  refusal in place of the stories. Beside Stories, the panel's Approvals tab
-  lists satelle request list (waiting on you or everyone, with an active or all
+  satelle account's principal, with active, open or all and grouped or working
+  still applying; it needs a satelle login, and without one the panel shows
+  satelle's refusal in place of the stories. Beside Stories, the panel's
+  Approvals tab   lists satelle request list (waiting on you or everyone, with an active or all
   switch beside them; everyone shows settled lines only under all); its writes are
   satelle request answer and satelle request note, run as the signed-in person
   with `SATELLE_SESSION` unset (`satelle help agents --session <session>`). The satelle look is the one look

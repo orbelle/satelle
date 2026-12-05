@@ -551,10 +551,40 @@ func TestEmbeddedPanelNamesNoStateOrPhase(t *testing.T) {
 	if len(names) < 6 {
 		t.Fatalf("read only %v from the workflow files", names)
 	}
+	switchValues := []string{"active", "open", "all"}
+	for _, mode := range switchValues {
+		delete(names, mode)
+	}
 	main := string(Files()[0].Body)
+	if m := statusLiteralCompare(main); m != "" {
+		t.Errorf("embedded main.js compares a status with a literal (%q); it reads the start and terminal marks", m)
+	}
 	for _, lit := range stringLiterals(main) {
 		if why, ok := names[lit]; ok {
 			t.Errorf("embedded main.js writes %q, %s", lit, why)
+		}
+	}
+}
+
+var (
+	statusLiteral = regexp.MustCompile(`status\s*[!=]==?\s*["'\x60]`)
+	typeCheck     = regexp.MustCompile(`typeof\s+[\w.$\[\]]+\s*[!=]==?\s*["'\x60][a-z]+["'\x60]`)
+)
+
+func statusLiteralCompare(src string) string {
+	return statusLiteral.FindString(typeCheck.ReplaceAllString(src, ""))
+}
+
+func TestStatusLiteralCompareAllowsATypeCheck(t *testing.T) {
+	for src, want := range map[string]bool{
+		`typeof row.status === "string"`:                false,
+		`typeof row.status !== 'string'`:                false,
+		`row.status === "done"`:                         true,
+		`row.status !== 'cancelled'`:                    true,
+		`typeof x === "string" && row.status == "open"`: true,
+	} {
+		if got := statusLiteralCompare(src) != ""; got != want {
+			t.Errorf("statusLiteralCompare(%q) found a compare: %v, want %v", src, got, want)
 		}
 	}
 }
