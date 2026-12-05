@@ -25,9 +25,8 @@ type Checklist struct {
 }
 
 type Repo struct {
-	Name   string `toml:"name"`
-	Origin string `toml:"origin"`
-	Base   string `toml:"base"`
+	Name string `toml:"name"`
+	reporeg.Entry
 }
 
 type Tool struct {
@@ -104,7 +103,7 @@ func (c Checklist) problems() []error {
 	if reporeg.HasUnsafe(c.Workspace) {
 		bad("workspace", "holds a control or format character")
 	}
-	if c.Factory == (Repo{}) {
+	if c.Factory.Name == "" && c.Factory.URL == "" && c.Factory.Base == "" {
 		bad("factory", "is required")
 	} else {
 		c.Factory.problems("factory", bad)
@@ -148,10 +147,15 @@ func (r Repo) problems(field string, bad func(field, format string, args ...any)
 		bad(field+".name", "%s is not a repository name (lower-case letters, digits, . _ -)", reporeg.Literal(r.Name))
 	}
 	switch {
-	case r.Origin == "":
+	case r.URL == "":
 		bad(field+".origin", "is required")
-	case reporeg.CheckOrigin(field, r.Origin) != nil:
+	case reporeg.CheckOrigin(field, r.URL) != nil:
 		bad(field+".origin", "is not a plain ssh, scp-style or http(s) repository URL")
+	}
+	for key, set := range map[string]bool{"fetch": r.Fetch != "", "tier": r.Tier != "", "tags": len(r.Tags) > 0} {
+		if set {
+			bad(field+"."+key, "is not a checklist key")
+		}
 	}
 	if reporeg.HasUnsafe(r.Base) {
 		bad(field+".base", "holds a control or format character")

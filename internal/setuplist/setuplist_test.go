@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/reporeg"
 )
 
 const valid = `+++
@@ -47,10 +49,10 @@ func TestParseReadsTheFrontMatterAndIgnoresTheBody(t *testing.T) {
 	want := Checklist{
 		Type:      Type,
 		Workspace: "acme",
-		Factory:   Repo{Name: "factory", Origin: "https://github.com/example/factory", Base: "main"},
+		Factory:   Repo{Name: "factory", Entry: reporeg.Entry{URL: "https://github.com/example/factory", Base: "main"}},
 		Repos: []Repo{
-			{Name: "alpha", Origin: "https://github.com/example/alpha", Base: "main"},
-			{Name: "beta", Origin: "git@github.com:example/beta.git"},
+			{Name: "alpha", Entry: reporeg.Entry{URL: "https://github.com/example/alpha", Base: "main"}},
+			{Name: "beta", Entry: reporeg.Entry{URL: "git@github.com:example/beta.git"}},
 		},
 		Tools: []Tool{{Name: "git", Why: "clones and worktrees", Check: "git --version"}, {Name: "go", Check: "go version"}},
 	}
@@ -75,7 +77,8 @@ func TestParseRefusesNamingTheField(t *testing.T) {
 		{"type missing", "+++\n" + factory + "+++\n", "type: is required"},
 		{"type other", "+++\ntype = \"other\"\n" + factory + "+++\n", "type: is \"other\""},
 		{"unknown key", "+++\ntype = \"workspace-setup\"\nowner = \"x\"\n" + factory + "+++\n", "unknown key owner"},
-		{"unknown factory key", head + "tier = \"x\"\n+++\n", "unknown key factory.tier"},
+		{"unknown factory key", head + "owner = \"x\"\n+++\n", "unknown key factory.owner"},
+		{"registry key in a repo", repo("name = \"alpha\"\norigin = \"https://github.com/example/a\"\ntier = \"x\"\n"), "repos[0].tier: is not a checklist key"},
 		{"repos a list of names", "+++\ntype = \"workspace-setup\"\nrepos = [\"alpha\"]\n" + factory + "+++\n", "front matter: repos: a value of the wrong type"},
 		{"bad repo name", repo("name = \"Bad Name\"\norigin = \"https://github.com/example/a\"\n"), "repos[0].name"},
 		{"repo without origin", repo("name = \"alpha\"\n"), "repos[0].origin: is required"},

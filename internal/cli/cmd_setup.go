@@ -140,7 +140,7 @@ func runSetupCheck(ctx context.Context, out io.Writer, path string, list setupli
 		ctx = context.Background()
 	}
 	t := &setupTally{out: out}
-	head := "checklist " + show(path) + " (factory " + showOrigin(list.Factory.Origin)
+	head := "checklist " + show(path) + " (factory " + showOrigin(list.Factory.URL)
 	if list.Workspace != "" {
 		head += ", satelle.dev workspace " + show(list.Workspace)
 	}
@@ -185,13 +185,13 @@ func setupRepos(t *setupTally, repos []setuplist.Repo, in *doctorInput) {
 	}
 	if !in.inRepo {
 		for _, r := range repos {
-			t.fail("repo %s (%s): not run from a factory checkout (no .satelle here)", r.Name, showOrigin(r.Origin))
+			t.fail("repo %s (%s): not run from a factory checkout (no .satelle here)", r.Name, showOrigin(r.URL))
 		}
 		return
 	}
 	reg, err := reporeg.Load(in.r.DataDir)
 	for _, r := range repos {
-		origin := showOrigin(r.Origin)
+		origin := showOrigin(r.URL)
 		if err != nil {
 			t.fail("repo %s (%s): %v", r.Name, origin, err)
 			continue
@@ -201,7 +201,7 @@ func setupRepos(t *setupTally, repos []setuplist.Repo, in *doctorInput) {
 			t.fail("repo %s (%s): .satelle/%s does not register it", r.Name, origin, kernel.ReposFile)
 			continue
 		}
-		if !sameOrigin(r.Origin, e.URL) {
+		if !sameOrigin(r.URL, e.URL) {
 			t.fail("repo %s (%s): .satelle/%s registers it with origin %s", r.Name, origin, kernel.ReposFile, showOrigin(e.URL))
 			continue
 		}
