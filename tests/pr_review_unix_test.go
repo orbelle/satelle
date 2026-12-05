@@ -1329,7 +1329,7 @@ func TestPRReviewGatesAreOnTheRoutes(t *testing.T) {
 		t.Fatal("no workflows")
 	}
 	toReview := []string{"pr-pending", "integration-check", "pr-ready", "pr-review"}
-	routed := 0
+	routed, wantRouted := 0, 2
 	for _, f := range files {
 		w, err := workflow.Parse(f)
 		if err != nil {
@@ -1339,9 +1339,14 @@ func TestPRReviewGatesAreOnTheRoutes(t *testing.T) {
 		if name == "pr-review.toml" {
 			t.Errorf("pr-review.toml is still present")
 		}
+		reviewGates := toReview
 		route := name == "delivery.toml" || name == "chore.toml"
+		if name == "substrate.toml" && substrateBuildTo(w) == "integration" {
+			route, wantRouted = true, 3
+			reviewGates = []string{"pr-pending", "pr-ready", "pr-review"}
+		}
 		if g, ok := w.Gates["pr-review"]; ok && (!route || g.Skill != approveFromReviewSkill || len(g.Judges()) != 0) {
-			t.Errorf("%s: gate pr-review is %+v, want the check %s on delivery and chore only", name, g, approveFromReviewSkill)
+			t.Errorf("%s: gate pr-review is %+v, want the check %s on delivery and chore, and on substrate when its route has integration", name, g, approveFromReviewSkill)
 		}
 		for _, tr := range w.Transitions {
 			approval := route && slices.Equal(tr.From, []string{"in_review"}) && tr.To == "approved"
@@ -1367,8 +1372,8 @@ func TestPRReviewGatesAreOnTheRoutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(tr.Groups) != 1 || tr.Groups[0].Mode != workflow.Sequential || !slices.Equal(tr.Groups[0].Gates, toReview) {
-			t.Errorf("%s: integration -> in_review runs %+v, want one sequential group %v", name, tr.Groups, toReview)
+		if len(tr.Groups) != 1 || tr.Groups[0].Mode != workflow.Sequential || !slices.Equal(tr.Groups[0].Gates, reviewGates) {
+			t.Errorf("%s: integration -> in_review runs %+v, want one sequential group %v", name, tr.Groups, reviewGates)
 		}
 		tr, err = w.Find("in_review", "approved", "")
 		if err != nil {
@@ -1389,8 +1394,8 @@ func TestPRReviewGatesAreOnTheRoutes(t *testing.T) {
 			t.Errorf("%s: in_review cannot be blocked: %v", name, err)
 		}
 	}
-	if routed != 2 {
-		t.Fatalf("checked %d of delivery.toml and chore.toml", routed)
+	if routed != wantRouted {
+		t.Fatalf("checked %d routed workflows, want %d", routed, wantRouted)
 	}
 	if strings.Contains(shBlock0(t, ".satelle/skills/satelle-pr-ready-check/SKILL.md"), `echo "approved:`) {
 		t.Error("pr-ready still approves")
