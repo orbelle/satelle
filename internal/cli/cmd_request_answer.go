@@ -14,9 +14,12 @@ func requestAnswerCmd() *cobra.Command {
 	var version int
 	cmd := &cobra.Command{
 		Use:   "answer <request> (--option <option id> | --text <text>) [--version <n>]",
-		Short: "Answer an open request, as the person it is addressed to",
+		Short: "Answer a request, or change your answer before it is actioned, as the person it is addressed to",
 		Long: `Append request.answered to the chain of the request's item, naming the
-request, the answer and the proof of who answered; the first answer holds.
+request, the answer and the proof of who answered. The latest answer before
+request.actioned holds: until an agent marks the request actioned (satelle
+request actioned), answering again changes the answer, with every check below,
+and earlier answers stay on the ledger.
 
 --option names an option id from the request body's JSON options, the ids the
 herdr Approvals tab shows; reject all is --option reject and is valid for every
@@ -47,8 +50,12 @@ act_result, and this command prints after "acted as". A non-zero exit, a
 timeout or a missing line refuses with the script's output, appends nothing
 and leaves the request open; so does act input the class no longer declares,
 until the request is amended. The proof is unchanged: the act is tracking.
+A class that declares [act] keeps its first answer: a further answer is
+refused naming the class's act, before the terminal prompt and before the
+script runs, so a changed answer never runs an act.
 
-Refused: a request not open (withdrawn or already answered), a body version
+Refused: a request withdrawn or actioned, a further answer under a class that
+declares act, a body version
 that is not the current one, an identity
 outside its addressee, a named session, and no satelle login. The edit gate
 refuses this verb in agent sessions as a best-effort guard, at parity with

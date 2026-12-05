@@ -13,7 +13,7 @@ func Commutes(before []ledger.Event, local, store ledger.Event) (bool, error) {
 		return releaseCommutes(local, store)
 	case KindQueueAdded:
 		return queueAddCommutes(before, local, store)
-	case KindRequestOpened, KindRequestAmended, KindRequestNoted, KindRequestWithdrawn, KindRequestAnswered, KindRequestAssessed:
+	case KindRequestOpened, KindRequestAmended, KindRequestNoted, KindRequestWithdrawn, KindRequestAnswered, KindRequestActioned, KindRequestAssessed:
 		return requestCommutes(local, store)
 	}
 	return false, nil
@@ -21,7 +21,7 @@ func Commutes(before []ledger.Event, local, store ledger.Event) (bool, error) {
 
 func isRequestKind(kind string) bool {
 	switch kind {
-	case KindRequestOpened, KindRequestAmended, KindRequestNoted, KindRequestWithdrawn, KindRequestAnswered, KindRequestAssessed:
+	case KindRequestOpened, KindRequestAmended, KindRequestNoted, KindRequestWithdrawn, KindRequestAnswered, KindRequestActioned, KindRequestAssessed:
 		return true
 	}
 	return false

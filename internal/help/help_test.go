@@ -587,7 +587,7 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
 		"an ack button and reject all", "copy command button", "reject all and its select in a muted red",
-		"the recommended option's select in a muted green",
+		"the recommended option's select in a muted green", "answered, actioned and withdrawn requests", "actioned by whom and when", "never stale",
 		"laid out like a story row", "status badge and the request id", "the state the story was in",
 		"or the story title when there is none",
 		"filter box", "request id, story id, story title, class and question",
@@ -905,7 +905,9 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 		"`answered`", "edit gate", "best-effort", "--json", "IFS", "sto_d055f1f8",
 		"whose requests are a choice", "stores its\nbody as given",
 		"satelle request amend", "request.amended", "--version",
-		"[act]", "params", "act_identity", "act_result"} {
+		"[act]", "params", "act_identity", "act_result",
+		"satelle request actioned", "request.actioned", "`actioned`", "actioned_at", "actioned_by", "actioned_answer",
+		"latest answer", "keeps its first answer", "does not refuse `satelle request actioned`"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}

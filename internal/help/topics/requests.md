@@ -176,8 +176,8 @@ of the request's item, with the request id, the new body and its body version,
 and prints `amended <id>: version <n>`. The body given at open is version 0,
 and each amendment adds one, so the current version equals the number of
 amendments. Refused, appending nothing: an id that names no request, a request
-that is not open (naming its status, `answered` or `withdrawn`, and when), and,
-under a class that declares `answer = "option"`, a body that lacks a question
+that is not open (naming its status, `answered`, `actioned` or `withdrawn`, and
+when), and, under a class that declares `answer = "option"`, a body that lacks a question
 or options, with the same refusal open gives; under a class that declares
 `[act]`, act input that open would refuse.
 
@@ -300,7 +300,13 @@ An answer is a person's word, given from their own terminal with no session
 named (SATELLE_SESSION unset, no `--session`), or from the herdr Approvals
 tab, which runs this command. The command appends `request.answered` to the
 chain of the request's item and prints `answered <id>: <option> (<proof>)`.
-The first answer holds.
+The latest answer before `request.actioned` holds: until an agent marks the
+request actioned (Marking a request actioned), the person may change their
+answer by answering again, with every check below, and the list shows the
+latest answer; earlier answers stay on the ledger. A class that declares
+`[act]` keeps its first answer: a further answer, relay or independent is
+refused naming the class's act, before any script runs, and nothing is
+appended, so a changed answer never runs an act.
 
 - Options come from the body's JSON: an object with a string `question` and an
   `options` list, each entry an id string or an object with an `id`; these are
@@ -314,8 +320,9 @@ The first answer holds.
 - A class with `answer = "text"` takes `--text` (not empty); an option class
   takes `--option` only. A text class refuses `--option ack`, as it refuses
   every option but reject.
-- Refused, appending nothing: a request that is not open (withdrawn, or
-  already answered, naming the first answer), an identity outside the
+- Refused, appending nothing: a withdrawn request, an actioned request
+  (naming the actioned event), a further answer under a class that declares
+  `[act]` (naming the act and the first answer), an identity outside the
   addressee (naming it, and a role's members), a named session, no satelle
   login, an option the body does not list, and, under the `terminal` proof, a
   missing terminal or a wrong retype.
@@ -330,7 +337,8 @@ The first answer holds.
 - The herdr Approvals tab passes `--version` with the `body_version` of the
   row it showed, so an amendment after the tab read the row refuses the
   answer.
-- An answered request can no longer be withdrawn, noted or amended.
+- An answered request can no longer be withdrawn, noted or amended, nor an
+  actioned one (naming the actioned event).
 - Under a class that declares `[act]`, every answer but `--option reject`
   (an option, `ack`, or `--text`) runs the act script first, after the
   checks above and the terminal retype, and once only. So `ack` under such a
@@ -345,9 +353,12 @@ The first answer holds.
   that ran when the append then failed is named in the refusal.
 - The act is tracking, not proof: `answered_proof` stays `terminal` or
   `unverified`. A relayed answer runs no act and records no act fields.
+- A changed answer replaces the whole answer on the row: proof, source, link,
+  reasoning, option or text, version and act fields are the latest answer's.
 
-The edit gate refuses `satelle request answer` in agent sessions as a
-best-effort guard, at parity with its scan for `satelle story record`; it is
+The edit gate refuses `satelle request answer` in agent sessions; it
+does not refuse `satelle request actioned` or `satelle request relay`, which
+are agent verbs. It is a best-effort guard, at parity with its scan for `satelle story record`; it is
 not complete. Known forms it does not follow: a value-taking flag directly
 before the noun or verb (`satelle --json request answer`), an expansion
 yielding the words at run time (`${IFS}`, `$X`, a substitution such as
@@ -368,7 +379,10 @@ These are agent verbs, run from a named session; `satelle request answer`
 stays the person's verb. Each takes `--option` or `--text` and `--version` as
 `satelle request answer` does, appends `request.answered` to the chain of the
 request's item, records `answered_by` as the identity signed in with satelle
-login and names the session on the event. The first answer holds.
+login and names the session on the event. As for `satelle request answer`,
+the latest answer before `request.actioned` holds, so a relayed or
+independent answer may change an answered request's answer, and a class that
+declares `[act]` keeps its first answer.
 
 - `satelle request relay` records proof `relayed`, passing on the choice the
   person made elsewhere. `--source` is required: a free label naming where
@@ -385,10 +399,34 @@ login and names the session on the event. The first answer holds.
   records on the person's behalf or on its own reading, and the class's
   policy, not the identity, is the safeguard.
 - Refused, appending nothing: a kind the request does not accept (naming the
-  class and its kinds), a request that is not open, a stale body version, an
+  class and its kinds), a withdrawn or actioned request, a further answer
+  under a class that declares `[act]`, a stale body version, an
   option the body does not list, no named session (no `--session` and no
   SATELLE_SESSION), no satelle login, for relay an empty `--source`, and for
   independent a `--reasoning` attachment that is not on the request's item.
+
+## Marking a request actioned
+
+    satelle request actioned <request> --answer <answered event id> --session <session>
+
+An agent verb, run from a named session by the agent that acts on the
+person's answer. It appends `request.actioned` (`request`, `answer`,
+`session`; the origin stamped) to the chain of the request's item, checked and
+written on the same chain tail, and prints
+`actioned <id>: <option> (answer <event>)`. `--answer` names the
+`request.answered` event acted on, `answered_event` on the request's row. The
+request's status becomes `actioned`, and its answer can no longer change:
+`satelle request answer`, relay and independent are refused naming the
+actioned event, and nothing is appended. A request whose class declares
+`[act]` may be marked actioned like any other.
+
+- Refused, appending nothing: no `--answer`, no named session (no `--session`
+  and no SATELLE_SESSION), no satelle login, a request that is not answered
+  (open or withdrawn), a request already actioned (naming the actioned
+  event), an event id that is not an answer of the request, and an answer
+  older than the latest (naming the newer answer event): read the row again
+  and act on the latest answer.
+- The edit gate does not refuse it in agent sessions.
 
 ## Risk
 
@@ -451,12 +489,14 @@ is read from the class's file at list time, so editing `[roles]` re-addresses
 open role requests in this client only, not on surfaces that read the stamped
 `role_members` of `request.opened`, such as satelle.dev, which keep the
 members at open. Without `--json`, each request prints as one line:
-`id status class item addressee`, and an answered request adds its proof
+`id status class item addressee`, and an answered or actioned request adds its proof
 (`id answered class item addressee unverified`) and, when an act ran,
 `acted as <identity>`. A relayed answer ends with
 the proof then the source (`id answered class item addressee relayed chat`),
 an independent one with the proof then the reasoning attachment's name
-(`id answered class item addressee independent reasoning.md`). A per-risk
+(`id answered class item addressee independent reasoning.md`). An actioned
+request reads as an answered one with `actioned` in the status column
+(`id actioned class item addressee unverified`). A per-risk
 request's line ends with `risk:<risk>`, its current risk, after the proof and
 source or reasoning when answered (`id open class item addressee risk:high`,
 `id answered class item addressee relayed chat risk:low`).
@@ -488,7 +528,8 @@ by other surfaces: fields are added, never renamed.
 - `risk_by`: who set the risk: `gate` (the class's `[assess]` gate at open),
   `raise` (`satelle request raise`) or `person` (`satelle request rate`);
   present only once assessed.
-- `status`: `open`, `withdrawn` or `answered`.
+- `status`: `open`, `withdrawn`, `answered` or `actioned`. `--open` keeps
+  `open` only.
 - `body`: the current body, a string: as given at open, or as the latest
   amendment gave it; on an answered request, the body of the version the
   answer chose from.
@@ -516,7 +557,9 @@ by other surfaces: fields are added, never renamed.
   (empty when the writer was not signed in) and when; present only when the
   request has notes.
 - `answered_at`, `answered_by`: when and by which identity the request was
-  answered; present only on an answered request.
+  answered, by its latest answer; present only on an answered or actioned
+  request. On an actioned request the `answered_*` and `answer_*` fields show
+  the answer acted on.
 - `answered_origin`: the answered event's origin, in the shape of
   `opened_origin`; present only on an answered request.
 - `answered_event`: the `request.answered` event id.
@@ -539,6 +582,14 @@ by other surfaces: fields are added, never renamed.
   command a surface shows before the person answers.
 - `act_identity`, `act_result`: the identity the act script acted as and its
   result line; present only on an answered request whose act ran.
+- `actioned_at`, `actioned_by`: when and by which identity the request was
+  marked actioned; present only on an actioned request.
+- `actioned_origin`: the actioned event's origin, in the shape of
+  `opened_origin`; present only on an actioned request.
+- `actioned_event`: the `request.actioned` event id; present only on an
+  actioned request.
+- `actioned_answer`: the `request.answered` event id the agent acted on,
+  equal to `answered_event`; present only on an actioned request.
 
 Each of `answered_event`, `answered_proof`, `answer_option` and `answer_body`
 is present only on an answered request that carries it.
@@ -561,24 +612,31 @@ and `role_members` on a role request),
 `body`, `session`) and `request.answered` (`request`, `option`, `body`,
 `proof`, `source`, `link`, `reasoning`, `session`, `version`, and
 `act_identity` and `act_result` when a class's act ran; the origin is
+stamped), `request.actioned` (`request`, `answer`, `session`; the origin
 stamped) and `request.assessed` (`request`, `risk`, `reason`, `by`,
 `session`, and `binding`, `skill` and `model` by gate, and `accept`) sit on
 the item's chain,
 and leave the item's status and fields untouched. Only `satelle request open`,
 `satelle request amend`, `satelle request withdraw`, `satelle request note`,
 `satelle request answer`, `satelle request relay`,
-`satelle request independent`, `satelle request raise` and
-`satelle request rate` write them (`request.assessed` by gate is written by
-`satelle request open`): `satelle ledger append` refuses these kinds,
-`request.amended`, `request.answered` and `request.assessed` included. The first `request.opened` for an id holds, and a later one with that id
+`satelle request independent`, `satelle request actioned`,
+`satelle request raise` and `satelle request rate` write them
+(`request.assessed` by gate is written by `satelle request open`):
+`satelle ledger append` refuses these kinds, `request.amended`,
+`request.answered`, `request.actioned` and `request.assessed` included. The first `request.opened` for an id holds, and a later one with that id
 is ignored; its `class_title`, `answer` and `role_members` are stamped
 once at open, never on `request.amended`, and a reader of the chain takes them
 from the first `request.opened` of the request; only the first withdrawal of an open request, on the same item's
-chain, counts. The first `request.answered` for a request on its item's chain
-holds, on an open request or one withdrawn after the answer (the earlier act
-holds). A note counts only on the chain of its request's item, and never
+chain, counts. A `request.answered` counts only on its request's item's chain,
+on an open request, one withdrawn after the answer (the earlier act holds), or
+an answered one, and the latest answer before a counted `request.actioned`
+holds; a `request.answered` after a counted `request.actioned` is ignored. A
+`request.actioned` counts only on its request's item's chain, only the first,
+and only when it names the latest `request.answered` before it in chain
+order: one naming a superseded answer, or on a request with no answer, is
+ignored, and the status of a counted one is `actioned`. A note counts only on the chain of its request's item, and never
 changes the request's status. An amendment counts only on the chain of its
-request's item and only while the request is open: one after the answer or
+request's item and only while the request is open: one after the first answer or
 the withdrawal is ignored. The fold counts the amendments to give the body
 version, and an answered row shows the body at its `answer_version`. The
 fold of `request.assessed`, on the chain of its request's item and only for a
