@@ -118,7 +118,7 @@ func TestEpicFilterFollowsParentLinks(t *testing.T) {
 		"  initFilters();\n" +
 		"}\n" +
 		"var document = { querySelectorAll: function () { return [panel]; } };\n" +
-		jsFunc(t, src, "syncFilterToURL") + jsFunc(t, src, "parseQuery") + jsFunc(t, src, "rowMatches") +
+		jsFunc(t, src, "syncFilterToURL") + jsFunc(t, src, "parseQuery") + jsFunc(t, src, "panelReached") + jsFunc(t, src, "rowMatches") +
 		jsFunc(t, src, "applyFilter") + jsFunc(t, src, "initFilters") +
 		"function shown() { return panel.rows.filter(function (r) { return r.style.display !== \"none\"; }).map(function (r) { return r.id; }).sort(); }\n" +
 		"var out = {};\n" +

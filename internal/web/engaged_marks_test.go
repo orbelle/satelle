@@ -172,7 +172,15 @@ func TestEngagedMarksEveryPlace(t *testing.T) {
 				}
 			}
 
-			rows := engagedRows(section(body, "stories"))
+			stories := section(body, "stories")
+			driftCopy := rowFor(stories, "sto_drift")
+			for _, w := range []string{` data-panel-topic="wf-drift"`, `data-engaged="here"`} {
+				if !strings.Contains(driftCopy, w) {
+					t.Errorf("sto_drift's Stories copy lacks %s: %s", w, driftCopy)
+				}
+			}
+			rows := engagedRows(stories)
+			delete(rows, "sto_drift")
 			want := map[string]string{
 				"sto_live": "here", "sto_unv": "here", "sto_far": "elsewhere",
 				"sto_node": "elsewhere", "sto_pair": "here,elsewhere",
