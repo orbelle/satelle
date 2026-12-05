@@ -106,6 +106,9 @@ func (k *Kernel) WorkflowFor(it item.Item) (workflow, start string, err error) {
 
 func (r Resolver) WorkflowFor(it item.Item) (workflow, start string, err error) {
 	it = r.Item(it)
+	if t := it.Target(); !r.Repos.Registers(t) {
+		return "", "", &RepoUnregistered{Item: it.ID, Kind: it.Kind, Repo: t, Registered: r.Repos.TargetsText()}
+	}
 	if err := r.Refusal(it); err != nil {
 		return "", "", err
 	}
@@ -302,9 +305,21 @@ func (k *Kernel) Update(id string, f item.Fields, actor string) (item.Item, erro
 			return it, fmt.Errorf("parent: %w", err)
 		}
 	}
+	var placeAs, placeAt string
 	if f.Repo != nil {
 		if err := k.checkRepoChange(it, events, *f.Repo); err != nil {
 			return it, err
+		}
+		if k.needsRepo(it, events) {
+			moved := it
+			moved.Repo = *f.Repo
+			placeAs, placeAt, err = k.Resolver().Reselection(moved, events)
+			if errors.Is(err, ErrKeepsWorkflow) && it.Workflow != "" {
+				placeAs, err = "", nil
+			}
+			if err != nil {
+				return it, err
+			}
 		}
 		if item.HeldSeatSinceMoved(events) {
 			f.Repo = nil
@@ -319,8 +334,19 @@ func (k *Kernel) Update(id string, f item.Fields, actor string) (item.Item, erro
 			return it, nil
 		}
 	}
-	if _, err := k.append(id, item.KindUpdated, actor, f); err != nil {
+	e, err := k.append(id, item.KindUpdated, actor, f)
+	if err != nil {
 		return it, err
+	}
+	if placeAs != "" {
+		pf, m := item.Placement(placeAs, it.Status, placeAt)
+		e1, err := k.appendAfter(id, item.KindUpdated, item.PlacementActor, e.Hash, pf)
+		if err != nil {
+			return it, err
+		}
+		if _, err := k.appendAfter(id, item.KindTransitioned, item.PlacementActor, e1.Hash, m); err != nil {
+			return it, err
+		}
 	}
 	return k.Get(id)
 }
