@@ -109,6 +109,8 @@ type Resolver struct {
 	Workflows  map[string]*workflow.Workflow
 	Unresolved map[string][]error
 	Repos      reporeg.Registry
+	Rules      workflow.Rules
+	PartRules  map[string]workflow.Rules
 }
 
 func (r Resolver) Item(it item.Item) item.Item {
@@ -152,7 +154,7 @@ func (r Resolver) ItemWorkflow(it item.Item) (*workflow.Workflow, error) {
 }
 
 func (k *Kernel) Resolver() Resolver {
-	return Resolver{Workflows: k.Workflows, Unresolved: k.Unresolved, Repos: k.Repos}
+	return Resolver{Workflows: k.Workflows, Unresolved: k.Unresolved, Repos: k.Repos, Rules: k.Rules, PartRules: k.PartRules}
 }
 
 func (k *Kernel) resolved(it item.Item) item.Item { return k.Resolver().Item(it) }
@@ -161,7 +163,7 @@ func (c *Config) Resolver() Resolver {
 	if c == nil {
 		return Resolver{}
 	}
-	return Resolver{Workflows: c.Workflows, Unresolved: c.Unresolved(), Repos: c.Repos}
+	return Resolver{Workflows: c.Workflows, Unresolved: c.Unresolved(), Repos: c.Repos, Rules: c.Settings.Workflows, PartRules: c.PartRules()}
 }
 
 func (k *Kernel) ItemWorkflow(it item.Item) (*workflow.Workflow, error) {
@@ -173,12 +175,12 @@ func (k *Kernel) servedWorkflow(it item.Item) *workflow.Workflow {
 	return w
 }
 
-func (k *Kernel) partName(it item.Item) string {
+func (r Resolver) partName(it item.Item) string {
 	t := it.Target()
 	if t == reporeg.Self {
 		return ""
 	}
-	rules, ok := k.PartRules[t]
+	rules, ok := r.PartRules[t]
 	if !ok {
 		return ""
 	}

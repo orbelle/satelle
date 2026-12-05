@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -18,13 +19,14 @@ import (
 )
 
 const (
-	resultApplied  = "applied"
-	resultRemoved  = "removed"
-	resultReleased = syncstate.Released
-	resultKept     = "kept"
-	resultOpened   = "opened"
-	resultCarried  = "carried"
-	resultFailed   = "failed"
+	resultApplied    = "applied"
+	resultRemoved    = "removed"
+	resultReleased   = syncstate.Released
+	resultKept       = "kept"
+	resultOpened     = "opened"
+	resultCarried    = "carried"
+	resultReselected = "reselected"
+	resultFailed     = "failed"
 )
 
 const (
@@ -65,10 +67,11 @@ type resolveLeft struct {
 }
 
 type resolveReport struct {
-	Actions []resolveAction `json:"actions"`
-	Left    []resolveLeft   `json:"left"`
-	Item    string          `json:"item,omitempty"`
-	carried bool
+	Actions    []resolveAction `json:"actions"`
+	Left       []resolveLeft   `json:"left"`
+	Item       string          `json:"item,omitempty"`
+	Reselected int             `json:"reselected"`
+	carried    bool
 }
 
 func (r *resolveReport) act(is doctorIssue, result, detail string) {
@@ -124,7 +127,7 @@ func resolveDoctor(ctx context.Context, in *doctorInput) resolveReport {
 		rep.leave(is, "", leftOwnerState)
 	}
 
-	ledgerIssues := append(append(append([]doctorIssue{}, by[resolveFixItem]...), by[resolveReleaseSeat]...), by[resolveAsk]...)
+	ledgerIssues := append(append(append(append([]doctorIssue{}, by[resolveFixItem]...), by[resolveReleaseSeat]...), by[resolveAsk]...), by[resolveReselect]...)
 	if configBroken(in, doc.Issues) {
 		var rest []doctorIssue
 		for _, is := range ledgerIssues {
@@ -146,7 +149,7 @@ func resolveDoctor(ctx context.Context, in *doctorInput) resolveReport {
 			rep.leave(is, resolveUnsetFirst, why)
 		}
 		fixItems = nil
-		ledgerIssues = append(append([]doctorIssue{}, by[resolveReleaseSeat]...), by[resolveAsk]...)
+		ledgerIssues = append(append(append([]doctorIssue{}, by[resolveReleaseSeat]...), by[resolveAsk]...), by[resolveReselect]...)
 	}
 	if len(ledgerIssues) == 0 {
 		pruneSessions(in)
@@ -161,6 +164,7 @@ func resolveDoctor(ctx context.Context, in *doctorInput) resolveReport {
 	}
 	defer k.Close()
 	resolveSeats(k, &rep, by[resolveReleaseSeat], by[resolveAsk], actor())
+	resolveReselects(k, &rep, by[resolveReselect], actor())
 	openFixItem(k, in, &rep, fixItems)
 	pruneSessions(in)
 	return rep
@@ -232,6 +236,34 @@ func resolveSeats(k *kernel.Kernel, rep *resolveReport, proven, ask []doctorIssu
 			rep.act(is, resultReleased, "on the answer at the terminal")
 		default:
 			rep.act(is, resultKept, "on the answer at the terminal")
+		}
+	}
+}
+
+func resolveReselects(k *kernel.Kernel, rep *resolveReport, issues []doctorIssue, actor string) {
+	for _, is := range issues {
+		before, err := k.Get(is.item)
+		if err != nil {
+			rep.act(is, resultFailed, err.Error())
+			continue
+		}
+		moved, released, err := k.Reselect(is.item, is.workflow, actor)
+		switch {
+		case err == nil, moved.Workflow == is.workflow && before.Workflow != is.workflow:
+			rep.Reselected++
+			d := fmt.Sprintf("workflow %s -> %s, %s -> %s", before.Workflow, moved.Workflow, before.Status, moved.Status)
+			for _, s := range released {
+				d += "\nreleased the seat of session " + s
+			}
+			if err != nil {
+				rep.act(is, resultFailed, detail(d, err))
+				continue
+			}
+			rep.act(is, resultReselected, d)
+		case errors.Is(err, kernel.ErrKeepsWorkflow):
+			rep.leave(is, "", err.Error())
+		default:
+			rep.act(is, resultFailed, err.Error())
 		}
 	}
 }
@@ -318,6 +350,9 @@ func printResolve(out io.Writer, rep resolveReport) {
 		fmt.Fprintf(out, "substrate findings carried by %s\n", rep.Item)
 	default:
 		fmt.Fprintf(out, "substrate findings opened as %s\n", rep.Item)
+	}
+	if rep.Reselected > 0 {
+		fmt.Fprintf(out, "reselected %d migrated item(s) onto the workflow their repository's rules select\n", rep.Reselected)
 	}
 	for _, l := range rep.Left {
 		fmt.Fprintf(out, "left: %s: %s\n  why: %s\n  fix: %s\n", l.Check, l.Problem, l.Why, l.Fix)
