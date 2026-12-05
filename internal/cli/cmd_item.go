@@ -90,7 +90,7 @@ func (f *fieldFlags) register(cmd *cobra.Command, kind string, create bool) {
 	fl.StringVar(&f.category, "category", "", "category")
 	fl.StringVar(&f.parent, "parent", "", "parent item id")
 	if kind != item.QueueKind {
-		fl.StringVar(&f.repo, "repo", "", "the repository the item targets: self, or a name in .satelle/repos.toml (default self); set once, before the first seat")
+		fl.StringVar(&f.repo, "repo", "", "the repository the item targets: self, or a name in .satelle/repos.toml (default self); set once, before the first seat (for a migrated item, the first seat since its migration)")
 		if create {
 			fl.StringVar(&f.repoTag, "repo-tag", "", "the repository the item targets, by a tag exactly one registered repository carries in .satelle/repos.toml")
 		}

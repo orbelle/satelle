@@ -21,11 +21,8 @@ func FindMoved(events []ledger.Event) Moved {
 	for i, e := range events {
 		switch e.Kind {
 		case KindUpdated:
-			var p struct {
-				MovedState string `json:"moved_state"`
-			}
-			if json.Unmarshal(e.Payload, &p) == nil && p.MovedState != "" {
-				m.State, m.At, m.Placed, m.PlacedTo = p.MovedState, i, -1, ""
+			if s := movedState(e); s != "" {
+				m.State, m.At, m.Placed, m.PlacedTo = s, i, -1, ""
 			}
 		case KindTransitioned:
 			m.LastMove = i
@@ -38,6 +35,19 @@ func FindMoved(events []ledger.Event) Moved {
 		}
 	}
 	return m
+}
+
+func movedState(e ledger.Event) string {
+	if e.Kind != KindUpdated {
+		return ""
+	}
+	var p struct {
+		MovedState string `json:"moved_state"`
+	}
+	if json.Unmarshal(e.Payload, &p) != nil {
+		return ""
+	}
+	return p.MovedState
 }
 
 func (m Moved) Pending() bool { return m.At >= 0 && m.Placed < 0 }
