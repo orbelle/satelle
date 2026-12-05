@@ -655,6 +655,22 @@ func TestRemotesTopicDocumentsAPlainImage(t *testing.T) {
 	}
 }
 
+func TestRemotesTopicSecretsSource(t *testing.T) {
+	top, ok := Get("remotes")
+	if !ok {
+		t.Fatal("no remotes topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{"A remote's secrets come from the repository's untracked `.satelle/.env`", "A definition that sets `[secrets] provider` is refused"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the remotes topic lacks %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(body), "vault") {
+		t.Error("the remotes topic still names the vault")
+	}
+}
+
 func TestEditGateTopicDocumentsWorktreeAllowance(t *testing.T) {
 	gate, ok := Get("edit-gate")
 	if !ok {

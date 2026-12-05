@@ -150,6 +150,28 @@ func TestV1FieldFindings(t *testing.T) {
 	}
 }
 
+func TestSecretsProviderVaultRetired(t *testing.T) {
+	vault := minimalV1 + "[secrets]\nprovider = \"satelle\"\nnames = [\"A\"]\n[lifecycle]\nscope = \"run\"\n"
+	fs := Errors(Validate([]byte(vault)))
+	if !slices.ContainsFunc(fs, func(f Finding) bool {
+		return f.Key == "secrets.provider" && strings.Contains(f.Message, "satelle vault") &&
+			strings.Contains(f.Message, "retired") && strings.Contains(f.Message, "untracked .satelle/.env")
+	}) {
+		t.Fatalf("want secrets.provider naming the satelle vault as retired and the untracked .satelle/.env; findings=%+v", fs)
+	}
+	if _, err := Parse([]byte(vault)); err == nil || !strings.Contains(err.Error(), "secrets.provider: ") || !strings.Contains(err.Error(), "retired") {
+		t.Errorf("Parse = %v, want a refusal naming secrets.provider as retired", err)
+	}
+
+	none := minimalV1 + "[secrets]\nnames = [\"A\"]\n[lifecycle]\nscope = \"run\"\n"
+	if fs := Validate([]byte(none)); len(fs) != 0 {
+		t.Errorf("no provider: findings = %+v", fs)
+	}
+	if _, err := Parse([]byte(none)); err != nil {
+		t.Errorf("no provider: Parse = %v", err)
+	}
+}
+
 func TestSecretsRequireRunScope(t *testing.T) {
 	job := minimalV1 + "[secrets]\nnames = [\"A\"]\n[lifecycle]\nscope = \"job\"\n"
 	fs := Errors(Validate([]byte(job)))
