@@ -58,6 +58,13 @@ GH = { provider = "github-app", permissions = { contents = "read" } }
 	}
 }
 
+func TestStringOverrideYieldsNoEntry(t *testing.T) {
+	def := Definition{Secrets: Secrets{Override: map[string]OverrideValue{"NOTE": "satelle:NOTE"}}}
+	if got := def.SecretEntries(); len(got) != 0 {
+		t.Fatalf("a satelle:<name> override built entries %+v", got)
+	}
+}
+
 func TestRepoName(t *testing.T) {
 	for in, want := range map[string]string{
 		"https://github.com/acme/widgets.git": "widgets",
