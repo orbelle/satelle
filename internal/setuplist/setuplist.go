@@ -87,7 +87,7 @@ func decodeError(err error, offset int) error {
 	return errors.New("front matter: not valid TOML or a value of the wrong type")
 }
 
-var typeErrKey = regexp.MustCompile(`\(last key "([^"]+)"\): incompatible types`)
+var typeErrKey = regexp.MustCompile(`\(last key "([^"]+)"\): (incompatible types|type mismatch)`)
 
 func (c Checklist) problems() []error {
 	var errs []error
