@@ -277,7 +277,12 @@ its `commands` key.
   ssh config `Host`), `base`
   (the default base branch; none is `main`), `fetch` (the repository's own
   fetch command, stored and shown, never run by satelle) and `tier`
-  (`standard` or `protected`; none is `standard`). `self`, the control
+  (`standard` or `protected`; none is `standard`) and `tags` (a list of
+  labels such as `backend`, `frontend` or `infra`, each lower-case letters,
+  digits and dashes; `satelle story list --repo-tag <tag> --session <session>`
+  and `satelle story board --repo-tag <tag> --session <session>` keep the
+  stories whose repository carries it, and `satelle story create --repo-tag
+  <tag> --session <session>` targets the one repository carrying it). `self`, the control
   repository itself, is always a target and is never declared; with no
   `repos.toml` it is the only one. A name is lower-case letters, digits, `.`,
   `_` and `-`. A registered part's `.satelle/repos/<part>/agy-permissions.json`

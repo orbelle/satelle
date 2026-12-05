@@ -683,10 +683,11 @@ func appendIgnore(p string) error {
 }
 
 type repoTracked struct {
-	URL   string `json:"origin"`
-	Base  string `json:"base"`
-	Tier  string `json:"tier"`
-	Fetch string `json:"fetch"`
+	URL   string   `json:"origin"`
+	Base  string   `json:"base"`
+	Tier  string   `json:"tier"`
+	Fetch string   `json:"fetch"`
+	Tags  []string `json:"tags"`
 }
 
 type repoLocal struct {
@@ -706,23 +707,26 @@ func repoRows(r repo, reg reporeg.Registry) []repoRow {
 	if o, err := (gitfacts.Repo{Dir: r.Tree, Env: r.gitEnv}).RemoteURL("origin"); err == nil {
 		selfOrigin = showOrigin(o)
 	}
-	rows := []repoRow{{Name: reporeg.Self, Tracked: repoTracked{URL: selfOrigin, Base: "-", Tier: reporeg.TierStandard, Fetch: "-"},
+	rows := []repoRow{{Name: reporeg.Self, Tracked: repoTracked{URL: selfOrigin, Base: "-", Tier: reporeg.TierStandard, Fetch: "-", Tags: []string{}},
 		Local: repoLocal{Path: show(r.Tree)}, State: repoOK}}
 	for _, name := range declaredNames(reg) {
 		co := checkoutOf(reg, name, r.gitEnv)
 		if co.state == repoInvalid {
-			rows = append(rows, repoRow{Name: show(name), Tracked: repoTracked{URL: "-", Base: "-", Tier: "-", Fetch: "-"}, Local: repoLocal{Path: "-"}, State: repoInvalid})
+			rows = append(rows, repoRow{Name: show(name), Tracked: repoTracked{URL: "-", Base: "-", Tier: "-", Fetch: "-", Tags: []string{}}, Local: repoLocal{Path: "-"}, State: repoInvalid})
 			continue
 		}
 		e := reg.Tracked[name]
 		row := repoRow{Name: show(name), State: co.state,
-			Tracked: repoTracked{URL: showOrigin(e.URL), Base: show(e.Base), Tier: e.EffectiveTier(), Fetch: show(e.Fetch)},
+			Tracked: repoTracked{URL: showOrigin(e.URL), Base: show(e.Base), Tier: e.EffectiveTier(), Fetch: show(e.Fetch), Tags: []string{}},
 			Local:   repoLocal{Path: "-"}}
 		if row.Tracked.Base == "" {
 			row.Tracked.Base = defaultRepoBase()
 		}
 		if row.Tracked.Fetch == "" {
 			row.Tracked.Fetch = "-"
+		}
+		if tags := reg.TagsOf(name); len(tags) > 0 {
+			row.Tracked.Tags = tags
 		}
 		if co.path != "" {
 			row.Local.Path = show(co.path)
@@ -741,7 +745,7 @@ func repoListCmd() *cobra.Command {
 		Use:   "list [--json]",
 		Short: "List self and each registered repository with its tracked definition, this machine's checkout and its state",
 		Long: "List prints self (the control repository) first, then each repository .satelle/repos.toml declares: its origin, base, " +
-			"tier and fetch command, this machine's checkout from .satelle/repos.local.toml, and its state: ok, unmapped, missing, " +
+			"tier, fetch command and tags, this machine's checkout from .satelle/repos.local.toml, and its state: ok, unmapped, missing, " +
 			"mismatch (the checkout's origin names another repository), unreadable (no origin remote) or invalid (satelle validate " +
 			"lists the problems). An absent tier is standard. Every origin is shown without credentials, query or fragment. It needs " +
 			"no seat, writes nothing, and its only git command is a read of each checkout's origin URL.",
@@ -760,7 +764,7 @@ func repoListCmd() *cobra.Command {
 				return writeJSON(cmd.OutOrStdout(), map[string]any{"repos": rows})
 			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 2, 2, ' ', 0)
-			fmt.Fprintln(tw, "NAME\tORIGIN\tBASE\tTIER\tFETCH\tPATH\tSTATE")
+			fmt.Fprintln(tw, "NAME\tORIGIN\tBASE\tTIER\tTAGS\tFETCH\tPATH\tSTATE")
 			invalid := false
 			for _, row := range rows {
 				state := row.State
@@ -768,7 +772,11 @@ func repoListCmd() *cobra.Command {
 					state += " (checkout origin " + row.Local.URL + ")"
 				}
 				invalid = invalid || row.State == repoInvalid
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", row.Name, row.Tracked.URL, row.Tracked.Base, row.Tracked.Tier, row.Tracked.Fetch, row.Local.Path, state)
+				tags := "-"
+				if len(row.Tracked.Tags) > 0 {
+					tags = strings.Join(row.Tracked.Tags, ",")
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", row.Name, row.Tracked.URL, row.Tracked.Base, row.Tracked.Tier, tags, row.Tracked.Fetch, row.Local.Path, state)
 			}
 			if err := tw.Flush(); err != nil {
 				return err

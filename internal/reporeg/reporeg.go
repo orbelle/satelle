@@ -27,10 +27,11 @@ const (
 )
 
 type Entry struct {
-	URL   string `toml:"origin"`
-	Base  string `toml:"base,omitempty"`
-	Fetch string `toml:"fetch,omitempty"`
-	Tier  string `toml:"tier,omitempty"`
+	URL   string   `toml:"origin"`
+	Base  string   `toml:"base,omitempty"`
+	Fetch string   `toml:"fetch,omitempty"`
+	Tier  string   `toml:"tier,omitempty"`
+	Tags  []string `toml:"tags,omitempty"`
 }
 
 func (e Entry) EffectiveTier() string {
@@ -100,6 +101,23 @@ func CheckTier(name, tier string) error {
 	return fmt.Errorf("%s: %s: tier is not %s or %s", TrackedFile, entryRef(name), TierStandard, TierProtected)
 }
 
+var tagRule = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+func ValidTag(tag string) bool { return tagRule.MatchString(tag) }
+
+func CheckTags(name string, tags []string) []error {
+	var errs []error
+	for i, t := range tags {
+		switch {
+		case t == "":
+			errs = append(errs, fmt.Errorf("%s: %s: tags[%d] is empty", TrackedFile, entryRef(name), i))
+		case !ValidTag(t):
+			errs = append(errs, fmt.Errorf("%s: %s: tags[%d] is not lower-case letters, digits and dashes", TrackedFile, entryRef(name), i))
+		}
+	}
+	return errs
+}
+
 func CheckEntry(name string, e Entry) []error {
 	if err := CheckName(name); err != nil {
 		return []error{err}
@@ -116,7 +134,7 @@ func CheckEntry(name string, e Entry) []error {
 	if err := CheckTier(name, e.Tier); err != nil {
 		errs = append(errs, err)
 	}
-	return errs
+	return append(errs, CheckTags(name, e.Tags)...)
 }
 
 func pathOK(p string) bool { return p != "" && filepath.IsAbs(p) && !HasUnsafe(p) }
@@ -175,6 +193,48 @@ func (r Registry) Targets() []string {
 		}
 	}
 	return out
+}
+
+func (r Registry) TagsOf(name string) []string {
+	if !r.EntryOK(name) {
+		return nil
+	}
+	return r.Tracked[name].Tags
+}
+
+func (r Registry) Tagged(tag string) []string {
+	var out []string
+	for _, n := range sortedKeys(r.Tracked) {
+		if slices.Contains(r.TagsOf(n), tag) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (r Registry) KnownTags() []string {
+	var out []string
+	for _, n := range sortedKeys(r.Tracked) {
+		for _, t := range r.TagsOf(n) {
+			if !slices.Contains(out, t) {
+				out = append(out, t)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (r Registry) TargetsText() string {
+	names := r.Targets()
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = Literal(n)
+		if tags := r.TagsOf(n); len(tags) > 0 {
+			out[i] += " (tags: " + Literals(tags) + ")"
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func (r Registry) Declared() int {
