@@ -488,13 +488,14 @@ re-read on each refresh, or "unknown" when it cannot be read.
 The panel's only writes are satelle request answer and satelle request note,
 run as the signed-in person with `SATELLE_SESSION` unset, so satelle's own
 proof and refusals stand; it writes no attachment and moves no item itself.
-Its Approvals tab, beside Stories, lists satelle request list as one compact
-two-line row per request: the item id, raised by and age; the question with
-the item title; the request id (req_<hex>), which copies on click, asked by,
-and the opening origin's role or harness when the record carries one; a
-recommended pill when the request recommends an option, the class pill, and
-waits on with the addressee. A field the record lacks shows nothing, never a
-guess. A row expands on a click, space or right to its card, every part a row
+Its Approvals tab, beside Stories, lists satelle request list as one row per
+request laid out like a story row: the question (or the story title when there
+is none) with a status badge and the request id (req_<hex>), which copies on
+click, on the right; below it chips for the story id, the class and the state
+the story was in, then raised by and age, asked by, the opening origin's role
+or harness when the record carries one, a recommended chip when the request
+recommends an option, and waits on with the addressee. A field the record
+lacks shows nothing, never a guess. A row expands on a click, space or right to its card, every part a row
 at one left edge: the question on its own row, the request's reasoning in plain
 words, then each option as its own block divided from the next: a header row
 with its name (Option A for id a), a recommended marker on the recommended
@@ -528,7 +529,14 @@ list; under active each lists open requests only, and under all each adds its
 answered, actioned and withdrawn requests as dim settled lines, so everyone
 shows settled lines only under all. A settled line shows answered with the
 option, by whom and when; an actioned one adds actioned, by whom and when; or
-withdrawn, by whom and when. The tab shows N, the count of open requests
+withdrawn, by whom and when. A click, space or right on a settled line expands
+it to its card: the question, reasoning, options, details and notes, and the
+decision: the option chosen with its label, who answered, when and how (its
+proof), and the act result when there is one, or withdrawn, by whom and when.
+On an answered request not yet actioned and addressed to you, each option
+shows a change button that runs satelle request answer again as the person,
+and the card shows the new answer; an actioned request's card shows actioned,
+by whom and when, and offers no change. The tab shows N, the count of open requests
 waiting on you, and refreshes on r and every 60 seconds. Keys: j/k or up/down select, space or right/left expand and collapse,
 r refresh, e toggle; a footer line lists them. A filter box above the toggles,
 kept per space, matches request id, story id, story title, class and question,
@@ -540,7 +548,13 @@ satelle request answer as the person, with --version set to the row's
 body_version, so an amendment after the tab read the row refuses the answer.
 A banner under the header shows the time
 and the outcome of the last answer or note until the next one; a refusal shows
-on the card, naming the option that was refused, with the request still open. The card renders the class's declared
+on the card, naming the option that was refused, with the request still open.
+A request reworded after the tab first read it (its body_version rose) is
+marked reworded, on its row and at the top of its card with the old and new
+version, asking the person to read it again before choosing; an answer refused
+because the request was reworded says so on the card under the new wording,
+with the options still enabled for a new choice.
+The card renders the class's declared
 link as Open in browser for an http or https link only, any other link shown
 as text that copies on click, and its shown fields. An answered request's
 settled line reads answered, waiting on its worker, with the seat's machine

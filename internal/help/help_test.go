@@ -596,19 +596,25 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"Approvals tab", "satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "--version",
 		"waiting on you (N)", "settled lines", "one row is open at a time",
 		"active or all switch beside them", "settled lines only under all", "satelle request list --mine",
+		"expands it to its card", "the option chosen with its label", "how (its proof)", "change button", "not yet actioned", "offers no change",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
 		"an ack button and reject all", "copy command button", "reject all and its select in a muted red",
 		"the recommended option's select in a muted green", "answered, actioned and withdrawn requests", "actioned by whom and when", "never stale",
+		"laid out like a story row", "status badge and the request id", "the state the story was in",
+		"or the story title when there is none",
 		"filter box", "request id, story id, story title, class and question",
 		"count badge and the waiting on you and everyone counts show the filtered numbers",
-		"the tab's own count stays the unfiltered count of open requests waiting on you"} {
+		"the tab's own count stays the unfiltered count of open requests waiting on you", "marked reworded"} {
 		if !strings.Contains(strings.Join(strings.Fields(sec), " "), want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}
 	}
 	if strings.Contains(strings.Join(strings.Fields(sec), " "), "then the recommendation") {
 		t.Error("the herdr panel section still describes a recommendation line below the options")
+	}
+	if strings.Contains(strings.Join(strings.Fields(sec), " "), "two-line row") {
+		t.Error("the herdr panel section still describes the old two-line Approvals row")
 	}
 	if strings.Contains(strings.Join(strings.Fields(sec), " "), "each option with its cost and a select") {
 		t.Error("the herdr panel section still puts each option's cost and select on one row")
