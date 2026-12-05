@@ -117,8 +117,8 @@ const REJECT_ALL = "reject", REJECT_ALL_LABEL = "Reject all", ACK = "ack", ACK_L
 const NO_SESSION = ["-u", "SATELLE_SESSION"];
 const ROW_LINK = "link", ROW_SHOWN = "shown";
 const STALE_MS = 30 * 60 * 1000, REQUESTS_EVERY = 60000;
-const ANSWERED = "answered", WITHDRAWN = "withdrawn";
-const settledStatus = (row) => row.status === ANSWERED || row.status === WITHDRAWN;
+const ANSWERED = "answered", WITHDRAWN = "withdrawn", ACTIONED = "actioned";
+const settledStatus = (row) => row.status === ANSWERED || row.status === WITHDRAWN || row.status === ACTIONED;
 const STORIES = "stories", APPROVALS = "approvals", TABS = [STORIES, APPROVALS];
 const ASKED_MINE = "mine", ASKED_EVERYONE = "everyone", ASKED = [ASKED_MINE, ASKED_EVERYONE];
 const APPROVALS_KEYS = "j/k or ↑/↓ select · space or →/← expand and collapse · r refresh · e waiting on you / everyone";
@@ -170,7 +170,7 @@ function settledLine(row) {
 }
 
 function staleness(row, currentState, now) {
-  return answeredLongAgo(row, now) && typeof currentState === "string" && currentState === row.state;
+  return row.status !== ACTIONED && answeredLongAgo(row, now) && typeof currentState === "string" && currentState === row.state;
 }
 
 const filterWords = (text) => String(text ?? "").toLowerCase().split(/\s+/).filter(Boolean);
@@ -914,6 +914,7 @@ export default class Satelle extends View {
   settledRow(row, t, now) {
     const id = row.id, seat = row.seat ?? {}, stale = staleness(row, this.itemState[row.item], now);
     const what = row.status === WITHDRAWN ? ["withdrawn" + (row.withdrawn_by ? " by " + row.withdrawn_by : ""), row.withdrawn_at ? when(row.withdrawn_at) : null]
+      : row.status === ACTIONED ? [settledLine(row), "actioned" + (row.actioned_by ? " by " + row.actioned_by : ""), row.actioned_at ? when(row.actioned_at) : null]
       : [settledLine(row), "answered, waiting on its worker", seat.machine || null, seat.session || null];
     return h_flex().id("request-" + id).flex_none().px(8).py(2).gap(6).items_center().text_size(11).text_color(t.dim)
       .child(div().id("settled-" + id).flex_1().min_w(0).truncate().child([id, row.item, row.item_title, ...what].filter(Boolean).join(" · ")))

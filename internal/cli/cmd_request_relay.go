@@ -27,8 +27,13 @@ only by default) include relayed. The addressee check of request answer does
 not apply: the agent records on the person's behalf, and the class's policy,
 not the identity, is the safeguard.
 
-Refused, appending nothing: a kind the request does not accept, a request not
-open, a stale body version, an empty --source, no named session (--session or
+A relayed answer may change an answered request's answer as request answer
+does: the latest answer before request.actioned holds, and a class that
+declares [act] keeps its first answer.
+
+Refused, appending nothing: a kind the request does not accept, a request
+withdrawn or actioned, a further answer under a class that declares act, a
+stale body version, an empty --source, no named session (--session or
 SATELLE_SESSION), and no satelle login. See satelle help requests.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -68,8 +73,13 @@ Accepted only where the request's stamped kinds (its class's accept, person
 only by default) include independent. The addressee check of request answer
 does not apply: the class's policy, not the identity, is the safeguard.
 
-Refused, appending nothing: a kind the request does not accept, a request not
-open, a stale body version, a --reasoning attachment not on the request's
+An independent answer may change an answered request's answer as request
+answer does: the latest answer before request.actioned holds, and a class that
+declares [act] keeps its first answer.
+
+Refused, appending nothing: a kind the request does not accept, a request
+withdrawn or actioned, a further answer under a class that declares act, a
+stale body version, a --reasoning attachment not on the request's
 item, no named session (--session or SATELLE_SESSION), and no satelle login.
 See satelle help requests.`,
 		Args: cobra.ExactArgs(1),

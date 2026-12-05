@@ -736,6 +736,14 @@ in use with no table as unbudgeted, with its size. It is its own file for the re
 bytes session start prints, in whichever form this limit chose; it does not
 change this limit, and this limit does not change it (see Substrate budgets).
 
+## The setup checklist
+
+A factory may track a setup checklist under `.satelle/` that
+`satelle setup check --session <session>` checks this machine against, and that
+`satelle validate --session <session>` fails on when its front matter is
+invalid. Its file, front matter and output are described in
+`satelle setup check --help --session <session>`.
+
 ## init.toml
 
 `.satelle/init.toml` is the repo's own file for the files this release ships.

@@ -8,6 +8,10 @@ run and secrets, fetches the declared repos read-only, runs setup, then drives
 the item on its workflow (or runs the task once and drives the execution),
 brings the ledger back and concludes with a verdict.
 
+A remote's secrets come from the repository's untracked `.satelle/.env` (or
+the firing shell): `[secrets] names` declares which. A definition that sets
+`[secrets] provider` is refused: there is no secrets provider.
+
     satelle remote fire <remote-id> <item> --session <session>     # fire a run of the remote for the item
     satelle remote status <remote-id> <item> --session <session>   # the run, and its verdict and notes
     satelle remote stop <remote-id> <item> --session <session>     # end a detached run's node

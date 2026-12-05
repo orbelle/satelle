@@ -66,6 +66,22 @@ func TestRequestRelayRecordsSourceAndLink(t *testing.T) {
 	}
 }
 
+func TestRequestRelayChangesARelayedAnswer(t *testing.T) {
+	id := answerSetup(t, map[string]string{"relayed": relayClass})
+	req := openWithBody(t, id, "relayed", optionsBody, "--to", "bob@example.com")
+	must(t, "request", "relay", req, "--option", "a", "--source", "chat", "--session", "s-1")
+	out := must(t, "request", "relay", req, "--option", "b", "--source", "slack", "--session", "s-1")
+	if want := "relayed " + req + ": b (relayed slack)\n"; out != want {
+		t.Errorf("a changed relay printed %q, want %q", out, want)
+	}
+	if n := answeredCount(t, id); n != 2 {
+		t.Errorf("%d request.answered events, want 2", n)
+	}
+	if r := requestRow(t, req); r.AnswerOption != "b" || r.AnsweredSource != "slack" || r.Status != item.RequestStatusAnswered {
+		t.Errorf("row %+v", r)
+	}
+}
+
 func TestRequestRelayTakesAFreeSourceLabel(t *testing.T) {
 	id := answerSetup(t, map[string]string{"relayed": relayClass})
 	req := openWithBody(t, id, "relayed", optionsBody, "--to", "ada@example.com")

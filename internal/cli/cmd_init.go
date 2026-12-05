@@ -297,6 +297,12 @@ Each remote definition (remotes/<id>/remote.toml) is checked against the v1
 schema; a finding is a problem, remotes/<id>/remote.toml: <key>: <message>,
 that fails the check but never stops the kernel opening.
 
+A tracked satelle.dev workspace setup checklist (.satelle/workspace-setup.md,
+which satelle setup check reads) is checked the same way: front matter that does
+not parse, an unknown key, or a missing or invalid field is a problem,
+workspace-setup.md: front matter: <field>: <message>, that fails the check but
+never stops the kernel opening. With no such file nothing is checked.
+
 It also lists each line of the files .satelle/volatile.toml names under
 paths (shipped: the .satelle Markdown) that matches one of that file's
 volatile patterns (a version string, "currently", a model id), as
@@ -408,6 +414,7 @@ substrate_budget key with --json. With no budget set nothing is measured.`,
 				repoWarns = undeclaredRepoNotes(r.DataDir, reg)
 			}
 			problems = append(problems, kernel.RemoteDefinitionProblems(r.DataDir)...)
+			problems = append(problems, kernel.WorkspaceSetupProblems(r.DataDir)...)
 			var budget []kernel.BudgetFinding
 			if len(problems) == 0 {
 				cfg, err := kernel.LoadConfig(r.DataDir)

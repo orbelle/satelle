@@ -230,20 +230,32 @@ func TestRequestAnswerRefusesWithdrawn(t *testing.T) {
 	}
 }
 
-func TestRequestAnswerRefusesASecondAnswer(t *testing.T) {
+func TestRequestAnswerChangesBeforeActioned(t *testing.T) {
 	id := answerSetup(t, map[string]string{"decision": "title = \"Decision\"\n"})
 	req := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
 	must(t, "request", "answer", req, "--option", "a")
-	_, first := answeredPayload(t, id)
-	_, err := run(t, "", "request", "answer", req, "--option", "b")
-	if err == nil || !strings.Contains(err.Error(), "was answered") || !strings.Contains(err.Error(), "ada@example.com") ||
-		!strings.Contains(err.Error(), "with a ") || !strings.Contains(err.Error(), first) {
-		t.Errorf("a second answer: %v", err)
+	first, firstID := answeredPayload(t, id)
+	out := must(t, "request", "answer", req, "--option", "b")
+	if want := "answered " + req + ": b (unverified)\n"; out != want {
+		t.Errorf("a changed answer printed %q, want %q", out, want)
 	}
-	if n := countEvents(t, id, item.KindRequestAnswered); n != 1 {
-		t.Errorf("%d request.answered events", n)
+	second, secondID := answeredPayload(t, id)
+	if n := countEvents(t, id, item.KindRequestAnswered); n != 2 {
+		t.Errorf("%d request.answered events, want 2", n)
 	}
-	if r := requestRow(t, req); r.AnswerOption != "a" {
+	if first.Option != "a" || second.Option != "b" || firstID == secondID {
+		t.Errorf("answers on the ledger: %+v (%s) then %+v (%s)", first, firstID, second, secondID)
+	}
+	var ids []string
+	for _, e := range chainKinds(t, id) {
+		if e.Kind == item.KindRequestAnswered {
+			ids = append(ids, e.ID)
+		}
+	}
+	if len(ids) != 2 || ids[0] != firstID {
+		t.Errorf("the earlier answer %s is not kept on the ledger: %v", firstID, ids)
+	}
+	if r := requestRow(t, req); r.Status != item.RequestStatusAnswered || r.AnswerOption != "b" || r.AnsweredEvent != secondID {
 		t.Errorf("row %+v", r)
 	}
 	if _, err := run(t, "", "request", "withdraw", req); err == nil || !strings.Contains(err.Error(), "was answered") {
@@ -254,6 +266,27 @@ func TestRequestAnswerRefusesASecondAnswer(t *testing.T) {
 	}
 	if _, err := run(t, "", "request", "note", req, "--body", "late"); err == nil || !strings.Contains(err.Error(), "was answered") {
 		t.Errorf("noting an answered request: %v", err)
+	}
+}
+
+func TestRequestAnswerOnAnAnsweredActClassIsRefusedBeforeTheScript(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	id := actSetup(t, "#!/bin/sh\ncat > /dev/null\necho ran >> "+marker+"\necho 'identity: ada@contoso.com'\necho 'result: voted'\n")
+	req := openWithBody(t, id, "pr-vote", actBody, "--to", "ada@example.com")
+	must(t, "request", "answer", req, "--option", "reject")
+	_, first := answeredPayload(t, id)
+	_, err := run(t, "", "request", "answer", req, "--option", "approve")
+	if err == nil || !strings.Contains(err.Error(), "declares act .satelle/scripts/act.sh") || !strings.Contains(err.Error(), first) {
+		t.Errorf("a further answer on an act class: %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Errorf("the act script ran on a refused answer: %v", err)
+	}
+	if n := countEvents(t, id, item.KindRequestAnswered); n != 1 {
+		t.Errorf("%d request.answered events, want 1", n)
+	}
+	if r := requestRow(t, req); r.AnswerOption != "reject" {
+		t.Errorf("row %+v", r)
 	}
 }
 
