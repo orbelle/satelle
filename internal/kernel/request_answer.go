@@ -33,19 +33,9 @@ func (k *Kernel) CheckAnswer(id, option, text, session string, version *int) (it
 
 func (k *Kernel) checkAnswer(r item.Request, option, text, session string, version *int) (*workflow.RequestClass, error) {
 	id := r.ID
-	switch {
-	case r.Status == item.RequestStatusWithdrawn:
-		return nil, fmt.Errorf("request %s was withdrawn at %s; it takes no answer", id, stamp(r.WithdrawnAt))
-	case r.Status == item.RequestStatusAnswered:
-		return nil, fmt.Errorf("request %s was answered at %s by %s with %s (event %s); a request takes one answer",
-			id, stamp(r.AnsweredAt), orDash(r.AnsweredBy), answerText(r.AnswerOption, r.AnswerBody), r.AnsweredEvent)
-	}
-	if err := versionRefusal(r, version); err != nil {
-		return nil, err
-	}
-	c, ok := k.RequestClasses[r.Class]
-	if !ok {
-		return nil, k.undeclaredClass(r.Class)
+	c, err := k.checkAnswerable(r, item.AcceptPerson, "a person's", version)
+	if err != nil {
+		return c, err
 	}
 	if session != "" {
 		return c, fmt.Errorf("answering request %s is a person's word; a named session (%s) is an agent: answer from your own terminal with SATELLE_SESSION unset and no --session, or from the herdr Approvals tab", id, session)
@@ -60,35 +50,93 @@ func (k *Kernel) checkAnswer(r item.Request, option, text, session string, versi
 		}
 		return c, fmt.Errorf("request %s is addressed to %s; %s is not", id, to, k.Identity)
 	}
+	return c, checkAnswerBody(r, c, option, text)
+}
+
+func (k *Kernel) checkAnswerable(r item.Request, kind, what string, version *int) (*workflow.RequestClass, error) {
+	if err := openStatusRefusal(r); err != nil {
+		return nil, err
+	}
+	if err := versionRefusal(r, version); err != nil {
+		return nil, err
+	}
+	c, ok := k.RequestClasses[r.Class]
+	if !ok {
+		return nil, k.undeclaredClass(r.Class)
+	}
+	if !item.AcceptsKind(r, kind) {
+		return c, acceptRefusal(r, what)
+	}
+	return c, nil
+}
+
+func (k *Kernel) checkAgentAnswer(r item.Request, kind, what, verb, option, text, session string, version *int) (*workflow.RequestClass, error) {
+	c, err := k.checkAnswerable(r, kind, what, version)
+	if err != nil {
+		return c, err
+	}
+	if session == "" {
+		return c, fmt.Errorf("satelle request %s is an agent's verb: name the session (--session <session>); a person answers with satelle request answer", verb)
+	}
+	if strings.TrimSpace(k.Identity) == "" {
+		return c, errors.New("recording an answer needs a satelle login: run satelle login")
+	}
+	return c, checkAnswerBody(r, c, option, text)
+}
+
+func openStatusRefusal(r item.Request) error {
+	switch r.Status {
+	case item.RequestStatusWithdrawn:
+		return fmt.Errorf("request %s was withdrawn at %s; it takes no answer", r.ID, stamp(r.WithdrawnAt))
+	case item.RequestStatusAnswered:
+		return fmt.Errorf("request %s was answered at %s by %s with %s (event %s); a request takes one answer",
+			r.ID, stamp(r.AnsweredAt), orDash(r.AnsweredBy), answerText(r.AnswerOption, r.AnswerBody), r.AnsweredEvent)
+	}
+	return nil
+}
+
+func acceptRefusal(r item.Request, what string) error {
+	var kinds []string
+	for _, kind := range item.AcceptKinds {
+		if item.AcceptsKind(r, kind) {
+			kinds = append(kinds, kind)
+		}
+	}
+	return fmt.Errorf("request %s (class %s) accepts %s; %s answer is not one of them, and nothing was appended",
+		r.ID, r.Class, strings.Join(kinds, ", "), what)
+}
+
+func checkAnswerBody(r item.Request, c *workflow.RequestClass, option, text string) error {
+	id := r.ID
 	if (option == "") == (text == "") {
-		return c, errors.New("give --option <option id> or --text <text>")
+		return errors.New("give --option <option id> or --text <text>")
 	}
 	if option == item.RejectAll {
-		return c, nil
+		return nil
 	}
 	if c.AnswerKind() == workflow.AnswerText {
 		if option != "" {
-			return c, fmt.Errorf("request %s (class %s) takes a free-text answer (--text) or reject (--option %s)", id, r.Class, item.RejectAll)
+			return fmt.Errorf("request %s (class %s) takes a free-text answer (--text) or reject (--option %s)", id, r.Class, item.RejectAll)
 		}
 		if strings.TrimSpace(text) == "" {
-			return c, fmt.Errorf("request %s takes a free-text answer, and the text is empty", id)
+			return fmt.Errorf("request %s takes a free-text answer, and the text is empty", id)
 		}
-		return c, nil
+		return nil
 	}
 	if text != "" {
-		return c, fmt.Errorf("request %s (class %s) takes an option (--option <option id>)", id, r.Class)
+		return fmt.Errorf("request %s (class %s) takes an option (--option <option id>)", id, r.Class)
 	}
 	options := item.RequestOptions(r.Body)
 	if len(options) == 0 {
 		if option == item.Acknowledge {
-			return c, nil
+			return nil
 		}
-		return c, fmt.Errorf("request %s lists no options; answer --option %s (you performed it) or --option %s", id, item.Acknowledge, item.RejectAll)
+		return fmt.Errorf("request %s lists no options; answer --option %s (you performed it) or --option %s", id, item.Acknowledge, item.RejectAll)
 	}
 	if !slices.Contains(options, option) {
-		return c, fmt.Errorf("request %s has no option %s; its options: %s", id, option, strings.Join(append(options, item.RejectAll), ", "))
+		return fmt.Errorf("request %s has no option %s; its options: %s", id, option, strings.Join(append(options, item.RejectAll), ", "))
 	}
-	return c, nil
+	return nil
 }
 
 func (k *Kernel) AnswerRequest(id, option, text, session string, version *int, retyped bool, actor string, act *item.ActOutcome) (item.Request, error) {
@@ -107,11 +155,7 @@ func (k *Kernel) AnswerRequest(id, option, text, session string, version *int, r
 			}
 			proof = item.AnswerProofTerminal
 		}
-		v := r.BodyVersion
-		if version != nil {
-			v = *version
-		}
-		p := item.RequestAnswered{Request: id, Option: option, Body: text, Proof: proof, Session: session, Version: v}
+		p := item.RequestAnswered{Request: id, Option: option, Body: text, Proof: proof, Session: session, Version: answerVersion(r, version)}
 		if act != nil {
 			p.ActIdentity, p.ActResult = act.Identity, act.Result
 		}
@@ -121,6 +165,54 @@ func (k *Kernel) AnswerRequest(id, option, text, session string, version *int, r
 		return got, fmt.Errorf("the act ran as %s: %s; nothing was appended: %w", act.Identity, act.Result, err)
 	}
 	return got, err
+}
+
+func (k *Kernel) RelayAnswer(id, option, text, source, link, session string, version *int, actor string) (item.Request, error) {
+	if strings.TrimSpace(source) == "" {
+		return item.Request{}, errors.New("--source is required: a label naming where the person gave the answer, such as chat, mcp or slack")
+	}
+	return k.requestAppend(id, item.KindRequestAnswered, actor, func(r item.Request) (any, error) {
+		if _, err := k.checkAgentAnswer(r, item.AcceptRelayed, "a relayed", "relay", option, text, session, version); err != nil {
+			return nil, err
+		}
+		return item.RequestAnswered{Request: id, Option: option, Body: text, Proof: item.AnswerProofRelayed,
+			Source: source, Link: link, Session: session, Version: answerVersion(r, version)}, nil
+	})
+}
+
+func (k *Kernel) IndependentAnswer(id, option, text, reasoning, session string, version *int, actor string) (item.Request, error) {
+	if strings.TrimSpace(reasoning) == "" {
+		return item.Request{}, errors.New("--reasoning is required: the name of an attachment on the request's item that holds the reasoning")
+	}
+	return k.requestAppend(id, item.KindRequestAnswered, actor, func(r item.Request) (any, error) {
+		if _, err := k.checkAgentAnswer(r, item.AcceptIndependent, "an independent", "independent", option, text, session, version); err != nil {
+			return nil, err
+		}
+		ok, err := k.itemHasAttachment(r.Item, reasoning)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fmt.Errorf("request %s is on %s, which has no attachment %q; attach the reasoning to the item first", id, r.Item, reasoning)
+		}
+		return item.RequestAnswered{Request: id, Option: option, Body: text, Proof: item.AnswerProofIndependent,
+			Reasoning: reasoning, Session: session, Version: answerVersion(r, version)}, nil
+	})
+}
+
+func (k *Kernel) itemHasAttachment(itemID, name string) (bool, error) {
+	_, events, err := k.load(itemID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(item.FoldAttachments(events), func(a item.Attachment) bool { return a.Name == name }), nil
+}
+
+func answerVersion(r item.Request, version *int) int {
+	if version != nil {
+		return *version
+	}
+	return r.BodyVersion
 }
 
 func versionRefusal(r item.Request, version *int) error {

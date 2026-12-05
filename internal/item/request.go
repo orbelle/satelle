@@ -30,9 +30,21 @@ const RejectAll = "reject"
 const Acknowledge = "ack"
 
 const (
-	AnswerProofTerminal   = "terminal"
-	AnswerProofUnverified = "unverified"
+	AnswerProofTerminal    = "terminal"
+	AnswerProofUnverified  = "unverified"
+	AnswerProofRelayed     = "relayed"
+	AnswerProofIndependent = "independent"
 )
+
+const (
+	AcceptPerson      = "person"
+	AcceptRelayed     = "relayed"
+	AcceptIndependent = "independent"
+)
+
+var AcceptKinds = []string{AcceptPerson, AcceptRelayed, AcceptIndependent}
+
+func AcceptsKind(r Request, kind string) bool { return slices.Contains(r.Accept, kind) }
 
 const RequestPrefix = "req"
 
@@ -105,6 +117,7 @@ type RequestOpened struct {
 	RoleMembers []string  `json:"role_members,omitempty"`
 	ClassTitle  string    `json:"class_title"`
 	Answer      string    `json:"answer"`
+	Accept      []string  `json:"accept,omitempty"`
 }
 
 type RequestWithdrawn struct {
@@ -157,6 +170,7 @@ type Request struct {
 	ClassTitle   string        `json:"class_title"`
 	Addressee    Addressee     `json:"addressee"`
 	State        string        `json:"state"`
+	Accept       []string      `json:"accept"`
 	Status       string        `json:"status"`
 	Body         string        `json:"body"`
 	AmendedAt    *time.Time    `json:"amended_at,omitempty"`
@@ -173,14 +187,17 @@ type Request struct {
 	LastNoteBy   *string       `json:"last_note_by,omitempty"`
 	LastNoteAt   *time.Time    `json:"last_note_at,omitempty"`
 
-	AnsweredAt     *time.Time     `json:"answered_at,omitempty"`
-	AnsweredBy     *string        `json:"answered_by,omitempty"`
-	AnsweredOrigin *RequestOrigin `json:"answered_origin,omitempty"`
-	AnsweredEvent  string         `json:"answered_event,omitempty"`
-	AnsweredProof  string         `json:"answered_proof,omitempty"`
-	AnswerOption   string         `json:"answer_option,omitempty"`
-	AnswerBody     string         `json:"answer_body,omitempty"`
-	AnswerVersion  *int           `json:"answer_version,omitempty"`
+	AnsweredAt        *time.Time     `json:"answered_at,omitempty"`
+	AnsweredBy        *string        `json:"answered_by,omitempty"`
+	AnsweredOrigin    *RequestOrigin `json:"answered_origin,omitempty"`
+	AnsweredEvent     string         `json:"answered_event,omitempty"`
+	AnsweredProof     string         `json:"answered_proof,omitempty"`
+	AnsweredSource    string         `json:"answered_source,omitempty"`
+	AnsweredLink      string         `json:"answered_link,omitempty"`
+	AnsweredReasoning string         `json:"answered_reasoning,omitempty"`
+	AnswerOption      string         `json:"answer_option,omitempty"`
+	AnswerBody        string         `json:"answer_body,omitempty"`
+	AnswerVersion     *int           `json:"answer_version,omitempty"`
 
 	Act         *RequestAct `json:"act,omitempty"`
 	ActIdentity string      `json:"act_identity,omitempty"`
@@ -255,6 +272,10 @@ func FoldRequests(opened, withdrawn, noted []ledger.Event) []Request {
 			OpenedOrigin: requestOrigin(p.Origin, p.Session),
 		}
 		r.OpenedBy = r.OpenedOrigin.Identity
+		r.Accept = p.Accept
+		if len(r.Accept) == 0 {
+			r.Accept = []string{AcceptPerson}
+		}
 		index[p.Request] = len(out)
 		out = append(out, r)
 	}

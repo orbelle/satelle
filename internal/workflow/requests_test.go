@@ -141,3 +141,33 @@ func TestRequestClassActShape(t *testing.T) {
 		t.Errorf("a valid act: %+v %v", c.Act, errs)
 	}
 }
+
+func TestRequestClassAccept(t *testing.T) {
+	dir := t.TempDir()
+	writeClass(t, dir, "agents", "title = \"Agents\"\naccept = [\"relayed\", \"independent\"]\n")
+	c, err := ParseRequestClass(filepath.Join(dir, "agents.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errs := c.Validate(); len(errs) != 0 {
+		t.Errorf("a valid accept: %v", errs)
+	}
+	if got := c.AcceptedKinds(); strings.Join(got, ",") != "relayed,independent" {
+		t.Errorf("AcceptedKinds %v", got)
+	}
+	writeClass(t, dir, "plain", "title = \"Plain\"\n")
+	if c, _ := ParseRequestClass(filepath.Join(dir, "plain.toml")); strings.Join(c.AcceptedKinds(), ",") != "person" {
+		t.Errorf("no accept key gives %v, want person", c.AcceptedKinds())
+	}
+	for _, body := range []string{"accept = [\"bot\"]", "accept = []", "accept = [\"person\", \"person\"]"} {
+		writeClass(t, dir, "odd", "title = \"Odd\"\n"+body+"\n")
+		c, err := ParseRequestClass(filepath.Join(dir, "odd.toml"))
+		if err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		errs := c.Validate()
+		if len(errs) != 1 || !strings.Contains(errs[0].Error(), c.File) || !strings.Contains(errs[0].Error(), "person, relayed, independent") {
+			t.Errorf("%s: %v", body, errs)
+		}
+	}
+}
