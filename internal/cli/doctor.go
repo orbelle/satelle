@@ -27,7 +27,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
-	"github.com/bobmcallan/satelle/internal/ledgerrepl"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/seatlife"
 	"github.com/bobmcallan/satelle/internal/substrate"
@@ -929,7 +928,7 @@ func seatBound(s item.Seat) string {
 type readItem struct {
 	it    item.Item
 	seats []item.Seat
-	moved ledgerrepl.Moved
+	moved item.Moved
 }
 
 type engagedSeat struct{ Item, Session, Location string }
@@ -981,7 +980,7 @@ func readItemsAt(runtime string, res kernel.Resolver) ([]readItem, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, readItem{it: res.Item(it), seats: item.FoldSeats(evs), moved: ledgerrepl.FindMoved(evs)})
+		out = append(out, readItem{it: res.Item(it), seats: item.FoldSeats(evs), moved: item.FindMoved(evs)})
 	}
 	return out, nil
 }

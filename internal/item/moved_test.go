@@ -1,26 +1,25 @@
-package ledgerrepl
+package item
 
 import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
 )
 
-func ev(kind, actor string, payload any) ledger.Event {
+func movedEv(kind, actor string, payload any) ledger.Event {
 	raw, _ := json.Marshal(payload)
 	return ledger.Event{Kind: kind, Actor: actor, Payload: raw}
 }
 
 func TestFindMoved(t *testing.T) {
-	created := ev(item.KindCreated, "me", map[string]any{"kind": "story"})
+	created := movedEv(KindCreated, "me", map[string]any{"kind": "story"})
 	moved := func(s string) ledger.Event {
-		return ev(item.KindUpdated, "satelle-server", map[string]any{"moved_state": s})
+		return movedEv(KindUpdated, "satelle-server", map[string]any{"moved_state": s})
 	}
-	placed := func(to string) ledger.Event { return ev(item.KindTransitioned, Actor, item.Move{To: to}) }
-	stamp := ev(item.KindUpdated, Actor, map[string]any{"workflow": "default"})
-	byUser := ev(item.KindTransitioned, "me", item.Move{From: "backlog", To: "done"})
+	placed := func(to string) ledger.Event { return movedEv(KindTransitioned, PlacementActor, Move{To: to}) }
+	stamp := movedEv(KindUpdated, PlacementActor, map[string]any{"workflow": "default"})
+	byUser := movedEv(KindTransitioned, "me", Move{From: "backlog", To: "done"})
 	cases := []struct {
 		name             string
 		chain            []ledger.Event

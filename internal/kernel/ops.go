@@ -192,49 +192,69 @@ func (k *Kernel) create(f item.Fields, actor, id string) (item.Item, error) {
 
 var ErrKeepsWorkflow = errors.New("its workflow has moved or judged it")
 
-func (k *Kernel) Reselect(id, want, actor string) (item.Item, error) {
+func (k *Kernel) Reselect(id, want, actor string) (item.Item, []string, error) {
 	it, events, err := k.load(id)
 	if err != nil {
-		return it, err
+		return it, nil, err
 	}
-	if _, ok := k.Workflows[want]; !ok {
-		return it, fmt.Errorf("workflow %s does not exist", want)
+	w, ok := k.Workflows[want]
+	if !ok {
+		return it, nil, fmt.Errorf("workflow %s does not exist", want)
 	}
 	if it.Workflow == want {
-		return it, fmt.Errorf("%s is already under workflow %s", id, want)
+		return it, nil, fmt.Errorf("%s is already under workflow %s", id, want)
 	}
 	draft := it
 	draft.Workflow = ""
 	name, start, err := k.WorkflowFor(draft)
 	if err != nil {
-		return it, err
+		return it, nil, err
 	}
 	if name != want {
-		return it, fmt.Errorf("the repo's rules select %s for %s, not %s", name, id, want)
+		return it, nil, fmt.Errorf("the repo's rules select %s for %s, not %s", name, id, want)
 	}
-	for _, e := range events {
+	mv := item.FindMoved(events)
+	for i, e := range events {
 		switch e.Kind {
 		case gate.KindRun:
-			return it, fmt.Errorf("%w: %s has a gate run under workflow %s", ErrKeepsWorkflow, id, it.Workflow)
+			return it, nil, fmt.Errorf("%w: %s has a gate run under workflow %s", ErrKeepsWorkflow, id, it.Workflow)
 		case item.KindTransitioned:
+			if i == mv.Placed {
+				continue
+			}
 			var m item.Move
 			if err := e.Decode(&m); err != nil {
-				return it, err
+				return it, nil, err
 			}
 			if m.From != "" {
-				return it, fmt.Errorf("%w: %s was moved by workflow %s (%s -> %s)", ErrKeepsWorkflow, id, it.Workflow, m.From, m.To)
+				return it, nil, fmt.Errorf("%w: %s was moved by workflow %s (%s -> %s)", ErrKeepsWorkflow, id, it.Workflow, m.From, m.To)
 			}
 		}
 	}
-	f, m := item.Placement(want, it.Status, start)
+	land := start
+	if _, ok := w.States[mv.State]; ok && mv.At >= 0 {
+		land = mv.State
+	}
+	f, m := item.Placement(want, it.Status, land)
 	e1, err := k.appendAfter(id, item.KindUpdated, actor, events[len(events)-1].Hash, f)
 	if err != nil {
-		return it, err
+		return it, nil, err
 	}
 	if _, err := k.appendAfter(id, item.KindTransitioned, actor, e1.Hash, m); err != nil {
-		return it, err
+		return it, nil, err
 	}
-	return k.Get(id)
+	var released []string
+	var releaseErr error
+	if w.States[land].Terminal {
+		if released, releaseErr = k.releaseSeats(id, actor); releaseErr != nil {
+			releaseErr = fmt.Errorf("%s moved to workflow %s at %s, but %w", id, want, land, releaseErr)
+		}
+	}
+	moved, err := k.Get(id)
+	if err != nil {
+		return moved, released, errors.Join(releaseErr, err)
+	}
+	return moved, released, releaseErr
 }
 
 func (k *Kernel) Update(id string, f item.Fields, actor string) (item.Item, error) {
