@@ -10,6 +10,7 @@ import (
 
 func boardCmd(kind string) *cobra.Command {
 	var asJSON, onlyOpen *bool
+	var repoTag *string
 	var mine func() (string, error)
 	cmd := &cobra.Command{
 		Use:   "board",
@@ -30,7 +31,8 @@ unless its working list is non-empty; all shows every story. The start state is
 the state marked start = true and a terminal state one marked terminal = true in
 the workflow files (--open leaves out the terminal ones; --mine keeps only
 items with an event written under the signed-in account's principal, and
---open applies within that set); the working list is
+--open applies within that set; --repo-tag keeps only items whose repo carries
+that tag in .satelle/repos.toml); the working list is
 the working field of --json. The mine switch, off by default and kept per space, adds --mine so
 the panel lists only the stories with an event written under the signed-in
 satelle account's principal, with active or all and grouped or working still
@@ -62,7 +64,7 @@ workflow's start state, a terminal state or a park state.`,
 				return err
 			}
 			defer k.Close()
-			items, err := listedItems(k, kind, cache.Query{Principal: principal}, *onlyOpen)
+			items, err := listedItems(k, kind, cache.Query{Principal: principal}, *onlyOpen, *repoTag)
 			if err != nil {
 				return err
 			}
@@ -107,6 +109,7 @@ workflow's start state, a terminal state or a park state.`,
 		},
 	}
 	onlyOpen = openFlag(cmd)
+	repoTag = repoTagFlag(cmd)
 	mine = mineFlag(cmd)
 	asJSON = jsonFlag(cmd)
 	return cmd

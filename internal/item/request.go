@@ -233,6 +233,9 @@ type Request struct {
 	AnswerBody        string         `json:"answer_body,omitempty"`
 	AnswerVersion     *int           `json:"answer_version,omitempty"`
 
+	Act          *RequestAct `json:"act,omitempty"`
+	ActIdentity  string      `json:"act_identity,omitempty"`
+	ActResult    string      `json:"act_result,omitempty"`
 	acceptByRisk map[string][]string
 }
 

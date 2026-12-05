@@ -14,7 +14,32 @@ func (k *Kernel) RepoRegistered(name string) bool {
 	return slices.Contains(k.Repos.Targets(), name)
 }
 
-func (k *Kernel) registeredRepos() string { return reporeg.Literals(k.Repos.Targets()) }
+func (k *Kernel) registeredRepos() string { return k.Repos.TargetsText() }
+
+func (k *Kernel) ReposTagged(tag string) ([]string, error) {
+	if !reporeg.ValidTag(tag) {
+		return nil, fmt.Errorf("--repo-tag %s is not lower-case letters, digits and dashes", reporeg.Literal(tag))
+	}
+	if names := k.Repos.Tagged(tag); len(names) > 0 {
+		return names, nil
+	}
+	known := k.Repos.KnownTags()
+	if len(known) == 0 {
+		return nil, fmt.Errorf("no repository registered in .satelle/%s carries tag %s (no registered repository carries a tag)", reporeg.TrackedFile, reporeg.Literal(tag))
+	}
+	return nil, fmt.Errorf("no repository registered in .satelle/%s carries tag %s (known tags: %s)", reporeg.TrackedFile, reporeg.Literal(tag), reporeg.Literals(known))
+}
+
+func (k *Kernel) RepoForTag(tag string) (string, error) {
+	names, err := k.ReposTagged(tag)
+	if err != nil {
+		return "", err
+	}
+	if len(names) > 1 {
+		return "", fmt.Errorf("tag %s is carried by several registered repositories: %s; name one with --repo", reporeg.Literal(tag), reporeg.Literals(names))
+	}
+	return names[0], nil
+}
 
 func (k *Kernel) checkRepo(name string) error {
 	if name == "" {

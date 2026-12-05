@@ -3191,3 +3191,36 @@ func TestPanelCheckingShowsSampleRequests(t *testing.T) {
 		t.Errorf("checking no-options sample: copy control = %q, want Copy command", got)
 	}
 }
+
+func TestPanelApprovalsShowsTheActBeforeAnswering(t *testing.T) {
+	x := waitingReq("req_x", map[string]any{"act": map[string]any{"script": ".satelle/scripts/pr-vote.sh", "params": map[string]any{"pr": "3392", "vote": "approve"}}})
+	y := waitingReq("req_y", nil)
+	a := waitingReq("req_a", map[string]any{"status": "answered", "answered_at": "2026-12-04T03:45:00Z", "answered_by": "ada@example.com", "answer_option": "a",
+		"act_identity": "ada@contoso.com", "act_result": "voted approve on 3392"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y), requests: reqJSON(t, x, y, a),
+		steps: steps(t, openTab, expand("req_x"), []any{"snap"}, expand("req_y"), []any{"snap"},
+			[]any{"click", "asked-everyone"}, []any{"click", "reqscope-all"}, []any{"snap"})})
+	s, plain, all := r.Snaps[1], r.Snaps[2], r.Snaps[3]
+	if got, _ := nodeOf(s, "act-req_x"); !strings.Contains(got, ".satelle/scripts/pr-vote.sh") {
+		t.Errorf("act row = %q, want the script path", got)
+	}
+	if got, _ := nodeOf(s, "actparams-req_x"); !strings.Contains(got, "pr=3392") || !strings.Contains(got, "vote=approve") {
+		t.Errorf("act params row = %q, want pr=3392 and vote=approve", got)
+	}
+	if len(nodeIDs(s, "select-req_x-")) == 0 {
+		t.Error("the act card offers no select")
+	}
+	for _, c := range r.Calls {
+		if strings.HasPrefix(c, "request answer") {
+			t.Errorf("calls = %v, want no answer before a click", r.Calls)
+		}
+	}
+	for _, prefix := range []string{"act-req_y", "actparams-req_y"} {
+		if _, ok := nodeOf(plain, prefix); ok {
+			t.Errorf("a row with no act shows %s", prefix)
+		}
+	}
+	if got, _ := nodeOf(all, "settled-req_a"); !strings.Contains(got, "acted as ada@contoso.com") || !strings.Contains(got, "voted approve on 3392") {
+		t.Errorf("settled-req_a = %q, want the acted-as identity and the result", got)
+	}
+}

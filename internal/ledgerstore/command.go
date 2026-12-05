@@ -193,13 +193,13 @@ func (c Command) run(ctx context.Context, op string, operands []string, stdin []
 	argv := append(append(slices.Clone(c.Args), op), operands...)
 	cmd := exec.CommandContext(tctx, c.Path, argv...)
 	cmd.Dir = c.Dir
-	cmd.Env = withhold(os.Environ(), c.Withhold)
+	cmd.Env = Withhold(os.Environ(), c.Withhold)
 	cmd.Stdin = bytes.NewReader(stdin)
 	procgroup.Set(cmd)
 	cmd.Cancel = func() error { return procgroup.Kill(cmd) }
 	cmd.WaitDelay = 2 * time.Second
 	stdout := &capped{max: MaxBodyBytes + 1}
-	stderr := &tail{max: maxStderr}
+	stderr := &Tail{Max: maxStderr}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	err := cmd.Run()
 	if ctx.Err() != nil {
@@ -212,7 +212,7 @@ func (c Command) run(ctx context.Context, op string, operands []string, stdin []
 	if err != nil && !errors.As(err, &exit) {
 		return result{}, &Error{Op: op, Key: key, Exit: -1, Reason: fmt.Sprintf("could not run the store command: %v", err)}
 	}
-	r := result{exit: 0, stdout: stdout.buf, stderrLen: stderr.total}
+	r := result{exit: 0, stdout: stdout.buf, stderrLen: stderr.Total()}
 	if exit != nil {
 		r.exit = exit.ExitCode()
 		if r.exit < 0 {
@@ -226,7 +226,7 @@ func (c Command) run(ctx context.Context, op string, operands []string, stdin []
 	if stdout.total > MaxBodyBytes {
 		return result{}, &Error{Op: op, Key: key, Exit: r.exit, Reason: fmt.Sprintf("the command broke the contract: it printed more than %d bytes (64 MiB) to stdout", MaxBodyBytes)}
 	}
-	r.line, r.code = cause(stderr.buf)
+	r.line, r.code = cause(stderr.Bytes())
 	return r, nil
 }
 
@@ -240,7 +240,7 @@ func cause(stderr []byte) (string, string) {
 	return "", ""
 }
 
-func withhold(env, names []string) []string {
+func Withhold(env, names []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
@@ -266,17 +266,21 @@ func (w *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-type tail struct {
+type Tail struct {
+	Max   int
 	buf   []byte
-	max   int
 	total int
 }
 
-func (w *tail) Write(p []byte) (int, error) {
+func (w *Tail) Write(p []byte) (int, error) {
 	w.total += len(p)
 	w.buf = append(w.buf, p...)
-	if len(w.buf) > w.max {
-		w.buf = append(w.buf[:0:0], w.buf[len(w.buf)-w.max:]...)
+	if len(w.buf) > w.Max {
+		w.buf = append(w.buf[:0:0], w.buf[len(w.buf)-w.Max:]...)
 	}
 	return len(p), nil
 }
+
+func (w *Tail) Bytes() []byte { return w.buf }
+
+func (w *Tail) Total() int { return w.total }

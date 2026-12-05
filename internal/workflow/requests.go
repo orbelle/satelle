@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -20,6 +21,7 @@ type RequestClass struct {
 	Accept *AcceptPolicy       `toml:"accept"`
 	Assess *AssessGate         `toml:"assess"`
 	Roles  map[string][]string `toml:"roles"`
+	Act    *RequestAct         `toml:"act"`
 }
 
 type AcceptPolicy struct {
@@ -107,6 +109,13 @@ func (a AssessGate) Gate() Gate {
 	return g
 }
 
+type RequestAct struct {
+	Script string   `toml:"script"`
+	Params []string `toml:"params"`
+}
+
+var actParam = regexp.MustCompile(`^[a-z0-9_-]+$`)
+
 const (
 	ProofTerminal   = item.AnswerProofTerminal
 	ProofUnverified = item.AnswerProofUnverified
@@ -126,6 +135,10 @@ func (c *RequestClass) AnswerKind() string {
 		return AnswerOption
 	}
 	return c.Answer
+}
+
+func (c *RequestClass) DeclaresAct() bool {
+	return c != nil && c.Act != nil
 }
 
 func (c *RequestClass) AcceptedKinds() []string { return c.Accept.AcceptedKinds() }
@@ -179,6 +192,25 @@ func (c *RequestClass) Validate() []error {
 	}
 	if a := c.AnswerKind(); a != AnswerOption && a != AnswerText {
 		bad("answer %q is not an answer kind; answers: %s, %s", c.Answer, AnswerOption, AnswerText)
+	}
+	if c.Act != nil {
+		script := c.Act.Script
+		switch {
+		case strings.TrimSpace(script) == "":
+			bad("[act] script is required: a path under .satelle")
+		case !filepath.IsLocal(filepath.FromSlash(script)):
+			bad("[act] script %q is not a path under .satelle (relative, inside it)", script)
+		}
+		seen := map[string]bool{}
+		for _, p := range c.Act.Params {
+			switch {
+			case !actParam.MatchString(p):
+				bad("[act] params %q must be lower-case letters, digits, dashes and underscores", p)
+			case seen[p]:
+				bad("[act] params names %q twice", p)
+			}
+			seen[p] = true
+		}
 	}
 	c.validateAccept(bad)
 	if c.Assess != nil {

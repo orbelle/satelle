@@ -511,7 +511,13 @@ link as Open in browser for an http or https link (any other link shown as
 text that copies on click); ack runs satelle request answer <id> --option ack
 as the person once they have performed it. A body with a string command field
 shows the command on its own row with a copy command button that copies
-exactly that text. A body that is not JSON renders as markdown.
+exactly that text. A body that is not JSON renders as markdown. A request
+whose class declares [act] shows, before the selects, runs <script> and its
+parameters (with k=v and the option you press); ack or a select runs the act
+script through satelle request answer as the person, the banner shows the
+answer with the act's acted-as identity and result, and a failed act shows its
+output on the card as the refusal, with the request still open. An answered
+line shows acted as <identity> and the result.
 
 The header shows a subtitle of the class_title of the classes shown, a count
 badge, the toggles waiting on you (N) and everyone (M) with their counts, kept
