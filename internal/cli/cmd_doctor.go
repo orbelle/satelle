@@ -108,12 +108,18 @@ Its checks:
              exists (satelle <kind> release <id> --session <session>); a note
              classes every seat as here (this machine, session running),
              elsewhere (another machine), gone or unverified
-  moved      an item migrated through the satelle MCP whose moved_state
-             names no state of its workflow, placed by this client at the
-             start state and not moved since; the issue names the item, the
-             unknown state and that start state (satelle <kind> set <id>
-             --status <state>). --resolve leaves it: only the owner knows the
-             right state
+  moved      an item migrated through the satelle MCP and placed by this
+             client, with no gate run and not moved since, whose repository's
+             rules now select another workflow than the one it is on; the
+             issue names that workflow and the state it lands at there
+             (satelle <kind> set <id> --reselect <workflow>), and --resolve
+             reselects it by the satelle <kind> set --reselect rule: at its
+             moved_state when that workflow has it, else its start state.
+             Else, an item whose moved_state names no state of its workflow,
+             placed at the start state and not moved since; the issue names
+             the item, the unknown state and that start state (satelle <kind>
+             set <id> --status <state>), and it is left to the owner: only
+             the owner knows the right state
   check:<s>  each check skill .satelle/doctor.toml names: exit 0 prints each
              non-empty line as a note and raises no issue; exit 1 prints each
              line as an issue with the check's fix; any other exit reports
@@ -148,9 +154,15 @@ when it finds nothing and 1 when it finds an issue.
     item for it;
   - an agent binding missing on this machine or not answering its probe: it
     lists it, since installing or signing in an agent is done by hand;
-  - a migrated item whose moved_state named no state of its workflow: it
-    lists it with its fix and never acts on it, since only the owner knows
-    the state the migration meant;
+  - a migrated item whose repository's rules now select another workflow: it
+    reselects it, as satelle <kind> set --reselect does, landing at its
+    moved_state when that workflow has it, else its start state, and reports
+    how many it moved; an item a gate has judged or that has moved since is
+    left untouched;
+  - a migrated item whose moved_state named no state of its workflow and
+    whose rules select no other workflow: it lists it with its fix and never
+    acts on it, since only the owner knows the state the migration meant and
+    it is left to the owner;
   - config, substrate, volatile, agents and .satelle/doctor.toml check findings: it
     opens one item listing them all, for the agent to fix in one change
     through the item's workflow (the kind and tag .satelle/doctor.toml
@@ -251,7 +263,7 @@ func resolvable(in *doctorInput, issues []doctorIssue, tty bool) int {
 			if !broken && len(resolveUnset(in)) == 0 {
 				n++
 			}
-		case resolveReleaseSeat:
+		case resolveReleaseSeat, resolveReselect:
 			if !broken {
 				n++
 			}

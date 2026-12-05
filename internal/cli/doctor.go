@@ -43,14 +43,15 @@ const (
 var agentProbeTimeout = 90 * time.Second
 
 type doctorIssue struct {
-	Check   string `json:"check"`
-	Problem string `json:"problem"`
-	Fix     string `json:"fix"`
-	Resolve string `json:"resolve,omitempty"`
-	item    string
-	session string
-	path    string
-	skew    bool
+	Check    string `json:"check"`
+	Problem  string `json:"problem"`
+	Fix      string `json:"fix"`
+	Resolve  string `json:"resolve,omitempty"`
+	item     string
+	session  string
+	path     string
+	workflow string
+	skew     bool
 }
 
 const (
@@ -62,6 +63,7 @@ const (
 	resolveRemoveProject  = "remove-project"
 	resolveAgentSetup     = "agent-setup"
 	resolveOwnerState     = "owner-state"
+	resolveReselect       = "reselect"
 )
 
 func unattended(is doctorIssue) bool {
@@ -886,11 +888,22 @@ func checkMoved(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 		return []doctorIssue{{Check: "moved", Problem: err.Error(), Fix: "satelle ledger verify"}}, nil
 	}
 	var out []doctorIssue
+	res := in.cfg.Resolver()
 	for _, ri := range items {
+		if ri.moved.Placed >= 0 {
+			if name, land, err := res.Reselection(ri.it, ri.events); err == nil && name != ri.it.Workflow {
+				out = append(out, doctorIssue{Check: "moved",
+					Problem: fmt.Sprintf("%s was migrated and placed by this client on workflow %s at %s, and has not moved since; the repo's rules now select workflow %s, where it lands at %s",
+						ri.it.ID, ri.it.Workflow, ri.it.Status, name, land),
+					Fix:     fmt.Sprintf("satelle %s set %s --reselect %s", ri.it.Kind, ri.it.ID, name),
+					Resolve: resolveReselect, item: ri.it.ID, workflow: name})
+				continue
+			}
+		}
 		if !ri.moved.Unmoved() {
 			continue
 		}
-		w, err := in.cfg.Resolver().ItemWorkflow(ri.it)
+		w, err := res.ItemWorkflow(ri.it)
 		if err != nil {
 			continue
 		}
@@ -926,9 +939,10 @@ func seatBound(s item.Seat) string {
 }
 
 type readItem struct {
-	it    item.Item
-	seats []item.Seat
-	moved item.Moved
+	it     item.Item
+	seats  []item.Seat
+	moved  item.Moved
+	events []ledger.Event
 }
 
 type engagedSeat struct{ Item, Session, Location string }
@@ -980,7 +994,7 @@ func readItemsAt(runtime string, res kernel.Resolver) ([]readItem, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, readItem{it: res.Item(it), seats: item.FoldSeats(evs), moved: item.FindMoved(evs)})
+		out = append(out, readItem{it: res.Item(it), seats: item.FoldSeats(evs), moved: item.FindMoved(evs), events: evs})
 	}
 	return out, nil
 }
