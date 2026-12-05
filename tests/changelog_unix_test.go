@@ -607,7 +607,6 @@ func TestReworkRerunsTheFullSuite(t *testing.T) {
 
 func TestProcessUsesNoUnreleasedHeading(t *testing.T) {
 	word := "Unreleased"
-	reference := filepath.Join(substratetest.Root(t), "remotes", "satelle-cicd")
 	for _, root := range []string{".satelle/skills", ".satelle/workflows", ".satelle/queues", ".satelle/tasks", ".satelle/remotes", "scripts"} {
 		err := filepath.WalkDir(substratetest.Path(t, root), func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -617,9 +616,6 @@ func TestProcessUsesNoUnreleasedHeading(t *testing.T) {
 				return err
 			}
 			if d.IsDir() {
-				if p == reference {
-					return filepath.SkipDir
-				}
 				return nil
 			}
 			b, err := os.ReadFile(p)
