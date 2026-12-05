@@ -33,8 +33,8 @@ func substrateReportCmd() *cobra.Command {
   identical (removable) or drifted with the lines added and removed against
   the shared copy;
 - each skill and principle that no workflow gate, performer, queue
-  trigger's workflow, doctor check, [hook] inject entry, pack or shipped
-  file reaches, directly or through a skill or principle that names it by
+  trigger's workflow, doctor check, [hook] inject entry, request class
+  [assess] or [review] gate, pack or shipped file reaches, directly or through a skill or principle that names it by
   path or [[link]]; a shared workflow's names count for each part's
   override of that name;
 - every workflow and, for each gate, the files satelle gives its judge or

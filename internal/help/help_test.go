@@ -710,7 +710,8 @@ func TestEditGateTopicDocumentsWorktreeAllowance(t *testing.T) {
 	}
 	for _, want := range []string{"start state", "no seat", "git working tree", "whitespace", "`..`", "`[repo] branch_prefixes`", "-b <prefix><id>", "safe ref fragment", "satelle doctor", "only `-b <id>` is allowed",
 		"past its workflow's start state", "worktree add <path> <item branch>", "live seat", "still exists as a git work tree", "cannot confirm", "terminal", "gone seats",
-		"`--force`", "`--detach`", "`-B`"} {
+		"`--force`", "`--detach`", "`-B`",
+		"git worktree add --no-track -b <id> <path> origin/main", "`--track`"} {
 		if !strings.Contains(bullet, want) {
 			t.Errorf("worktree allowance lacks %q", want)
 		}

@@ -118,6 +118,15 @@ func (c *Config) SubstrateReach() map[SubstrateKey]bool {
 	for _, ch := range c.Doctor.Checks {
 		mark(c.served("", SubstrateSkill, ch.Skill)...)
 	}
+	for _, rn := range sortedKeys(c.RequestClasses) {
+		rc := c.RequestClasses[rn]
+		if rc.Assess != nil {
+			mark(c.served("", SubstrateSkill, rc.Assess.Skill)...)
+		}
+		if rc.Review != nil {
+			mark(c.served("", SubstrateSkill, rc.Review.Skill)...)
+		}
+	}
 	base := filepath.Base(c.Root)
 	for _, p := range c.Settings.Hook.Inject {
 		clean := path.Clean(filepath.ToSlash(p))
