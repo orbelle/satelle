@@ -307,14 +307,14 @@ func machineSeats(repos []repo) ([]engagedSeat, []error) {
 			continue
 		}
 		seen = append(seen, r.Runtime)
-		items, err := readItemsAt(r.Runtime)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", r.Tree, err))
-			continue
-		}
 		var res kernel.Resolver
 		if c, err := kernel.LoadConfig(r.DataDir); err == nil {
 			res = c.Resolver()
+		}
+		items, err := readItemsAt(r.Runtime, res)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", r.Tree, err))
+			continue
 		}
 		out = append(out, engagedHere(items, res, home, here)...)
 	}

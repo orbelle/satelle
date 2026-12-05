@@ -86,6 +86,7 @@ func skillsFor(shared map[string]workflow.Skill, parts map[string]map[string]wor
 }
 
 func (k *Kernel) SkillsFor(it item.Item) (map[string]workflow.Skill, error) {
+	it = k.resolved(it)
 	if err := k.Resolver().Refusal(it); err != nil {
 		return nil, err
 	}

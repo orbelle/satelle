@@ -5,14 +5,17 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/ledgerrepl"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -200,10 +203,169 @@ func TestPullHelpDescribesMovedState(t *testing.T) {
 	newMachine(t)
 	for _, args := range [][]string{{"help", "ledger-store"}, {"ledger", "pull", "--help"}} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
-		for _, want := range []string{"moved_state", "else to the start state", "already placed after its", "is left as it is"} {
+		for _, want := range []string{"moved_state", "else to the start state", "already placed after its", "is left as it is", "canonical origin of exactly one", "the ledger keeps the owner/name"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("satelle %s lacks %q", strings.Join(args, " "), want)
 			}
 		}
 	}
+}
+
+func TestWorkflowsHelpDescribesOwnerNameParts(t *testing.T) {
+	newMachine(t)
+	out := strings.Join(strings.Fields(must(t, "help", "workflows")), " ")
+	for _, want := range []string{"canonical origin of", "the ledger keeps the owner/name"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("satelle help workflows lacks %q", want)
+		}
+	}
+}
+
+const movedPartWorkflow = `[states.intake]
+start = true
+[states.build]
+performer = { agent = "agent-x9", skill = "work" }
+[states.shipped]
+terminal = true
+[gates.format-vet]
+skill = "part-ok"
+[[transition]]
+from = ["intake"]
+to = "build"
+[[transition]]
+from = ["build"]
+to = "shipped"
+groups = [{ mode = "sequential", gates = ["format-vet"] }]
+`
+
+func migrateOwnerName(t *testing.T, state string, names []string, origins map[string]string) (id string, checkouts map[string]string) {
+	t.Helper()
+	root := t.TempDir()
+	a := newMachine(t)
+	storeOn(t, a, root)
+	id = createID(t, "story", "create", "--title", "migrated", "--criteria", "c", "--category", "c")
+	if _, err := runtimeLedger(t).Append(id, item.KindUpdated, "satelle-server", map[string]any{"moved_state": state, "moved_from": "src", "repo": "o/x"}); err != nil {
+		t.Fatal(err)
+	}
+	must(t, "ledger", "push")
+	b := newMachine(t)
+	writeGatedWorkflow(t, b.dir)
+	var reg, local strings.Builder
+	checkouts = map[string]string{}
+	for _, n := range names {
+		origin := "https://github.com/o/" + n
+		if o, ok := origins[n]; ok {
+			origin = o
+		}
+		reg.WriteString("[repos." + n + "]\norigin = \"" + origin + "\"\n")
+		checkouts[n] = checkoutWith(t, origin)
+		local.WriteString("[repos." + n + "]\npath = \"" + checkouts[n] + "\"\n")
+	}
+	sat := filepath.Join(b.dir, ".satelle")
+	writeFile(t, filepath.Join(sat, reporeg.TrackedFile), reg.String())
+	writeFile(t, filepath.Join(sat, reporeg.LocalFile), local.String())
+	part := filepath.Join(sat, "repos", "x")
+	writeFile(t, filepath.Join(part, "satelle.toml"), "[[workflows.rule]]\nworkflow = \"infra\"\ncategory = \"c\"\n")
+	writeFile(t, filepath.Join(part, "workflows", "infra.toml"), movedPartWorkflow)
+	writeFile(t, filepath.Join(part, "skills", "part-ok.md"), "---\ntype: check\n---\n```sh\necho part-gate-ran\n```\n")
+	must(t, "validate")
+	storeOn(t, b, root)
+	if pull := must(t, "ledger", "pull"); !strings.Contains(pull, "Placed 1 item(s)") {
+		t.Fatalf("pull:\n%s", pull)
+	}
+	return id, checkouts
+}
+
+func chainKeepsOwnerName(t *testing.T, id string) {
+	t.Helper()
+	evs, err := runtimeLedger(t).Read(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mv := ledgerrepl.FindMoved(evs)
+	var moved map[string]any
+	if err := json.Unmarshal(evs[mv.At].Payload, &moved); err != nil || moved["repo"] != "o/x" {
+		t.Errorf("moved event = %s, want repo o/x", evs[mv.At].Payload)
+	}
+	for _, e := range evs[mv.At+1:] {
+		var f map[string]any
+		if json.Unmarshal(e.Payload, &f) == nil && f["repo"] != nil {
+			t.Errorf("%s after the moved event writes repo: %s", e.Kind, e.Payload)
+		}
+	}
+	it, err := item.Fold(evs)
+	if err != nil || it.Repo != "o/x" {
+		t.Errorf("raw fold repo %q (%v), want o/x", it.Repo, err)
+	}
+}
+
+func TestPullPlacesOwnerNameMigrationOnThePartWorkflow(t *testing.T) {
+	id, checkouts := migrateOwnerName(t, "build", []string{"x"}, nil)
+	got := itemJSON(t, "story", id)
+	if got["workflow"] != "x/infra" || got["status"] != "build" || got["repo"] != "x" {
+		t.Fatalf("story get workflow %v status %v repo %v, want x/infra build x", got["workflow"], got["status"], got["repo"])
+	}
+	checkPlacement(t, pulledAfterMove(t, id), "build")
+	chainKeepsOwnerName(t, id)
+
+	gittest.Git(t, checkouts["x"], "commit", "-q", "--allow-empty", "-m", "x")
+	must(t, "story", "seat", id, "--session", "s-1", "--base", "HEAD")
+	out := must(t, "gate", "run", "x/infra/format-vet", "--item", id)
+	if !strings.Contains(out, "gate format-vet  accept") || !strings.Contains(out, "part-gate-ran") {
+		t.Fatalf("part gate:\n%s", out)
+	}
+
+	r, err := findRepo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := kernel.LoadConfig(r.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := readItemsAt(r.Runtime, cfg.Resolver())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, ri := range items {
+		if ri.it.ID == id {
+			found = true
+			if ri.it.Target() != "x" || ri.it.Repo != "o/x" {
+				t.Errorf("readItemsAt: target %q repo %q, want x and o/x", ri.it.Target(), ri.it.Repo)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("readItemsAt lacks %s", id)
+	}
+	if out, err := run(t, "", "repo", "remove", "x"); err == nil || !strings.Contains(out+err.Error(), "x is the target of open items "+id) {
+		t.Fatalf("repo remove x was not refused for %s: %v\n%s", id, err, out)
+	}
+}
+
+func TestPullPlacesOwnerNameMigrationAtPartStartWhenStateMissing(t *testing.T) {
+	id, _ := migrateOwnerName(t, "nowhere", []string{"x"}, nil)
+	got := itemJSON(t, "story", id)
+	if got["workflow"] != "x/infra" || got["status"] != "intake" {
+		t.Fatalf("story get workflow %v status %v, want x/infra intake", got["workflow"], got["status"])
+	}
+	checkPlacement(t, pulledAfterMove(t, id), "intake")
+	chainKeepsOwnerName(t, id)
+}
+
+func TestPullReadsAmbiguousOwnerNameAsToday(t *testing.T) {
+	id, _ := migrateOwnerName(t, "build", []string{"x", "x2"}, map[string]string{"x2": "https://github.com/o/x"})
+	got := itemJSON(t, "story", id)
+	if w, _ := got["workflow"].(string); strings.HasPrefix(w, "x/") {
+		t.Fatalf("an owner/name matching two entries was placed on part workflow %s", w)
+	}
+	if got["repo"] != "o/x" {
+		t.Errorf("story get repo %v, want o/x", got["repo"])
+	}
+	_, w := storyFlow(t, id)
+	if got["status"] != w.StartState() {
+		t.Errorf("story get status %v, want the shared workflow's start state %s", got["status"], w.StartState())
+	}
+	chainKeepsOwnerName(t, id)
 }
