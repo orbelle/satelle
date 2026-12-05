@@ -88,7 +88,13 @@ carries a backtick, a path or an item or request id is opened, with a warning
 naming each such field. Any other class (no `answer` key, or `answer = "text"`) stores its
 body as given. The command appends `request.opened` to the item's
 chain, with a new request id (`req_...`), the class, the body, the addressee
-and the item's state, and prints the id. A class the repository does not
+and the item's state, and prints the id. The event also carries `class_title`
+(the class's title), `answer` (its answer kind, `option` or `text`) and, on a
+role request, `role_members` (the role's members as the class file writes
+them). These are stamped once at open as work state of the request, for
+surfaces such as satelle.dev that do not read the class files:
+`request.amended` never carries them, and a later change to the class file
+does not change them. A class the repository does not
 declare is refused, naming the declared classes; so is a role the class does
 not declare. A request may be opened in any state.
 
@@ -314,7 +320,9 @@ Every flag is optional. `--open` keeps the open requests, `--class` one class,
 and `--mine` those addressed to the identity signed in with satelle login: by
 identity, case blind, or by a role whose members include it. Role membership
 is read from the class's file at list time, so editing `[roles]` re-addresses
-open role requests. Without `--json`, each request prints as one line:
+open role requests in this client only, not on surfaces that read the stamped
+`role_members` of `request.opened`, such as satelle.dev, which keep the
+members at open. Without `--json`, each request prints as one line:
 `id status class item addressee`, and an answered request adds its proof
 (`id answered class item addressee unverified`). A relayed answer ends with
 the proof then the source (`id answered class item addressee relayed chat`),
@@ -399,7 +407,7 @@ Each note in `satelle request get --json` carries:
 ## Events
 
 `request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`,
-`accept`),
+`class_title`, `answer`, `accept`, and `role_members` on a role request),
 `request.amended` (`request`, `body`, `version`, `session`),
 `request.withdrawn` (`request`, `session`), `request.noted` (`request`,
 `body`, `session`) and `request.answered` (`request`, `option`, `body`,
@@ -410,7 +418,9 @@ and leave the item's status and fields untouched. Only `satelle request open`,
 `satelle request answer`, `satelle request relay` and
 `satelle request independent` write them: `satelle ledger append` refuses these
 kinds, `request.amended` and `request.answered` included. The first `request.opened` for an id holds, and a later one with that id
-is ignored; only the first withdrawal of an open request, on the same item's
+is ignored; its `class_title`, `answer` and `role_members` are stamped
+once at open, never on `request.amended`, and a reader of the chain takes them
+from the first `request.opened` of the request; only the first withdrawal of an open request, on the same item's
 chain, counts. The first `request.answered` for a request on its item's chain
 holds, on an open request or one withdrawn after the answer (the earlier act
 holds). A note counts only on the chain of its request's item, and never

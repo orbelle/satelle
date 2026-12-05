@@ -13,8 +13,46 @@ func Commutes(before []ledger.Event, local, store ledger.Event) (bool, error) {
 		return releaseCommutes(local, store)
 	case KindQueueAdded:
 		return queueAddCommutes(before, local, store)
+	case KindRequestOpened, KindRequestAmended, KindRequestNoted, KindRequestWithdrawn, KindRequestAnswered:
+		return requestCommutes(local, store)
 	}
 	return false, nil
+}
+
+func isRequestKind(kind string) bool {
+	switch kind {
+	case KindRequestOpened, KindRequestAmended, KindRequestNoted, KindRequestWithdrawn, KindRequestAnswered:
+		return true
+	}
+	return false
+}
+
+func requestOf(e ledger.Event) (string, error) {
+	var p struct {
+		Request string `json:"request"`
+	}
+	if err := e.Decode(&p); err != nil {
+		return "", err
+	}
+	return p.Request, nil
+}
+
+func requestCommutes(local, store ledger.Event) (bool, error) {
+	l, err := requestOf(local)
+	if err != nil {
+		return false, err
+	}
+	if l == "" {
+		return false, nil
+	}
+	if !isRequestKind(store.Kind) {
+		return true, nil
+	}
+	s, err := requestOf(store)
+	if err != nil {
+		return false, err
+	}
+	return s != l, nil
 }
 
 func releaseCommutes(local, store ledger.Event) (bool, error) {
