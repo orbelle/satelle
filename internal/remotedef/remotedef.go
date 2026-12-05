@@ -63,8 +63,6 @@ type Setup struct {
 	PostStart []string `toml:"post_start" json:"post_start,omitempty"`
 }
 
-const SecretsProviderSatelle = "satelle"
-
 type Secrets struct {
 	Provider string                   `toml:"provider" json:"provider,omitempty"`
 	Names    []string                 `toml:"names" json:"names,omitempty"`

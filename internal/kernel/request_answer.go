@@ -54,15 +54,18 @@ func (k *Kernel) checkAnswer(r item.Request, option, text, session string, versi
 }
 
 func (k *Kernel) checkAnswerable(r item.Request, kind, what string, version *int) (*workflow.RequestClass, error) {
-	if err := openStatusRefusal(r); err != nil {
+	c, ok := k.RequestClasses[r.Class]
+	if !ok {
+		if err := answerableRefusal(r, nil); err != nil {
+			return nil, err
+		}
+		return nil, k.undeclaredClass(r.Class)
+	}
+	if err := answerableRefusal(r, c); err != nil {
 		return nil, err
 	}
 	if err := versionRefusal(r, version); err != nil {
 		return nil, err
-	}
-	c, ok := k.RequestClasses[r.Class]
-	if !ok {
-		return nil, k.undeclaredClass(r.Class)
 	}
 	if !item.AcceptsKind(r, kind) {
 		return c, acceptRefusal(r, what)
@@ -87,12 +90,37 @@ func (k *Kernel) checkAgentAnswer(r item.Request, kind, what, verb, option, text
 func openStatusRefusal(r item.Request) error {
 	switch r.Status {
 	case item.RequestStatusWithdrawn:
-		return fmt.Errorf("request %s was withdrawn at %s; it takes no answer", r.ID, stamp(r.WithdrawnAt))
-	case item.RequestStatusAnswered:
-		return fmt.Errorf("request %s was answered at %s by %s with %s (event %s); a request takes one answer",
-			r.ID, stamp(r.AnsweredAt), orDash(r.AnsweredBy), answerText(r.AnswerOption, r.AnswerBody), r.AnsweredEvent)
+		return fmt.Errorf("request %s was withdrawn at %s; it is no longer open", r.ID, stamp(r.WithdrawnAt))
+	case item.RequestStatusAnswered, item.RequestStatusActioned:
+		return answeredRefusal(r, "it is no longer open")
 	}
 	return nil
+}
+
+func answerableRefusal(r item.Request, c *workflow.RequestClass) error {
+	switch r.Status {
+	case item.RequestStatusWithdrawn:
+		return fmt.Errorf("request %s was withdrawn at %s; it takes no answer", r.ID, stamp(r.WithdrawnAt))
+	case item.RequestStatusActioned:
+		return fmt.Errorf("request %s was actioned at %s by %s (event %s) on answer %s; its answer can no longer change, and nothing was appended",
+			r.ID, stamp(r.ActionedAt), orDash(r.ActionedBy), r.ActionedEvent, r.ActionedAnswer)
+	case item.RequestStatusAnswered:
+		if script := actScript(r, c); script != "" {
+			return fmt.Errorf("request %s (class %s) declares act %s; its first answer (event %s, %s) holds, so a further answer is refused before any script runs, and nothing was appended",
+				r.ID, r.Class, script, r.AnsweredEvent, answerText(r.AnswerOption, r.AnswerBody))
+		}
+	}
+	return nil
+}
+
+func actScript(r item.Request, c *workflow.RequestClass) string {
+	switch {
+	case r.Act != nil:
+		return r.Act.Script
+	case c != nil && c.DeclaresAct():
+		return actRow(c, r.Body).Script
+	}
+	return ""
 }
 
 func acceptRefusal(r item.Request, what string) error {
@@ -235,6 +263,9 @@ func versionRefusal(r item.Request, version *int) error {
 }
 
 func answeredRefusal(r item.Request, act string) error {
+	if r.Status == item.RequestStatusActioned {
+		return fmt.Errorf("request %s was actioned at %s (event %s); %s", r.ID, stamp(r.ActionedAt), r.ActionedEvent, act)
+	}
 	return fmt.Errorf("request %s was answered at %s; %s", r.ID, stamp(r.AnsweredAt), act)
 }
 

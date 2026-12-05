@@ -335,16 +335,17 @@ type usedBinding struct {
 	b    agent.Binding
 	bin  string
 	uses string
+	err  error
 }
 
-func checkBindings(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) {
-	if in.cfg == nil || in.cfgErr != nil {
-		return nil, nil
-	}
+type placedBinding struct{ name, placement string }
+
+func (p placedBinding) note() string {
+	return fmt.Sprintf("agents: %s is placed %s, not dispatched on this machine; not checked", p.name, p.placement)
+}
+
+func resolveBindings(in *doctorInput) (missing, resolved []usedBinding, placed []placedBinding) {
 	uses := in.cfg.AgentUses()
-	var out []doctorIssue
-	var notes []string
-	var missing, resolved []usedBinding
 	for _, name := range slices.Sorted(maps.Keys(uses)) {
 		b, ok := in.cfg.Agents[name]
 		if !ok || agent.IsSession(b) {
@@ -352,7 +353,7 @@ func checkBindings(ctx context.Context, in *doctorInput) ([]doctorIssue, []strin
 		}
 		b.Name = name
 		if p := b.Placement; p != "" && p != agent.PlaceLocal {
-			notes = append(notes, fmt.Sprintf("agents: %s is placed %s, not dispatched on this machine; not checked", name, p))
+			placed = append(placed, placedBinding{name, p})
 			continue
 		}
 		var parts []string
@@ -364,38 +365,31 @@ func checkBindings(ctx context.Context, in *doctorInput) ([]doctorIssue, []strin
 			ub.bin = f[0]
 		}
 		if err := agent.Resolve(b, in.r.Tree); err != nil {
+			ub.err = err
 			missing = append(missing, ub)
-			if !in.sessionStart {
-				out = append(out, doctorIssue{Check: "agents",
-					Problem: fmt.Sprintf("binding %s (command %q) is missing on this machine: %v; used by %s", name, b.Command, err, ub.uses),
-					Fix:     fmt.Sprintf("install %s on this machine's PATH (or create the path it names), or set agents.%s.command in .satelle/%s to a command this machine has; then satelle doctor", ub.bin, name, kernel.AgentsLocalFile),
-					Resolve: resolveAgentSetup})
-			}
 			continue
 		}
 		resolved = append(resolved, ub)
 	}
-	if in.sessionStart {
-		if len(missing) > 0 {
-			var named, fix []string
-			for _, m := range missing {
-				named = append(named, fmt.Sprintf("%s (%s)", m.name, m.bin))
-				fix = append(fix, fmt.Sprintf("%s (%s)", m.bin, m.name))
-			}
-			out = append(out, doctorIssue{Check: "agents",
-				Problem: "agent binding(s) missing on this machine: " + strings.Join(named, ", ") + "; satelle doctor names the states and gates that use each",
-				Fix:     "install " + strings.Join(fix, ", ") + " or set its command in .satelle/" + kernel.AgentsLocalFile,
-				Resolve: resolveAgentSetup})
-		}
-		return out, notes
-	}
-	if in.noProbe {
-		for _, r := range resolved {
-			path, _ := exec.LookPath(r.bin)
-			notes = append(notes, fmt.Sprintf("agents: %s resolves (%s); not probed (--no-probe)", r.name, path))
-		}
-		return out, notes
-	}
+	return missing, resolved, placed
+}
+
+func missingIssue(m usedBinding) doctorIssue {
+	return doctorIssue{Check: "agents",
+		Problem: fmt.Sprintf("binding %s (command %q) is missing on this machine: %v; used by %s", m.name, m.b.Command, m.err, m.uses),
+		Fix:     fmt.Sprintf("install %s on this machine's PATH (or create the path it names), or set agents.%s.command in .satelle/%s to a command this machine has; then satelle doctor", m.bin, m.name, kernel.AgentsLocalFile),
+		Resolve: resolveAgentSetup}
+}
+
+type bindingOutcome struct {
+	ub    usedBinding
+	ok    bool
+	took  time.Duration
+	issue doctorIssue
+	notes []string
+}
+
+func probeResolved(ctx context.Context, in *doctorInput, resolved []usedBinding) []bindingOutcome {
 	errs := make([]error, len(resolved))
 	shellOK := make([]bool, len(resolved))
 	took := make([]time.Duration, len(resolved))
@@ -414,29 +408,76 @@ func checkBindings(ctx context.Context, in *doctorInput) ([]doctorIssue, []strin
 	}
 	wg.Wait()
 	book := judgequota.Book{Path: judgequota.Path(in.r.Runtime)}
+	out := make([]bindingOutcome, len(resolved))
 	for i, r := range resolved {
+		out[i] = bindingOutcome{ub: r, took: took[i]}
 		if errs[i] != nil && shellOK[i] {
 			via := ""
 			if a, err := agent.AdapterFor(r.b); err == nil && len(a.Confinement().AuthEnv) > 0 {
 				via = " (" + strings.Join(a.Confinement().AuthEnv, ", ") + ")"
 			}
-			out = append(out, doctorIssue{Check: "agents",
+			out[i].issue = doctorIssue{Check: "agents",
 				Problem: fmt.Sprintf("binding %s (command %q) answers in this shell but cannot sign in when dispatched: with a dispatch's allowlisted environment it fails: %v; used by %s", r.name, r.b.Command, errs[i], r.uses),
 				Fix:     fmt.Sprintf("sign %s in through its harness's own sign-in variable%s, which a dispatch passes, or add a non-credential variable it needs to [dispatch] target_env in satelle.toml; then satelle doctor", r.bin, via),
-				Resolve: resolveAgentSetup})
+				Resolve: resolveAgentSetup}
 			continue
 		}
 		if errs[i] != nil {
-			out = append(out, doctorIssue{Check: "agents",
+			out[i].issue = doctorIssue{Check: "agents",
 				Problem: fmt.Sprintf("binding %s (command %q) does not answer a probe: %v; used by %s", r.name, r.b.Command, errs[i], r.uses),
 				Fix:     fmt.Sprintf("run %s once by hand on this machine to sign it in or see why it fails, or set agents.%s.command in .satelle/%s; then satelle doctor", r.bin, r.name, kernel.AgentsLocalFile),
-				Resolve: resolveAgentSetup})
+				Resolve: resolveAgentSetup}
 			continue
 		}
+		out[i].ok = true
 		if e, ok := book.ClearActive(r.name); ok {
-			notes = append(notes, clearNote(r, e))
+			out[i].notes = append(out[i].notes, clearNote(r, e))
 		}
-		notes = append(notes, fmt.Sprintf("agents: %s ok (%s, answered in %s)", r.name, r.b.Command, took[i].Round(100*time.Millisecond)))
+		out[i].notes = append(out[i].notes, fmt.Sprintf("agents: %s ok (%s, answered in %s)", r.name, r.b.Command, took[i].Round(100*time.Millisecond)))
+	}
+	return out
+}
+
+func checkBindings(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) {
+	if in.cfg == nil || in.cfgErr != nil {
+		return nil, nil
+	}
+	var out []doctorIssue
+	var notes []string
+	missing, resolved, placed := resolveBindings(in)
+	for _, p := range placed {
+		notes = append(notes, p.note())
+	}
+	if in.sessionStart {
+		if len(missing) > 0 {
+			var named, fix []string
+			for _, m := range missing {
+				named = append(named, fmt.Sprintf("%s (%s)", m.name, m.bin))
+				fix = append(fix, fmt.Sprintf("%s (%s)", m.bin, m.name))
+			}
+			out = append(out, doctorIssue{Check: "agents",
+				Problem: "agent binding(s) missing on this machine: " + strings.Join(named, ", ") + "; satelle doctor names the states and gates that use each",
+				Fix:     "install " + strings.Join(fix, ", ") + " or set its command in .satelle/" + kernel.AgentsLocalFile,
+				Resolve: resolveAgentSetup})
+		}
+		return out, notes
+	}
+	for _, m := range missing {
+		out = append(out, missingIssue(m))
+	}
+	if in.noProbe {
+		for _, r := range resolved {
+			path, _ := exec.LookPath(r.bin)
+			notes = append(notes, fmt.Sprintf("agents: %s resolves (%s); not probed (--no-probe)", r.name, path))
+		}
+		return out, notes
+	}
+	for _, o := range probeResolved(ctx, in, resolved) {
+		if !o.ok {
+			out = append(out, o.issue)
+			continue
+		}
+		notes = append(notes, o.notes...)
 	}
 	return out, notes
 }
