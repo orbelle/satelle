@@ -173,3 +173,26 @@ func TestSkillWarningsReachPackEntryAndMembers(t *testing.T) {
 		t.Errorf("warning line %q does not name pack.toml as a namer", got[0].String())
 	}
 }
+
+func TestSkillWarningsReachRequestClassGates(t *testing.T) {
+	root := skillWarningsRoot(t)
+	write(t, filepath.Join(root, AgentsFile), "[agents.judge]\ncommand = \"claude\"\nmodel = \"m-judge\"\ntools = [\"Read\"]\n")
+	write(t, filepath.Join(root, SkillsDir, "assess-only.md"), plainSkill("assess-only", "Rate the request."))
+	write(t, filepath.Join(root, SkillsDir, "review-only.md"), plainSkill("review-only", "Review the request."))
+	write(t, filepath.Join(root, SkillsDir, "orphan.md"), plainSkill("orphan", "body"))
+	write(t, filepath.Join(root, RequestsDir, "assessed.toml"), "title = \"Assessed\"\n[accept]\nlow = [\"person\"]\nmedium = [\"person\"]\nhigh = [\"person\"]\n[assess]\nskill = \"assess-only\"\nagent = \"judge\"\n")
+	write(t, filepath.Join(root, RequestsDir, "reviewed.toml"), "title = \"Reviewed\"\n[review]\nskill = \"review-only\"\nagent = \"judge\"\n")
+	if errs := Validate(root); len(errs) != 0 {
+		t.Fatalf("problems: %v", errs)
+	}
+	if got := skillWarningNames(t, root); strings.Join(got, ",") != "orphan" {
+		t.Fatalf("warnings %v, want only orphan: a request class gate's skill is named", got)
+	}
+	c, err := LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := c.SkillWarnings()[0].String(); !strings.Contains(line, "request class [assess] or [review] gate") {
+		t.Errorf("warning line %q does not name a request class's [assess] or [review] gate", line)
+	}
+}

@@ -686,9 +686,12 @@ bound on one shell command. Run such a move as the harness's background
 command, with that command's own timeout above the sum of the sequential
 gates' bounds.
 
---reselect <workflow> moves the item to that workflow's start state, when the
-repo's rules now select that workflow for it and its own workflow has neither
-moved nor judged it; it takes no other field flag and no --status. A refusal
+--reselect <workflow> moves the item to that workflow, when the repo's rules
+now select that workflow for it and its own workflow has neither moved nor
+judged it; a client's own migrate placement alone is not a move. The item
+lands at its moved_state when that workflow has that state, else at its start
+state; a landing in a terminal state releases its seats. It takes no other
+field flag and no --status. A refusal
 for the evidence on the item's chain exits 2; any other refusal exits 1.
 Nothing is written on a refusal.`,
 		Args: cobra.ExactArgs(1),
@@ -715,18 +718,21 @@ Nothing is written on a refusal.`,
 			}
 			if cmd.Flags().Changed("reselect") {
 				from := it.Status
-				moved, err := k.Reselect(it.ID, reselect, actor())
+				moved, released, err := k.Reselect(it.ID, reselect, actor())
 				if errors.Is(err, kernel.ErrKeepsWorkflow) {
 					return &exitError{code: ExitBlocked, msg: err.Error()}
 				}
-				if err != nil {
+				if err != nil && (it.Workflow == reselect || moved.Workflow != reselect) {
 					return err
 				}
-				if *asJSON {
+				if err == nil && *asJSON {
 					return writeJSON(cmd.OutOrStdout(), moved)
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "%s moved to workflow %s (%s -> %s)\n", moved.ID, moved.Workflow, from, moved.Status)
-				return nil
+				for _, s := range released {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s: released the seat of session %s\n", moved.ID, s)
+				}
+				return err
 			}
 			fields, err := f.fields(cmd, &it)
 			if err != nil {
@@ -756,7 +762,7 @@ Nothing is written on a refusal.`,
 	}
 	f.register(cmd, kind, false)
 	cmd.Flags().StringVar(&status, "status", "", "present the transition to this state")
-	cmd.Flags().StringVar(&reselect, "reselect", "", "move the item to this workflow's start state, when the rules now select it and its workflow has neither moved nor judged it")
+	cmd.Flags().StringVar(&reselect, "reselect", "", "move the item to this workflow (at its moved_state when the workflow has it, else its start state), when the rules now select it and its workflow has neither moved nor judged it; a client's own migrate placement alone is not a move")
 	asJSON = jsonFlag(cmd)
 	return cmd
 }

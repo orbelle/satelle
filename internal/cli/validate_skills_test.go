@@ -195,3 +195,57 @@ func TestInitPreservesEditedSkillDirectoryCLI(t *testing.T) {
 		}
 	})
 }
+
+func writeRequestGateFixture(t *testing.T, dir string) {
+	t.Helper()
+	sat := filepath.Join(dir, ".satelle")
+	writeFile(t, filepath.Join(sat, "agents.toml"), "[agents.judge]\ncommand = \"claude\"\nmodel = \"m-judge\"\ntools = [\"Read\"]\n")
+	for _, name := range []string{"assess-only", "review-only", "orphan"} {
+		writeFile(t, filepath.Join(sat, "skills", name+".md"), "---\nname: "+name+"\ntype: skill\ndescription: d\n---\n\nbody\n")
+	}
+	writeFile(t, filepath.Join(sat, "requests", "assessed.toml"), "title = \"Assessed\"\n[accept]\nlow = [\"person\"]\nmedium = [\"person\"]\nhigh = [\"person\"]\n[assess]\nskill = \"assess-only\"\nagent = \"judge\"\n")
+	writeFile(t, filepath.Join(sat, "requests", "reviewed.toml"), "title = \"Reviewed\"\n[review]\nskill = \"review-only\"\nagent = \"judge\"\n")
+}
+
+func TestValidateCountsRequestClassGateSkills(t *testing.T) {
+	dir := isolate(t)
+	must(t, "init")
+	writeRequestGateFixture(t, dir)
+	var rep struct {
+		Valid         bool                  `json:"valid"`
+		SkillWarnings []kernel.SkillWarning `json:"skill_warnings"`
+	}
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Valid || len(rep.SkillWarnings) != 1 || rep.SkillWarnings[0].Skill != "orphan" {
+		t.Fatalf("validate --json: %+v, want valid with only orphan under skill_warnings", rep)
+	}
+	for _, line := range strings.Split(must(t, "validate"), "\n") {
+		if strings.Contains(line, "skill assess-only") || strings.Contains(line, "skill review-only") {
+			t.Errorf("validate lists a request class gate's skill as named by nothing: %q", line)
+		}
+	}
+}
+
+func TestSkillWarningsHelpNamesRequestClassGates(t *testing.T) {
+	dir := isolate(t)
+	const phrase = "request class [assess] or [review] gate"
+	flat := func(s string) string { return strings.Join(strings.Fields(strings.ReplaceAll(s, "`", "")), " ") }
+	for _, args := range [][]string{{"validate", "--help"}, {"help", "configuration"}} {
+		if out := flat(must(t, args...)); !strings.Contains(out, phrase) {
+			t.Errorf("satelle %s does not name a %s among what names a skill", strings.Join(args, " "), phrase)
+		}
+	}
+	must(t, "init")
+	writeRequestGateFixture(t, dir)
+	found := false
+	for _, line := range strings.Split(must(t, "validate"), "\n") {
+		if strings.Contains(line, "skill orphan") && strings.Contains(line, phrase) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("validate's skill warning line does not name a %s", phrase)
+	}
+}
