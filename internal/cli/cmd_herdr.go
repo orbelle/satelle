@@ -30,6 +30,12 @@ list', and the requests waiting on a person from 'satelle request list' and
 so satelle's own proof and refusals stand; it writes no attachment and moves
 no item itself.
 
+The panel shows the focused folder's project while that folder is governed or
+mapped (a satelle repo, or a checkout a control repository maps, or a linked
+worktree of it); while the focused pane is in a folder nothing governs or maps,
+it keeps the last project it showed in the space, and it hides only in a space
+that has not shown a project yet.
+
 The Approvals tab sits beside Stories. It lists one row per request laid out
 like a story row: the question (or the story title when there is none) with a
 status badge and the request id (req_<hex>), which copies on click, on the
@@ -185,6 +191,12 @@ or one satelle never wrote under a name it uses, is left and named; --force
 replaces it. When the home came from $` + herdr.EnvHome + ` and is not herdr's default,
 install records it as the machine setting herdr.home, so a later refresh finds
 it without the variable.
+
+The panel shows the focused folder's project while that folder is governed or
+mapped (a satelle repo, or a checkout a control repository maps, or a linked
+worktree of it); while the focused pane is in a folder nothing governs or maps,
+it keeps the last project it showed in the space, and it hides only in a space
+that has not shown a project yet.
 
 The panel's Approvals tab, beside Stories, lists one row per request from
 'satelle request list', laid out like a story row: the question (or the story

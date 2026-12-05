@@ -371,6 +371,7 @@ const scenarios = {
       else if (verb === "write") fs.writeFileSync(process.env[arg], more);
       else if (verb === "snap") out.snaps.push(snap(view, arg));
       else if (verb === "enter") await enter(view, arg);
+      else if (verb === "cd") { process.env.PANEL_FOLDER = process.env[arg]; await rendered(view); }
       else throw new Error("unknown step " + verb);
     }
   },
@@ -392,8 +393,11 @@ try {
   view.render = (cx) => { globalThis.__rendering = true; try { return draw(cx); } finally { globalThis.__rendering = false; } };
   view.init({}, cx);
   await settle();
-  out.runs = globalThis.__runs ?? [];
-  if (process.env.PANEL_WATCH) throw "watcher";
+  if (process.env.PANEL_WATCH) {
+    await scenarios[process.env.SCENARIO]?.(view);
+    out.runs = globalThis.__runs ?? [];
+    throw "watcher";
+  }
   out.snaps.push(snap(view));
   if (process.env.NEXT_VERSION) {
     fs.writeFileSync(process.env.FAKE_VERSION_FILE, process.env.NEXT_VERSION + "\n");
@@ -415,6 +419,7 @@ console.log(JSON.stringify(out));
 const fakeSatelle = `#!/bin/sh
 PATH=/usr/bin:/bin
 if [ -n "$FAKE_LOG" ]; then echo "$*" >> "$FAKE_LOG"; fi
+if [ -e .ungoverned ] && [ "$1" != version ]; then echo "satelle: no satelle repository here" >&2; exit 1; fi
 case "$1" in
 version)
   if [ "${FAKE_VERSION_CODE:-0}" != 0 ]; then echo "satelle: version broke" >&2; exit "$FAKE_VERSION_CODE"; fi
@@ -627,6 +632,7 @@ type panelCase struct {
 	reqMineAnswered  string
 	requestsAnswered string
 	steps            string
+	elsewhere        bool
 	env              []string
 }
 
@@ -672,10 +678,17 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 	}
 	dir := t.TempDir()
 	bin, empty, folder := filepath.Join(dir, "bin"), filepath.Join(dir, "empty"), filepath.Join(dir, "repo")
-	for _, d := range []string{bin, empty, folder} {
+	elsewhere := filepath.Join(dir, "elsewhere")
+	for _, d := range []string{bin, empty, folder, elsewhere} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(elsewhere, ".ungoverned"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c.elsewhere {
+		folder = elsewhere
 	}
 	main := string(Files()[0].Body)
 	if !strings.Contains(main, panelHerdrImport) {
@@ -738,7 +751,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 	}
 	cmd := exec.Command(node, "driver.mjs")
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + path, "HOME=" + dir, "PANEL_FOLDER=" + folder,
+	cmd.Env = []string{"PATH=" + path, "HOME=" + dir, "PANEL_FOLDER=" + folder, "PANEL_ELSEWHERE=" + elsewhere,
 		"FAKE_VERSION_FILE=" + versionFile, "FAKE_VERSION_CODE=" + code, "FAKE_STORIES=" + storiesFile, "NEXT_VERSION=" + c.next,
 		"SCENARIO=" + c.scenario, "STORE_FILE=" + c.storeFile, "STORE_SEED=" + c.seed,
 		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile, "FAKE_CHILDREN=" + childrenFile,
@@ -1267,6 +1280,55 @@ func TestPanelWatcherShowsForMappedTarget(t *testing.T) {
 		}
 		if len(r.Watched) == 0 || r.Watched[0] != runtime+"/ledger" {
 			t.Errorf("watched = %q, want the control's ledger %s/ledger", r.Watched, runtime)
+		}
+	})
+}
+
+func TestPanelKeepsTheLastProjectInAnUngovernedFolder(t *testing.T) {
+	t.Run("panel keeps listing the project", func(t *testing.T) {
+		r := runPanel(t, panelCase{scenario: "steps", stories: controlStories,
+			steps: steps(t, []any{"snap", "governed"}, []any{"cd", "PANEL_ELSEWHERE"}, []any{"snap", "elsewhere"})})
+		governed, elsewhere := r.Snaps[1], r.Snaps[2]
+		if got := storyIDs(governed); got != "sto_ctl" {
+			t.Fatalf("governed: stories = %q, want sto_ctl", got)
+		}
+		if got := storyIDs(elsewhere); got != "sto_ctl" || strings.Contains(elsewhere.List, "no satelle repository") {
+			t.Errorf("elsewhere: stories = %q, list = %q; want the kept project's sto_ctl and no refusal", got, elsewhere.List)
+		}
+		if n := strings.Count(strings.Join(r.Calls, "\n"), "story list --json --open"); n < 2 {
+			t.Errorf("calls = %v, want story list --json --open re-run after the focus moved", r.Calls)
+		}
+	})
+	t.Run("watcher keeps the panel shown", func(t *testing.T) {
+		r := runPanel(t, panelCase{watch: "w1", scenario: "steps", steps: steps(t, []any{"cd", "PANEL_ELSEWHERE"})})
+		want := []panelCall{{Cmd: "layout.show", ID: "w1"}}
+		if !slices.Equal(r.Runs, want) {
+			t.Errorf("watcher runs = %+v, want %+v and no layout.hide", r.Runs, want)
+		}
+	})
+}
+
+func TestPanelHidesInASpaceThatShowedNoProject(t *testing.T) {
+	t.Run("watcher hides in a fresh space", func(t *testing.T) {
+		r := runPanel(t, panelCase{watch: "w1", scenario: "steps", elsewhere: true})
+		want := []panelCall{{Cmd: "layout.hide", ID: "w1"}}
+		if !slices.Equal(r.Runs, want) {
+			t.Errorf("watcher runs = %+v, want %+v", r.Runs, want)
+		}
+	})
+	t.Run("kept project is per space", func(t *testing.T) {
+		r := runPanel(t, panelCase{watch: "w1", scenario: "steps",
+			steps: steps(t, []any{"cd", "PANEL_ELSEWHERE"}, []any{"enter", "s2"}, []any{"enter", "s1"})})
+		want := []panelCall{{Cmd: "layout.show", ID: "w1"}, {Cmd: "layout.hide", ID: "w1"}, {Cmd: "layout.show", ID: "w1"}}
+		if !slices.Equal(r.Runs, want) {
+			t.Errorf("watcher runs = %+v, want %+v", r.Runs, want)
+		}
+	})
+	t.Run("panel shows the refusal", func(t *testing.T) {
+		r := runPanel(t, panelCase{scenario: "steps", stories: controlStories, elsewhere: true})
+		s := r.Snaps[0]
+		if len(s.Stories) != 0 || !strings.Contains(s.List, "no satelle repository here") {
+			t.Errorf("stories = %+v, list = %q; want no stories and the refusal shown", s.Stories, s.List)
 		}
 	})
 }
