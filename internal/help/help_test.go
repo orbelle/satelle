@@ -844,9 +844,9 @@ func TestTopicsDocumentTheBoard(t *testing.T) {
 		bodies[top.Name] = top.Body
 	}
 	for topic, wants := range map[string][]string{
-		"agents":        {"grouped view", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted", "mine switch", "Show Empty", "still lists every column"},
-		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "highlighted", "grouped", "mine switch", "Show Empty", "still lists every column"},
-		"workflows":     {"phase = \"<name>\"", "[board] phases", "highlighted", "grouped", "mine switch", "Show Empty", "still lists every column"},
+		"agents":        {"grouped view", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted", "mine switch", "Show Empty", "still lists every column", "Group By Repo", "top-level group"},
+		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "highlighted", "grouped", "mine switch", "Show Empty", "still lists every column", "Group By Repo", "top-level group"},
+		"workflows":     {"phase = \"<name>\"", "[board] phases", "highlighted", "grouped", "mine switch", "Show Empty", "still lists every column", "Group By Repo", "top-level group"},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(bodies[topic], want) {

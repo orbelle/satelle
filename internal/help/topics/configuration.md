@@ -176,6 +176,10 @@ its `commands` key.
   grouped view lists a group with no story: off, a group shows only when it
   holds a story after the filter and the switch; on, every phase shows as a
   group, a group with no story with its zero count muted.
+  The Group By Repo toggle, off by default and kept per space, makes
+  each repository a top-level group with its stories beneath it, in their
+  phase groups when grouped is on and newest updated first when working is on;
+  a story with no repo sits under self, the control repository.
   `satelle story board --session <session>` itself still lists every column. In
   the grouped view a row whose
   state is not named as its phase shows its state. Selecting a group folds or unfolds it. The working
