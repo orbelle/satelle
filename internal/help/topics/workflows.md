@@ -99,11 +99,16 @@ A state may name the board phase it belongs to, `phase = "<name>"`:
 `satelle story board --session <session>` puts a story in the column of its current state's
 phase, columns ordered by `[board] phases` in `satelle.toml`
 (`satelle help configuration --session <session>`), and the grouped view of the stories panel in
-herdr's satelle look lists those phases as groups, each even when empty, with
-the count of their stories after the filter (id, title, status and tag) and the
-switch, such as plan [2], a count above zero highlighted in the theme accent
-and a zero count muted, and the stories under each newest updated first; a row whose state is
-not named as its phase shows its state, so approved reads under release. A
+herdr's satelle look lists those phases as groups, each with the count of their
+stories after the filter (id, title, status and tag) and the switch, such as
+plan [2], a count above zero highlighted in the theme accent, and the stories
+under each newest updated first. The Show Empty toggle, off by default and kept
+per space, decides whether the grouped view lists a group with no story: off, a
+group shows only when it holds a story after the filter and the switch; on,
+every phase shows as a group, a group with no story with its zero count muted.
+`satelle story board --session <session>` itself still lists every column. In
+the grouped view a row whose state is not named as its phase shows its state, so
+approved reads under release. A
 state with no phase, or one the list does not name, goes in the column `other`.
 An item whose workflow does not resolve sits in the column named by its status
 when the board has one, and in `other` otherwise.

@@ -195,6 +195,7 @@ const snap = (view, label) => {
     viewSwitches: find(root, (n) => typeof n.id === "string" && n.id.startsWith("view-")).length,
     mine: find(root, (n) => n.id === "mine").map((n) => n.bg ? "on" : "off").join(","),
     mineSwitches: find(root, (n) => n.id === "mine").length,
+    showEmpty: find(root, (n) => n.id === "show-empty").map((n) => n.bg ? "on" : "off").join(","),
     clear: find(root, (n) => n.id === "satelle-filter-clear").map(text),
     detail: find(root, (n) => n.id === "satelle-detail").map(text)[0] ?? null,
     details: find(root, (n) => n.id === "satelle-detail").length,
@@ -491,6 +492,7 @@ type panelSnap struct {
 	ViewSwitches int                          `json:"viewSwitches"`
 	Mine         string                       `json:"mine"`
 	MineSwitches int                          `json:"mineSwitches"`
+	ShowEmpty    string                       `json:"showEmpty"`
 	Clear        []string                     `json:"clear"`
 	Store        map[string]string            `json:"store"`
 	Local        map[string]map[string]string `json:"local"`
@@ -871,7 +873,7 @@ func noLocalState(t *testing.T, label string, s panelSnap) {
 	t.Helper()
 	for scope, kept := range s.Local {
 		for k := range kept {
-			for _, kind := range []string{"phase:", "filter:", "mode:", "view:", "folded:", "mine:", "tab:", "asked:", "reqscope:", "reqfilter:"} {
+			for _, kind := range []string{"phase:", "filter:", "mode:", "view:", "folded:", "mine:", "empty:", "tab:", "asked:", "reqscope:", "reqfilter:"} {
 				if strings.HasPrefix(k, kind) {
 					t.Errorf("%s: localStorage scope %s holds %s=%q, want the state only in herdr's shared store", label, scope, k, kept[k])
 				}
@@ -1585,7 +1587,6 @@ func TestPanelActiveShowsWorkedStartState(t *testing.T) {
 	wantGroups(t, "active grouped", s, []wantGroup{
 		{"group-queue", "[1]", "accent", "sto_qw"},
 		{"group-plan", "[1]", "accent", "sto_p"},
-		{"group-release", "[0]", "muted", ""},
 	})
 	if got := strings.Split(storyIDs(s), ","); slices.Contains(got, "sto_sh") || slices.Contains(got, "sto_q") {
 		t.Errorf("active grouped stories = %q, want the unworked start story and the terminal story hidden", got)
@@ -1672,20 +1673,15 @@ func TestPanelSwitchActiveOpenAll(t *testing.T) {
 		active := []wantGroup{
 			{"group-queue", "[1]", "accent", "sto_sw"},
 			{"group-plan", "[1]", "accent", "sto_mid"},
-			{"group-empty", "[0]", "muted", ""},
-			{"group-closed", "[0]", "muted", ""},
 		}
 		wantGroups(t, "active", r.Snaps[0], active)
 		wantGroups(t, "open", r.Snaps[1], []wantGroup{
 			{"group-queue", "[2]", "accent", "sto_st,sto_sw"},
 			{"group-plan", "[1]", "accent", "sto_mid"},
-			{"group-empty", "[0]", "muted", ""},
-			{"group-closed", "[0]", "muted", ""},
 		})
 		wantGroups(t, "all", r.Snaps[2], []wantGroup{
 			{"group-queue", "[2]", "accent", "sto_st,sto_sw"},
 			{"group-plan", "[1]", "accent", "sto_mid"},
-			{"group-empty", "[0]", "muted", ""},
 			{"group-closed", "[2]", "accent", "sto_dn,sto_cx"},
 		})
 		wantGroups(t, "active again", r.Snaps[3], active)
@@ -1719,8 +1715,10 @@ func TestPanelGroupedHeadersCountAndOrder(t *testing.T) {
 	if active.ViewChip != "view-grouped" {
 		t.Errorf("default view = %q, want view-grouped", active.ViewChip)
 	}
+	if active.ShowEmpty != "off" {
+		t.Errorf("default Show Empty = %q, want one pill, off", active.ShowEmpty)
+	}
 	wantGroups(t, "active", active, []wantGroup{
-		{"group-queue", "[0]", "muted", ""},
 		{"group-plan", "[2]", "accent", "sto_p2,sto_p1"},
 		{"group-release", "[2]", "accent", "sto_ap,sto_rl"},
 		{"group-other", "[1]", "accent", "sto_pk"},
@@ -1732,10 +1730,7 @@ func TestPanelGroupedHeadersCountAndOrder(t *testing.T) {
 		t.Errorf("active: phase labels on rows = %v, want none in the grouped view", active.PhasesOf)
 	}
 	wantGroups(t, "filter approved", r.Snaps[1], []wantGroup{
-		{"group-queue", "[0]", "muted", ""},
-		{"group-plan", "[0]", "muted", ""},
 		{"group-release", "[1]", "accent", "sto_ap"},
-		{"group-other", "[0]", "muted", ""},
 	})
 	all := r.Snaps[2]
 	wantGroups(t, "all", all, []wantGroup{
@@ -1749,6 +1744,59 @@ func TestPanelGroupedHeadersCountAndOrder(t *testing.T) {
 	}
 	if open, every := boardCalls(r); open == 0 || every == 0 {
 		t.Errorf("calls = %v, want story board --json --open for active and story board --json for all", r.Calls)
+	}
+}
+
+func TestPanelShowEmptyBringsBackEmptyGroups(t *testing.T) {
+	shown := []wantGroup{
+		{"group-queue", "[0]", "muted", ""},
+		{"group-plan", "[2]", "accent", "sto_p2,sto_p1"},
+		{"group-release", "[2]", "accent", "sto_ap,sto_rl"},
+		{"group-other", "[1]", "accent", "sto_pk"},
+	}
+	hidden := shown[1:]
+	r := runPanel(t, panelCase{scenario: "steps", board: phaseColumns,
+		steps: steps(t, []any{"click", "show-empty"}, []any{"snap"}, []any{"click", "show-empty"}, []any{"snap"})})
+	if len(r.Snaps) != 3 {
+		t.Fatalf("driver rendered %d times, want 3", len(r.Snaps))
+	}
+	if s := r.Snaps[0]; s.ShowEmpty != "off" {
+		t.Errorf("default: Show Empty %q, want one pill, off", s.ShowEmpty)
+	}
+	wantGroups(t, "default", r.Snaps[0], hidden)
+	on := r.Snaps[1]
+	if on.ShowEmpty != "on" || on.Store["empty:s1"] != "on" {
+		t.Errorf("on: Show Empty %q, store %v; want on with empty:s1=on", on.ShowEmpty, on.Store)
+	}
+	wantGroups(t, "on", on, shown)
+	off := r.Snaps[2]
+	if off.ShowEmpty != "off" || off.Store["empty:s1"] != "off" {
+		t.Errorf("off again: Show Empty %q, store %v; want off with empty:s1=off", off.ShowEmpty, off.Store)
+	}
+	wantGroups(t, "off again", off, hidden)
+	noLocalState(t, "show empty", off)
+	if len(r.Runs) != 0 {
+		t.Errorf("runs = %+v, want no herdr command", r.Runs)
+	}
+
+	r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"empty:s1":"on"}`, board: phaseColumns})
+	if s := r.Snaps[0]; s.ShowEmpty != "on" {
+		t.Errorf("stored on: Show Empty %q, want on", s.ShowEmpty)
+	}
+	wantGroups(t, "stored on", r.Snaps[0], shown)
+	r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"empty:s1":"bogus"}`, board: phaseColumns})
+	if s := r.Snaps[0]; s.ShowEmpty != "off" {
+		t.Errorf("stored bogus: Show Empty %q, want off", s.ShowEmpty)
+	}
+	wantGroups(t, "stored bogus", r.Snaps[0], hidden)
+
+	r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"view:s1":"working"}`, board: phaseColumns})
+	if s := r.Snaps[0]; s.ShowEmpty != "" {
+		t.Errorf("working view: Show Empty %q, want no pill", s.ShowEmpty)
+	}
+	r = runPanel(t, panelCase{stories: switchStories})
+	if s := r.Snaps[0]; s.ShowEmpty != "" {
+		t.Errorf("list look: Show Empty %q, want no pill", s.ShowEmpty)
 	}
 }
 
@@ -1784,8 +1832,8 @@ func TestPanelViewSwitchFollowsSpace(t *testing.T) {
 		t.Errorf("after restart: view %q, want view-working", r.Snaps[0].ViewChip)
 	}
 	r = runPanel(t, panelCase{scenario: "restart-read", seed: `{"view:s1":"bogus"}`, board: phaseColumns})
-	if r.Snaps[0].ViewChip != "view-grouped" || r.Snaps[0].Headers != 4 {
-		t.Errorf("stored bogus view: view %q with %d headers, want view-grouped with 4", r.Snaps[0].ViewChip, r.Snaps[0].Headers)
+	if r.Snaps[0].ViewChip != "view-grouped" || r.Snaps[0].Headers != 3 {
+		t.Errorf("stored bogus view: view %q with %d headers, want view-grouped with 3 (the empty queue hidden)", r.Snaps[0].ViewChip, r.Snaps[0].Headers)
 	}
 }
 

@@ -125,10 +125,13 @@ still applying; it needs a satelle login, and without one the panel shows
 satelle's refusal in place of the stories.
 
 The grouped view lists each phase of 'satelle story board', in the order of the
-[board] phases list in .satelle/satelle.toml, as a group, even when empty, with
-the count of its stories after the filter and the switch, such as plan [2]: a
-count above zero
-is highlighted in the theme accent and a zero count is muted. Its stories are
+[board] phases list in .satelle/satelle.toml, as a group with the count of its
+stories after the filter and the switch, such as plan [2]: a count above zero is
+highlighted in the theme accent. The Show Empty toggle, off by default and kept
+per space, decides whether the grouped view lists a group with no story: off, a
+group shows only when it holds a story after the filter and the switch; on,
+every phase shows as a group, a group with no story with its zero count muted.
+'satelle story board' itself still lists every column. A group's stories are
 listed under it, newest updated first, and a row whose state is not named as
 its phase shows its state, so approved reads under release. Selecting a group
 folds or unfolds it; the folded groups are kept per space. A workflow state
@@ -211,12 +214,15 @@ terminal state; all shows every story. Active and open run 'satelle story list'
 state is the state marked start = true and a terminal state one marked
 terminal = true in the workflow files (terminal states are what 'satelle story
 list --open' leaves out); the working list is the working field of 'satelle
-story board --json'. The grouped view, the default, lists each phase of 'satelle story
-board' as a group, even when empty, with the count of its stories after the
-filter and the
-switch, such as plan [2], a count above zero highlighted in the theme accent
-and a zero count muted, and its stories under it newest updated first; a row
-whose state is not named as its phase shows its state. A story whose state
+story board --json'. The grouped view, the default, lists each phase of 'satelle
+story board' as a group with the count of its stories after the filter and the
+switch, such as plan [2], a count above zero highlighted in the theme accent,
+and its stories under it newest updated first. The Show Empty toggle, off by
+default and kept per space, decides whether the grouped view lists a group with
+no story: off, a group shows only when it holds a story after the filter and the
+switch; on, every phase shows as a group, a group with no story with its zero
+count muted. 'satelle story board' itself still lists every column. In the
+grouped view a row whose state is not named as its phase shows its state. A story whose state
 declares no phase, or a phase not in the list, counts under a last phase named
 other. An item whose workflow does not resolve sits in the column named by its
 status when the board has one, and in other otherwise. Selecting a group folds

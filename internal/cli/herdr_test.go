@@ -503,7 +503,7 @@ func TestHelpStatesTheActiveRule(t *testing.T) {
 		if !strings.Contains(out, rule) {
 			t.Errorf("%v does not state the active rule %q", args, rule)
 		}
-		for _, want := range []string{"active and open run", "with --open, all with no filter", "even when empty"} {
+		for _, want := range []string{"active and open run", "with --open, all with no filter", "show empty toggle, off by default"} {
 			if !strings.Contains(strings.ReplaceAll(out, "`", ""), want) {
 				t.Errorf("%v lacks %q", args, want)
 			}
@@ -524,14 +524,15 @@ func TestHelpDescribesTheOneLook(t *testing.T) {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
 		for _, want := range []string{"satelle look", "stories panel", "grouped", "working", "newest updated first", "[2]", "count", "highlighted", "accent", "filter", "active, open or all",
 			"start state", "terminal state", "--open", "satelle board top", "satelle board bottom", "retired",
-			"mine switch", "off by default", "kept per space", "--mine", "satelle login"} {
+			"mine switch", "off by default", "kept per space", "--mine", "satelle login",
+			"Show Empty", "zero count muted", "only when it holds a story", "still lists every column"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q", args, want)
 			}
 		}
 		lower := strings.ToLower(out)
 		for _, bad := range []string{"--placement", "placement tab", "placement bottom", "placement right", "as a tab", "own herdr tab", "across the bottom", "placed right", "kanban",
-			"three looks", "three layouts", "chooses one", "at the top or the bottom", "toolbar", "the active or all switch"} {
+			"three looks", "three layouts", "chooses one", "at the top or the bottom", "toolbar", "the active or all switch", "even when empty, with the count"} {
 			if strings.Contains(lower, bad) {
 				t.Errorf("%v still mentions %q", args, bad)
 			}

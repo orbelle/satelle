@@ -17,11 +17,15 @@ func boardCmd(kind string) *cobra.Command {
 		Short: fmt.Sprintf("List %s items as a board, one column per phase", kind),
 		Long: `board lists the items as columns, one per phase. Its phases, in order, are
 the groups of the grouped view in the one stories panel of herdr's satelle
-look, on the right of the panes. The grouped view, the default, shows each
-phase, even when empty, with the count of its stories after the filter and the
-switch, such as plan [2], a count above zero highlighted in the theme accent
-and a zero count muted, and its stories under it newest updated first; a row whose state is not
-named as its phase shows its state, so approved reads under release. Selecting
+look, on the right of the panes. The grouped view, the default, shows each phase
+with the count of its stories after the filter and the switch, such as plan [2],
+a count above zero highlighted in the theme accent, and its stories under it
+newest updated first. The Show Empty toggle, off by default and kept per space,
+decides whether the grouped view lists a group with no story: off, a group shows
+only when it holds a story after the filter and the switch; on, every phase
+shows as a group, a group with no story with its zero count muted. 'satelle
+story board' itself still lists every column. A row whose state is not named as
+its phase shows its state, so approved reads under release. Selecting
 a group folds or unfolds it. The working view lists every story newest updated
 first with its phase and state. The stories panel holds the story filter (id,
 title, status and tag, an epic id included), the active, open or all switch,

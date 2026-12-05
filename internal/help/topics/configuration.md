@@ -169,11 +169,16 @@ its `commands` key.
   state one marked `terminal = true`, terminal being what
   `satelle story list --open --session <session>` leaves out; the working list is the `working`
   field of `satelle story board --json --session <session>`. The grouped view,
-  the default, shows each phase as a group, even when empty, with the count of
-  its stories after the filter and the switch, such as plan [2], a
-  count above zero highlighted in the theme accent and a zero count muted, and
-  its stories under it newest updated first; a row whose state is not named as
-  its phase shows its state. Selecting a group folds or unfolds it. The working
+  the default, shows each phase as a group with the count of its stories after
+  the filter and the switch, such as plan [2], a count above zero highlighted in
+  the theme accent, and its stories under it newest updated first.
+  The Show Empty toggle, off by default and kept per space, decides whether the
+  grouped view lists a group with no story: off, a group shows only when it
+  holds a story after the filter and the switch; on, every phase shows as a
+  group, a group with no story with its zero count muted.
+  `satelle story board --session <session>` itself still lists every column. In
+  the grouped view a row whose
+  state is not named as its phase shows its state. Selecting a group folds or unfolds it. The working
   view lists every story newest updated first with its phase and state. The mine switch, off by default and kept per space, adds `--mine` so
   the panel lists only the stories with an event written under the signed-in
   satelle account's principal, with active, open or all and grouped or working
