@@ -147,11 +147,8 @@ func (k *Kernel) RateRisk(id, risk, reason, session, actor string) (item.Request
 
 func (k *Kernel) assessBy(id, risk, reason, session, actor, by string) (item.Request, error) {
 	return k.requestAppend(id, item.KindRequestAssessed, actor, func(r item.Request) (any, error) {
-		switch r.Status {
-		case item.RequestStatusWithdrawn:
-			return nil, fmt.Errorf("request %s was withdrawn at %s; its risk can no longer be raised or rated", r.ID, stamp(r.WithdrawnAt))
-		case item.RequestStatusAnswered, item.RequestStatusActioned:
-			return nil, answeredRefusal(r, "its risk can no longer be raised or rated")
+		if err := openStatusRefusal(r); err != nil {
+			return nil, err
 		}
 		if !r.PerRisk() {
 			return nil, fmt.Errorf("request %s (class %s) was opened with accept as a list, not per risk; its risk cannot be raised or rated, and nothing was appended", r.ID, r.Class)

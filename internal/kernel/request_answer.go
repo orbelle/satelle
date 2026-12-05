@@ -87,6 +87,16 @@ func (k *Kernel) checkAgentAnswer(r item.Request, kind, what, verb, option, text
 	return c, checkAnswerBody(r, c, option, text)
 }
 
+func openStatusRefusal(r item.Request) error {
+	switch r.Status {
+	case item.RequestStatusWithdrawn:
+		return fmt.Errorf("request %s was withdrawn at %s; it is no longer open", r.ID, stamp(r.WithdrawnAt))
+	case item.RequestStatusAnswered, item.RequestStatusActioned:
+		return answeredRefusal(r, "it is no longer open")
+	}
+	return nil
+}
+
 func answerableRefusal(r item.Request, c *workflow.RequestClass) error {
 	switch r.Status {
 	case item.RequestStatusWithdrawn:
