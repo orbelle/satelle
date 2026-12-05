@@ -55,6 +55,18 @@ func TestProjectAndWorkspaceDefinedOnce(t *testing.T) {
 	}
 }
 
+func TestWorkspaceSetupDocumented(t *testing.T) {
+	conf, ok := Get("configuration")
+	if !ok {
+		t.Fatal("no configuration topic")
+	}
+	for _, want := range []string{"satelle setup check --help", "satelle validate"} {
+		if !strings.Contains(conf.Body, want) {
+			t.Errorf("the configuration topic's setup checklist section lacks %q", want)
+		}
+	}
+}
+
 func TestQueueFilesDocumented(t *testing.T) {
 	for topic, wants := range map[string][]string{
 		"queues":    {".satelle/queues/<name>.toml", `enqueue = ["release"]`, "satelle queue set` refuses"},
@@ -646,6 +658,22 @@ func TestRemotesTopicDocumentsAPlainImage(t *testing.T) {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the remotes topic lacks %q", want)
 		}
+	}
+}
+
+func TestRemotesTopicSecretsSource(t *testing.T) {
+	top, ok := Get("remotes")
+	if !ok {
+		t.Fatal("no remotes topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{"A remote's secrets come from the repository's untracked `.satelle/.env`", "A definition that sets `[secrets] provider` is refused"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the remotes topic lacks %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(body), "vault") {
+		t.Error("the remotes topic still names the vault")
 	}
 }
 
