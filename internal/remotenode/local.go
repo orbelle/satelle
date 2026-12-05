@@ -1089,7 +1089,7 @@ func BringBackLocal(ctx context.Context, o BringBackOptions) (*satellepb.ItemRun
 		if err != nil {
 			return end(err.Error())
 		}
-		return end(fmt.Sprintf("the node failed: exit %d\n%s", code, o.Secrets.cleanN(log, 1900)))
+		return end(fmt.Sprintf("the node failed: exit %d\n%s", code, o.Secrets.cleanN(log, failureLogTail)))
 	}
 	out, err := bringBack(ctx, k, h, sidecar.Chains, node, o.Secrets, sidecar.SealKey, nil, "")
 	if err != nil {
@@ -1507,6 +1507,8 @@ func newNodeID() (string, error) {
 	}
 	return "nod_" + hex.EncodeToString(b[:]), nil
 }
+
+const failureLogTail = 1900
 
 func tailOf(s string, n int) string {
 	if len(s) > n {
