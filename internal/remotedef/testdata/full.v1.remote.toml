@@ -19,7 +19,6 @@ names = ["CLAUDE_CODE_OAUTH_TOKEN"]
 
 [secrets.override]
 GH_TOKEN = { provider = "github-app", permissions = { contents = "read", pull_requests = "write" } }
-REVIEW_NOTES = "satelle:REVIEW_NOTES"
 
 [[repo]]
 url = "https://github.com/acme/widgets.git"

@@ -38,7 +38,6 @@ ref = "main"
 names = ["B_KEY", "A_KEY"]
 [secrets.override]
 GH = { provider = "github-app", permissions = { contents = "read" } }
-NOTE = "satelle:NOTES"
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +47,7 @@ NOTE = "satelle:NOTES"
 		key  string
 		src  SecretSource
 		name string
-	}{{"B_KEY", SourceBackend, "B_KEY"}, {"A_KEY", SourceBackend, "A_KEY"}, {"GH", SourceRunToken, "GH"}, {"NOTE", SourceSatelle, "NOTES"}}
+	}{{"B_KEY", SourceBackend, "B_KEY"}, {"A_KEY", SourceBackend, "A_KEY"}, {"GH", SourceRunToken, "GH"}}
 	if len(got) != len(want) {
 		t.Fatalf("entries = %+v", got)
 	}
@@ -56,6 +55,13 @@ NOTE = "satelle:NOTES"
 		if got[i].Key != w.key || got[i].Source != w.src || got[i].Name != w.name {
 			t.Errorf("entry %d = %+v, want %+v", i, got[i], w)
 		}
+	}
+}
+
+func TestStringOverrideYieldsNoEntry(t *testing.T) {
+	def := Definition{Secrets: Secrets{Override: map[string]OverrideValue{"NOTE": "satelle:NOTE"}}}
+	if got := def.SecretEntries(); len(got) != 0 {
+		t.Fatalf("a satelle:<name> override built entries %+v", got)
 	}
 }
 

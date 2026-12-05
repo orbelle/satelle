@@ -1106,7 +1106,7 @@ func TestLocalRefusalSecretWithNetworkAllow(t *testing.T) {
 		t.Fatalf("a secret beside an allow entry was refused: %v", err)
 	}
 	over := def
-	over.Secrets.Override = map[string]remotedef.OverrideValue{"TOKEN": "satelle:token"}
+	over.Secrets.Override = map[string]remotedef.OverrideValue{"TOKEN": map[string]any{"provider": "github-app", "permissions": map[string]any{"contents": "read"}}}
 	if err := localRefusal(over); err == nil || !strings.Contains(err.Error(), "[secrets.override]") {
 		t.Fatalf("an override entry = %v", err)
 	}
@@ -1127,7 +1127,7 @@ func TestRunsHereAndLocalRefusalByProvider(t *testing.T) {
 		}
 	}
 	over := remotedef.Definition{Provider: remotedef.ProviderCommand,
-		Secrets: remotedef.Secrets{Override: map[string]remotedef.OverrideValue{"TOKEN": "satelle:token"}}}
+		Secrets: remotedef.Secrets{Override: map[string]remotedef.OverrideValue{"TOKEN": map[string]any{"provider": "github-app", "permissions": map[string]any{"contents": "read"}}}}}
 	if err := localRefusal(over); err == nil || !strings.Contains(err.Error(), "[secrets.override]") {
 		t.Fatalf("a command remote's override entry = %v", err)
 	}

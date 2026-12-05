@@ -81,7 +81,6 @@ type SecretSource string
 
 const (
 	SourceBackend  SecretSource = "backend"
-	SourceSatelle  SecretSource = "satelle"
 	SourceRunToken SecretSource = "github-app"
 )
 
@@ -109,12 +108,6 @@ func (d Definition) SecretEntries() []SecretEntry {
 
 func parseOverride(key string, v OverrideValue) (SecretEntry, bool) {
 	switch t := v.(type) {
-	case string:
-		name, ok := strings.CutPrefix(t, overrideSatellePrefix)
-		if !ok || name == "" {
-			return SecretEntry{}, false
-		}
-		return SecretEntry{Key: key, Source: SourceSatelle, Name: name}, true
 	case map[string]any:
 		if p, _ := t["provider"].(string); p != OverrideGitHubApp {
 			return SecretEntry{}, false
