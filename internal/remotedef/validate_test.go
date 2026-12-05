@@ -110,14 +110,15 @@ func TestV1FieldFindings(t *testing.T) {
 		{"secrets provider", minimalV1 + "[secrets]\nprovider = \"" + sentinel + "\"\n", "secrets.provider"},
 		{"bad name key", minimalV1 + "[secrets]\nnames = [\"" + sentinel + "-x\"]\n", "secrets.names[0]"},
 		{"duplicate name", minimalV1 + "[secrets]\nnames = [\"A\", \"A\"]\n", "secrets.names[1]"},
-		{"override also a name", minimalV1 + "[secrets]\nnames = [\"A\"]\n[secrets.override]\nA = \"satelle:A\"\n", "secrets.override.A"},
+		{"override also a name", withRepo + "[secrets]\nnames = [\"A\"]\n[secrets.override]\nA = { provider = \"github-app\", permissions = { contents = \"read\" } }\n", "secrets.override.A"},
+		{"satelle override refused", minimalV1 + "[secrets.override]\nA = \"satelle:" + sentinel + "\"\n", "secrets.override.A"},
 		{"override in neither form", minimalV1 + "[secrets.override]\nA = \"" + sentinel + "\"\n", "secrets.override.A"},
 		{"github-app with no repo", minimalV1 + "[secrets.override]\nA = { provider = \"github-app\", permissions = { contents = \"read\" } }\n", "secrets.override.A"},
 		{"github-app with no permissions", withRepo + "[secrets.override]\nGH_TOKEN = { provider = \"github-app\" }\n", "secrets.override.GH_TOKEN.permissions"},
 		{"bad permission level", withRepo + "[secrets.override]\nGH_TOKEN = { provider = \"github-app\", permissions = { contents = \"" + sentinel + "\" } }\n", "secrets.override.GH_TOKEN.permissions.contents"},
 		{"bad scope", minimalV1 + "[lifecycle]\nscope = \"" + sentinel + "\"\n", "lifecycle.scope"},
 		{"secrets names on a job scope", minimalV1 + "[secrets]\nnames = [\"A\"]\n[lifecycle]\nscope = \"job\"\n", "lifecycle.scope"},
-		{"secrets override on a job scope", minimalV1 + "[secrets.override]\nA = \"satelle:A\"\n[lifecycle]\nscope = \"job\"\n", "lifecycle.scope"},
+		{"secrets override on a job scope", withRepo + "[secrets.override]\nA = { provider = \"github-app\", permissions = { contents = \"read\" } }\n[lifecycle]\nscope = \"job\"\n", "lifecycle.scope"},
 		{"bad idle_destroy", minimalV1 + "[lifecycle]\nidle_destroy = \"" + sentinel + "\"\n", "lifecycle.idle_destroy"},
 		{"max_nodes zero", minimalV1 + "[lifecycle]\nmax_nodes = 0\n", "lifecycle.max_nodes"},
 		{"keep_warm on an item drive", minimalV1 + "[lifecycle]\nkeep_warm = 1\n", "lifecycle.keep_warm"},
@@ -169,6 +170,39 @@ func TestSecretsProviderVaultRetired(t *testing.T) {
 	}
 	if _, err := Parse([]byte(none)); err != nil {
 		t.Errorf("no provider: Parse = %v", err)
+	}
+}
+
+func TestSatelleOverrideRefused(t *testing.T) {
+	body := []byte(minimalV1 + "[secrets.override]\nA = \"satelle:A\"\n")
+	fs := Errors(Validate(body))
+	if !slices.ContainsFunc(fs, func(f Finding) bool {
+		return f.Key == "secrets.override.A" && strings.Contains(f.Message, "satelle no longer holds team values") &&
+			strings.Contains(f.Message, ".satelle/.env")
+	}) {
+		t.Fatalf("want secrets.override.A saying satelle no longer holds team values and naming .satelle/.env; findings=%+v", fs)
+	}
+	if _, err := Parse(body); err == nil || !strings.Contains(err.Error(), "secrets.override.A: ") {
+		t.Errorf("Parse = %v, want a refusal naming secrets.override.A", err)
+	}
+}
+
+func TestGitHubAppOverrideAccepted(t *testing.T) {
+	body := []byte(minimalV1 + "[[repo]]\nurl = \"https://github.com/a/b\"\nref = \"main\"\n" +
+		"[secrets.override]\nGH_TOKEN = { provider = \"github-app\", permissions = { contents = \"read\", pull_requests = \"write\" } }\n")
+	if fs := Validate(body); len(fs) != 0 {
+		t.Fatalf("findings = %+v", fs)
+	}
+	def, err := Parse(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := def.SecretEntries()
+	if len(got) != 1 || got[0].Key != "GH_TOKEN" || got[0].Source != SourceRunToken {
+		t.Fatalf("entries = %+v", got)
+	}
+	if p := got[0].Permissions; len(p) != 2 || p["contents"] != "read" || p["pull_requests"] != "write" {
+		t.Errorf("permissions = %+v", p)
 	}
 }
 
