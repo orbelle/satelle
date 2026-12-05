@@ -1,14 +1,14 @@
 ---
 name: satelle-substrate-pushed-check
 type: check
-description: Refuses a substrate item's move to done when its worktree has uncommitted changes to tracked files, naming each, or when its branch's head on the git remote is not the local HEAD the other done gates judge. Done then always means the judged change is on the item's branch. Deterministic, no agent; reads git.
+description: Refuses a substrate item's move to integration when its worktree has uncommitted changes to tracked files, naming each, or when its branch's head on the git remote is not the local HEAD the other gates on that move judge. The judged change is then always on the item's branch, which its pull request carries. Deterministic, no agent; reads git.
 ---
 
 # Substrate pushed
 
-The substrate done gates judge the worktree: `satelle <kind> diff` counts every
+The substrate gates on the move to integration judge the worktree: `satelle <kind> diff` counts every
 path changed since the item's base, committed or not. A change that is judged
-but never committed or pushed would reach done with nothing on its branch. This
+but never committed or pushed would reach integration with nothing on its branch. This
 check refuses the move (where it sits on the transition:
 `satelle workflow show substrate --session <session>`):
 
@@ -28,12 +28,12 @@ item=$SATELLE_ITEM
 dirty=$(git status --porcelain --untracked-files=no) || { echo "$item: git status failed, so the worktree cannot be checked"; exit 1; }
 if [ -n "$dirty" ]; then
   n=$(printf '%s\n' "$dirty" | wc -l | tr -d ' ')
-  echo "$item: $n tracked path(s) have uncommitted changes; the done gates judge the worktree, so done would land none of them:"
+  echo "$item: $n tracked path(s) have uncommitted changes; the gates on this move judge the worktree, so the move would carry none of them:"
   printf '%s\n' "$dirty" | cut -c4-
-  echo "Commit them, push the branch, and present done again."
+  echo "Commit them, push the branch, and present the move again."
   exit 1
 fi
-branch=$(git symbolic-ref -q --short HEAD) || { echo "$item: HEAD is detached, so there is no branch to land the change on: check out the item's branch, then push it and present done again"; exit 1; }
+branch=$(git symbolic-ref -q --short HEAD) || { echo "$item: HEAD is detached, so there is no branch to land the change on: check out the item's branch, then push it and present the move again"; exit 1; }
 remote=$(git config --get "branch.$branch.remote" || true)
 if [ -z "$remote" ] || [ "$remote" = "." ]; then
   remote=$(git config --get checkout.defaultRemote || true)
@@ -50,11 +50,11 @@ head=$(git rev-parse HEAD) || { echo "$item: git rev-parse HEAD failed"; exit 1;
 refs=$(GIT_TERMINAL_PROMPT=0 git ls-remote -- "$remote" "refs/heads/$branch" 2>&1) || { echo "$item: could not read the branch $branch on the remote $remote: $refs"; exit 1; }
 pushed=$(printf '%s\n' "$refs" | awk -v r="refs/heads/$branch" '$2 == r { print $1; exit }')
 if [ -z "$pushed" ]; then
-  echo "$item: the branch $branch is not on the remote $remote: git push $remote HEAD:refs/heads/$branch, then present done again"
+  echo "$item: the branch $branch is not on the remote $remote: git push $remote HEAD:refs/heads/$branch, then present the move again"
   exit 1
 fi
 if [ "$pushed" != "$head" ]; then
-  echo "$item: the branch $branch on $remote is at ${pushed:0:12}, not HEAD ${head:0:12}, the head the done gates judge: push HEAD to $remote $branch (git push $remote HEAD:refs/heads/$branch), then present done again"
+  echo "$item: the branch $branch on $remote is at ${pushed:0:12}, not HEAD ${head:0:12}, the head the gates on this move judge: push HEAD to $remote $branch (git push $remote HEAD:refs/heads/$branch), then present the move again"
   exit 1
 fi
 echo "$item: the worktree is clean and $remote $branch is at HEAD ${head:0:12}"
