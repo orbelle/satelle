@@ -1205,3 +1205,56 @@ func TestRequestsTopicDocumentsTheOpenStamp(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestsTopicDocumentsRisk(t *testing.T) {
+	top, ok := Get("requests")
+	if !ok {
+		t.Fatal("no requests topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{"[accept]", "subset", "[assess]", "stays high", "unassessed", "satelle request raise",
+		"satelle request rate", "--risk", "--reason", "is not higher", "named session", "request.assessed", "by gate",
+		"first assessment", "always counts", "accept_by_risk[risk]", "not trusted", "risk:<risk>", "`risk_by`",
+		"(class <c>, risk <r>) accepts <kinds>", "no verb an agent session may run lowers a risk"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the requests topic lacks %q", want)
+		}
+	}
+	start := strings.Index(top.Body, "## Events")
+	if start < 0 {
+		t.Fatal("no Events section")
+	}
+	events := top.Body[start:]
+	for f := range reflect.TypeFor[item.RequestAssessed]().Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name != "" && !strings.Contains(events, "`"+name+"`") {
+			t.Errorf("the Events section does not name request.assessed's key `%s`", name)
+		}
+	}
+}
+
+func TestEditGateTopicNamesRate(t *testing.T) {
+	top, ok := Get("edit-gate")
+	if !ok {
+		t.Fatal("no edit-gate topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	i := strings.Index(body, "Two more operator verbs")
+	if i < 0 {
+		t.Fatal("edit-gate does not name the request operator verbs")
+	}
+	para := body[i:]
+	if end := strings.Index(para, "These checks run as"); end >= 0 {
+		para = para[:end]
+	}
+	for _, want := range []string{"satelle request answer", "satelle request rate", "satelle request raise", "a person's verb", "every agent session"} {
+		if !strings.Contains(para, want) {
+			t.Errorf("the edit-gate operator-verb paragraph lacks %q", want)
+		}
+	}
+	for _, want := range []string{"satelle --json request rate", "verb words `answer` and `rate`", "`satelle request raise` is not refused"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("edit-gate lacks %q", want)
+		}
+	}
+}
