@@ -1,7 +1,7 @@
 ---
 name: satelle-substrate-suite-check
 type: check
-description: Refuses a substrate item's move to done while a test that reads this repo's .satelle fails. Runs the unit suite and the integration suite against the item's tree and names each failing test. Deterministic, no agent.
+description: Refuses a substrate item's move to integration while a test that reads this repo's .satelle fails. Runs the unit suite and the integration suite against the item's tree and names each failing test. Deterministic, no agent.
 ---
 
 # Substrate suite
@@ -9,7 +9,8 @@ description: Refuses a substrate item's move to done while a test that reads thi
 A substrate item changes `.satelle/` only, and tests in this repo read it:
 `grep -rln '\.satelle' --include=*_test.go internal tests` lists the test
 files that name it. That set grows with the code, so this check runs both whole
-suites rather than a list that would go stale.
+suites rather than a list that would go stale. Both run through
+`scripts/hermetic.sh`, so they see an isolated home and no host docker rather than the machine's own.
 
 Where the gate sits on the substrate route is in `satelle workflow show
 substrate --session <session>`. How a reject in one group stops the groups
@@ -26,13 +27,13 @@ fail=0
 failing() {
   printf '%s\n' "$1" | grep -E '^\s*--- FAIL|^FAIL|^panic:|cannot|undefined|\.go:[0-9]+:[0-9]+:' | head -60
 }
-unit=$(go test -count=1 ./... 2>&1)
+unit=$(sh scripts/hermetic.sh -- go test -count=1 ./... 2>&1)
 if [ $? -ne 0 ]; then
   echo "the unit suite fails (go test -count=1 ./...):"
   failing "$unit"
   fail=1
 fi
-integ=$(go test -tags integration -count=1 -timeout 30m ./tests/... 2>&1)
+integ=$(sh scripts/hermetic.sh -- go test -tags integration -count=1 -timeout 30m ./tests/... 2>&1)
 if [ $? -ne 0 ]; then
   echo "the integration suite fails (go test -tags integration -count=1 ./tests/...):"
   failing "$integ"
