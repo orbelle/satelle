@@ -525,11 +525,11 @@ per space, an active or all switch beside them, active by default and kept per
 space, and refreshed HH:MM:SS with the read's duration. Waiting on you (the
 default) reads satelle request list --mine and everyone satelle request
 list; under active each lists open requests only, and under all each adds its
-answered and withdrawn requests as dim settled lines, so everyone shows
-settled lines only under all. A settled line shows answered with the option,
-by whom and when, or withdrawn, by whom and when. The tab shows N, the
-count of open requests waiting on you, and refreshes on r and every 60
-seconds. Keys: j/k or up/down select, space or right/left expand and collapse,
+answered, actioned and withdrawn requests as dim settled lines, so everyone
+shows settled lines only under all. A settled line shows answered with the
+option, by whom and when; an actioned one adds actioned, by whom and when; or
+withdrawn, by whom and when. The tab shows N, the count of open requests
+waiting on you, and refreshes on r and every 60 seconds. Keys: j/k or up/down select, space or right/left expand and collapse,
 r refresh, e toggle; a footer line lists them. A filter box above the toggles,
 kept per space, matches request id, story id, story title, class and question,
 and applies under waiting on you and everyone and under active and all; the
@@ -545,7 +545,9 @@ link as Open in browser for an http or https link only, any other link shown
 as text that copies on click, and its shown fields. An answered request's
 settled line reads answered, waiting on its worker, with the seat's machine
 and session, and is marked stale when it was answered more than 30 minutes ago
-and its item is still in the state it was in when answered.
+and its item is still in the state it was in when answered. An actioned
+request's settled line shows its answer and actioned by whom and when; it is
+not waiting on its worker and never stale.
 
 `satelle herdr install --session <session>` installs it on this machine (the install is per machine, not
 per repo). It writes these files under herdr's home and names each one:

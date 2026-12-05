@@ -26,7 +26,7 @@ func FoldAmendments(rows []Request, amended []ledger.Event) []Request {
 		if r.Item != e.Item {
 			continue
 		}
-		if (r.AnsweredAt != nil && !e.At.Before(*r.AnsweredAt)) || (r.WithdrawnAt != nil && !e.At.Before(*r.WithdrawnAt)) {
+		if (r.firstAnsweredAt != nil && !e.At.Before(*r.firstAnsweredAt)) || (r.WithdrawnAt != nil && !e.At.Before(*r.WithdrawnAt)) {
 			continue
 		}
 		if _, ok := bodies[r.ID]; !ok {

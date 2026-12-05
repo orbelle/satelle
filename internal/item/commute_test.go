@@ -323,13 +323,14 @@ func requestEvents(t *testing.T, id string) map[string]ledger.Event {
 		KindRequestNoted:     ev(t, KindRequestNoted, RequestNoted{Request: id, Body: "n"}),
 		KindRequestWithdrawn: ev(t, KindRequestWithdrawn, RequestWithdrawn{Request: id}),
 		KindRequestAnswered:  ev(t, KindRequestAnswered, RequestAnswered{Request: id, Option: "a", Proof: AnswerProofUnverified}),
+		KindRequestActioned:  ev(t, KindRequestActioned, RequestActioned{Request: id, Answer: "ans", Session: "s"}),
 	}
 }
 
-func ofKind(events []ledger.Event, kind string) []ledger.Event {
+func ofKind(events []ledger.Event, kinds ...string) []ledger.Event {
 	var out []ledger.Event
 	for _, e := range events {
-		if e.Kind == kind {
+		if slices.Contains(kinds, e.Kind) {
 			out = append(out, e)
 		}
 	}
@@ -339,7 +340,7 @@ func ofKind(events []ledger.Event, kind string) []ledger.Event {
 func registerOf(events []ledger.Event) []Request {
 	rows := FoldAssessments(FoldRequests(ofKind(events, KindRequestOpened), ofKind(events, KindRequestWithdrawn), ofKind(events, KindRequestNoted)),
 		ofKind(events, KindRequestAssessed))
-	return FoldAnswers(FoldAmendments(rows, ofKind(events, KindRequestAmended)), ofKind(events, KindRequestAnswered))
+	return FoldAnswers(FoldAmendments(rows, ofKind(events, KindRequestAmended)), ofKind(events, KindRequestAnswered, KindRequestActioned))
 }
 
 func TestCommutesRequestEvents(t *testing.T) {

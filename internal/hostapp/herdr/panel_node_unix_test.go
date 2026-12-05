@@ -3107,6 +3107,41 @@ func TestPanelApprovalsMarksStale(t *testing.T) {
 	}
 }
 
+func TestPanelApprovalsActionedIsSettledAndNeverStale(t *testing.T) {
+	ago := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
+	actioned := waitingReq("req_1", map[string]any{"item": "sto_req_1", "status": "actioned", "state": "in_progress", "answered_at": ago,
+		"answered_by": "ada@example.com", "answer_option": "a", "actioned_at": ago, "actioned_by": "cy@example.com"})
+	open := waitingReq("req_x", nil)
+	rows := reqJSON(t, actioned, open)
+	r := runPanel(t, panelCase{scenario: "steps", requests: rows, seed: `{"asked:s1":"everyone","reqscope:s1":"all"}`, storyJSON: `{"id":"sto_req_1","status":"in_progress"}`,
+		steps: steps(t, openTab, []any{"snap"}, []any{"click", "reqscope-active"}, []any{"snap"})})
+	all, active := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	line, ok := nodeOf(all, "settled-req_1")
+	if !ok {
+		t.Fatalf("no settled line for the actioned request; requests %q", requestIDs(all))
+	}
+	for _, want := range []string{"answered a", "ada@example.com", "actioned by cy@example.com"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("settled line = %q, want %q", line, want)
+		}
+	}
+	if strings.Contains(line, "waiting on its worker") || strings.Count(line, " · ") < 6 {
+		t.Errorf("settled line = %q, want actioned by whom and when, not waiting on its worker", line)
+	}
+	if _, ok := nodeOf(all, "stale-req_1"); ok {
+		t.Error("an actioned request answered 2h ago with its item unmoved is marked stale")
+	}
+	if len(nodeIDs(all, "select-req_1")) != 0 {
+		t.Errorf("selects = %v, want none on an actioned request", nodeIDs(all, "select-req_1"))
+	}
+	if requestIDs(active) != "req_x" || len(nodeIDs(active, "settled-")) != 0 {
+		t.Errorf("under active: requests %q, settled %v; want only the open request", requestIDs(active), nodeIDs(active, "settled-"))
+	}
+	if got, _ := nodeOf(active, "approvals-badge"); got != "1" {
+		t.Errorf("badge under active = %q, want 1, the actioned request not counted open", got)
+	}
+}
+
 func TestPanelApprovalsCardShowsIdAndNotes(t *testing.T) {
 	x := waitingReq("req_x", map[string]any{"notes": 2, "last_note_by": "ada@example.com", "last_note_at": "2026-12-04T04:00:00Z"})
 	y := waitingReq("req_y", nil)

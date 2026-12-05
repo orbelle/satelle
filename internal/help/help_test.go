@@ -55,6 +55,18 @@ func TestProjectAndWorkspaceDefinedOnce(t *testing.T) {
 	}
 }
 
+func TestWorkspaceSetupDocumented(t *testing.T) {
+	conf, ok := Get("configuration")
+	if !ok {
+		t.Fatal("no configuration topic")
+	}
+	for _, want := range []string{"satelle setup check --help", "satelle validate"} {
+		if !strings.Contains(conf.Body, want) {
+			t.Errorf("the configuration topic's setup checklist section lacks %q", want)
+		}
+	}
+}
+
 func TestQueueFilesDocumented(t *testing.T) {
 	for topic, wants := range map[string][]string{
 		"queues":    {".satelle/queues/<name>.toml", `enqueue = ["release"]`, "satelle queue set` refuses"},
@@ -587,7 +599,7 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
 		"an ack button and reject all", "copy command button", "reject all and its select in a muted red",
-		"the recommended option's select in a muted green",
+		"the recommended option's select in a muted green", "answered, actioned and withdrawn requests", "actioned by whom and when", "never stale",
 		"filter box", "request id, story id, story title, class and question",
 		"count badge and the waiting on you and everyone counts show the filtered numbers",
 		"the tab's own count stays the unfiltered count of open requests waiting on you"} {
@@ -640,6 +652,22 @@ func TestRemotesTopicDocumentsAPlainImage(t *testing.T) {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the remotes topic lacks %q", want)
 		}
+	}
+}
+
+func TestRemotesTopicSecretsSource(t *testing.T) {
+	top, ok := Get("remotes")
+	if !ok {
+		t.Fatal("no remotes topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{"A remote's secrets come from the repository's untracked `.satelle/.env`", "A definition that sets `[secrets] provider` is refused"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the remotes topic lacks %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(body), "vault") {
+		t.Error("the remotes topic still names the vault")
 	}
 }
 
@@ -900,7 +928,9 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 		"`answered`", "edit gate", "best-effort", "--json", "IFS", "sto_d055f1f8",
 		"whose requests are a choice", "stores its\nbody as given",
 		"satelle request amend", "request.amended", "--version",
-		"[act]", "params", "act_identity", "act_result"} {
+		"[act]", "params", "act_identity", "act_result",
+		"satelle request actioned", "request.actioned", "`actioned`", "actioned_at", "actioned_by", "actioned_answer",
+		"latest answer", "keeps its first answer", "does not refuse `satelle request actioned`"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}

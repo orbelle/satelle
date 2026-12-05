@@ -237,6 +237,8 @@ const (
 	RequestsDir      = "requests"
 	RemotesDir       = "remotes"
 	RemoteFile       = "remote.toml"
+
+	WorkspaceSetupFile = "workspace-setup.md"
 )
 
 func LoadAgents(root string) (agent.Catalog, []agent.Override, error) {
