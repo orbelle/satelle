@@ -707,6 +707,24 @@ func TestGateRefusesRequestAnswer(t *testing.T) {
 	}
 }
 
+func TestGateRefusesRequestRate(t *testing.T) {
+	root := newRepo(t)
+	for _, grant := range []Grant{{Tree: true}, {}} {
+		g := Gate{Root: root, Grant: func(string) Grant { return grant }}
+		for _, c := range append(slices.Clone(requestRateCases), requestRateCodeCases...) {
+			if v := g.Bash(c, root); v.Allow || v.Reason != RequestRateDenied {
+				t.Errorf("%q under %+v: %+v", c, grant, v)
+			}
+		}
+	}
+	g := Gate{Root: root, Grant: func(string) Grant { return Grant{Tree: true} }}
+	for _, c := range slices.Concat(requestRateDataCases, notRequestRateCases, notRequestAnswerCases) {
+		if v := g.Bash(c, root); v.Reason == RequestRateDenied {
+			t.Errorf("%q: refused as the rate verb: %+v", c, v)
+		}
+	}
+}
+
 func TestUnderTemp(t *testing.T) {
 	sys := filepath.Join(os.TempDir(), "satelle-under-temp", "repo")
 	if !UnderTemp(nil, sys) {

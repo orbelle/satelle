@@ -208,11 +208,7 @@ func (w *Workflow) validateHold(name string) []error {
 	return errs
 }
 
-func (w *Workflow) validateGate(name string, g Gate, skill SkillLookup, agent AgentLookup) []error {
-	var errs []error
-	bad := func(format string, args ...any) {
-		errs = append(errs, fmt.Errorf("workflow %s: gate %q: "+format, append([]any{w.Name, name}, args...)...))
-	}
+func judgeGateProblems(g Gate, skill SkillLookup, agent AgentLookup, bad func(string, ...any)) (Skill, bool) {
 	sk, ok := skill(g.Skill)
 	if g.Skill == "" || !ok {
 		bad("skill %q is not in skills/", g.Skill)
@@ -236,6 +232,15 @@ func (w *Workflow) validateGate(name string, g Gate, skill SkillLookup, agent Ag
 	if len(g.Panel) > 0 && !slices.Contains([]string{CombineAll, CombineAny, CombineMost}, g.Combine) {
 		bad("combine %q is not %s, %s or %s", g.Combine, CombineAll, CombineAny, CombineMost)
 	}
+	return sk, ok
+}
+
+func (w *Workflow) validateGate(name string, g Gate, skill SkillLookup, agent AgentLookup) []error {
+	var errs []error
+	bad := func(format string, args ...any) {
+		errs = append(errs, fmt.Errorf("workflow %s: gate %q: "+format, append([]any{w.Name, name}, args...)...))
+	}
+	sk, ok := judgeGateProblems(g, skill, agent, bad)
 	if g.Trigger != "" {
 		if t, ok := skill(g.Trigger); !ok || !t.IsCheck() {
 			bad("trigger %q is not a check skill in skills/", g.Trigger)

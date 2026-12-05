@@ -16,7 +16,7 @@ declares the ones it uses, such as decision, approval or action.
 
     proof = "unverified"          # optional: terminal or unverified
     answer = "option"             # optional: option or text
-    accept = ["person", "relayed", "independent"]  # optional: answer kinds
+    accept = ["person", "relayed", "independent"]  # optional: answer kinds, or [accept] per risk
 
     [roles]                       # optional
     ops = ["ada@example.com", "bob@example.com"]
@@ -94,6 +94,45 @@ declares the ones it uses, such as decision, approval or action.
   an answer an agent passes on, so a class that must have the person's own
   hand leaves `accept` unset (person only), and a class that tolerates a
   relayed or independent answer says so, and has it recorded as such.
+
+  `accept` may instead be a table, `[accept]`, naming the kinds per risk:
+
+      [accept]
+      low = ["person", "relayed", "independent"]
+      medium = ["person", "relayed"]
+      high = ["person"]
+
+  All three keys, `low`, `medium` and `high`, are required, and no other key
+  is allowed. Each list gets the list form's checks (not empty, known kinds,
+  no repeat), and high's kinds must be a subset of medium's, and medium's a
+  subset of low's, so a higher risk never accepts more. A table that breaks
+  any of these fails configuration loading, naming the file and the risks.
+  `request.opened` of such a class stamps `accept` as high's kinds and
+  `accept_by_risk` as each risk's kinds, as the class file says at open; the
+  file is not read for them again (see Risk, below).
+- `[assess]` names an assessment gate for a class with a per-risk
+  `[accept]` (it is refused on any other class). It takes the keys a
+  workflow gate takes for a judge: `skill` (a judge skill, not a check, the
+  repository's substrate), `agent` or `panel` (agents in the agents
+  catalog), `combine` for a panel, and `timeout` (a positive duration such as
+  `"5m"`), checked at load as any judge gate is:
+
+      [assess]
+      skill = "assess-risk"
+      agent = "cold-reviewer"
+      timeout = "5m"
+
+  When a request of the class opens, satelle runs that gate on the request's
+  item as it runs any judge gate, with the request's id, class, opening
+  session and body in the prompt. The judge accepts and names the risk in its
+  verdict's `class` (`low`, `medium` or `high`), and satelle appends
+  `request.assessed` by gate with that risk, the verdict's notes as the
+  reason, and the run's binding, skill and model. A panel's risk is the
+  highest that its accepting members name. The fail-to-high rule: a reject,
+  an error, a timeout or a `class` that is not a risk appends nothing, the
+  request opens, and it stays high; `satelle request open` says why on
+  stderr. Opening never fails because the gate did. The binary records what
+  the gate returns and never rates a request itself.
 
 ## Opening a request
 
@@ -351,6 +390,46 @@ login and names the session on the event. The first answer holds.
   SATELLE_SESSION), no satelle login, for relay an empty `--source`, and for
   independent a `--reasoning` attachment that is not on the request's item.
 
+## Risk
+
+A request of a class with a per-risk `[accept]` carries a risk, `low`,
+`medium` or `high`, and accepts the kinds its class stamped for that risk.
+Every such request starts high, the unassessed default, so only high's kinds
+may answer it until its `[assess]` gate, a raise or the person's rate records
+a lower or higher risk. A class with no `[assess]` gate leaves each request
+high until it is raised or rated: by default the person alone answers.
+
+    satelle request raise <request> --risk <risk> --reason <text> --session <session>
+
+The person rates a request by running `satelle request rate` with the request
+id, `--risk <risk>` and `--reason <text>`, and no `--session`.
+
+- `satelle request raise` may be run by anyone with a satelle login, an
+  agent session included (the session is recorded on the event). It records
+  only a risk higher than the current one, as `request.assessed` by raise,
+  and prints `raised <id>: <risk> (accepts <kinds>)`. An equal or lower risk
+  is refused, naming the current risk: `request <id> is at risk <current>;
+  <risk> is not higher`. Since a higher risk accepts no more kinds, a raise
+  only narrows what may answer.
+- `satelle request rate` is the person's verb and sets any risk, lower
+  included, as `request.assessed` by person, printing
+  `rated <id>: <risk> (accepts <kinds>)`. Run it from your own terminal: a
+  named session (`--session` or SATELLE_SESSION) is an agent and is refused,
+  and the edit gate refuses `satelle request rate` for every agent session
+  by the same scan, wrappers and run text as `satelle request answer`.
+- Both are refused, appending nothing, for a request whose `request.opened`
+  stamped `accept` as a list (not per risk), a request that is not open, an
+  empty `--reason`, a risk other than `low`, `medium` or `high`, and no
+  satelle login.
+- There is no assess verb, and no verb an agent session may run lowers a
+  risk: the gate records its rating only at open, a raise only goes up, and
+  rate is the person's.
+
+An answer of a kind the request's current risk does not accept is refused,
+appending nothing: `request <id> (class <c>, risk <r>) accepts <kinds>`. The
+kinds come from the stamp of `request.opened`, so a later change to the
+class file changes neither a request's risk nor what each risk accepts.
+
 ## Reading a request
 
     satelle request get <request> --json --session <session>
@@ -377,7 +456,10 @@ members at open. Without `--json`, each request prints as one line:
 `acted as <identity>`. A relayed answer ends with
 the proof then the source (`id answered class item addressee relayed chat`),
 an independent one with the proof then the reasoning attachment's name
-(`id answered class item addressee independent reasoning.md`).
+(`id answered class item addressee independent reasoning.md`). A per-risk
+request's line ends with `risk:<risk>`, its current risk, after the proof and
+source or reasoning when answered (`id open class item addressee risk:high`,
+`id answered class item addressee relayed chat risk:low`).
 
 ## JSON fields
 
@@ -394,9 +476,18 @@ by other surfaces: fields are added, never renamed.
   declared.
 - `addressee`: a list of identities, or a string naming the role as given.
 - `state`: the item's state when the request was opened.
-- `accept`: the answer kinds the request accepts, as `request.opened`
+- `accept`: the answer kinds the request accepts now, as `request.opened`
   stamped them from its class (`["person"]` for a request opened with no
-  stamp).
+  stamp); on a per-risk request, the effective kinds: the stamped kinds of
+  its current risk.
+- `risk`: a per-risk request's risk, `low`, `medium` or `high`; present
+  only once an assessment counted (an unassessed per-risk request is high,
+  and its plain list line says `risk:high`).
+- `risk_reason`: the reason the counted assessment gave; present only once
+  assessed.
+- `risk_by`: who set the risk: `gate` (the class's `[assess]` gate at open),
+  `raise` (`satelle request raise`) or `person` (`satelle request rate`);
+  present only once assessed.
 - `status`: `open`, `withdrawn` or `answered`.
 - `body`: the current body, a string: as given at open, or as the latest
   amendment gave it; on an answered request, the body of the version the
@@ -463,18 +554,23 @@ Each note in `satelle request get --json` carries:
 ## Events
 
 `request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`,
-`class_title`, `answer`, `accept`, and `role_members` on a role request),
+`class_title`, `answer`, `accept`, `accept_by_risk` under a per-risk class,
+and `role_members` on a role request),
 `request.amended` (`request`, `body`, `version`, `session`),
 `request.withdrawn` (`request`, `session`), `request.noted` (`request`,
 `body`, `session`) and `request.answered` (`request`, `option`, `body`,
 `proof`, `source`, `link`, `reasoning`, `session`, `version`, and
 `act_identity` and `act_result` when a class's act ran; the origin is
-stamped) sit on the item's chain,
+stamped) and `request.assessed` (`request`, `risk`, `reason`, `by`,
+`session`, and `binding`, `skill` and `model` by gate, and `accept`) sit on
+the item's chain,
 and leave the item's status and fields untouched. Only `satelle request open`,
 `satelle request amend`, `satelle request withdraw`, `satelle request note`,
-`satelle request answer`, `satelle request relay` and
-`satelle request independent` write them: `satelle ledger append` refuses these
-kinds, `request.amended` and `request.answered` included. The first `request.opened` for an id holds, and a later one with that id
+`satelle request answer`, `satelle request relay`,
+`satelle request independent`, `satelle request raise` and
+`satelle request rate` write them (`request.assessed` by gate is written by
+`satelle request open`): `satelle ledger append` refuses these kinds,
+`request.amended`, `request.answered` and `request.assessed` included. The first `request.opened` for an id holds, and a later one with that id
 is ignored; its `class_title`, `answer` and `role_members` are stamped
 once at open, never on `request.amended`, and a reader of the chain takes them
 from the first `request.opened` of the request; only the first withdrawal of an open request, on the same item's
@@ -485,4 +581,13 @@ changes the request's status. An amendment counts only on the chain of its
 request's item and only while the request is open: one after the answer or
 the withdrawal is ignored. The fold counts the amendments to give the body
 version, and an answered row shows the body at its `answer_version`. The
-register is folded by these rules whatever wrote the events.
+fold of `request.assessed`, on the chain of its request's item and only for a
+request whose `request.opened` stamped `accept_by_risk`: the request's risk
+starts high; an event by gate counts only as the first assessment on the
+request; an event by raise counts only if its risk is higher than the
+current one; an event by person always counts. An event with a risk or `by`
+outside these values is ignored. The accepted kinds are
+`accept_by_risk[risk]` of `request.opened`: the event's own `accept` is a
+copy for readers and is not trusted. These rules are the contract for every
+reader of the chain, satelle.dev included.
+The register is folded by these rules whatever wrote the events.

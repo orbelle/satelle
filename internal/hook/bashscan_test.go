@@ -324,7 +324,33 @@ var notRequestAnswerCases = []string{
 	"satelle help requests",
 	"satelle request relay req_1 --option a --source chat",
 	"satelle request independent req_1 --option a --reasoning reasoning.md",
+	"satelle request raise req_1 --risk high --reason r",
 }
+
+func rateForm(c string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(c, `ans\wer`, `ra\te`), requestAnswerVerb, requestRateVerb)
+}
+
+func rateForms(cases []string) []string {
+	out := make([]string, len(cases))
+	for i, c := range cases {
+		out[i] = rateForm(c)
+	}
+	return out
+}
+
+var (
+	requestRateCases     = rateForms(requestAnswerCases)
+	requestRateCodeCases = rateForms(requestAnswerCodeCases)
+	requestRateDataCases = rateForms(requestAnswerDataCases)
+	notRequestRateCases  = []string{
+		"satelle request raise req_1 --risk high --reason r",
+		"satelle request list --class rate",
+		"satelle request open sto_1 --class rate --file f --to a@b",
+		"satelle story raise --title request --body rate",
+		"satelle request raise req_1 --risk medium --reason rate",
+	}
+)
 
 func TestScanBashRequestAnswer(t *testing.T) {
 	noFile := func(string) bool { return false }
@@ -354,6 +380,41 @@ func TestRequestAnswerDataCasesNameTheVerb(t *testing.T) {
 		if !requestAnswerText.MatchString(c) {
 			t.Errorf("%q does not name the verb", c)
 		}
+	}
+}
+
+func TestScanBashRequestRate(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, c := range append(slices.Clone(requestRateCases), requestRateCodeCases...) {
+		if strings.Contains(c, requestAnswerVerb) || strings.Contains(c, `ans\wer`) {
+			t.Fatalf("%q: the rate form still names answer", c)
+		}
+		got := ScanBash(c, "/w", "/w", noFile)
+		if !got.RequestRate {
+			t.Errorf("%q: the request rate verb was not seen", c)
+		}
+		if got.OperatorRecord || got.RequestAnswer {
+			t.Errorf("%q: read as another operator verb", c)
+		}
+	}
+	for _, c := range slices.Concat(requestRateDataCases, notRequestRateCases, requestAnswerCases, requestAnswerCodeCases, notRequestAnswerCases) {
+		if ScanBash(c, "/w", "/w", noFile).RequestRate {
+			t.Errorf("%q: read as the request rate verb", c)
+		}
+	}
+}
+
+func TestRequestRateDataCasesNameTheVerb(t *testing.T) {
+	for _, c := range requestRateDataCases {
+		if !requestRateText.MatchString(c) {
+			t.Errorf("%q does not name the verb", c)
+		}
+	}
+}
+
+func TestRequestRateKnownLimits(t *testing.T) {
+	if c := "satelle --json request rate req_1"; ScanBash(c, "/w", "/w", func(string) bool { return false }).RequestRate {
+		t.Errorf("%q: the scan now follows a documented limit; update satelle help edit-gate and requests", c)
 	}
 }
 
@@ -502,6 +563,16 @@ func TestRequestAnswerRefusesWhatBashWouldRun(t *testing.T) {
 	for _, c := range hits {
 		if !ScanBash(c, "/w", "/w", noFile).RequestAnswer {
 			t.Errorf("%q: bash runs satelle request answer, the scan allows it", c)
+		}
+	}
+}
+
+func TestRequestRateRefusesWhatBashWouldRun(t *testing.T) {
+	hits := bashOracleHits(t, operatorOracleCorpus("request", "rate", "req_1"), "rate", `[ "$1" = request ] && [ "$2" = rate ]`)
+	noFile := func(string) bool { return false }
+	for _, c := range hits {
+		if !ScanBash(c, "/w", "/w", noFile).RequestRate {
+			t.Errorf("%q: bash runs satelle request rate, the scan allows it", c)
 		}
 	}
 }

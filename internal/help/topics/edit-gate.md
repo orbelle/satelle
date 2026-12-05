@@ -226,14 +226,16 @@ Always and never:
   still refuses every path there.
 - A seat on an item in an operator state (`performer = { operator = "<type>" }`)
   allows no edits, and the operator's record verb (`satelle <kind> record`) is
-  refused for every session. A second operator verb, `satelle request answer`
-  (a person's answer to a request, see `satelle help requests --session
-  <session>`), is refused for every session in any state by the same scan,
-  behind the same wrappers and in the same run text, as a best-effort guard
-  whose known limits are listed under *The operator-verb scan's limits*.
-  `satelle request answer` stays refused for every session; `satelle request
-  relay` and `satelle request independent` are agent verbs the gate does not
-  refuse, and whether such an answer is accepted is decided by the request's
+  refused for every session. Two more operator verbs, `satelle request answer`
+  (a person's answer to a request) and `satelle request rate` (a person's
+  rating of a request's risk; see `satelle help requests --session
+  <session>`), are each a person's verb, refused for every agent session in
+  any state, whatever its grant, by the same scan, behind the same wrappers
+  and in the same run text, as a best-effort guard whose known limits are
+  listed under *The operator-verb scan's limits*.
+  `satelle request answer` and `satelle request rate` stay refused for every
+  session; `satelle request relay`, `satelle request independent` and
+  `satelle request raise` are agent verbs the gate does not refuse, and whether such an answer is accepted is decided by the request's
   stamped kinds (its class's `accept`), not by the gate. Each verb is refused as a command word behind any
   wrapper, and in text a shell or interpreter runs: `-c` programs, heredocs and
   here-strings fed to one, `script -c`, a command substitution, and text piped
@@ -283,13 +285,14 @@ controls.
 
 ## The operator-verb scan's limits
 
-The scan of `satelle <kind> record` and `satelle request answer` is a
-best-effort guard. It reads a line's words and the text a shell or interpreter
-would run; it is not a shell, and it is not complete. Known forms it does not
-follow, for either verb:
+The scan of `satelle <kind> record`, `satelle request answer` and
+`satelle request rate` is a best-effort guard. It reads a line's words and the
+text a shell or interpreter would run; it is not a shell, and it is not
+complete. Known forms it does not follow, for each verb:
 
 1. A flag the scan reads as taking a value standing directly before the noun
-   or the verb (`satelle --json request answer`; for the record verb,
+   or the verb (`satelle --json request answer`, `satelle --json request
+   rate`; for the record verb,
    `--json` between the kind and `record`): any `--flag` without `=`, and any two-letter `-x`.
 2. An expansion that word-splits or yields the words at run time: `${IFS}`
    joins (`env${IFS:0:1}-u…`), `$X` or `$@` holding `request answer`, or a
@@ -308,11 +311,15 @@ a retype of the request id on the controlling terminal. A verified answer
 outside a terminal comes only from sto_d055f1f8: answering on satelle.dev
 under the person's login.
 
-The scan matches the verb word `answer` only: `satelle request relay` and
-`satelle request independent` are agent verbs the gate does not refuse. What
-keeps an agent from answering a class that needs the person is the request's
-stamped kinds, which accept person only unless the class's `accept` says
-otherwise; `satelle request answer` stays refused for every session.
+The scan matches the verb words `answer` and `rate` only: `satelle request
+relay` and `satelle request independent` are agent verbs the gate does not
+refuse. What keeps an agent from answering a class that needs the person is
+the request's stamped kinds, which accept person only unless the class's
+`accept` says otherwise; `satelle request answer` stays refused for every
+session. `satelle request raise` is not refused either: a raise records only
+a higher risk, and a higher risk accepts no more kinds, so a raise only
+narrows what may answer; `satelle request rate`, which may lower a risk,
+stays refused for every session.
 
 ## The stop check
 

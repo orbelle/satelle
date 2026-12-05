@@ -102,8 +102,12 @@ func acceptRefusal(r item.Request, what string) error {
 			kinds = append(kinds, kind)
 		}
 	}
+	class := r.Class
+	if r.PerRisk() {
+		class += ", risk " + r.CurrentRisk()
+	}
 	return fmt.Errorf("request %s (class %s) accepts %s; %s answer is not one of them, and nothing was appended",
-		r.ID, r.Class, strings.Join(kinds, ", "), what)
+		r.ID, class, strings.Join(kinds, ", "), what)
 }
 
 func checkAnswerBody(r item.Request, c *workflow.RequestClass, option, text string) error {
