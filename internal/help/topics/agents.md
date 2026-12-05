@@ -594,12 +594,16 @@ satelle account's principal, with active, open or all and grouped or working
 still applying; it needs a satelle login, and without one the panel shows
 satelle's refusal in place of the stories.
 
-The grouped view comes from `satelle story board --session <session>`. It lists each phase, top to
-bottom in the order of the `[board] phases` list in `.satelle/satelle.toml`,
-as a group, even when empty, with the count of its stories after the filter and
-the switch, such
-as plan [2]. A count above zero is highlighted in the theme accent; a zero count
-is muted. Its stories are listed under it, newest updated first, and a row
+The grouped view comes from `satelle story board --session <session>`. It lists
+each phase, top to bottom in the order of the `[board] phases` list in
+`.satelle/satelle.toml`, as a group with the count of its stories after the
+filter and the switch, such as plan [2]. A count above zero is highlighted in
+the theme accent. The Show Empty toggle, off by default and kept per space,
+decides whether the grouped view lists a group with no story: off, a group shows
+only when it holds a story after the filter and the switch; on, every phase
+shows as a group, a group with no story with its zero count muted.
+`satelle story board --session <session>` itself still lists every column. A
+group's stories are listed under it, newest updated first, and a row
 whose state is not named as its phase shows its state, so approved reads under
 release. Selecting a group folds or unfolds it; the folded groups are kept per
 space. A workflow state names its phase with `phase = "<name>"` in its workflow

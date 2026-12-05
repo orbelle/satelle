@@ -844,9 +844,9 @@ func TestTopicsDocumentTheBoard(t *testing.T) {
 		bodies[top.Name] = top.Body
 	}
 	for topic, wants := range map[string][]string{
-		"agents":        {"grouped view", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted", "mine switch"},
-		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "highlighted", "grouped", "mine switch"},
-		"workflows":     {"phase = \"<name>\"", "[board] phases", "highlighted", "grouped", "mine switch"},
+		"agents":        {"grouped view", "story board", "phase = \"<name>\"", "[board] phases", "`other`", "highlighted", "mine switch", "Show Empty", "still lists every column"},
+		"configuration": {"[board]", "phases = []", "phase = \"<name>\"", "`other`", "one\n  column per state", "highlighted", "grouped", "mine switch", "Show Empty", "still lists every column"},
+		"workflows":     {"phase = \"<name>\"", "[board] phases", "highlighted", "grouped", "mine switch", "Show Empty", "still lists every column"},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(bodies[topic], want) {
@@ -856,7 +856,7 @@ func TestTopicsDocumentTheBoard(t *testing.T) {
 	}
 	for _, topic := range []string{"agents", "configuration", "workflows"} {
 		flat := strings.Join(strings.Fields(bodies[topic]), " ")
-		for _, want := range []string{"the active, open or all switch", "open hides only a story in a terminal state", "Active and open run", "even when empty"} {
+		for _, want := range []string{"the active, open or all switch", "open hides only a story in a terminal state", "Active and open run", "off by default", "zero count muted", "only when it holds a story"} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("%s topic lacks %q", topic, want)
 			}

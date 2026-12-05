@@ -594,7 +594,7 @@ func TestEmbeddedPanelReadsNoToolbar(t *testing.T) {
 	if regexp.MustCompile(`(?i)toolbar`).MatchString(main) {
 		t.Error("embedded main.js still names a toolbar; the stories panel holds the phase groups")
 	}
-	for _, want := range []string{`"grouped"`, `"working"`, `"view:"`, `"folded:"`, `"mine:"`} {
+	for _, want := range []string{`"grouped"`, `"working"`, `"view:"`, `"folded:"`, `"mine:"`, `"empty:"`} {
 		if !strings.Contains(main, want) {
 			t.Errorf("embedded main.js lacks %s", want)
 		}
