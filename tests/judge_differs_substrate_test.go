@@ -23,7 +23,7 @@ func TestJudgeDiffersIsWired(t *testing.T) {
 		t.Fatal("satelle-judge-differs-from-performer-check is not a check skill of this repo")
 	}
 	for _, c := range []struct{ workflow, from, to string }{
-		{"substrate", "in_progress", "done"},
+		{"substrate", "in_progress", "integration"},
 		{"delivery", "in_progress", "integration"},
 		{"chore", "in_progress", "integration"},
 	} {

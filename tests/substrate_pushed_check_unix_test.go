@@ -107,11 +107,11 @@ func TestSubstratePushedGateRunsFirstOnTheMoveToDone(t *testing.T) {
 	if g, ok := w.Gates["substrate-pushed"]; !ok || g.Skill != substratePushedSkill {
 		t.Fatalf("substrate does not declare [gates.substrate-pushed] with skill %s", substratePushedSkill)
 	}
-	tr, err := w.Find("in_progress", "done", "")
+	tr, err := w.Find("in_progress", "integration", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(tr.Groups) == 0 || len(tr.Groups[0].Gates) == 0 || tr.Groups[0].Gates[0] != "substrate-pushed" {
-		t.Fatalf("substrate in_progress -> done does not run substrate-pushed first: %v", tr.Groups)
+		t.Fatalf("substrate in_progress -> integration does not run substrate-pushed first: %v", tr.Groups)
 	}
 }

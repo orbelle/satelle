@@ -35,7 +35,7 @@ func TestWorkflowChangeGateIsWiredOnWorkflowRoutes(t *testing.T) {
 	}{
 		{"delivery", "in_progress", "integration", []string{"definition-unchanged", "judge-differs", "format-vet", "build-unit", "security", "constitution"}, []string{"code-ac"}},
 		{"chore", "in_progress", "integration", []string{"judge-differs", "format-vet", "build-unit", "security", "constitution"}, []string{"code-ac"}},
-		{"substrate", "in_progress", "done", []string{"substrate-paths", "substrate-validate", "judge-differs", "volatile-literals"}, []string{"reference-review"}},
+		{"substrate", "in_progress", "integration", []string{"substrate-paths", "substrate-validate", "judge-differs", "volatile-literals"}, []string{"reference-review"}},
 	} {
 		w, ok := routes[c.workflow]
 		if !ok {
