@@ -7,9 +7,15 @@ satelle_version = "0.0.891"
 kind = "task"
 task = "release"
 
+[secrets]
+names = ["OPENROUTER_API_KEY"]
+
 [secrets.override]
-GH_TOKEN = "satelle:GITHUB_TOKEN"
-OPENROUTER_API_KEY = "satelle:OPENROUTER_API_KEY"
+GH_TOKEN = { provider = "github-app", permissions = { contents = "write", pull_requests = "write", statuses = "read", actions = "write" } }
+
+[[repo]]
+url = "https://github.com/orbelle/satelle.git"
+ref = "main"
 
 [setup]
 on_create = [
