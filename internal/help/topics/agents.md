@@ -555,28 +555,22 @@ satelle board bottom looks (`layouts/satelle-board-top.json`,
 `layouts/satelle-board-bottom.svg`) are removed, as below.
 
 The stories panel holds the story filter, which matches id, title, status and
-tag (an epic id included), the active, open or all switch, active by default,
-and a
+tag (an epic id included), the active or all switch, active by default, and a
 grouped or working switch, grouped by default; each is kept per space. Active
 hides a story in a terminal state, and a story in its workflow's start state
-unless its working list is non-empty; open hides only a story in a terminal
-state; all shows every story. Active and open run
-`satelle story list --session <session>` (or
-`satelle story board --session <session>`) with `--open`, all with no filter.
-The start state is
+unless its working list is non-empty; all shows every story. The start state is
 the state marked `start = true` and a terminal state one marked
 `terminal = true`, the states `satelle story list --open --session <session>` leaves out; the
 working list is the `working` field of `satelle story board --json --session <session>`.
 The mine switch, off by default and kept per space, adds `--mine` so
 the panel lists only the stories with an event written under the signed-in
-satelle account's principal, with active, open or all and grouped or working
-still applying; it needs a satelle login, and without one the panel shows
-satelle's refusal in place of the stories.
+satelle account's principal, with active or all and grouped or working still
+applying; it needs a satelle login, and without one the panel shows satelle's
+refusal in place of the stories.
 
 The grouped view comes from `satelle story board --session <session>`. It lists each phase, top to
 bottom in the order of the `[board] phases` list in `.satelle/satelle.toml`,
-as a group, even when empty, with the count of its stories after the filter and
-the switch, such
+as a group with the count of its stories after the filter and the switch, such
 as plan [2]. A count above zero is highlighted in the theme accent; a zero count
 is muted. Its stories are listed under it, newest updated first, and a row
 whose state is not named as its phase shows its state, so approved reads under
