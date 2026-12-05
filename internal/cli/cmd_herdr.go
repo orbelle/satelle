@@ -53,8 +53,12 @@ in browser for an http or https link (any other link shown as text that copies
 on click); ack runs 'satelle request answer <id> --option ack' as the person
 once they have performed it. A body with a string command field shows the
 command on its own row with a copy command button that copies exactly that
-text. A body that is not JSON renders as markdown, its first line as the
-row's question.
+text. A body that is not JSON keeps the answer contract unchanged (a non-JSON
+body still takes only ack or reject): a markdown body with an Options list of
+"id: label (cost: ...)" lines shows in the decision card layout with
+display-only option blocks, its question, or else its first line, as the row's
+question; any other non-JSON body shows as plain muted text; an open non-JSON
+request keeps ack and reject all, and a settled one shows neither.
 
 The header shows the title, a subtitle of the class_title of the classes shown,
 a count badge, two toggles kept per space, waiting on you (N) and everyone (M)
@@ -196,7 +200,12 @@ when and how (its proof), and the act result when there is one, or withdrawn,
 by whom and when. On an answered request not yet actioned and addressed to
 you, each option shows a change button that runs 'satelle request answer'
 again as the person, and the card shows the new answer; an actioned request's
-card shows actioned, by whom and when, and offers no change. The tab shows the count of open requests waiting on you and
+card shows actioned, by whom and when, and offers no change. A body that is not
+JSON keeps the answer contract unchanged (a non-JSON body still takes only ack
+or reject): a markdown body with an Options list of "id: label (cost: ...)"
+lines shows in the decision card layout with display-only option blocks, any
+other non-JSON body shows as plain muted text, an open non-JSON request keeps
+ack and reject all, and a settled one shows neither. The tab shows the count of open requests waiting on you and
 refreshes on r and every 60 seconds. Selecting an option runs 'satelle request
 answer' as the signed-in person with SATELLE_SESSION unset, and a note runs
 'satelle request note' the same way.

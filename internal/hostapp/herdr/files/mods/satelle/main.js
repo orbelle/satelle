@@ -142,12 +142,14 @@ function withRejectAll(options) {
 
 function optionBlocks(card) {
   const present = (v) => v !== undefined && v !== null && v !== "";
-  return withRejectAll(card?.noOptions ? [{ id: ACK }] : card?.options).map((o) => {
-    const reject = o.id === REJECT_ALL, ack = Boolean(card?.noOptions) && o.id === ACK;
+  const text = !card || Boolean(card.text), ackable = text || Boolean(card.noOptions);
+  const list = text ? [...(card?.options ?? []), { id: ACK }] : ackable ? [{ id: ACK }] : card.options;
+  return withRejectAll(list).map((o) => {
+    const reject = o.id === REJECT_ALL, ack = ackable && o.id === ACK;
     const label = reject ? (present(o.label) && o.label !== REJECT_ALL_LABEL ? String(o.label) : null) : ack ? null : String(o.label ?? o.id);
     return { id: o.id, name: reject ? REJECT_ALL_LABEL : ack ? ACK_LABEL : "Option " + o.id.toUpperCase(), label, button: ack ? ACK_LABEL : "Select",
       cost: present(o.cost) ? String(o.cost) : null, description: present(o.description) ? String(o.description) : null,
-      recommended: Boolean(card) && o.id === card.recommended };
+      recommended: Boolean(card) && o.id === card.recommended, display: Boolean(card?.text) && !reject && !ack };
   });
 }
 
@@ -162,6 +164,41 @@ function decisionCard(body) {
     command: typeof v.command === "string" ? v.command : "" };
 }
 
+const MD_OPTION = /^\s*[-*]\s+([A-Za-z0-9][A-Za-z0-9_.-]*):\s+(.*?\S)\s+\(cost:\s*(.*?)\)\s*$/;
+const MD_HEADING = /^\s*#{1,6}\s/, MD_OPTIONS_HEAD = /^\s*[*_]*Options[*_]*\s*:?[*_]*\s*$/i, MD_ANSWER_IT = /^\s*Answer it\b/i;
+const MD_RECOMMENDED = /^\s*[*_]*Recommended[*_]*\s*:[*_]*\s*([A-Za-z0-9][A-Za-z0-9_.-]*)/i;
+const mdLabel = (word) => new RegExp("^\\s*[*_]*" + word + "[*_]*\\s*[.:][*_]*\\s*", "i");
+
+function markdownCard(body) {
+  if (typeof body !== "string" || !body.trim()) return null;
+  try { JSON.parse(body); return null; } catch {}
+  const lines = body.split(/\r?\n/), start = lines.findIndex((l) => MD_OPTION.test(l));
+  if (start < 0) return null;
+  let end = start;
+  while (end < lines.length && MD_OPTION.test(lines[end])) end++;
+  const options = lines.slice(start, end).map((l) => l.match(MD_OPTION)).map(([, id, label, cost]) => ({ id, label, cost: cost.trim() }))
+    .filter((o) => o.id.toLowerCase() !== ACK && o.id.toLowerCase() !== REJECT_ALL);
+  if (!options.length) return null;
+  let head = start - 1;
+  while (head >= 0 && !lines[head].trim()) head--;
+  if (head >= 0 && !MD_OPTIONS_HEAD.test(lines[head])) head = -1;
+  let recommended = null, answerIt = false;
+  const kept = lines.map((l, i) => {
+    if (!l.trim()) { answerIt = false; return ""; }
+    if (answerIt || (i >= start && i < end) || i === head || MD_HEADING.test(l)) return "";
+    if (MD_ANSWER_IT.test(l)) { answerIt = true; return ""; }
+    const rec = l.match(MD_RECOMMENDED);
+    if (rec) { if (options.some((o) => o.id === rec[1])) recommended = rec[1]; return ""; }
+    return l.trim();
+  });
+  const paras = kept.join("\n").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const question = (paras.shift() ?? "").replace(mdLabel("Question"), "").replace(/\s*\n\s*/g, " ");
+  const summary = paras.join("\n\n").replace(mdLabel("Reason"), "");
+  return { question, summary, options, recommended, details: "", noOptions: false, link: "", command: "", text: true };
+}
+
+const cardOf = (body) => decisionCard(body) ?? markdownCard(body);
+
 const answeredAt = (row) => (row.status === ANSWERED ? Date.parse(row.answered_at ?? "") : NaN);
 const answeredLongAgo = (row, now) => now - answeredAt(row) > STALE_MS;
 
@@ -175,7 +212,7 @@ function staleness(row, currentState, now) {
 }
 
 const filterWords = (text) => String(text ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-const questionOf = (row) => { const card = decisionCard(row.body); return card ? card.question : firstLine(row.body); };
+const questionOf = (row) => { const card = cardOf(row.body); return card ? card.question : firstLine(row.body); };
 
 function requestMatches(row, words) {
   if (!words.length) return true;
@@ -864,7 +901,7 @@ export default class Satelle extends View {
   }
 
   requestRow(row, t, now) {
-    const id = row.id, card = decisionCard(row.body), open = this.expanded === id;
+    const id = row.id, card = cardOf(row.body), open = this.expanded === id;
     const head = questionOf(row) || (typeof row.item_title === "string" ? row.item_title : "");
     const by = typeof row.opened_by === "string" ? row.opened_by : "";
     const origin = row.opened_origin?.role || row.opened_origin?.harness || "", addressee = addresseeOf(row);
@@ -899,7 +936,7 @@ export default class Satelle extends View {
   }
 
   requestCard(row, t, mode = "select") {
-    const id = row.id, card = decisionCard(row.body), busy = Boolean(this.answering[id]), settled = settledStatus(row);
+    const id = row.id, card = cardOf(row.body), busy = Boolean(this.answering[id]), settled = settledStatus(row);
     const chosen = settled && row.status !== WITHDRAWN ? row.answer_option : null;
     const raw = typeof row[ROW_LINK] === "string" ? row[ROW_LINK].trim() : "", noOptions = Boolean(card?.noOptions);
     const fields = row[ROW_SHOWN] && typeof row[ROW_SHOWN] === "object" && !Array.isArray(row[ROW_SHOWN]) ? Object.entries(row[ROW_SHOWN]) : [];
@@ -908,13 +945,16 @@ export default class Satelle extends View {
     const actParams = act?.params && typeof act.params === "object" && !Array.isArray(act.params) ? Object.entries(act.params) : [];
     const reworded = this.reworded[id], refusal = this.refusals[id];
     const staleRefusal = Boolean(refusal) && typeof refusal.version === "number" && typeof row.body_version === "number" && row.body_version > refusal.version;
+    const textBody = !card || Boolean(card.text);
+    const blocks = optionBlocks(card).filter((b) => !(settled && textBody && (b.id === ACK || b.id === REJECT_ALL)));
     return v_flex().id("cardcol-" + id).gap(6)
       .when(Boolean(reworded), (e) => e.child(div().id("reworded-" + id).text_size(11).text_color(t.ansi3)
         .child("Reworded since this tab loaded it (version " + reworded?.from + " → " + reworded?.to + "): read it again before choosing.")))
       .when(Boolean(card?.question), (e) => e.child(div().id("cardq-" + id).font_semibold().child(card.question)))
       .when(Boolean(card?.summary), (e) => e.child(div().id("reason-" + id).child(card.summary)))
       .when(settled, (e) => e.child(this.decisionBlock(row, card, t)))
-      .when(!card && Boolean(row.body), (e) => e.child(TextView.markdown("reqbody-" + id, row.body).selectable(true)))
+      .when(!card && Boolean(row.body), (e) => e.child(v_flex().id("reqbody-" + id).gap(1).text_color(t.muted)
+        .children(String(row.body).split(/\r?\n/).map((line, i) => div().id("reqline-" + id + "-" + i).child(line)))))
       .when(fields.length > 0, (e) => e.child(v_flex().id("shown-" + id).gap(1).text_size(11).text_color(t.muted)
         .children(fields.map(([k, v]) => div().child(k + ": " + (typeof v === "string" ? v : JSON.stringify(v)))))))
       .when(Boolean(rowLink), (e) => e.child(rowLink))
@@ -927,10 +967,10 @@ export default class Satelle extends View {
       .when(Boolean(act), (e) => e.child(div().id("actparams-" + id).text_size(11).text_color(t.muted)
         .child(actParams.length ? "with " + actParams.map(([k, v]) => k + "=" + (typeof v === "string" ? v : JSON.stringify(v))).join(" · ") + " and the option you press"
           : "with no parameters and the option you press")))
-      .child(v_flex().id("options-" + id).gap(6).children(optionBlocks(card).flatMap((b, i) => {
+      .when(blocks.length > 0, (e) => e.child(v_flex().id("options-" + id).gap(6).children(blocks.flatMap((b, i) => {
         const block = this.optionBlock(row, b, busy, t, mode, b.id === chosen);
         return i ? [div().id("optdiv-" + id + "-" + b.id).h(1).bg(t.border), block] : [block];
-      })))
+      }))))
       .when(Boolean(card?.details), (e) => e.child(div().id("details-" + id)
         .child(this.section(row, "details", "Details", false, t, () => div().text_size(11).text_color(t.muted).child(card.details)))))
       .when(staleRefusal, (e) => e.child(div().id("reworded-refusal-" + id).text_size(11).text_color(t.blocked)
@@ -981,8 +1021,8 @@ export default class Satelle extends View {
         .when(b.recommended, (e) => e.child(div().id("optrec-" + k).flex_none().px(4).rounded(3).text_size(10).text_color(t.ansi2).child("recommended")))
         .when(chosen, (e) => e.child(div().id("optchosen-" + k).flex_none().px(4).rounded(3).text_size(10).text_color(t.done).child("chosen")))
         .child(div().flex_1())
-        .when(mode === "select", (e) => e.child(this.control("select-" + k, t, tone).on_click(press).child(busy ? "…" : b.button)))
-        .when(mode === "change", (e) => e.child(this.control("change-" + k, t, tone).on_click(press).child(busy ? "…" : "Change"))))
+        .when(mode === "select" && !b.display, (e) => e.child(this.control("select-" + k, t, tone).on_click(press).child(busy ? "…" : b.button)))
+        .when(mode === "change" && !b.display, (e) => e.child(this.control("change-" + k, t, tone).on_click(press).child(busy ? "…" : "Change"))))
       .when(Boolean(b.label), (e) => e.child(div().id("optlabel-" + k).child(b.label)))
       .when(Boolean(b.cost), (e) => e.child(div().id("optcost-" + k).text_size(11).text_color(t.muted).child("Cost " + b.cost)))
       .when(Boolean(b.description), (e) => e.child(div().id("optdesc-" + k).text_size(11).text_color(t.dim).child(b.description)));

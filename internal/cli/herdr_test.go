@@ -619,6 +619,25 @@ func TestHerdrInstallHelpNamesTheRequestsSwitch(t *testing.T) {
 	}
 }
 
+func TestHerdrHelpDescribesNonJSONBodies(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	for _, args := range [][]string{{"herdr", "--help"}, {"herdr", "install", "--help"}, {"help", "agents"}, {"help", "requests"}} {
+		out := strings.Join(strings.Fields(must(t, args...)), " ")
+		for _, want := range []string{"id: label (cost: ...)", "decision card layout", "display-only option blocks", "plain muted text",
+			"keeps ack and reject all", "a settled one shows neither", "a non-JSON body still takes only ack or reject"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v lacks %q", args, want)
+			}
+		}
+		for _, old := range []string{"not JSON renders as markdown", "shows as raw text with nothing a person can select"} {
+			if strings.Contains(out, old) {
+				t.Errorf("%v still says %q", args, old)
+			}
+		}
+	}
+}
+
 func TestHerdrHelpDescribesAckRequests(t *testing.T) {
 	isolate(t)
 	for _, args := range [][]string{{"herdr", "--help"}, {"help", "agents"}} {
