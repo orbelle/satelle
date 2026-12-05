@@ -29,11 +29,13 @@ the person's answer; request independent, an independent agent's answer. A
 class's accept says which kinds of answer it takes (person only by default);
 a class may declare them per risk, starting each request at high: its
 [assess] gate may record a lower risk at open, request raise records only a
-higher one, and request rate, the person's verb, sets any. The item's status
-is untouched. See satelle help requests.`,
+higher one, and request rate, the person's verb, sets any. The latest answer
+holds until an agent marks the request actioned with request actioned, naming
+the answer it acts on; after that the answer can no longer change. The item's
+status is untouched. See satelle help requests.`,
 	}
 	cmd.AddCommand(requestOpenCmd(), requestAmendCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd(), requestRelayCmd(), requestIndependentCmd(),
-		requestRaiseCmd(), requestRateCmd())
+		requestRaiseCmd(), requestRateCmd(), requestActionedCmd())
 	return cmd
 }
 

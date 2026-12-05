@@ -15,7 +15,6 @@ on_create = ["apt-get install -y jq"]
 post_start = ["satelle doctor"]
 
 [secrets]
-provider = "satelle"
 names = ["CLAUDE_CODE_OAUTH_TOKEN"]
 
 [secrets.override]

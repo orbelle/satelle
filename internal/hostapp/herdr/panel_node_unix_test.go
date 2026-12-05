@@ -2049,7 +2049,7 @@ func TestPanelApprovalsTabListsRequests(t *testing.T) {
 	}
 }
 
-func TestPanelApprovalsRowsAreCompact(t *testing.T) {
+func TestPanelApprovalsRowsUseTheStoryLayout(t *testing.T) {
 	opened := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
 	var rows []map[string]any
 	ids := []string{"req_1", "req_2", "req_3", "req_4", "req_5"}
@@ -2076,15 +2076,34 @@ func TestPanelApprovalsRowsAreCompact(t *testing.T) {
 		}
 	}
 	for _, id := range ids {
-		want("reqitem-"+id, "sto_"+id)
-		want("raised-"+id, "raised by cy@example.com · 2h")
 		want("question-"+id, "Which store?")
-		want("rowtitle-"+id, "Pick for "+id)
+		want("reqstatus-"+id, "open")
 		want("reqid-"+id, id)
-		want("askedby-"+id, "asked by cy@example.com")
-		want("classpill-"+id, "decision")
-		want("recpill-"+id, "recommended a")
-		want("waits-"+id, "waits on ada@example.com")
+		chips := []string{"reqitem-" + id, "classpill-" + id, "reqstate-" + id, "raised-" + id, "askedby-" + id, "recpill-" + id, "waits-" + id}
+		want(chips[0], "story:sto_"+id)
+		want(chips[1], "class:decision")
+		want(chips[2], "state:in_progress")
+		want(chips[3], "raised by cy@example.com · 2h")
+		want(chips[4], "asked by cy@example.com")
+		want(chips[5], "recommended a")
+		want(chips[6], "waits on ada@example.com")
+		if got, ok := nodeOf(s, "rowtitle-"+id); ok {
+			t.Errorf("rowtitle-%s = %q, want the story title only as the question's fallback", id, got)
+		}
+		q, badge, line, rid := nodeIndex(s, "question-"+id), nodeIndex(s, "reqstatus-"+id), nodeIndex(s, "reqchips-"+id), nodeIndex(s, "reqid-"+id)
+		if q < 0 || badge < 0 || line < 0 || rid < 0 || q >= badge || badge >= line {
+			t.Errorf("%s: question %d, badge %d, chips %d, id %d; want the question then the badge on the first line, chips below", id, q, badge, line, rid)
+		}
+		text, _ := nodeOf(s, "reqchips-"+id)
+		for _, c := range chips {
+			ci := nodeIndex(s, c)
+			if ci <= line || ci >= rid {
+				t.Errorf("%s at %d, want inside the chips line (%d) and before the request id (%d) on the right", c, ci, line, rid)
+			}
+			if got, _ := nodeOf(s, c); !strings.Contains(text, got) {
+				t.Errorf("reqchips-%s = %q, want it to hold %q", id, text, got)
+			}
+		}
 		if c, _ := nodeOf(s, "chevron-"+id); c != "▸" {
 			t.Errorf("chevron-%s = %q, want ▸ collapsed", id, c)
 		}
@@ -2400,13 +2419,15 @@ func TestPanelApprovalsSettledLines(t *testing.T) {
 		t.Errorf("settled-req_w = %q, want withdrawn and the withdrawer", got)
 	}
 	for _, id := range []string{"req_a", "req_w"} {
-		for _, prefix := range []string{"reqrow-", "reqcard-", "chevron-"} {
+		for _, prefix := range []string{"reqrow-", "reqcard-"} {
 			if _, ok := nodeOf(everyone, prefix+id); ok {
-				t.Errorf("%s has %s: a settled line is not a row", id, prefix)
+				t.Errorf("%s has %s: a collapsed settled line is not an open row and shows no card", id, prefix)
 			}
 		}
-		if got := nodeIDs(everyone, "select-"+id); len(got) != 0 {
-			t.Errorf("%s offers %v", id, got)
+		for _, prefix := range []string{"select-", "change-"} {
+			if got := nodeIDs(everyone, prefix+id); len(got) != 0 {
+				t.Errorf("%s offers %v", id, got)
+			}
 		}
 		for _, n := range everyone.Nodes {
 			if n.ID == "request-"+id && n.Color != "dim" {
@@ -2419,6 +2440,133 @@ func TestPanelApprovalsSettledLines(t *testing.T) {
 	}
 	if requestIDs(mine) != "req_x" || len(nodeIDs(mine, "settled-")) != 0 {
 		t.Errorf("waiting on you under active: requests %q, settled %v; want only the open request", requestIDs(mine), nodeIDs(mine, "settled-"))
+	}
+}
+
+func settledRowClick(id string) []any { return []any{"click", "settledrow-" + id} }
+
+func TestPanelApprovalsSettledCardShowsDecision(t *testing.T) {
+	a := answeredReq("req_a")
+	maps.Copy(a, map[string]any{"answered_proof": "terminal", "answered_source": "cli", "act_identity": "ada", "act_result": "merged"})
+	w := waitingReq("req_w", map[string]any{"status": "withdrawn", "withdrawn_by": "cy@example.com", "withdrawn_at": "2026-12-04T03:50:00Z"})
+	r := runPanel(t, panelCase{scenario: "steps", requests: reqJSON(t, a, w),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, []any{"click", "asked-everyone"},
+			settledRowClick("req_a"), []any{"snap"}, settledRowClick("req_w"), []any{"snap"})})
+	s, sw := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	if _, ok := nodeOf(s, "reqcard-req_a"); !ok {
+		t.Fatalf("clicking the settled line opened no card; nodes %v", nodeIDs(s, "req"))
+	}
+	if got, _ := nodeOf(s, "cardq-req_a"); got != "Which store?" {
+		t.Errorf("question = %q", got)
+	}
+	for _, id := range []string{"reason-req_a", "option-req_a-a", "option-req_a-b", "option-req_a-reject", "details-req_a", "note-req_a", "sec-req_a:notes", "optchosen-req_a-a"} {
+		if _, ok := nodeOf(s, id); !ok {
+			t.Errorf("the settled card has no %s", id)
+		}
+	}
+	for id, wants := range map[string][]string{
+		"decisionopt-req_a": {"answered", "Option A", "Redis"},
+		"decisionby-req_a":  {"ada@example.com"},
+		"decisionhow-req_a": {"proof terminal", "via cli"},
+		"decisionact-req_a": {"acted as ada", "merged"},
+	} {
+		got, _ := nodeOf(s, id)
+		for _, want := range wants {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s = %q, want %q", id, got, want)
+			}
+		}
+	}
+	if _, ok := nodeOf(s, "optchosen-req_a-b"); ok {
+		t.Error("an option not chosen is marked chosen")
+	}
+	if _, ok := nodeOf(s, "actioned-req_a"); ok {
+		t.Error("an answered request not yet actioned shows actioned")
+	}
+	if got := nodeIDs(s, "change-req_a-"); len(got) != 0 {
+		t.Errorf("change = %v, want none on a request not addressed to me", got)
+	}
+	if _, ok := nodeOf(sw, "reqcard-req_a"); ok {
+		t.Error("req_a stayed open after opening req_w; want one card open at a time")
+	}
+	if got, _ := nodeOf(sw, "decisionopt-req_w"); !strings.Contains(got, "withdrawn") {
+		t.Errorf("decisionopt-req_w = %q, want withdrawn", got)
+	}
+	if got, _ := nodeOf(sw, "decisionby-req_w"); !strings.Contains(got, "cy@example.com") {
+		t.Errorf("decisionby-req_w = %q, want the withdrawer", got)
+	}
+	if got := append(nodeIDs(sw, "change-req_w-"), nodeIDs(sw, "select-req_w-")...); len(got) != 0 {
+		t.Errorf("withdrawn card offers %v", got)
+	}
+	if got, _ := nodeColor(sw, "request-req_w"); got != "dim" {
+		t.Errorf("request-req_w color = %q, want the settled line still dim", got)
+	}
+}
+
+func TestPanelApprovalsChangeAnswer(t *testing.T) {
+	a := answeredReq("req_a")
+	a["body_version"] = 2
+	changed := answeredReq("req_a")
+	maps.Copy(changed, map[string]any{"body_version": 2, "answer_option": "b"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, a), requests: reqJSON(t, a),
+		reqMineAnswered: reqJSON(t, changed), requestsAnswered: reqJSON(t, changed),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, settledRowClick("req_a"), []any{"snap"},
+			[]any{"click", "change-req_a-b"}, []any{"snap"})})
+	before, after := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	if got := nodeIDs(before, "change-req_a-"); !slices.Equal(got, []string{"change-req_a-a", "change-req_a-b", "change-req_a-reject"}) {
+		t.Errorf("change = %v, want a change button on each option", got)
+	}
+	if got := nodeIDs(before, "select-req_a-"); len(got) != 0 {
+		t.Errorf("select = %v, want none on an answered request", got)
+	}
+	at := slices.Index(r.Calls, "request answer req_a --option b --version 2")
+	if at < 0 || at+1 >= len(r.Calls) || r.Calls[at+1] != "as-person argc=7 SATELLE_SESSION=unset" {
+		t.Fatalf("calls = %v, want request answer req_a --option b --version 2 run as the person", r.Calls)
+	}
+	if callAfter(r, at+1, mineCall) < 0 {
+		t.Errorf("calls = %v, want the list re-read after the change", r.Calls)
+	}
+	if _, ok := nodeOf(after, "reqcard-req_a"); !ok {
+		t.Fatal("the card closed across the refresh after the change")
+	}
+	if got, _ := nodeOf(after, "decisionopt-req_a"); !strings.Contains(got, "Option B") {
+		t.Errorf("decisionopt-req_a = %q, want the new answer Option B", got)
+	}
+	if _, ok := nodeOf(after, "optchosen-req_a-b"); !ok {
+		t.Error("option b is not marked chosen after the change")
+	}
+	if got, _ := nodeOf(after, "approvals-banner"); !strings.Contains(got, "answered req_a: b") {
+		t.Errorf("banner = %q, want satelle's answer", got)
+	}
+}
+
+func TestPanelApprovalsChangeNeedsMine(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "steps", requests: reqJSON(t, answeredReq("req_a")),
+		steps: steps(t, openTab, []any{"click", "asked-everyone"}, []any{"click", "reqscope-all"}, settledRowClick("req_a"), []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	if _, ok := nodeOf(s, "reqcard-req_a"); !ok {
+		t.Fatal("no card for the answered request")
+	}
+	if got := nodeIDs(s, "change-req_a-"); len(got) != 0 {
+		t.Errorf("change = %v, want none on a request not addressed to me", got)
+	}
+}
+
+func TestPanelApprovalsActionedCardOffersNoChange(t *testing.T) {
+	c := answeredReq("req_c")
+	maps.Copy(c, map[string]any{"status": "actioned", "actioned_by": "worker@example.com", "actioned_at": "2026-12-04T04:00:00Z"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, c), requests: reqJSON(t, c),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, settledRowClick("req_c"), []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	got, ok := nodeOf(s, "actioned-req_c")
+	if !ok || !strings.Contains(got, "actioned by worker@example.com") || !strings.Contains(got, " · ") {
+		t.Errorf("actioned-req_c = %q (%v), want actioned, by whom and when", got, ok)
+	}
+	if got, _ := nodeOf(s, "decisionopt-req_c"); !strings.Contains(got, "Option A") {
+		t.Errorf("decisionopt-req_c = %q, want the answer kept", got)
+	}
+	if got := append(nodeIDs(s, "change-req_c-"), nodeIDs(s, "select-req_c-")...); len(got) != 0 {
+		t.Errorf("actioned card offers %v, want no change", got)
 	}
 }
 
@@ -2646,20 +2794,22 @@ func TestPanelApprovalsFilterKept(t *testing.T) {
 func TestPanelApprovalsRowShowsNoGuess(t *testing.T) {
 	n := waitingReq("req_n", map[string]any{"body": `{"question":"Go?","options":["a"]}`, "addressee": []string{}})
 	p := waitingReq("req_p", map[string]any{"body": "plain words", "opened_at": "not a time"})
-	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, n, p), steps: steps(t, openTab, []any{"snap"})})
+	q := waitingReq("req_s", map[string]any{"body": "", "status": "", "state": "", "class": ""})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, n, p, q), steps: steps(t, openTab, []any{"snap"})})
 	s := r.Snaps[len(r.Snaps)-1]
-	for _, id := range []string{"recpill-req_n", "waits-req_n", "askedby-req_p", "origin-req_p", "recpill-req_p"} {
+	for _, id := range []string{"recpill-req_n", "waits-req_n", "askedby-req_p", "origin-req_p", "recpill-req_p", "raised-req_p",
+		"reqstatus-req_s", "reqstate-req_s", "classpill-req_s"} {
 		if got, ok := nodeOf(s, id); ok {
 			t.Errorf("%s = %q, want absent rather than a guess", id, got)
 		}
 	}
-	if got, _ := nodeOf(s, "raised-req_p"); got != "" {
-		t.Errorf("raised-req_p = %q, want nothing without opened_by or a readable opened_at", got)
-	}
 	for _, id := range []string{"req_n", "req_p"} {
-		if got, _ := nodeOf(s, "classpill-"+id); got != "decision" {
-			t.Errorf("classpill-%s = %q, want decision", id, got)
+		if got, _ := nodeOf(s, "classpill-"+id); got != "class:decision" {
+			t.Errorf("classpill-%s = %q, want class:decision", id, got)
 		}
+	}
+	if got, _ := nodeOf(s, "question-req_s"); got != "Pick for req_s" {
+		t.Errorf("question-req_s = %q, want the story title when the request has no question", got)
 	}
 }
 
@@ -2821,6 +2971,86 @@ func TestPanelApprovalsAnswerRefusal(t *testing.T) {
 	}
 	if len(nodeIDs(s, "select-req_x-")) != 3 || requestIDs(s) != "req_x" {
 		t.Errorf("requests %q, selects %v; want the request still open with its selects", requestIDs(s), nodeIDs(s, "select-req_x-"))
+	}
+	if _, ok := nodeOf(s, "reworded-refusal-req_x"); ok {
+		t.Error("a refusal that is not about the version says the request was reworded")
+	}
+}
+
+var rewordedBody = strings.Replace(decisionBody, "Which store?", "Which store now?", 1)
+
+func TestPanelApprovalsMarksReworded(t *testing.T) {
+	x, y := waitingReq("req_x", map[string]any{"body_version": 0}), waitingReq("req_y", map[string]any{"body_version": 0})
+	x1 := waitingReq("req_x", map[string]any{"body_version": 1, "body": rewordedBody})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+		steps: steps(t, openTab, expand("req_x"), []any{"snap", "before"}, []any{"write", "FAKE_REQ_MINE", reqJSON(t, x1, y)},
+			[]any{"tick", 60000}, []any{"snap", "after"}, []any{"click", "select-req_x-a"})})
+	before, after := r.Snaps[1], r.Snaps[2]
+	for _, id := range []string{"rewordpill-req_x", "reworded-req_x"} {
+		if _, ok := nodeOf(before, id); ok {
+			t.Errorf("%s shows before the request was reworded", id)
+		}
+	}
+	if got, _ := nodeOf(after, "rewordpill-req_x"); got != "reworded" {
+		t.Errorf("row pill = %q, want reworded", got)
+	}
+	if got, _ := nodeOf(after, "reworded-req_x"); !strings.Contains(got, "version 0 → 1") || !strings.Contains(got, "read it again before choosing") {
+		t.Errorf("card mark = %q, want the old and new version and a call to read it again before choosing", got)
+	}
+	if got, _ := nodeOf(after, "cardq-req_x"); got != "Which store now?" {
+		t.Errorf("card question = %q, want the new wording", got)
+	}
+	if _, ok := nodeOf(after, "rewordpill-req_y"); ok {
+		t.Error("an unchanged request is marked reworded")
+	}
+	if !slices.Contains(r.Calls, "request answer req_x --option a --version 1") {
+		t.Errorf("calls = %v, want the choice sent against version 1", r.Calls)
+	}
+	t.Run("no body_version", func(t *testing.T) {
+		n := waitingReq("req_n", nil)
+		r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, n),
+			steps: steps(t, openTab, expand("req_n"), []any{"tick", 60000}, []any{"tick", 60000}, []any{"snap"})})
+		s := r.Snaps[len(r.Snaps)-1]
+		if ids := append(nodeIDs(s, "rewordpill-"), nodeIDs(s, "reworded-")...); len(ids) != 0 {
+			t.Errorf("a row without body_version shows %v", ids)
+		}
+	})
+}
+
+func TestPanelApprovalsStaleVersionRefusal(t *testing.T) {
+	const reason = "request req_x was amended at 2026-12-05T10:00:00Z to body version 1; you answered version 0: read it again and answer the current version"
+	x := waitingReq("req_x", map[string]any{"body_version": 0})
+	x1 := waitingReq("req_x", map[string]any{"body_version": 1, "body": rewordedBody})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x), env: []string{"FAKE_ANSWER_REFUSE=" + reason},
+		steps: steps(t, openTab, expand("req_x"), []any{"write", "FAKE_REQ_MINE", reqJSON(t, x1)},
+			[]any{"click", "select-req_x-a"}, []any{"snap"}, []any{"click", "select-req_x-b"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	if !slices.Contains(r.Calls, "request answer req_x --option a --version 0") {
+		t.Errorf("calls = %v, want the first answer sent against version 0", r.Calls)
+	}
+	if got, _ := nodeOf(s, "reworded-refusal-req_x"); !strings.Contains(got, "reworded to version 1 after you read version 0") || !strings.Contains(got, "choose again") {
+		t.Errorf("reworded refusal = %q, want it to say the request was reworded and to choose again", got)
+	}
+	if got, _ := nodeOf(s, "refusal-req_x"); got != reason {
+		t.Errorf("refusal = %q, want satelle's text %q", got, reason)
+	}
+	if got, _ := nodeOf(s, "cardq-req_x"); got != "Which store now?" {
+		t.Errorf("card question = %q, want the new wording", got)
+	}
+	selects := nodeIDs(s, "select-req_x-")
+	if len(selects) != 3 {
+		t.Errorf("selects = %v, want the three options still offered", selects)
+	}
+	for _, id := range selects {
+		if got, _ := nodeOf(s, id); got == "…" {
+			t.Errorf("%s reads %q, want it enabled", id, got)
+		}
+	}
+	if _, ok := nodeOf(s, "reworded-req_x"); !ok {
+		t.Error("the card does not mark the request reworded after the refresh saw version 1")
+	}
+	if !slices.Contains(r.Calls, "request answer req_x --option b --version 1") {
+		t.Errorf("calls = %v, want a new choice sent against version 1", r.Calls)
 	}
 }
 
@@ -3107,6 +3337,41 @@ func TestPanelApprovalsMarksStale(t *testing.T) {
 	}
 }
 
+func TestPanelApprovalsActionedIsSettledAndNeverStale(t *testing.T) {
+	ago := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
+	actioned := waitingReq("req_1", map[string]any{"item": "sto_req_1", "status": "actioned", "state": "in_progress", "answered_at": ago,
+		"answered_by": "ada@example.com", "answer_option": "a", "actioned_at": ago, "actioned_by": "cy@example.com"})
+	open := waitingReq("req_x", nil)
+	rows := reqJSON(t, actioned, open)
+	r := runPanel(t, panelCase{scenario: "steps", requests: rows, seed: `{"asked:s1":"everyone","reqscope:s1":"all"}`, storyJSON: `{"id":"sto_req_1","status":"in_progress"}`,
+		steps: steps(t, openTab, []any{"snap"}, []any{"click", "reqscope-active"}, []any{"snap"})})
+	all, active := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	line, ok := nodeOf(all, "settled-req_1")
+	if !ok {
+		t.Fatalf("no settled line for the actioned request; requests %q", requestIDs(all))
+	}
+	for _, want := range []string{"answered a", "ada@example.com", "actioned by cy@example.com"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("settled line = %q, want %q", line, want)
+		}
+	}
+	if strings.Contains(line, "waiting on its worker") || strings.Count(line, " · ") < 6 {
+		t.Errorf("settled line = %q, want actioned by whom and when, not waiting on its worker", line)
+	}
+	if _, ok := nodeOf(all, "stale-req_1"); ok {
+		t.Error("an actioned request answered 2h ago with its item unmoved is marked stale")
+	}
+	if len(nodeIDs(all, "select-req_1")) != 0 {
+		t.Errorf("selects = %v, want none on an actioned request", nodeIDs(all, "select-req_1"))
+	}
+	if requestIDs(active) != "req_x" || len(nodeIDs(active, "settled-")) != 0 {
+		t.Errorf("under active: requests %q, settled %v; want only the open request", requestIDs(active), nodeIDs(active, "settled-"))
+	}
+	if got, _ := nodeOf(active, "approvals-badge"); got != "1" {
+		t.Errorf("badge under active = %q, want 1, the actioned request not counted open", got)
+	}
+}
+
 func TestPanelApprovalsCardShowsIdAndNotes(t *testing.T) {
 	x := waitingReq("req_x", map[string]any{"notes": 2, "last_note_by": "ada@example.com", "last_note_at": "2026-12-04T04:00:00Z"})
 	y := waitingReq("req_y", nil)
@@ -3114,8 +3379,12 @@ func TestPanelApprovalsCardShowsIdAndNotes(t *testing.T) {
 		`{"body":"second thought","by":"bob@example.com","at":"2026-12-04T04:00:00Z"}]}`
 	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y), reqGet: got,
 		steps: steps(t, openTab, expand("req_x"), []any{"snap"}, []any{"click", "reqid-req_x"}, []any{"snap"}, []any{"fire"},
-			[]any{"click", "sec-req_x:notes"}, []any{"snap"}, expand("req_y"), []any{"snap"})})
-	s, copied, opened, other := r.Snaps[1], r.Snaps[2], r.Snaps[3], r.Snaps[4]
+			[]any{"click", "sec-req_x:notes"}, []any{"snap"}, expand("req_y"), []any{"snap"},
+			[]any{"click", "reqitem-req_x"}, []any{"snap"})})
+	s, copied, opened, other, story := r.Snaps[1], r.Snaps[2], r.Snaps[3], r.Snaps[4], r.Snaps[5]
+	if chip, _ := nodeOf(story, "reqitem-req_x"); chip != "story:copied" || !slices.Contains(story.Clipboard, "sto_req_x") {
+		t.Errorf("after clicking the story chip: chip %q, clipboard %v; want sto_req_x copied", chip, story.Clipboard)
+	}
 	if id, _ := nodeOf(s, "reqid-req_x"); id != "req_x" {
 		t.Errorf("request id = %q, want req_x", id)
 	}

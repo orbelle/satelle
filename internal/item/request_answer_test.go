@@ -23,17 +23,72 @@ func answerEvent(t *testing.T, id, itemID string, at time.Time, payload map[stri
 	return requestEvent(t, id, itemID, KindRequestAnswered, at, payload)
 }
 
-func TestFoldAnswersFirstHolds(t *testing.T) {
+func TestFoldAnswersLatestHolds(t *testing.T) {
 	ada := map[string]any{"identity": "ada@example.com", "harness": "claude"}
+	bob := map[string]any{"identity": "bob@example.com"}
 	rows := FoldAnswers(answerRows(t), []ledger.Event{
-		answerEvent(t, "evt_2", "sto_a", answerT0.Add(time.Minute), map[string]any{"request": "req_1", "option": "a", "proof": "terminal", "origin": ada}),
-		answerEvent(t, "evt_3", "sto_a", answerT0.Add(2*time.Minute), map[string]any{"request": "req_1", "option": "b", "proof": "unverified"}),
+		answerEvent(t, "evt_2", "sto_a", answerT0.Add(time.Minute), map[string]any{"request": "req_1", "option": "a", "proof": "terminal", "act_identity": "x", "act_result": "y", "origin": ada}),
+		answerEvent(t, "evt_3", "sto_a", answerT0.Add(2*time.Minute), map[string]any{"request": "req_1", "option": "b", "proof": "relayed", "source": "chat", "version": 0, "origin": bob}),
 	})
 	r := rows[0]
-	if r.Status != RequestStatusAnswered || r.AnswerOption != "a" || r.AnsweredEvent != "evt_2" || r.AnsweredProof != AnswerProofTerminal ||
-		r.AnsweredBy == nil || *r.AnsweredBy != "ada@example.com" || r.AnsweredOrigin == nil || r.AnsweredOrigin.Harness != "claude" ||
-		r.AnsweredAt == nil || !r.AnsweredAt.Equal(answerT0.Add(time.Minute)) {
-		t.Errorf("row %+v", r)
+	if r.Status != RequestStatusAnswered || r.AnswerOption != "b" || r.AnsweredEvent != "evt_3" || r.AnsweredProof != AnswerProofRelayed ||
+		r.AnsweredSource != "chat" || r.AnsweredBy == nil || *r.AnsweredBy != "bob@example.com" || r.AnsweredOrigin == nil || r.AnsweredOrigin.Harness != "" ||
+		r.AnsweredAt == nil || !r.AnsweredAt.Equal(answerT0.Add(2*time.Minute)) || r.ActIdentity != "" || r.ActResult != "" {
+		t.Errorf("the latest answer does not hold wholly: %+v", r)
+	}
+	if r.firstAnsweredAt == nil || !r.firstAnsweredAt.Equal(answerT0.Add(time.Minute)) {
+		t.Errorf("the first answer's time is not kept for the amendment cut-off: %v", r.firstAnsweredAt)
+	}
+}
+
+func actionedEvent(t *testing.T, id, itemID string, at time.Time, payload map[string]any) ledger.Event {
+	t.Helper()
+	return requestEvent(t, id, itemID, KindRequestActioned, at, payload)
+}
+
+func TestFoldActioned(t *testing.T) {
+	cy := map[string]any{"identity": "cy@example.com", "harness": "claude"}
+	at := func(m int) time.Time { return answerT0.Add(time.Duration(m) * time.Minute) }
+	a1 := func() ledger.Event {
+		return answerEvent(t, "ans_1", "sto_a", at(1), map[string]any{"request": "req_1", "option": "a"})
+	}
+	a2 := func() ledger.Event {
+		return answerEvent(t, "ans_2", "sto_a", at(2), map[string]any{"request": "req_1", "option": "b"})
+	}
+	act := func(id, item, answer string, m int) ledger.Event {
+		return actionedEvent(t, id, item, at(m), map[string]any{"request": "req_1", "answer": answer, "session": "s1", "origin": cy})
+	}
+	for _, tc := range []struct {
+		name           string
+		events         []ledger.Event
+		status, option string
+		event          string
+	}{
+		{"names the latest answer", []ledger.Event{a1(), a2(), act("act_1", "sto_a", "ans_2", 3)}, RequestStatusActioned, "b", "act_1"},
+		{"names a superseded answer", []ledger.Event{a1(), a2(), act("act_1", "sto_a", "ans_1", 3)}, RequestStatusAnswered, "b", ""},
+		{"a superseded one then the latest", []ledger.Event{a1(), a2(), act("act_1", "sto_a", "ans_1", 3), act("act_2", "sto_a", "ans_2", 4)}, RequestStatusActioned, "b", "act_2"},
+		{"a second actioned is ignored", []ledger.Event{a1(), act("act_1", "sto_a", "ans_1", 2), act("act_2", "sto_a", "ans_1", 3)}, RequestStatusActioned, "a", "act_1"},
+		{"on another chain", []ledger.Event{a1(), act("act_1", "sto_b", "ans_1", 2)}, RequestStatusAnswered, "a", ""},
+		{"an answer after a counted actioned", []ledger.Event{a1(), act("act_1", "sto_a", "ans_1", 2), a2()}, RequestStatusActioned, "a", "act_1"},
+		{"on an open request", []ledger.Event{act("act_1", "sto_a", "ans_1", 2)}, RequestStatusOpen, "", ""},
+		{"chain order, not time, decides", []ledger.Event{a1(), act("act_1", "sto_a", "ans_1", 0), a2()}, RequestStatusActioned, "a", "act_1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := FoldAnswers(answerRows(t), tc.events)[0]
+			if r.Status != tc.status || r.AnswerOption != tc.option || r.ActionedEvent != tc.event {
+				t.Fatalf("status %s option %q actioned %q, want %s %q %q", r.Status, r.AnswerOption, r.ActionedEvent, tc.status, tc.option, tc.event)
+			}
+			if tc.event == "" {
+				if r.ActionedAt != nil || r.ActionedBy != nil || r.ActionedOrigin != nil || r.ActionedAnswer != "" {
+					t.Errorf("actioned fields on a row not actioned: %+v", r)
+				}
+				return
+			}
+			if r.ActionedAt == nil || r.ActionedBy == nil || *r.ActionedBy != "cy@example.com" || r.ActionedOrigin == nil ||
+				r.ActionedOrigin.Session != "s1" || r.ActionedOrigin.Harness != "claude" || r.ActionedAnswer != r.AnsweredEvent {
+				t.Errorf("actioned row %+v", r)
+			}
+		})
 	}
 }
 

@@ -141,7 +141,8 @@ The rules are the same for every store:
   beside adds of other items or of the same cause, removes of other items, seat
   events, and a fire that neither claimed nor kept its item on a queue with no
   input filter, and a request event (`request.opened`, `request.amended`,
-  `request.noted`, `request.withdrawn` or `request.answered`), beside every
+  `request.noted`, `request.withdrawn`, `request.answered` or
+  `request.actioned`), beside every
   store event but a request event of the same request. Its events keep their ids and content and are re-linked onto
   the store's head, `rebased: <item>: ...`; nothing is set aside, and the next
   push (or the same automatic pass) writes them. A queue fork whose store side

@@ -55,6 +55,18 @@ func TestProjectAndWorkspaceDefinedOnce(t *testing.T) {
 	}
 }
 
+func TestWorkspaceSetupDocumented(t *testing.T) {
+	conf, ok := Get("configuration")
+	if !ok {
+		t.Fatal("no configuration topic")
+	}
+	for _, want := range []string{"satelle setup check --help", "satelle validate"} {
+		if !strings.Contains(conf.Body, want) {
+			t.Errorf("the configuration topic's setup checklist section lacks %q", want)
+		}
+	}
+}
+
 func TestQueueFilesDocumented(t *testing.T) {
 	for topic, wants := range map[string][]string{
 		"queues":    {".satelle/queues/<name>.toml", `enqueue = ["release"]`, "satelle queue set` refuses"},
@@ -584,19 +596,25 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"Approvals tab", "satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "--version",
 		"waiting on you (N)", "settled lines", "one row is open at a time",
 		"active or all switch beside them", "settled lines only under all", "satelle request list --mine",
+		"expands it to its card", "the option chosen with its label", "how (its proof)", "change button", "not yet actioned", "offers no change",
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
 		"an ack button and reject all", "copy command button", "reject all and its select in a muted red",
-		"the recommended option's select in a muted green",
+		"the recommended option's select in a muted green", "answered, actioned and withdrawn requests", "actioned by whom and when", "never stale",
+		"laid out like a story row", "status badge and the request id", "the state the story was in",
+		"or the story title when there is none",
 		"filter box", "request id, story id, story title, class and question",
 		"count badge and the waiting on you and everyone counts show the filtered numbers",
-		"the tab's own count stays the unfiltered count of open requests waiting on you"} {
+		"the tab's own count stays the unfiltered count of open requests waiting on you", "marked reworded"} {
 		if !strings.Contains(strings.Join(strings.Fields(sec), " "), want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}
 	}
 	if strings.Contains(strings.Join(strings.Fields(sec), " "), "then the recommendation") {
 		t.Error("the herdr panel section still describes a recommendation line below the options")
+	}
+	if strings.Contains(strings.Join(strings.Fields(sec), " "), "two-line row") {
+		t.Error("the herdr panel section still describes the old two-line Approvals row")
 	}
 	if strings.Contains(strings.Join(strings.Fields(sec), " "), "each option with its cost and a select") {
 		t.Error("the herdr panel section still puts each option's cost and select on one row")
@@ -640,6 +658,22 @@ func TestRemotesTopicDocumentsAPlainImage(t *testing.T) {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the remotes topic lacks %q", want)
 		}
+	}
+}
+
+func TestRemotesTopicSecretsSource(t *testing.T) {
+	top, ok := Get("remotes")
+	if !ok {
+		t.Fatal("no remotes topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{"A remote's secrets come from the repository's untracked `.satelle/.env`", "A definition that sets `[secrets] provider` is refused"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the remotes topic lacks %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(body), "vault") {
+		t.Error("the remotes topic still names the vault")
 	}
 }
 
@@ -900,7 +934,9 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 		"`answered`", "edit gate", "best-effort", "--json", "IFS", "sto_d055f1f8",
 		"whose requests are a choice", "stores its\nbody as given",
 		"satelle request amend", "request.amended", "--version",
-		"[act]", "params", "act_identity", "act_result"} {
+		"[act]", "params", "act_identity", "act_result",
+		"satelle request actioned", "request.actioned", "`actioned`", "actioned_at", "actioned_by", "actioned_answer",
+		"latest answer", "keeps its first answer", "does not refuse `satelle request actioned`"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}

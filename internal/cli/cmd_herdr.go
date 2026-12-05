@@ -30,13 +30,14 @@ list', and the requests waiting on a person from 'satelle request list' and
 so satelle's own proof and refusals stand; it writes no attachment and moves
 no item itself.
 
-The Approvals tab sits beside Stories. It lists one compact two-line row per
-request: the item id, raised by and the request's age; the question with the
-item title beside it; the request id (req_<hex>), which copies on click, asked
-by, and the opening origin's role or harness when the record carries one; a
-recommended pill when the request recommends an option, a pill with the class,
-and waits on with the addressee. A field the record does not carry shows
-nothing. A row expands on a click, space or right to its card under it, every
+The Approvals tab sits beside Stories. It lists one row per request laid out
+like a story row: the question (or the story title when there is none) with a
+status badge and the request id (req_<hex>), which copies on click, on the
+right; below it chips for the story id, which copies on click, the class and
+the state the story was in, then raised by and the request's age, asked by,
+the opening origin's role or harness, a recommended chip when the request
+recommends an option, and waits on with the addressee. A field the record does
+not carry shows nothing. A row expands on a click, space or right to its card under it, every
 part a row at one left edge: the question on its own row, the request's
 reasoning in plain words, then each option as its own block divided from the
 next: a header row with its name (Option A for id a), a recommended marker on
@@ -61,10 +62,18 @@ with their counts, an active or all switch beside them, active by default and
 kept per space, and refreshed HH:MM:SS with how long the read took. Waiting on
 you (the default) reads the requests addressed to you ('satelle request list
 --mine') and everyone reads every request ('satelle request list'); under
-active each lists open requests only, and under all each adds its answered and
-withdrawn requests as dim settled lines, so everyone shows settled lines only
-under all. A settled line shows answered with the option, by whom and when, or
-withdrawn, by whom and when. The tab shows N, the count of open
+active each lists open requests only, and under all each adds its answered,
+actioned and withdrawn requests as dim settled lines, so everyone shows
+settled lines only under all. A settled line shows answered with the option,
+by whom and when; an actioned one adds actioned, by whom and when; or
+withdrawn, by whom and when. A click, space or right on a settled line expands
+it to its card: the question, reasoning, options, details and notes, and the
+decision: the option chosen with its label, who answered, when and how (its
+proof), and the act result when there is one, or withdrawn, by whom and when.
+On an answered request not yet actioned and addressed to you, each option
+shows a change button that runs 'satelle request answer' again as the person,
+and the card shows the new answer; an actioned request's card shows actioned,
+by whom and when, and offers no change. The tab shows N, the count of open
 requests waiting on you, and refreshes on r and every 60 seconds. Keys: j/k or
 up/down select a row, space or right/left expand and collapse, r refresh, e
 toggle between waiting on you and everyone; a footer line lists them.
@@ -78,14 +87,20 @@ Selecting an option runs 'satelle request answer' as the person, and the note
 box runs 'satelle request note'; a banner under the header shows the time and
 the outcome line of the last answer or note until the next one, and a refusal
 shows on the card, naming the option that was refused, with the request still
-open. The card renders the class's
+open. A request reworded after the tab first read it (its body_version rose) is
+marked reworded, on its row and at the top of its card with the old and new
+version, asking the person to read it again before choosing; an answer refused
+because the request was reworded says so on the card under the new wording,
+with the options still enabled for a new choice. The card renders the class's
 declared link as Open in browser for an http or https link only (any other
 link is shown as text and copied on click) and its shown fields as label:
 value lines, and reads the notes from 'satelle request get' when the notes
 section is opened. An answered request's settled line reads answered, waiting
 on its worker, with the seat's machine and session, and is marked stale when
 it was answered more than 30 minutes ago and its item is still in the state it
-was in when answered.
+was in when answered. An actioned request's settled line shows its answer
+and actioned by whom and when; it is not waiting on its worker and never
+stale.
 
 The files are mods/satelle/main.js, mods/satelle/mod.json, layouts/satelle.json
 and layouts/satelle.svg under herdr's home: ~/.config/herdr-app on Linux, macOS
@@ -154,14 +169,29 @@ replaces it. When the home came from $` + herdr.EnvHome + ` and is not herdr's d
 install records it as the machine setting herdr.home, so a later refresh finds
 it without the variable.
 
-The panel's Approvals tab, beside Stories, lists one compact two-line row per
-request from 'satelle request list', expanded on demand to its card, one row
+The panel's Approvals tab, beside Stories, lists one row per request from
+'satelle request list', laid out like a story row: the question (or the story
+title) with a status badge and the request id on the right, and chips below for
+the story id, the class, the state the story was in and the request's other
+fields, expanded on demand to its card, one row
 open at a time, under a header with waiting on you (N) and everyone (M) and
 their counts and an active or all switch beside them, active by default;
-everyone shows settled lines only under all; the tab shows the count of open requests waiting on you and
+everyone shows settled lines only under all; a click, space or right on a
+settled line expands it to its card: the question, reasoning, options, details
+and notes, and the decision: the option chosen with its label, who answered,
+when and how (its proof), and the act result when there is one, or withdrawn,
+by whom and when. On an answered request not yet actioned and addressed to
+you, each option shows a change button that runs 'satelle request answer'
+again as the person, and the card shows the new answer; an actioned request's
+card shows actioned, by whom and when, and offers no change. The tab shows the count of open requests waiting on you and
 refreshes on r and every 60 seconds. Selecting an option runs 'satelle request
 answer' as the signed-in person with SATELLE_SESSION unset, and a note runs
 'satelle request note' the same way.
+A request reworded after the tab first read it (its body_version rose) is
+marked reworded, on its row and at the top of its card with the old and new
+version, asking the person to read it again before choosing; an answer refused
+because the request was reworded says so on the card under the new wording,
+with the options still enabled for a new choice.
 A filter box above the toggles, kept per space, matches request id, story id,
 story title, class and question, and applies under waiting on you and everyone
 and under active and all; the header's count badge and the waiting on you and
