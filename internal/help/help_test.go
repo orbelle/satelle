@@ -587,7 +587,10 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"question on its own row", "each option as its own block", "header row", "Option A", "recommended marker",
 		"its label on the next row", "Cost row", "reject all last in the same form on a request with options",
 		"an ack button and reject all", "copy command button", "reject all and its select in a muted red",
-		"the recommended option's select in a muted green"} {
+		"the recommended option's select in a muted green",
+		"filter box", "request id, story id, story title, class and question",
+		"count badge and the waiting on you and everyone counts show the filtered numbers",
+		"the tab's own count stays the unfiltered count of open requests waiting on you"} {
 		if !strings.Contains(strings.Join(strings.Fields(sec), " "), want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}

@@ -68,6 +68,11 @@ withdrawn, by whom and when. The tab shows N, the count of open
 requests waiting on you, and refreshes on r and every 60 seconds. Keys: j/k or
 up/down select a row, space or right/left expand and collapse, r refresh, e
 toggle between waiting on you and everyone; a footer line lists them.
+A filter box above the toggles, kept per space, matches request id, story id,
+story title, class and question, and applies under waiting on you and everyone
+and under active and all; the header's count badge and the waiting on you and
+everyone counts show the filtered numbers, while the tab's own count stays the
+unfiltered count of open requests waiting on you.
 
 Selecting an option runs 'satelle request answer' as the person, and the note
 box runs 'satelle request note'; a banner under the header shows the time and
@@ -157,6 +162,11 @@ everyone shows settled lines only under all; the tab shows the count of open req
 refreshes on r and every 60 seconds. Selecting an option runs 'satelle request
 answer' as the signed-in person with SATELLE_SESSION unset, and a note runs
 'satelle request note' the same way.
+A filter box above the toggles, kept per space, matches request id, story id,
+story title, class and question, and applies under waiting on you and everyone
+and under active and all; the header's count badge and the waiting on you and
+everyone counts show the filtered numbers, while the tab's own count stays the
+unfiltered count of open requests waiting on you.
 
 The satelle look has one stories panel, resizable, on the right of the panes.
 It holds the story filter (id, title, status and tag, an epic id included), the
