@@ -23,10 +23,13 @@ func requestCmd() *cobra.Command {
 		Long: `A request is a condition on an item that waits on people: a class the
 repository declares in .satelle/requests/<class>.toml, a body, and an
 addressee (identities, or one role the class declares). Opened, amended,
-withdrawn and noted are events on the item's chain, and so is an answer (request answer, a
-person's word); the item's status is untouched. See satelle help requests.`,
+withdrawn and noted are events on the item's chain, and so is an answer:
+request answer, a person's word; request relay, an agent session passing on
+the person's answer; request independent, an independent agent's answer. A
+class's accept says which kinds of answer it takes (person only by default);
+the item's status is untouched. See satelle help requests.`,
 	}
-	cmd.AddCommand(requestOpenCmd(), requestAmendCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd())
+	cmd.AddCommand(requestOpenCmd(), requestAmendCmd(), requestWithdrawCmd(), requestNoteCmd(), requestGetCmd(), requestListCmd(), requestAnswerCmd(), requestRelayCmd(), requestIndependentCmd())
 	return cmd
 }
 
@@ -293,6 +296,12 @@ longer declared).`,
 				line := fmt.Sprintf("%s %s %s %s %s", r.ID, r.Status, r.Class, r.Item, r.Addressee)
 				if r.AnsweredProof != "" {
 					line += " " + r.AnsweredProof
+				}
+				switch r.AnsweredProof {
+				case item.AnswerProofRelayed:
+					line += " " + r.AnsweredSource
+				case item.AnswerProofIndependent:
+					line += " " + r.AnsweredReasoning
 				}
 				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}

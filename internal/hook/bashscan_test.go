@@ -322,6 +322,8 @@ var notRequestAnswerCases = []string{
 	"satelle story raise --title request --body answer",
 	"satelle story attach sto_1 --name answer --file f",
 	"satelle help requests",
+	"satelle request relay req_1 --option a --source chat",
+	"satelle request independent req_1 --option a --reasoning reasoning.md",
 }
 
 func TestScanBashRequestAnswer(t *testing.T) {

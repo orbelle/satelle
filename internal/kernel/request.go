@@ -40,7 +40,7 @@ func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, sess
 	for slices.ContainsFunc(rows, func(r item.Request) bool { return r.ID == id }) {
 		id = item.NewID(item.RequestPrefix)
 	}
-	p := item.RequestOpened{Request: id, Class: class, Body: body, Addressee: addressee, State: it.Status, Session: session}
+	p := item.RequestOpened{Request: id, Class: class, Body: body, Addressee: addressee, State: it.Status, Session: session, Accept: c.AcceptedKinds()}
 	if _, err := k.append(itemID, item.KindRequestOpened, actor, p); err != nil {
 		return item.Request{}, err
 	}

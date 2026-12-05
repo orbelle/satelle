@@ -16,6 +16,7 @@ declares the ones it uses, such as decision, approval or action.
 
     proof = "unverified"          # optional: terminal or unverified
     answer = "option"             # optional: option or text
+    accept = ["person", "relayed", "independent"]  # optional: answer kinds
 
     [roles]                       # optional
     ops = ["ada@example.com", "bob@example.com"]
@@ -40,6 +41,34 @@ declares the ones it uses, such as decision, approval or action.
   with no `answer` key is answered by option but stores any body, as the
   requests of approval and action classes, acted on outside satelle, carry no
   options.
+- `accept` lists the kinds of answer the class accepts, from three:
+  - `person`: the person's own answer, recorded outside an agent session with
+    `satelle request answer`, its proof `terminal` or `unverified` as above
+    (a terminal and the herdr Approvals tab are not separate kinds).
+  - `relayed`: an agent session passes on the person's choice, given where
+    they work (a chat, the MCP, Slack), with `satelle request relay`, naming
+    its source.
+  - `independent`: an agent session records an independent agent's answer
+    with `satelle request independent`, naming a reasoning attachment on the
+    item.
+
+  With no `accept` key a class accepts person only, so every class declared
+  before the key behaves as before. A kind outside the three, an empty list
+  or a repeated kind fails configuration loading, naming the file and the
+  kinds. `request.opened` stamps the class's accepted kinds (`person` when it
+  declares none), and every answer is judged against that stamp: a later
+  change to the class file does not change what an opened request accepts,
+  and a `request.opened` with no stamp is judged as person only. An answer of
+  a kind outside the stamp is refused, naming the class and the kinds it
+  accepts, and nothing is appended; so the herdr Approvals tab, which runs
+  `satelle request answer`, is refused on a class that does not accept
+  person.
+
+  The policy, not detection, is what keeps an agent from answering a class
+  that needs the person: no record on the machine can prove the person typed
+  an answer an agent passes on, so a class that must have the person's own
+  hand leaves `accept` unset (person only), and a class that tolerates a
+  relayed or independent answer says so, and has it recorded as such.
 
 ## Opening a request
 
@@ -157,7 +186,10 @@ An act outside satelle, with a link:
 - **Never record an answer that was not received.** An agent does not run
   `satelle request answer` (the edit gate refuses it), and does not note or
   act on a guessed answer. If a select fails or the answer is unclear, the
-  request stays open, or a note asks again.
+  request stays open, or a note asks again. An answer the person did give
+  elsewhere (a chat, the MCP, Slack) is passed on with
+  `satelle request relay`, and only where the request's class accepts a
+  relayed answer.
 
 ## Withdrawing a request
 
@@ -233,6 +265,37 @@ later by a data command, and a harness without satelle's hooks. See
 comes only from sto_d055f1f8, answering on satelle.dev under the person's
 login.
 
+## Relaying and recording an independent answer
+
+    satelle request relay <request> --option <option id> --source <label> --link <url> --session <session>
+    satelle request independent <request> --option <option id> --reasoning <attachment> --session <session>
+
+These are agent verbs, run from a named session; `satelle request answer`
+stays the person's verb. Each takes `--option` or `--text` and `--version` as
+`satelle request answer` does, appends `request.answered` to the chain of the
+request's item, records `answered_by` as the identity signed in with satelle
+login and names the session on the event. The first answer holds.
+
+- `satelle request relay` records proof `relayed`, passing on the choice the
+  person made elsewhere. `--source` is required: a free label naming where
+  (chat, mcp or slack, for example), not a closed list; `--link` is optional.
+  Both are stored as given, with no provider-specific rule. It prints
+  `relayed <id>: <option> (relayed <source>)`.
+- `satelle request independent` records proof `independent`, an answer from
+  an agent that is not the requester. `--reasoning` names an attachment
+  already on the request's item (`satelle story attach`) holding its
+  reasoning. It prints `answered <id>: <option> (independent <attachment>)`.
+- Accepted only where the request's stamped kinds include `relayed` or
+  `independent` respectively (see `accept` under Classes).
+- The addressee check of `satelle request answer` does not apply: the agent
+  records on the person's behalf or on its own reading, and the class's
+  policy, not the identity, is the safeguard.
+- Refused, appending nothing: a kind the request does not accept (naming the
+  class and its kinds), a request that is not open, a stale body version, an
+  option the body does not list, no named session (no `--session` and no
+  SATELLE_SESSION), no satelle login, for relay an empty `--source`, and for
+  independent a `--reasoning` attachment that is not on the request's item.
+
 ## Reading a request
 
     satelle request get <request> --json --session <session>
@@ -253,7 +316,10 @@ identity, case blind, or by a role whose members include it. Role membership
 is read from the class's file at list time, so editing `[roles]` re-addresses
 open role requests. Without `--json`, each request prints as one line:
 `id status class item addressee`, and an answered request adds its proof
-(`id answered class item addressee unverified`).
+(`id answered class item addressee unverified`). A relayed answer ends with
+the proof then the source (`id answered class item addressee relayed chat`),
+an independent one with the proof then the reasoning attachment's name
+(`id answered class item addressee independent reasoning.md`).
 
 ## JSON fields
 
@@ -270,6 +336,9 @@ by other surfaces: fields are added, never renamed.
   declared.
 - `addressee`: a list of identities, or a string naming the role as given.
 - `state`: the item's state when the request was opened.
+- `accept`: the answer kinds the request accepts, as `request.opened`
+  stamped them from its class (`["person"]` for a request opened with no
+  stamp).
 - `status`: `open`, `withdrawn` or `answered`.
 - `body`: the current body, a string: as given at open, or as the latest
   amendment gave it; on an answered request, the body of the version the
@@ -302,8 +371,14 @@ by other surfaces: fields are added, never renamed.
 - `answered_origin`: the answered event's origin, in the shape of
   `opened_origin`; present only on an answered request.
 - `answered_event`: the `request.answered` event id.
-- `answered_proof`: how the person answering was proven, `terminal` or
-  `unverified`.
+- `answered_proof`: what kind of answer it is and how it was proven:
+  `terminal` or `unverified` for the person's own answer, `relayed` for an
+  answer an agent session passed on, `independent` for an independent
+  agent's answer.
+- `answered_source`, `answered_link`: where a relayed answer was given and
+  the link to it, as given to `satelle request relay`; present only when set.
+- `answered_reasoning`: the name of the reasoning attachment of an
+  independent answer; present only on one.
 - `answer_option`: the option id answered (`reject` for reject all, `ack`
   for a request with no options that the person performed).
 - `answer_body`: the free-text answer, under a class with `answer = "text"`.
@@ -323,14 +398,17 @@ Each note in `satelle request get --json` carries:
 
 ## Events
 
-`request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`),
+`request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`,
+`accept`),
 `request.amended` (`request`, `body`, `version`, `session`),
 `request.withdrawn` (`request`, `session`), `request.noted` (`request`,
 `body`, `session`) and `request.answered` (`request`, `option`, `body`,
-`proof`, `session`, `version`; the origin is stamped) sit on the item's chain,
+`proof`, `source`, `link`, `reasoning`, `session`, `version`; the origin is
+stamped) sit on the item's chain,
 and leave the item's status and fields untouched. Only `satelle request open`,
-`satelle request amend`, `satelle request withdraw`, `satelle request note`
-and `satelle request answer` write them: `satelle ledger append` refuses these
+`satelle request amend`, `satelle request withdraw`, `satelle request note`,
+`satelle request answer`, `satelle request relay` and
+`satelle request independent` write them: `satelle ledger append` refuses these
 kinds, `request.amended` and `request.answered` included. The first `request.opened` for an id holds, and a later one with that id
 is ignored; only the first withdrawal of an open request, on the same item's
 chain, counts. The first `request.answered` for a request on its item's chain

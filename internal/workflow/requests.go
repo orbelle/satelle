@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -16,6 +17,7 @@ type RequestClass struct {
 	Title  string              `toml:"title"`
 	Proof  string              `toml:"proof"`
 	Answer string              `toml:"answer"`
+	Accept *[]string           `toml:"accept"`
 	Roles  map[string][]string `toml:"roles"`
 }
 
@@ -38,6 +40,13 @@ func (c *RequestClass) AnswerKind() string {
 		return AnswerOption
 	}
 	return c.Answer
+}
+
+func (c *RequestClass) AcceptedKinds() []string {
+	if c.Accept == nil {
+		return []string{item.AcceptPerson}
+	}
+	return slices.Clone(*c.Accept)
 }
 
 func (c *RequestClass) DeclaresOptionAnswer() bool {
@@ -89,6 +98,22 @@ func (c *RequestClass) Validate() []error {
 	}
 	if a := c.AnswerKind(); a != AnswerOption && a != AnswerText {
 		bad("answer %q is not an answer kind; answers: %s, %s", c.Answer, AnswerOption, AnswerText)
+	}
+	if c.Accept != nil {
+		kinds := strings.Join(item.AcceptKinds, ", ")
+		if len(*c.Accept) == 0 {
+			bad("accept is empty; answer kinds: %s", kinds)
+		}
+		seen := map[string]bool{}
+		for _, k := range *c.Accept {
+			switch {
+			case !slices.Contains(item.AcceptKinds, k):
+				bad("accept %q is not an answer kind; answer kinds: %s", k, kinds)
+			case seen[k]:
+				bad("accept lists %q more than once; answer kinds: %s", k, kinds)
+			}
+			seen[k] = true
+		}
 	}
 	for _, role := range c.RoleNames() {
 		members := c.Roles[role]

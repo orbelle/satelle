@@ -165,3 +165,27 @@ func TestRequestNotesInChainOrder(t *testing.T) {
 		t.Errorf("second note = %+v", got[1])
 	}
 }
+
+func TestFoldRequestsAcceptStamp(t *testing.T) {
+	at := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	opened := []ledger.Event{
+		requestEvent(t, "e1", "sto_1", KindRequestOpened, at, map[string]any{"request": "req_1", "class": "c", "accept": []string{"relayed"}}),
+		requestEvent(t, "e2", "sto_1", KindRequestOpened, at, map[string]any{"request": "req_2", "class": "c"}),
+	}
+	rows := FoldRequests(opened, nil, nil)
+	if len(rows) != 2 {
+		t.Fatalf("rows %+v", rows)
+	}
+	if !AcceptsKind(rows[0], AcceptRelayed) || AcceptsKind(rows[0], AcceptPerson) || len(rows[0].Accept) != 1 {
+		t.Errorf("stamped relayed folds to %v", rows[0].Accept)
+	}
+	if !AcceptsKind(rows[1], AcceptPerson) || len(rows[1].Accept) != 1 {
+		t.Errorf("an unstamped request folds to %v, want person only", rows[1].Accept)
+	}
+	answered := []ledger.Event{requestEvent(t, "e3", "sto_1", KindRequestAnswered, at, map[string]any{
+		"request": "req_1", "option": "a", "proof": AnswerProofRelayed, "source": "chat", "link": "https://x", "reasoning": ""})}
+	rows = FoldAnswers(rows, answered)
+	if r := rows[0]; r.AnsweredProof != AnswerProofRelayed || r.AnsweredSource != "chat" || r.AnsweredLink != "https://x" {
+		t.Errorf("relayed answer folds to %+v", r)
+	}
+}

@@ -1124,3 +1124,37 @@ func TestRequestsTopicOpeningPointsToRequestWriting(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestsTopicDocumentsAnswerKinds(t *testing.T) {
+	topic, ok := Get("requests")
+	if !ok {
+		t.Fatal("no requests topic")
+	}
+	body := strings.Join(strings.Fields(topic.Body), " ")
+	for _, want := range []string{
+		"`person`", "`relayed`", "`independent`", "accept = [", "person only",
+		"satelle request relay", "--source", "--link", "satelle request independent", "--reasoning",
+		"answered_source", "answered_link", "answered_reasoning", "The policy, not detection",
+		"does not apply", "no named session", "no satelle login",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("requests lacks %q", want)
+		}
+	}
+}
+
+func TestEditGateTopicDocumentsAgentAnswerVerbs(t *testing.T) {
+	gate, ok := Get("edit-gate")
+	if !ok {
+		t.Fatal("no edit-gate topic")
+	}
+	body := strings.Join(strings.Fields(gate.Body), " ")
+	for _, want := range []string{
+		"`satelle request answer` stays refused for every session",
+		"`satelle request relay`", "`satelle request independent`", "does not refuse", "stamped kinds",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("edit-gate lacks %q", want)
+		}
+	}
+}
