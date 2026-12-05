@@ -1124,3 +1124,41 @@ func TestRequestsTopicOpeningPointsToRequestWriting(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestsTopicDocumentsTheOpenStamp(t *testing.T) {
+	top, ok := Get("requests")
+	if !ok {
+		t.Fatal("no requests topic")
+	}
+	section := func(heading string) string {
+		start := strings.Index(top.Body, heading)
+		if start < 0 {
+			t.Fatalf("the requests topic has no %q section", heading)
+		}
+		s := top.Body[start:]
+		if end := strings.Index(s[1:], "\n## "); end >= 0 {
+			s = s[:end+1]
+		}
+		return s
+	}
+	checks := map[string][]string{
+		"## Opening a request": {"`role_members`", "`class_title`", "`answer`", "once at open", "work state", "satelle.dev"},
+		"## Events":            {"`role_members`", "`class_title`", "`answer`", "once at open", "first `request.opened`"},
+		"## Listing requests":  {"client only", "`role_members`"},
+	}
+	for heading, wants := range checks {
+		s := section(heading)
+		for _, want := range wants {
+			if !strings.Contains(s, want) {
+				t.Errorf("the %s section lacks %q", heading, want)
+			}
+		}
+	}
+	events := section("## Events")
+	for f := range reflect.TypeFor[item.RequestOpened]().Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name != "" && !strings.Contains(events, "`"+name+"`") {
+			t.Errorf("the Events section does not name request.opened's key `%s`", name)
+		}
+	}
+}

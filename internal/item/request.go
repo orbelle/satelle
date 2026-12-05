@@ -96,12 +96,15 @@ func (a *Addressee) UnmarshalJSON(b []byte) error {
 }
 
 type RequestOpened struct {
-	Request   string    `json:"request"`
-	Class     string    `json:"class"`
-	Body      string    `json:"body"`
-	Addressee Addressee `json:"addressee"`
-	State     string    `json:"state"`
-	Session   string    `json:"session"`
+	Request     string    `json:"request"`
+	Class       string    `json:"class"`
+	Body        string    `json:"body"`
+	Addressee   Addressee `json:"addressee"`
+	State       string    `json:"state"`
+	Session     string    `json:"session"`
+	RoleMembers []string  `json:"role_members,omitempty"`
+	ClassTitle  string    `json:"class_title"`
+	Answer      string    `json:"answer"`
 }
 
 type RequestWithdrawn struct {

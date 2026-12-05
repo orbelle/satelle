@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -657,6 +658,109 @@ func TestHelpRequestWritingStatesBothTests(t *testing.T) {
 	for _, w := range []string{"## Does it need raising?", "## Is it plain to choose?"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("satelle help request-writing lacks %q", w)
+		}
+	}
+}
+
+func openedPayload(t *testing.T, id, req string) map[string]json.RawMessage {
+	t.Helper()
+	for _, e := range chainKinds(t, id) {
+		if e.Kind != item.KindRequestOpened {
+			continue
+		}
+		var p map[string]json.RawMessage
+		if err := json.Unmarshal(e.Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		if string(p["request"]) == strconv.Quote(req) {
+			return p
+		}
+	}
+	t.Fatalf("no request.opened for %s on %s", req, id)
+	return nil
+}
+
+func stampedMembers(t *testing.T, p map[string]json.RawMessage) []string {
+	t.Helper()
+	var m []string
+	if err := json.Unmarshal(p["role_members"], &m); err != nil {
+		t.Fatalf("role_members %s: %v", p["role_members"], err)
+	}
+	return m
+}
+
+func TestRequestOpenStampsTheClassOnOpened(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	declareClass(t, "decision", "title = \"Decision: a choice\"\nanswer = \"text\"\n[roles]\nops = [\"Ada@Example.com\", \"bob@example.com\"]\n")
+	declareClass(t, "plain", "title = \"Plain\"\n[roles]\nops = [\"ada@example.com\"]\n")
+	id := createID(t, "story", "create", "--title", "x", "--criteria", "c")
+
+	p := openedPayload(t, id, openRequest(t, id, "decision", "--role", "ops"))
+	if got := stampedMembers(t, p); !slices.Equal(got, []string{"Ada@Example.com", "bob@example.com"}) {
+		t.Errorf("role request role_members = %q, want the members as the class file writes them", got)
+	}
+	if got := string(p["class_title"]); got != `"Decision: a choice"` {
+		t.Errorf("role request class_title = %s", got)
+	}
+	if got := string(p["answer"]); got != `"text"` {
+		t.Errorf("role request answer = %s, want text", got)
+	}
+
+	p = openedPayload(t, id, openRequest(t, id, "plain", "--role", "ops"))
+	if got := string(p["answer"]); got != `"option"` {
+		t.Errorf("a class with no answer key stamps answer = %s, want option", got)
+	}
+
+	p = openedPayload(t, id, openRequest(t, id, "decision", "--to", "ada@example.com"))
+	if _, ok := p["role_members"]; ok {
+		t.Errorf("an identity request carries role_members: %s", p["role_members"])
+	}
+	if string(p["class_title"]) != `"Decision: a choice"` || string(p["answer"]) != `"text"` {
+		t.Errorf("identity request class_title = %s, answer = %s", p["class_title"], p["answer"])
+	}
+}
+
+func TestRequestOpenedKeepsRoleMembersAtOpen(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	declareClass(t, "c", "title = \"C\"\n[roles]\nops = [\"ada@example.com\"]\n")
+	id := createID(t, "story", "create", "--title", "x", "--criteria", "c")
+	req := openRequest(t, id, "c", "--role", "ops")
+	declareClass(t, "c", "title = \"C2\"\n[roles]\nops = [\"bob@example.com\"]\n")
+
+	p := openedPayload(t, id, req)
+	if got := stampedMembers(t, p); !slices.Equal(got, []string{"ada@example.com"}) {
+		t.Errorf("after the class file changed, role_members = %q, want the members at open", got)
+	}
+	if got := string(p["class_title"]); got != `"C"` {
+		t.Errorf("after the class file changed, class_title = %s, want the title at open", got)
+	}
+
+	signInWithPrincipal(t, "bob@example.com", "Bob", "usr_2")
+	if got := requestIDs(listRequests(t, "--mine")); !slices.Equal(got, []string{req}) {
+		t.Errorf("request list --mine as bob = %v, want %s: members are read from the class file at list time", got, req)
+	}
+
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(must(t, "request", "list", "--json")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	var detail map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(must(t, "request", "get", req, "--json")), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("request list --json has %d rows, want 1", len(rows))
+	}
+	for name, row := range map[string]map[string]json.RawMessage{"request list --json": rows[0], "request get --json": detail} {
+		for _, key := range []string{"role_members", "answer"} {
+			if _, ok := row[key]; ok {
+				t.Errorf("%s carries %s", name, key)
+			}
+		}
+		if got := string(row["class_title"]); got != `"C2"` {
+			t.Errorf("%s class_title = %s, want C2 from the loaded class", name, got)
 		}
 	}
 }
