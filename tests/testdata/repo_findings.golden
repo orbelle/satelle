@@ -9,6 +9,7 @@ doctor issue harness | grok: .grok/hooks/satelle.json is absent | fix: satelle a
 doctor note agents: coder resolves (<home>/agents/claude); not probed (--no-probe)
 doctor note agents: planner resolves (<home>/agents/claude); not probed (--no-probe)
 doctor note agents: reviewer-agy-gemini-4-hydrogen-high resolves (<home>/agents/agy); not probed (--no-probe)
+doctor note agents: reviewer-cancel-gemini-4-hydrogen-medium resolves (<home>/agents/agy); not probed (--no-probe)
 doctor note agents: reviewer-cursor-gemini-4-hydrogen-high resolves (<home>/agents/cursor-agent); not probed (--no-probe)
 doctor note agents: reviewer-gemini-4-hydrogen-high resolves (<home>/agents/agy); not probed (--no-probe)
 doctor note agents: reviewer-gemini-4-hydrogen-medium resolves (<home>/agents/agy); not probed (--no-probe)
