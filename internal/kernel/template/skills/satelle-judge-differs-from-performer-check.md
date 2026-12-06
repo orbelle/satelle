@@ -382,6 +382,7 @@ nl='
 '
 tab=$(printf '\t')
 findings=0
+notes=
 nw=0
 nt=0
 ng=0
@@ -446,7 +447,7 @@ for ((i = 0; i < ${#wnames[@]}; i++)); do
   nw=$((nw + 1))
   while IFS= read -r line; do
     case $line in
-      NOTE*) echo "${line#NOTE?}" ;;
+      NOTE*) notes="$notes${line#NOTE?}$nl" ;;
       FIND*) echo "${line#FIND?}"; findings=$((findings + 1)) ;;
       COUNT*)
         IFS="$tab" read -r _ t g <<< "$line"
@@ -459,8 +460,10 @@ done
 
 if [ "$findings" -gt 0 ]; then
   echo "$findings gate(s) have no judge of another model family than their from-state performer"
+  printf '%s' "$notes"
   exit 1
 fi
 echo "every judged gate has a judge of another model family than its from-state performer ($nw workflows, $nt transitions, $ng gates compared)"
+printf '%s' "$notes"
 exit 0
 ```
