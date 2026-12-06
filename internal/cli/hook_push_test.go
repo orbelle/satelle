@@ -204,8 +204,9 @@ func TestSkillPushFormsAreRead(t *testing.T) {
 	substrate := skillLine(t, "substrate.md", "git push -u origin <id>")
 	prReady := skillLine(t, "satelle-pr-ready-check/SKILL.md", "git push -u origin <branch>")
 	release := skillLine(t, "release/SKILL.md", "git push origin HEAD:refs/heads/main")
-	toMain := "git push origin <id>:main"
-	substrateToMain := strings.Contains(substrateSkillBody(t, "substrate.md"), toMain)
+	if toMain := "git push origin <id>:main"; strings.Contains(substrateSkillBody(t, "substrate.md"), toMain) {
+		t.Errorf("substrate.md still holds the direct push %q; the substrate route lands through a pull request", toMain)
+	}
 
 	dir, a, b := pushFixture(t)
 	for _, line := range []string{strings.ReplaceAll(substrate, "<id>", "X"), strings.ReplaceAll(prReady, "<branch>", "X")} {
@@ -217,14 +218,6 @@ func TestSkillPushFormsAreRead(t *testing.T) {
 		}
 	}
 
-	if substrateToMain {
-		d := createID(t, "story", "create", "--title", "substrate item", "--workflow", "gated")
-		must(t, "story", "seat", d, "--session", "s-d")
-		doneItem(t, dir, d)
-		if deny, why := hookGate(t, dir, "s-d", "Bash", "", strings.ReplaceAll(toMain, "<id>", d)); deny {
-			t.Errorf("a done substrate item's push to main: refused: %s", why)
-		}
-	}
 	r := createID(t, "story", "create", "--title", "release run", "--workflow", "gated")
 	must(t, "story", "seat", r, "--session", "s-r")
 	if deny, why := hookGate(t, dir, "s-r", "Bash", "", release); deny {

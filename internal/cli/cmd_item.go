@@ -396,9 +396,14 @@ func itemGetCmd(kind string) *cobra.Command {
 					Seats       []item.Seat       `json:"seats"`
 					Held        *item.Hold        `json:"held,omitempty"`
 					Authors     []item.Author     `json:"authors"`
-				}{it, it.Target(), users, working, atts, seats, held, authors})
+					NeedsRepo   bool              `json:"needs_repo,omitempty"`
+				}{it, it.Target(), users, working, atts, seats, held, authors, k.NeedsRepo(it)})
 			}
-			printItem(out, it, users, working, repoText(k, it))
+			workflow := it.Workflow
+			if k.NeedsRepo(it) {
+				workflow = fmt.Sprintf("none: %s; set one with satelle %s set %s --repo <name>", needsRepoText, kind, it.ID)
+			}
+			printItem(out, it, users, working, repoText(k, it), workflow)
 			for _, a := range authors {
 				fmt.Fprintf(out, "authors    %s\n", authorText(a))
 			}
@@ -457,7 +462,7 @@ func repoText(k *kernel.Kernel, it item.Item) string {
 	}
 	text := reporeg.Literal(it.Target())
 	if !k.RepoRegistered(it.Target()) {
-		text += " (not registered in .satelle/" + reporeg.TrackedFile + "; registered: " + reporeg.Literals(k.Repos.Targets()) + ")"
+		text += " (not registered in .satelle/" + reporeg.TrackedFile + "; registered: " + k.Repos.TargetsText() + ")"
 	}
 	return text
 }
@@ -474,9 +479,11 @@ func authorText(a item.Author) string {
 	return text
 }
 
-func printItem(w io.Writer, it item.Item, users, working []string, repo string) {
+const needsRepoText = "needs a registered repo"
+
+func printItem(w io.Writer, it item.Item, users, working []string, repo, workflow string) {
 	fmt.Fprintf(w, "%s  %s\n", it.ID, it.Title)
-	fmt.Fprintf(w, "kind       %s\nstatus     %s\nworkflow   %s\n", it.Kind, it.Status, it.Workflow)
+	fmt.Fprintf(w, "kind       %s\nstatus     %s\nworkflow   %s\n", it.Kind, it.Status, workflow)
 	if repo != "" {
 		fmt.Fprintf(w, "repo       %s\n", repo)
 	}
@@ -542,8 +549,17 @@ func itemListCmd(kind string) *cobra.Command {
 				return writeJSON(cmd.OutOrStdout(), rows)
 			}
 			withRepo := repoShown(k, items...)
+			needs := 0
 			for _, it := range items {
+				if k.NeedsRepo(it) {
+					needs++
+					it.Status = "needs-repo"
+				}
 				printListLine(cmd.OutOrStdout(), it, withRepo)
+			}
+			if needs > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "%d item(s) need a registered repo (registered: %s): set one with satelle %s set <id> --repo <name>\n",
+					needs, k.Repos.TargetsText(), kind)
 			}
 			return nil
 		},
@@ -634,6 +650,7 @@ type listRow struct {
 	Start     bool          `json:"start,omitempty"`
 	Terminal  bool          `json:"terminal,omitempty"`
 	Park      bool          `json:"park,omitempty"`
+	NeedsRepo bool          `json:"needs_repo,omitempty"`
 }
 
 func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
@@ -652,7 +669,7 @@ func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
 	rows := []listRow{}
 	for _, it := range items {
 		users, working := itemAssignees(it, byItem[it.ID])
-		row := listRow{Item: it, Repo: it.Target(), Assignees: users, Working: working, Authors: authors[it.ID]}
+		row := listRow{Item: it, Repo: it.Target(), Assignees: users, Working: working, Authors: authors[it.ID], NeedsRepo: k.NeedsRepo(it)}
 		if row.Authors == nil {
 			row.Authors = []item.Author{}
 		}
@@ -701,7 +718,11 @@ item lands at its moved_state when that workflow has that state, else at its sta
 state; a landing in a terminal state releases its seats. It takes no other
 field flag and no --status. A refusal
 for the evidence on the item's chain exits 2; any other refusal exits 1.
-Nothing is written on a refusal.`,
+Nothing is written on a refusal.
+
+--repo on an item that awaits a registered repo stamps the workflow this
+repo's rules choose for that repository and places it at the start state (at
+its moved_state when that workflow has it).`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("reselect") {

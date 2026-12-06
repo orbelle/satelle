@@ -55,6 +55,7 @@ type pageData struct {
 	ProjectName       string
 	DBPath            string
 	Stories           []rowVM
+	StoryCount        int
 	Panels            []panelVM
 	BacklogCount      int
 	EngagementCount   int
@@ -109,6 +110,7 @@ type rowVM struct {
 	Progress   []stageVM
 	TagColours map[string]string
 	Lineage    []string
+	PanelTopic string
 }
 
 type engagementVM struct {

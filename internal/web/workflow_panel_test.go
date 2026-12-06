@@ -55,6 +55,15 @@ func section(page, topic string) string {
 	return rest
 }
 
+func assertPanelCopies(t *testing.T, where, html string) {
+	t.Helper()
+	for id, want := range map[string]bool{"sto_s1": false, "sto_d1": true, "sto_d2": true} {
+		if got := strings.Contains(rowFor(html, id), ` data-panel-topic="wf-drift"`); got != want {
+			t.Errorf("%s: %s data-panel-topic=\"wf-drift\" = %v, want %v", where, id, got, want)
+		}
+	}
+}
+
 func TestWorkflowPanelTab(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -70,9 +79,11 @@ func TestWorkflowPanelTab(t *testing.T) {
 	if m := storiesTabRE.FindStringSubmatch(page); m == nil || m[1] != "1" {
 		t.Fatalf("Stories tab count = %v, want 1", m)
 	}
-	if got := rowIDs(section(page, "stories")); strings.Join(got, ",") != "sto_s1" {
-		t.Fatalf("Stories rows %v, want only sto_s1", got)
+	stories := section(page, "stories")
+	if got := rowIDs(stories); strings.Join(got, ",") != "sto_s1,sto_d1,sto_d2" {
+		t.Fatalf("Stories rows %v, want sto_s1 then the drift copies sto_d1, sto_d2", got)
 	}
+	assertPanelCopies(t, "Stories section", stories)
 	if m := storiesTabBacklogRE.FindStringSubmatch(page); m == nil || m[1] != "1" {
 		t.Fatalf("backlog badge = %v, want 1 (the drift item in its start state is not counted)", m)
 	}
@@ -83,13 +94,18 @@ func TestWorkflowPanelTab(t *testing.T) {
 	if got := rowIDs(section(page, "wf-drift")); strings.Join(got, ",") != "sto_d1,sto_d2" {
 		t.Fatalf("Drift panel rows %v, want sto_d1 and sto_d2", got)
 	}
+	if strings.Contains(section(page, "wf-drift"), "data-panel-topic") {
+		t.Fatal("the Drift tab's rows carry data-panel-topic; only their Stories copies should")
+	}
 	if f := httpGetBody(t, srv.URL+"/r/proj/fragment/tab/wf-drift"); f != tab {
 		t.Fatalf("fragment/tab/wf-drift = %q, want the page's tab %q", f, tab)
 	}
 
-	if got := rowIDs(httpGetBody(t, srv.URL+"/r/proj/fragment/stories")); strings.Join(got, ",") != "sto_s1" {
-		t.Fatalf("fragment/stories %v, want only sto_s1", got)
+	fstories := httpGetBody(t, srv.URL+"/r/proj/fragment/stories")
+	if got := rowIDs(fstories); strings.Join(got, ",") != "sto_s1,sto_d1,sto_d2" {
+		t.Fatalf("fragment/stories %v, want sto_s1 then the drift copies sto_d1, sto_d2", got)
 	}
+	assertPanelCopies(t, "fragment/stories", fstories)
 	if got := rowIDs(httpGetBody(t, srv.URL+"/r/proj/fragment/wf-drift")); strings.Join(got, ",") != "sto_d1,sto_d2" {
 		t.Fatalf("fragment/wf-drift %v, want sto_d1 and sto_d2", got)
 	}
@@ -160,10 +176,10 @@ func TestWorkflowPanelLiveWiring(t *testing.T) {
 		t.Fatal("refetchPanel does not call refreshPanelTab under its wf- test")
 	}
 	elseBranch, _, _ = strings.Cut(elseBranch, "\n        }\n")
-	if !strings.Contains(elseBranch, `querySelectorAll("[data-rows] .row").length`) {
+	if !strings.Contains(elseBranch, `querySelectorAll("[data-rows] .row:not([data-panel-topic])").length`) {
 		t.Error("the row count is not inside the else of the wf- test")
 	}
-	if strings.Count(refetch, `querySelectorAll("[data-rows] .row").length`) != 1 {
+	if strings.Count(refetch, `querySelectorAll("[data-rows] .row:not([data-panel-topic])").length`) != 1 {
 		t.Error("refetchPanel counts rows outside the else")
 	}
 	for _, want := range []string{

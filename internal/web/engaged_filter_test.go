@@ -80,7 +80,7 @@ func TestEngagedFilterListsWorkedStories(t *testing.T) {
 		t.Helper()
 		data, _ := json.Marshal(rows)
 		prog := "var FILTER_KEYS = { status: 1, workflow: 1, assignee: 1, category: 1, tags: 1, tag: 1, kind: 1, task: 1, engaged: 1 };\n" +
-			"var TAG_FACETS = {};\n" + jsFunc(t, src, "parseQuery") + jsFunc(t, src, "rowMatches") +
+			"var TAG_FACETS = {};\n" + jsFunc(t, src, "parseQuery") + jsFunc(t, src, "panelReached") + jsFunc(t, src, "rowMatches") +
 			"var applied = 0; function applyFilter() { applied++; }\n" + jsFunc(t, src, "setFilterToken") +
 			"var rows = " + string(data) + ";\n" +
 			"var match = function (q) { var p = parseQuery(q); return Object.keys(rows).filter(function (id) {\n" +

@@ -51,6 +51,11 @@ func (r *Replicator) place(ctx context.Context, res *Result, id string) error {
 		}
 		name, start, err := r.Choose.WorkflowFor(draft)
 		if err != nil {
+			var nr interface{ NeedsRepo() bool }
+			if errors.As(err, &nr) && nr.NeedsRepo() {
+				res.NeedsRepo = append(res.NeedsRepo, id)
+				return nil
+			}
 			var u interface{ Unplaceable() bool }
 			if errors.As(err, &u) && u.Unplaceable() {
 				res.Unplaced = append(res.Unplaced, id)

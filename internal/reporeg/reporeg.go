@@ -224,6 +224,10 @@ func (r Registry) Targets() []string {
 	return out
 }
 
+func (r Registry) Registers(name string) bool {
+	return slices.Contains(r.Targets(), name)
+}
+
 func (r Registry) TagsOf(name string) []string {
 	if !r.EntryOK(name) {
 		return nil
