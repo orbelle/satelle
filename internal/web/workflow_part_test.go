@@ -11,8 +11,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/mirror"
 )
 
-// partWorkflowSnapshot is the shared fixture plus a part workflow named
-// <part>/<workflow>, the way a part's workflows reach satelled's mirror.
 func partWorkflowSnapshot() mirror.Snapshot {
 	snap := fixtureSnapshot()
 	part := &mirror.Workflow{
@@ -39,9 +37,6 @@ func getBody(t *testing.T, u string) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-// TestPartWorkflowPageLoads: a part workflow named <part>/<workflow> opens
-// from the Workflows view row, its fragment/workflow link, and the expanded
-// row's Open workflow link.
 func TestPartWorkflowPageLoads(t *testing.T) {
 	srv := mirrorWith(t, partWorkflowSnapshot())
 
@@ -54,7 +49,6 @@ func TestPartWorkflowPageLoads(t *testing.T) {
 		t.Fatalf("Workflows view has no row link %s", expand)
 	}
 
-	// AC1: the row's expand URL, resolved against the page's base, loads.
 	base, _ := url.Parse("/r/proj/")
 	ref, _ := url.Parse("fragment/workflow/x/infra")
 	path := base.ResolveReference(ref).Path
@@ -80,7 +74,6 @@ func TestPartWorkflowPageLoads(t *testing.T) {
 		t.Errorf("flat workflow name: %d", code)
 	}
 
-	// AC2: the expanded row's Open workflow link loads the workflow page.
 	const open = `href="doc/workflows/x/infra"`
 	if !strings.Contains(frag, open) {
 		t.Fatalf("fragment has no %s", open)
