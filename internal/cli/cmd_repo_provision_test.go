@@ -360,6 +360,35 @@ func TestRepoProvisionCloneRecordsTheSeatBase(t *testing.T) {
 	}
 }
 
+func TestRepoProvisionCloneKeepsAnEarlierBase(t *testing.T) {
+	f := provisionFixture(t)
+	id := f.cloned(t)
+	earlier := revParse(t, f.bare, "main")
+	must(t, "story", "release", id, "--session", "s-1")
+	if err := os.RemoveAll(f.path); err != nil {
+		t.Fatal(err)
+	}
+	f.push(t, map[string]string{"src/b": "b\n"})
+	if revParse(t, f.bare, "main") == earlier {
+		t.Fatal("the origin's main did not move")
+	}
+	must(t, "story", "seat", id, "--session", "s-1")
+	_, before := provSeats(t, id)
+	f.provision(t, "r", "--session", "s-1").mustSucceed(t)
+	if _, after := provSeats(t, id); after != before {
+		t.Errorf("a clone re-bound %d seats of an item that already had a base", after-before)
+	}
+	k, _, err := openKernel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := k.ItemChange(id)
+	k.Close()
+	if err != nil || d.Base != earlier {
+		t.Fatalf("ItemChange %+v, %v; want the earlier base %s kept", d, err, earlier)
+	}
+}
+
 func TestRepoProvisionRefreshLeavesSeatBases(t *testing.T) {
 	f := provisionFixture(t)
 	id := f.cloned(t)

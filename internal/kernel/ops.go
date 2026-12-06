@@ -610,6 +610,9 @@ func (k *Kernel) RecordProvisionedBase(target, ref, actor string) ([]item.Seat, 
 		if it.Target() != target {
 			continue
 		}
+		if prior, _ := k.base(it, events); prior != "" {
+			continue
+		}
 		for _, s := range item.FoldSeats(events) {
 			if s.Base != "" || s.Checkout != wt.dir || s.Machine != k.Machine {
 				continue
