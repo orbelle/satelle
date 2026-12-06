@@ -11,11 +11,15 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/kernel"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 )
 
 func TestThisReposSessionStartOpensWithTheFramingLine(t *testing.T) {
 	s := newSandbox(t)
 	copyCheckout(t, "..", s.dir)
+	if substratetest.IsPart(t) {
+		s.write(".satelle/satelle.toml", rootedPartInject(readSandbox(t, s, ".satelle/satelle.toml")))
+	}
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "this repo's tree")
 
