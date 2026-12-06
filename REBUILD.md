@@ -495,8 +495,8 @@ satelled serves **plain HTTP only**: no gRPC, no Connect. The surface is:
   - `GET /static/`, `/favicon.ico`, `/healthz` (body `ok`, header `X-Satelle-Instance`), `/events` (SSE; topics stories/tasks/docs/logs), `/theme`, `/{$}`, `/fragment/projects` (the `/workspace` alias was removed, sto_b4fa76fe).
   - `GET /r/{slug}/{$}`.
   - `GET /r/{slug}/fragment/{stories,tasks,activity,docs,engagement}`.
-  - `GET /r/{slug}/fragment/{story,task,execution}/{id}`, `GET /r/{slug}/fragment/workflow/{name}`.
-  - `GET /r/{slug}/{story,task,execution}/{id}`, `GET /r/{slug}/doc/{kind}/{name}`, `GET /r/{slug}/help`, `GET /r/{slug}/settings`.
+  - `GET /r/{slug}/fragment/{story,task,execution}/{id}`, `GET /r/{slug}/fragment/workflow/{name...}` (a part workflow's name `<part>/<workflow>` spans two segments).
+  - `GET /r/{slug}/{story,task,execution}/{id}`, `GET /r/{slug}/doc/{kind}/{name...}`, `GET /r/{slug}/help`, `GET /r/{slug}/settings`.
   - `GET|POST /settings/global` (loopback only).
   - `GET /logs`, `GET /fragment/logs`.
   - `/debug/pprof/*` (loopback only).
