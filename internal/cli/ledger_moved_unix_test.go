@@ -207,7 +207,7 @@ func TestPullHelpDescribesMovedState(t *testing.T) {
 	newMachine(t)
 	for _, args := range [][]string{{"help", "ledger-store"}, {"ledger", "pull", "--help"}} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
-		for _, want := range []string{"moved_state", "else to the start state", "already placed after its", "is left as it is", "canonical origin of exactly one", "the ledger keeps the owner/name"} {
+		for _, want := range []string{"moved_state", "else to the start state", "already placed after its", "is left as it is", "canonical origin of exactly one", "or an origin URL", "the ledger keeps the value as written"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("satelle %s lacks %q", strings.Join(args, " "), want)
 			}
@@ -218,7 +218,7 @@ func TestPullHelpDescribesMovedState(t *testing.T) {
 func TestWorkflowsHelpDescribesOwnerNameParts(t *testing.T) {
 	newMachine(t)
 	out := strings.Join(strings.Fields(must(t, "help", "workflows")), " ")
-	for _, want := range []string{"canonical origin of", "the ledger keeps the owner/name"} {
+	for _, want := range []string{"canonical origin of", "or an origin URL", "the ledger keeps the value as written"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("satelle help workflows lacks %q", want)
 		}
@@ -259,6 +259,7 @@ func migrateOwnerNamesWith(t *testing.T, states []string, names []string, origin
 }
 
 type migration struct {
+	repo         string
 	names        []string
 	origins      map[string]string
 	history      func(*testing.T, string)
@@ -268,6 +269,10 @@ type migration struct {
 func migrate(t *testing.T, states []string, m migration) (ids []string, checkouts map[string]string) {
 	t.Helper()
 	history := m.history
+	repo := m.repo
+	if repo == "" {
+		repo = "o/x"
+	}
 	root := t.TempDir()
 	a := newMachine(t)
 	storeOn(t, a, root)
@@ -276,7 +281,7 @@ func migrate(t *testing.T, states []string, m migration) (ids []string, checkout
 		if history != nil {
 			history(t, id)
 		}
-		if _, err := runtimeLedger(t).Append(id, item.KindUpdated, "satelle-server", map[string]any{"moved_state": state, "moved_from": "src", "repo": "o/x"}); err != nil {
+		if _, err := runtimeLedger(t).Append(id, item.KindUpdated, "satelle-server", map[string]any{"moved_state": state, "moved_from": "src", "repo": repo}); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, id)
@@ -300,14 +305,19 @@ func migrate(t *testing.T, states []string, m migration) (ids []string, checkout
 
 func chainKeepsOwnerName(t *testing.T, id string) {
 	t.Helper()
+	chainKeepsRepo(t, id, "o/x")
+}
+
+func chainKeepsRepo(t *testing.T, id, repo string) {
+	t.Helper()
 	evs, err := runtimeLedger(t).Read(id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mv := item.FindMoved(evs)
 	var moved map[string]any
-	if err := json.Unmarshal(evs[mv.At].Payload, &moved); err != nil || moved["repo"] != "o/x" {
-		t.Errorf("moved event = %s, want repo o/x", evs[mv.At].Payload)
+	if err := json.Unmarshal(evs[mv.At].Payload, &moved); err != nil || moved["repo"] != repo {
+		t.Errorf("moved event = %s, want repo %s", evs[mv.At].Payload, repo)
 	}
 	for _, e := range evs[mv.At+1:] {
 		var f map[string]any
@@ -316,19 +326,31 @@ func chainKeepsOwnerName(t *testing.T, id string) {
 		}
 	}
 	it, err := item.Fold(evs)
-	if err != nil || it.Repo != "o/x" {
-		t.Errorf("raw fold repo %q (%v), want o/x", it.Repo, err)
+	if err != nil || it.Repo != repo {
+		t.Errorf("raw fold repo %q (%v), want %s", it.Repo, err, repo)
 	}
 }
 
 func TestPullPlacesOwnerNameMigrationOnThePartWorkflow(t *testing.T) {
 	id, checkouts := migrateOwnerName(t, "build", []string{"x"}, nil)
+	checkPartServes(t, id, checkouts, "o/x")
+}
+
+const azureX = "https://dev.azure.com/org/proj/_git/x"
+
+func TestPullPlacesOriginURLMigrationOnThePartWorkflow(t *testing.T) {
+	ids, checkouts := migrate(t, []string{"build"}, migration{repo: azureX, names: []string{"x"}, origins: map[string]string{"x": azureX}, part: true, placed: true})
+	checkPartServes(t, ids[0], checkouts, azureX)
+}
+
+func checkPartServes(t *testing.T, id string, checkouts map[string]string, repo string) {
+	t.Helper()
 	got := itemJSON(t, "story", id)
 	if got["workflow"] != "x/infra" || got["status"] != "build" || got["repo"] != "x" {
 		t.Fatalf("story get workflow %v status %v repo %v, want x/infra build x", got["workflow"], got["status"], got["repo"])
 	}
 	checkPlacement(t, pulledAfterMove(t, id), "build")
-	chainKeepsOwnerName(t, id)
+	chainKeepsRepo(t, id, repo)
 
 	gittest.Git(t, checkouts["x"], "commit", "-q", "--allow-empty", "-m", "x")
 	must(t, "story", "seat", id, "--session", "s-1", "--base", "HEAD")
@@ -353,8 +375,8 @@ func TestPullPlacesOwnerNameMigrationOnThePartWorkflow(t *testing.T) {
 	for _, ri := range items {
 		if ri.it.ID == id {
 			found = true
-			if ri.it.Target() != "x" || ri.it.Repo != "o/x" {
-				t.Errorf("readItemsAt: target %q repo %q, want x and o/x", ri.it.Target(), ri.it.Repo)
+			if ri.it.Target() != "x" || ri.it.Repo != repo {
+				t.Errorf("readItemsAt: target %q repo %q, want x and %s", ri.it.Target(), ri.it.Repo, repo)
 			}
 		}
 	}
@@ -378,12 +400,29 @@ func TestPullPlacesOwnerNameMigrationAtPartStartWhenStateMissing(t *testing.T) {
 
 func TestPullFlagsAmbiguousOwnerNameAsNeedingARepo(t *testing.T) {
 	ids, _ := migrate(t, []string{"build"}, migration{names: []string{"x", "x2"}, origins: map[string]string{"x2": "https://github.com/o/x"}, part: true})
-	id := ids[0]
-	got := itemJSON(t, "story", id)
-	if w, _ := got["workflow"].(string); got["repo"] != "o/x" || strings.HasPrefix(w, "x/") || got["needs_repo"] != true {
-		t.Fatalf("story get repo %v workflow %v needs_repo %v, want o/x, unplaced and true", got["repo"], got["workflow"], got["needs_repo"])
+	checkFlaggedAsWritten(t, ids[0], "o/x")
+	if text := must(t, "story", "get", ids[0]); !strings.Contains(text, "registered: self, x, x2") {
+		t.Errorf("story get does not name the registered repositories:\n%s", text)
 	}
-	if text := must(t, "story", "get", id); !strings.Contains(text, "needs a registered repo") || !strings.Contains(text, "registered: self, x, x2") {
+}
+
+func TestPullFlagsAmbiguousOriginURLAsNeedingARepo(t *testing.T) {
+	ids, _ := migrate(t, []string{"build"}, migration{repo: azureX, names: []string{"x", "x2"}, origins: map[string]string{"x": azureX, "x2": azureX + ".git"}, part: true})
+	checkFlaggedAsWritten(t, ids[0], azureX)
+}
+
+func TestPullFlagsUnmatchedOriginURLAsNeedingARepo(t *testing.T) {
+	ids, _ := migrate(t, []string{"build"}, migration{repo: azureX, names: []string{"x"}, origins: map[string]string{"x": "https://dev.azure.com/org/proj/_git/y"}, part: true})
+	checkFlaggedAsWritten(t, ids[0], azureX)
+}
+
+func checkFlaggedAsWritten(t *testing.T, id, repo string) {
+	t.Helper()
+	got := itemJSON(t, "story", id)
+	if w, _ := got["workflow"].(string); got["repo"] != repo || strings.HasPrefix(w, "x/") || got["needs_repo"] != true {
+		t.Fatalf("story get repo %v workflow %v needs_repo %v, want %s, unplaced and true", got["repo"], got["workflow"], got["needs_repo"], repo)
+	}
+	if text := must(t, "story", "get", id); !strings.Contains(text, "needs a registered repo") {
 		t.Errorf("story get does not show the story needs a registered repo:\n%s", text)
 	}
 	evs, err := runtimeLedger(t).Read(id)
@@ -391,9 +430,9 @@ func TestPullFlagsAmbiguousOwnerNameAsNeedingARepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if mv := item.FindMoved(evs); mv.Placed >= 0 {
-		t.Errorf("pull placed an owner/name two origins name: %+v", mv)
+		t.Errorf("pull placed %s: %+v", repo, mv)
 	}
-	chainKeepsOwnerName(t, id)
+	chainKeepsRepo(t, id, repo)
 }
 
 func migrateUnderX(t *testing.T, states []string, history func(*testing.T, string)) []string {

@@ -38,9 +38,9 @@ placed first by the `[[workflows.rule]]` and `[workflows] default` of
 `.satelle/repos/X/satelle.toml`, on the workflows under
 `.satelle/repos/X/workflows/`; it falls to the shared rules when none of them
 applies. Such a workflow is recorded and shown as `X/<name>` and serves `X`'s
-items and items whose repo is a GitHub owner/name equal to the canonical
-origin of `X`'s entry and of no other entry, which this client reads as `X`
-while the ledger keeps the owner/name: an item on it that targets another
+items and items whose repo is a GitHub owner/name, or an origin URL, that
+names the canonical origin of `X`'s entry and of no other entry, read as `X`
+while the ledger keeps the value as written: an item on it that targets another
 repository gets no gate, edit, push or terminal release, and its repo cannot
 change. When `X`'s part places a
 story, `story create` refuses an explicit `--workflow` other than that one, and

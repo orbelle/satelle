@@ -194,12 +194,12 @@ satelle MCP, whose latest item.updated carries moved_state, is placed too,
 with or without a workflow: the workflow this repo's rules choose is stamped
 and the item moves to moved_state when that names a state of that workflow,
 else to the start state, which satelle doctor reports. An item whose repo is
-a GitHub owner/name equal to the canonical origin of exactly one
-.satelle/repos.toml entry is read as that entry, so its part's rules choose;
-the ledger keeps the owner/name, and an owner/name matching no entry or
-several is read as it is. An item whose repo, read that way, names no
-repository .satelle/repos.toml registers, including an owner/name that
-several registered origins name, is not placed: pull writes nothing for it,
+a GitHub owner/name, or an origin URL, that names the canonical origin of
+exactly one .satelle/repos.toml entry is read as that entry, so its part's
+rules choose; the ledger keeps the value as written, and one matching no entry
+or several is read as it is. An item whose repo, read that way, names no
+repository .satelle/repos.toml registers, including an owner/name or origin
+URL that several registered origins name, is not placed: pull writes nothing for it,
 names it among the items that need a registered repo with the registered
 repositories and their tags, and tries to place it again on every pull;
 satelle <kind> get and list show it needs a registered repo until satelle
