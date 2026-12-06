@@ -44,6 +44,8 @@ SKIPCHECK := go run ./scripts/skipcheck -allow scripts/skip-allow.txt -stall $(S
 STRICTFLAGS := -json -count=3 -shuffle=on -timeout 30m
 endif
 
+TESTTIMEOUT ?= 30m
+
 TESTJSON ?=
 ifneq ($(TESTJSON),)
 JSONFLAG := -json
@@ -51,7 +53,7 @@ JSONOUT := > $(TESTJSON)
 endif
 
 test:
-	$(CREDGUARD) $(HERMETIC) $(SKIPCHECK) go test -tags integration $(STRICTFLAGS) $(JSONFLAG) $(TESTFLAGS) ./... $(JSONOUT)
+	$(CREDGUARD) $(HERMETIC) $(SKIPCHECK) go test -tags integration -timeout $(TESTTIMEOUT) $(STRICTFLAGS) $(JSONFLAG) $(TESTFLAGS) ./... $(JSONOUT)
 
 integration:
 	$(CREDGUARD) $(HERMETIC) go test -tags integration $(TESTFLAGS) ./tests/
