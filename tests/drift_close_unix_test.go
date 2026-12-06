@@ -5,24 +5,89 @@ package tests
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/gittest"
 )
 
 const driftReview = ".satelle/skills/drift-review.md"
 
 type driftCloseSandbox struct {
 	*driftSandbox
-	tmp string
+	tmp    string
+	review string
+	repo   string
 }
+
+var driftRepoVar = regexp.MustCompile(`SATELLE_DRIFT_REPO='?([A-Za-z0-9._-]+)'?`)
+
+const driftFixCall = "bash scripts/drift-fix.sh"
 
 func newDriftCloseSandbox(t *testing.T) *driftCloseSandbox {
 	t.Helper()
 	d := newDriftStorySandbox(t)
 	tmp := t.TempDir()
 	d.env["TMPDIR"] = tmp
-	return &driftCloseSandbox{driftSandbox: d, tmp: tmp}
+	return &driftCloseSandbox{driftSandbox: d, tmp: tmp, review: repoText(t, driftReview)}
+}
+
+func newDriftCloseSandboxFor(t *testing.T, review string) *driftCloseSandbox {
+	t.Helper()
+	c := newDriftCloseSandbox(t)
+	c.review = review
+	if m := driftRepoVar.FindStringSubmatch(review); m != nil && m[1] != "self" {
+		c.repo = m[1]
+		c.registerDriftRepo()
+	}
+	return c
+}
+
+func (d *driftCloseSandbox) registerDriftRepo() {
+	d.t.Helper()
+	x := externalTarget(d.t, "https://github.com/o/"+d.repo)
+	writeFile(d.t, filepath.Join(x, "scripts", "drift-fix.sh"), repoText(d.t, "scripts/drift-fix.sh"), 0o755)
+	gittest.Git(d.t, x, "add", "-A")
+	gittest.Git(d.t, x, "commit", "-q", "-m", "drift-fix.sh")
+	d.write(".satelle/repos.toml", "[repos."+d.repo+"]\norigin = \"https://github.com/o/"+d.repo+"\"\n")
+	d.write(".satelle/repos.local.toml", "[repos."+d.repo+"]\npath = \""+x+"\"\n")
+	d.write(".satelle/repos/"+d.repo+"/satelle.toml", driftRule(d.t))
+	d.write(".satelle/repos/"+d.repo+"/workflows/drift.toml", repoText(d.t, ".satelle/workflows/drift.toml"))
+	d.must("validate")
+	d.git("add", "-A")
+	d.git("commit", "-q", "-m", "repo "+d.repo)
+}
+
+func (d *driftCloseSandbox) workflow() string {
+	if d.repo == "" {
+		return "drift"
+	}
+	return d.repo + "/drift"
+}
+
+func (d *driftCloseSandbox) fixFindings(stdin string, args ...string) result {
+	d.t.Helper()
+	if d.repo == "" {
+		return d.driftFix(stdin, args...)
+	}
+	return d.driftFixFor(d.repo, stdin, args...)
+}
+
+func driftReviewNaming(t *testing.T, repo string) string {
+	t.Helper()
+	named := "SATELLE_DRIFT_REPO='" + repo + "' " + driftFixCall
+	own := regexp.MustCompile(driftRepoVar.String()+" ").ReplaceAllString(repoText(t, driftReview), "")
+	n := strings.Count(own, driftFixCall)
+	if n == 0 {
+		t.Fatalf("%s calls no %s", driftReview, driftFixCall)
+	}
+	review := strings.ReplaceAll(own, driftFixCall, named)
+	if strings.Count(review, named) != n {
+		t.Fatalf("%s: rewriting %d drift-fix.sh calls to name %s failed", driftReview, n, repo)
+	}
+	return review
 }
 
 func (d *driftCloseSandbox) rd(exe string) string {
@@ -40,7 +105,7 @@ func (d *driftCloseSandbox) substrate(exe, findings, exit string) {
 
 func (d *driftCloseSandbox) step(heading string) result {
 	d.t.Helper()
-	r := d.exec("bash", "", "-c", shBlock(d.t, driftReview, heading, d.drift))
+	r := d.exec("bash", "", "-c", shBlockVarIn(d.t, driftReview, d.review, heading, "task", d.drift))
 	if r.code != 0 {
 		d.t.Fatalf("drift-review %s: exit %d\n%s%s", heading, r.code, r.out, r.err)
 	}
@@ -77,14 +142,30 @@ func listed(report, name string) map[string][]string {
 
 func TestDriftReviewClosesWhatTheRunNoLongerFinds(t *testing.T) {
 	t.Parallel()
-	d := newDriftCloseSandbox(t)
+	driftReviewCloses(t, newDriftCloseSandboxFor(t, repoText(t, driftReview)))
+}
+
+func TestDriftReviewClosesOnTheRepoItNames(t *testing.T) {
+	t.Parallel()
+	d := newDriftCloseSandboxFor(t, driftReviewNaming(t, "satelle"))
+	if d.repo != "satelle" {
+		t.Fatalf("the sandbox registered repo %q, want satelle", d.repo)
+	}
+	driftReviewCloses(t, d)
+}
+
+func driftReviewCloses(t *testing.T, d *driftCloseSandbox) {
+	t.Helper()
 	lines := strings.Split(strings.TrimSpace(driftFindings), "\n")
 	cmdLine, conLine := lines[0], lines[1]
-	r := d.driftFix(cmdLine+"\n"+flagLine+"\n"+conLine+"\n", "0.0.1")
+	r := d.fixFindings(cmdLine+"\n"+flagLine+"\n"+conLine+"\n", "0.0.1")
 	if r.code != 0 {
 		t.Fatalf("drift-fix.sh 0.0.1: exit %d\n%s%s", r.code, r.out, r.err)
 	}
 	older := parseFixed(t, r.out).id
+	if wf := d.get(older).Workflow; wf != d.workflow() {
+		t.Fatalf("the v0.0.1 item is on %s, want %s", wf, d.workflow())
+	}
 
 	exe := d.start(d.drift, stepSeat(t))
 	d.substrate(exe, flagLine+"\n", "1")
@@ -94,6 +175,9 @@ func TestDriftReviewClosesWhatTheRunNoLongerFinds(t *testing.T) {
 		t.Fatalf("step 2 rewrote the v0.0.1 item %s instead of raising v0.0.2's", older)
 	}
 	it := d.get(fix)
+	if it.Workflow != d.workflow() {
+		t.Fatalf("step 2's item %s is on %s, want %s", fix, it.Workflow, d.workflow())
+	}
 	if !slices.Contains(it.Tags, "release:v0.0.2") || !slices.Contains(it.Tags, "drift-fix") {
 		t.Fatalf("step 2's item %s tags %v, want drift-fix and release:v0.0.2", fix, it.Tags)
 	}
