@@ -472,9 +472,6 @@ func asCaller(t *testing.T, extraEnv []string, prep func(home string), script st
 	return home, code, string(b)
 }
 
-// asCallerSignalled runs script under the wrapper as a caller whose TMPDIR is
-// under HOME, signals it once the script has written its pid to $3, and
-// returns the scratch dir the wrapper made (read from the TMPDIR it gave).
 func asCallerSignalled(t *testing.T, extraEnv []string, script string, sig syscall.Signal, toGroup bool) (home string, code int, out string, pid int, scratch string) {
 	t.Helper()
 	if signal.Ignored(sig) {
@@ -539,8 +536,6 @@ func asCallerSignalled(t *testing.T, extraEnv []string, script string, sig sysca
 	return home, code, buf.String(), pid, filepath.Dir(string(b))
 }
 
-// scratchGone checks a TMPDIR under HOME gave a fresh /tmp scratch that the
-// run removed, and left nothing in the caller's TMPDIR.
 func scratchGone(t *testing.T, home, scratch string) {
 	t.Helper()
 	if filepath.Dir(scratch) != "/tmp" || !strings.HasPrefix(filepath.Base(scratch), "hermetic.") {
