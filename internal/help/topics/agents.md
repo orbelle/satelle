@@ -588,8 +588,10 @@ tag (an epic id included), the active, open or all switch, active by default,
 and a
 grouped or working switch, grouped by default; each is kept per space. Active
 hides a story in a terminal state, and a story in its workflow's start state
-unless its working list is non-empty; open hides only a story in a terminal
-state; all shows every story. Active and open run
+unless its working list is non-empty; open hides a story in a terminal
+state; all shows every story. Active and open also leave out a story whose
+workflow does not resolve, which is listed only under all, in the unresolved
+group. Active and open run
 `satelle story list --session <session>` (or
 `satelle story board --session <session>`) with `--open`, all with no filter.
 The start state is

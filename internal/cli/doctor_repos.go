@@ -71,16 +71,18 @@ func checkoutProblem(reg reporeg.Registry, name string, co checkout) string {
 
 func declaredNames(reg reporeg.Registry) []string { return reg.Targets()[1:] }
 
-func unregisteredTargets(in *doctorInput) []doctorIssue {
+func unregisteredTargets(in *doctorInput) ([]doctorIssue, []string) {
 	items, err := readItems(in)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	targets := in.cfg.Repos.Targets()
 	registered := reporeg.Literals(targets)
+	res := in.cfg.Resolver()
 	var out []doctorIssue
+	var notes []string
 	for _, ri := range items {
-		if itemTerminal(ri.it, in.cfg.Resolver()) {
+		if itemTerminal(ri.it, res) {
 			continue
 		}
 		target := ri.it.Target()
@@ -92,11 +94,14 @@ func unregisteredTargets(in *doctorInput) []doctorIssue {
 		if reporeg.ValidName(target) && !reporeg.HasUnsafe(target) {
 			fix = "register it with satelle repo add " + target + " --origin <url> --path <dir>, or drive " + id + " from a control repository that registers it"
 		}
-		out = append(out, doctorIssue{Check: checkReposName,
-			Problem: id + " targets repo " + lit + ", which .satelle/" + kernel.ReposFile + " does not register (registered: " + registered + ")",
-			Fix:     fix})
+		problem := id + " targets repo " + lit + ", which .satelle/" + kernel.ReposFile + " does not register (registered: " + registered + ")"
+		if _, werr := res.ItemWorkflow(ri.it); werr != nil && len(ri.seats) == 0 {
+			notes = append(notes, checkReposName+": "+problem+"; its workflow does not resolve and it holds no seat, so it cannot move; fix: "+fix)
+			continue
+		}
+		out = append(out, doctorIssue{Check: checkReposName, Problem: problem, Fix: fix})
 	}
-	return out
+	return out, notes
 }
 
 func partIssues(in *doctorInput) []doctorIssue {
@@ -172,11 +177,12 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 	if in.cfg == nil {
 		return stale, nil
 	}
-	out := append(stale, unregisteredTargets(in)...)
+	unreg, unregNotes := unregisteredTargets(in)
+	out := append(stale, unreg...)
 	out = append(out, partIssues(in)...)
 	out = append(out, branchPrefixIssues(in)...)
 	if !reporeg.Exists(in.r.DataDir) {
-		return out, nil
+		return out, unregNotes
 	}
 	reg := in.cfg.Repos
 	undeclared := undeclaredRepoNotes(in.r.DataDir, reg)
@@ -208,7 +214,7 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 	out = append(out, unbound...)
 	dup, notes := onboardingIssues(in, reg)
 	out = append(out, dup...)
-	notes = append(append(unboundNotes, notes...), undeclared...)
+	notes = append(append(append(unregNotes, unboundNotes...), notes...), undeclared...)
 	if m := in.cfg.Doctor.Repos.MaxCount; m != nil && *m > 0 && reg.Declared() > *m {
 		out = append(out, doctorIssue{Check: checkReposName,
 			Problem: fmt.Sprintf("%d repositories registered, over .satelle/%s [repos] max_count = %d", reg.Declared(), kernel.DoctorFile, *m),

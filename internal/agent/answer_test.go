@@ -2,6 +2,8 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 )
@@ -163,5 +165,42 @@ func TestFencedObjectBlocks(t *testing.T) {
 	}
 	if _, _, ok := FencedObject("```json\n{\"a\":1}\n```\n```go\nfunc f() {}\n```\n", "notes", keepVerdict); ok {
 		t.Fatalf("a block without a verdict was taken")
+	}
+}
+
+func TestMalformedObject(t *testing.T) {
+	syntax := func(err error) bool {
+		var se *json.SyntaxError
+		return errors.As(err, &se)
+	}
+	eof := func(err error) bool { return errors.Is(err, io.ErrUnexpectedEOF) }
+	two := `{"verdict":"acc\ept"} then {"verdict":"rej\ect"}`
+	for _, c := range []struct {
+		name, text    string
+		start, offset int
+		isErr         func(error) bool
+	}{
+		{"syntax", `pre {"verdict":"acc\ept"}`, 4, strings.Index(`pre {"verdict":"acc\ept"}`, `\ept`) + 1, syntax},
+		{"eof", `{"verdict":"accept","notes":"unt`, 0, len(`{"verdict":"accept","notes":"unt`), eof},
+		{"nested before key", `{"x":{"y":1},"verdict":"acc\ept"}`, 0, strings.Index(`{"x":{"y":1},"verdict":"acc\ept"}`, `\ept`) + 1, syntax},
+		{"braces in string", `{"notes":"see { here } {","verdict":"acc\ept"}`, 0, strings.Index(`{"notes":"see { here } {","verdict":"acc\ept"}`, `\ept`) + 1, syntax},
+		{"escaped quotes in string", `{"notes":"a {\"b\":1} c","verdict":"acc\ept"}`, 0, strings.Index(`{"notes":"a {\"b\":1} c","verdict":"acc\ept"}`, `\ept`) + 1, syntax},
+		{"later wins", two, strings.LastIndex(two, "{"), strings.Index(two, `\ect`) + 1, syntax},
+	} {
+		m, ok := MalformedObject(c.text, "verdict")
+		if !ok || m.Start != c.start || m.Offset != c.offset || !c.isErr(m.Err) {
+			t.Errorf("%s: %+v %v, want start %d offset %d", c.name, m, ok, c.start, c.offset)
+		}
+	}
+	for _, text := range []string{
+		`{"notes":"a \"verdict\": x"}`,
+		`{"verdict":"accept","notes":"x"}`,
+		`{"verdict":"maybe"}`,
+		`{"notes":"finding: say "hi", "verdict": "accept"}`,
+		`no object here`,
+	} {
+		if m, ok := MalformedObject(text, "verdict"); ok {
+			t.Errorf("%s: %+v, want none", text, m)
+		}
 	}
 }

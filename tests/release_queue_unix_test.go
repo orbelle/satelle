@@ -517,7 +517,7 @@ func TestSubstrateNamesWhoFiresAtApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range []string{".satelle/principles/satelle-agent-goals.md"} {
-		if !slices.Contains(conf.Hook.Inject, f) {
+		if !injectsEntry(conf.Hook.Inject, f, substratetest.IsPart(t)) {
 			t.Errorf("satelle.toml does not inject %s", f)
 		}
 		if !strings.Contains(read(substratetest.Path(t, f)), "queue fire") {

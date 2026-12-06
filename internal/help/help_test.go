@@ -856,13 +856,16 @@ func TestTopicsDocumentTheBoard(t *testing.T) {
 	}
 	for _, topic := range []string{"agents", "configuration", "workflows"} {
 		flat := strings.Join(strings.Fields(bodies[topic]), " ")
-		for _, want := range []string{"the active, open or all switch", "open hides only a story in a terminal state", "Active and open run", "off by default", "zero count muted", "only when it holds a story"} {
+		for _, want := range []string{"the active, open or all switch", "open hides a story in a terminal state", "leave out a story whose workflow does not resolve, which is listed only under all", "Active and open run", "off by default", "zero count muted", "only when it holds a story"} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("%s topic lacks %q", topic, want)
 			}
 		}
 		if strings.Contains(flat, "the active or all switch") {
 			t.Errorf("%s topic still names the two-way Stories switch", topic)
+		}
+		if strings.Contains(flat, "open hides only a story in a terminal state") {
+			t.Errorf("%s topic still says open hides only a story in a terminal state", topic)
 		}
 	}
 	for name, body := range bodies {

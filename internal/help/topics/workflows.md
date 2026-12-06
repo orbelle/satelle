@@ -129,7 +129,9 @@ first with its phase and state. The stories panel on the right holds the
 filter, the grouped or working switch and the active, open or all switch, which
 reads the state marks, not names: active hides a story in a terminal state, and
 a story in its workflow's start state unless its working list is non-empty; open
-hides only a story in a terminal state; all shows every story. Active and open
+hides a story in a terminal state; all shows every story. Active and open
+also leave out a story whose workflow does not resolve, which is listed only
+under all, in the unresolved group. Active and open
 run `satelle story list --session <session>` (or
 `satelle story board --session <session>`) with `--open`, all with no filter.
 The start state is the one marked `start = true` and a
@@ -138,9 +140,10 @@ terminal state one marked `terminal = true`, what
 field of `satelle story board --json --session <session>`. A story whose
 workflow does not resolve keeps the terminal mark its last transition recorded:
 a transition into a state its workflow marks `terminal = true` records
-`terminal` on its `item.transitioned` event, and `--open`, the active and open
-switches and the `terminal` field of `--json` read that mark when the workflow
-no longer resolves; on the board the story sits in the unresolved column.
+`terminal` on its `item.transitioned` event, and the `terminal` field of
+`--json` carries that mark when the workflow no longer resolves, while `--open`
+and the active and open switches leave the story out whatever the mark; on the
+board the story sits in the unresolved column.
 The mine switch, off by default and kept per space, adds `--mine` so
 the panel lists only the stories with an event written under the signed-in
 satelle account's principal, with active, open or all and grouped or working
@@ -682,7 +685,9 @@ A judge answers with a JSON object `{"verdict": "accept"|"reject", "notes":
 its notes read even when they hold unescaped double quotes as long as notes is
 the object's last member; a verdict object after that block that disagrees
 with it makes the answer a reject naming both. Else the last such object in its
-answer counts, and an answer without one is a reject.
+answer counts, and an answer without one is a reject. When the answer holds a
+`"verdict"` key whose object is not valid JSON, the reject's notes name the
+parse error and its byte offset in the answer instead.
 
 Each judge's dispatch is logged under the runtime logs dir (`satelle logs
 --path --session <session>`, then `dispatch/`), one file per dispatch named for the binding, the
