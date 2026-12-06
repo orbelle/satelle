@@ -367,12 +367,16 @@ the check.
 
 It also lists each line of a part check skill's check block (the first fenced sh
 or check block of a type: check skill under repos/<name>/skills/) that
-reads .satelle/ by a relative path, naming SATELLE_SUBSTRATE_DIR as the way to
-read the control substrate (under the part_check_reads key with --json). A
-part check runs in the target repository's worktree, so such a path reads that
-tree. Only the literal text of the check block is read: a path built at run
-time, a word that does not start with .satelle/ or ./.satelle/, and the
-scripts the block calls are not. These are listed without failing the check,
+reads .satelle/ by a relative path, or through a shell variable as
+$root/.satelle/ or ${root}/.satelle/ (any variable but SATELLE_SUBSTRATE_DIR
+and SATELLE_PROJECT_DIR, which name the control substrate and the control
+repository), naming SATELLE_SUBSTRATE_DIR as the way to read the control
+substrate (under the part_check_reads key with --json). A part check runs in
+the target repository's worktree, so such a path reads that tree. Only the
+literal text of the check block is read: a path built at run time, a word that
+starts with none of .satelle/, ./.satelle/ or such a variable, an argument of
+echo or printf (message text, not a read), and the scripts the block calls
+are not. These are listed without failing the check,
 and the repository's stories are not refused.
 
 When the configuration is valid and satelle.toml sets a [substrate] budget

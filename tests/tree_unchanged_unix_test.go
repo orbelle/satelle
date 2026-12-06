@@ -159,7 +159,7 @@ func (s *treeSandbox) refused(id string, paths, want, reject []string) gateRun {
 			s.t.Errorf("notes do not contain %q:\n%s", w, g.Notes)
 		}
 	}
-	for _, r := range reject {
+	for _, r := range append([]string{"or the branch on origin of another item that has passed its own plan"}, reject...) {
 		if strings.Contains(g.Notes, r) || strings.Contains(body, r) {
 			s.t.Errorf("notes or tree-changes name %q:\n%s\n--\n%s", r, g.Notes, body)
 		}
@@ -243,7 +243,7 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.must("story", "seat", id)
 			s.commit("code.go", "package x\n")
 			s.must("story", "seat", id, "--base", "HEAD")
-			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed("HEAD"), "not the branch of an item"}, nil)
+			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed("HEAD"), "not the branch of an item", "The base used is origin/main"}, nil)
 		}},
 		{"re-seated at the coded commit by other refs", func(t *testing.T, s *treeSandbox) {
 			id := s.item("a")
@@ -251,13 +251,15 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.commit("code.go", "package x\n")
 			head := strings.TrimSpace(s.git("rev-parse", "HEAD"))
 			s.must("story", "seat", id, "--base", head)
-			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed(head)}, nil)
+			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed(head), "The base used is origin/main"}, nil)
 			s.git("branch", "coded", "HEAD")
 			s.must("story", "seat", id, "--base", "coded")
-			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed("coded")}, nil)
+			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed("coded"), "The base used is origin/main"}, nil)
 			s.git("branch", "origin/main", "HEAD")
 			s.must("story", "seat", id, "--base", "origin/main")
-			s.refused(id, []string{"code.go"}, []string{"left origin/main"}, nil)
+			s.refused(id, []string{"code.go"}, []string{"left origin/main"}, []string{notUsed("origin/main"), "is not used"})
+			s.must("story", "seat", id, "--base", "refs/remotes/origin/main")
+			s.refused(id, []string{"code.go"}, []string{"left origin/main"}, []string{notUsed("refs/remotes/origin/main"), "is not used"})
 		}},
 		{"code pushed under another branch name", func(t *testing.T, s *treeSandbox) {
 			id := s.item("a")
@@ -265,7 +267,7 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.commit("code.go", "package x\n")
 			s.git("push", "-q", "origin", "HEAD:scratch")
 			s.must("story", "seat", id, "--base", "origin/scratch")
-			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed("origin/scratch"), "not the branch of an item"}, nil)
+			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed("origin/scratch"), "not the branch of an item", "The base used is origin/main"}, nil)
 		}},
 		{"the item's own branch as base", func(t *testing.T, s *treeSandbox) {
 			id := s.item("a")
@@ -280,21 +282,21 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			id := s.item("a")
 			s.git("checkout", "-q", "-b", id, p)
 			s.must("story", "seat", id, "--base", "origin/"+p)
-			s.refused(id, []string{"parent.go"}, []string{"left origin/main", notUsed("origin/" + p), "has not passed its own plan"}, nil)
+			s.refused(id, []string{"parent.go"}, []string{"left origin/main", notUsed("origin/" + p), "has not passed its own plan", "The base used is origin/main"}, nil)
 		}},
 		{"stacked on a parent still in backlog", func(t *testing.T, s *treeSandbox) {
 			p := s.parent(nil, nil, true)
 			id := s.item("a")
 			s.git("checkout", "-q", "-b", id, p)
 			s.must("story", "seat", id, "--base", "origin/"+p)
-			s.refused(id, []string{"parent.go"}, []string{"left origin/main", notUsed("origin/" + p), "is in open"}, nil)
+			s.refused(id, []string{"parent.go"}, []string{"left origin/main", notUsed("origin/" + p), "is in open", "The base used is origin/main"}, nil)
 		}},
 		{"stacked on a parent returned to plan", func(t *testing.T, s *treeSandbox) {
 			p := s.parent([]string{"plan", "build"}, []string{"plan"}, true)
 			id := s.item("a")
 			s.git("checkout", "-q", "-b", id, p)
 			s.must("story", "seat", id, "--base", "origin/"+p)
-			s.refused(id, []string{"parent.go"}, []string{"left origin/main", notUsed("origin/" + p), "has not passed its own plan"}, nil)
+			s.refused(id, []string{"parent.go"}, []string{"left origin/main", notUsed("origin/" + p), "has not passed its own plan", "The base used is origin/main"}, nil)
 		}},
 		{"stacked on a parent past plan not on origin", func(t *testing.T, s *treeSandbox) {
 			p := s.parent([]string{"plan", "build"}, nil, false)
@@ -312,7 +314,16 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.git("push", "-q", "origin", "HEAD:scratch")
 			s.must("story", "seat", id, "--base", "origin/scratch")
 			s.commit("own.go", "package own\n")
-			s.refused(id, []string{"own.go"}, []string{"left origin/" + p}, []string{"parent.go"})
+			s.refused(id, []string{"own.go"}, []string{"left origin/" + p, notUsed("origin/scratch"), "The base used is origin/" + p}, []string{"parent.go"})
+		}},
+		{"origin/main named after a qualifying parent", func(t *testing.T, s *treeSandbox) {
+			p := s.parent([]string{"plan", "build"}, nil, true)
+			id := s.item("a")
+			s.git("checkout", "-q", "-b", id, p)
+			s.must("story", "seat", id, "--base", "origin/"+p)
+			s.must("story", "release", id)
+			s.must("story", "seat", id, "--base", "origin/main")
+			s.refused(id, []string{"parent.go"}, []string{"left origin/main"}, []string{"is not used"})
 		}},
 		{"re-seated with no --base and after release", func(t *testing.T, s *treeSandbox) {
 			id := s.item("a")
@@ -545,6 +556,20 @@ func TestTreeUnchangedCheckShipsWithInit(t *testing.T) {
 	}
 	if string(got) != repoText(t, "internal/kernel/template/skills/"+treeCheck+".md") {
 		t.Error("init's satelle-tree-unchanged-check differs from the template")
+	}
+}
+
+func TestTreeUnchangedDocumentsTheDefaultBase(t *testing.T) {
+	t.Parallel()
+	doc := repoText(t, "internal/kernel/template/skills/"+treeCheck+".md")
+	_, rest, ok := strings.Cut(doc, "**The base branch.**")
+	section, _, ok2 := strings.Cut(rest, "**On a refusal**")
+	if !ok || !ok2 {
+		t.Fatal("the skill has no base-branch section ending at its refusal section")
+	}
+	section = strings.Join(strings.Fields(section), " ")
+	if want := "`origin/main` or `refs/remotes/origin/main` is the default base and is used"; !strings.Contains(section, want) {
+		t.Errorf("the base-branch section does not state %q:\n%s", want, section)
 	}
 }
 
