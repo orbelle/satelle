@@ -877,7 +877,7 @@ groups = [{ gates = ["no"] }]
 		appendEv(it.ID, item.KindTransitioned, placer, item.Move{From: "a0", To: "a0"})
 		return it
 	}
-	reselected := func(name string, it item.Item, wantStatus string, wantReleased []string) []string {
+	reselected := func(name string, it item.Item, wantStatus string, terminal bool, wantReleased []string) []string {
 		t.Helper()
 		before := chain(it.ID)
 		got, released, err := k.Reselect(it.ID, "wb", "me")
@@ -895,7 +895,11 @@ groups = [{ gates = ["no"] }]
 			t.Fatalf("%s: reselect rewrote the chain", name)
 		}
 		written := after[len(before):]
-		if want := []string{item.KindUpdated + ` {"workflow":"wb"}`, item.KindTransitioned + ` {"from":"a0","to":"` + wantStatus + `"}`}; len(written) < 2 || !reflect.DeepEqual(written[:2], want) {
+		mark := ""
+		if terminal {
+			mark = `,"terminal":true`
+		}
+		if want := []string{item.KindUpdated + ` {"workflow":"wb"}`, item.KindTransitioned + ` {"from":"a0","to":"` + wantStatus + `"` + mark + `}`}; len(written) < 2 || !reflect.DeepEqual(written[:2], want) {
 			t.Errorf("%s: reselect wrote %v, want it to start %v", name, written, want)
 		}
 		for _, e := range written {
@@ -905,16 +909,16 @@ groups = [{ gates = ["no"] }]
 		}
 		return written
 	}
-	if w := reselected("moved_state the workflow has", migrated("b5", item.PlacementActor), "b5", nil); len(w) != 2 {
+	if w := reselected("moved_state the workflow has", migrated("b5", item.PlacementActor), "b5", false, nil); len(w) != 2 {
 		t.Errorf("a non-terminal landing wrote %v", w)
 	}
-	if w := reselected("moved_state the workflow lacks", migrated("nowhere", item.PlacementActor), "b0", nil); len(w) != 2 {
+	if w := reselected("moved_state the workflow lacks", migrated("nowhere", item.PlacementActor), "b0", false, nil); len(w) != 2 {
 		t.Errorf("a start-state landing wrote %v", w)
 	}
 
 	seated := migrated("b9", item.PlacementActor)
 	appendEv(seated.ID, item.KindSeatBound, "me", item.Seat{Session: "s-mig", Location: "local:x"})
-	w := reselected("terminal moved_state", seated, "b9", []string{"s-mig"})
+	w := reselected("terminal moved_state", seated, "b9", true, []string{"s-mig"})
 	if want := item.KindSeatReleased + ` {"session":"s-mig"}`; len(w) != 3 || w[2] != want {
 		t.Errorf("a terminal landing wrote %v, want it to end %s", w, want)
 	}
@@ -951,8 +955,8 @@ groups = [{ gates = ["no"] }]
 		appendEv(it.ID, item.KindTransitioned, item.PlacementActor, item.Move{From: "a1", To: "a0"})
 		return it
 	}
-	reselected("source history, moved_state the workflow has", sourced("b5"), "b5", nil)
-	reselected("source history, moved_state the workflow lacks", sourced("nowhere"), "b0", nil)
+	reselected("source history, moved_state the workflow has", sourced("b5"), "b5", false, nil)
+	reselected("source history, moved_state the workflow lacks", sourced("nowhere"), "b0", false, nil)
 
 	srcMoved := sourced("b5")
 	if _, err := k.Transition(ctx, srcMoved.ID, "a1", "me"); err != nil {
@@ -970,5 +974,5 @@ groups = [{ gates = ["no"] }]
 	appendEv(twice.ID, item.KindUpdated, "satelle-server", map[string]string{"moved_state": "b5"})
 	appendEv(twice.ID, item.KindUpdated, item.PlacementActor, map[string]string{"workflow": "wa"})
 	appendEv(twice.ID, item.KindTransitioned, item.PlacementActor, item.Move{From: "a1", To: "a0"})
-	reselected("migrated twice", twice, "b5", nil)
+	reselected("migrated twice", twice, "b5", false, nil)
 }

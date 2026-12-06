@@ -576,6 +576,29 @@ func TestItemRepoRoundTrips(t *testing.T) {
 	}
 }
 
+func TestItemTerminalMarkRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	l, _ := ledger.Open(dir)
+	c, err := Open(filepath.Join(dir, "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	l.Append("a", item.KindCreated, "me", item.Fields{Kind: ptr("k"), Title: ptr("A"), Status: ptr("s0")})
+	l.Append("a", item.KindTransitioned, "me", item.Move{From: "s0", To: "done", Terminal: true})
+	l.Append("b", item.KindCreated, "me", item.Fields{Kind: ptr("k"), Title: ptr("B"), Status: ptr("s0")})
+	l.Append("b", item.KindTransitioned, "me", item.Move{From: "s0", To: "s1"})
+	if err := c.Sync(l); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok, err := c.Item("a"); err != nil || !ok || a.Status != "done" || !a.TerminalMark {
+		t.Fatalf("a %+v %v %v, want the terminal mark", a, ok, err)
+	}
+	if b, ok, err := c.Item("b"); err != nil || !ok || b.Status != "s1" || b.TerminalMark {
+		t.Fatalf("b %+v %v %v, want no terminal mark", b, ok, err)
+	}
+}
+
 func TestAttachmentOriginRoundTrips(t *testing.T) {
 	dir := t.TempDir()
 	l, _ := ledger.Open(dir)
@@ -732,7 +755,7 @@ func TestV6CacheMigratesAndRefillsAuthors(t *testing.T) {
 		t.Fatal(err)
 	}
 	var version int
-	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 7 || schemaVersion != 7 {
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != schemaVersion {
 		t.Fatalf("user_version %d (%v), schemaVersion %d", version, err, schemaVersion)
 	}
 	if all, err := c.Authors(""); err != nil || !reflect.DeepEqual(all, wantAuthors()) {

@@ -253,7 +253,7 @@ func (k *Kernel) Reselect(id, want, actor string) (item.Item, []string, error) {
 	if err != nil {
 		return it, nil, err
 	}
-	f, m := item.Placement(want, it.Status, land)
+	f, m := item.Placement(want, it.Status, land, w.States[land].Terminal)
 	e1, err := k.appendAfter(id, item.KindUpdated, actor, events[len(events)-1].Hash, f)
 	if err != nil {
 		return it, nil, err
@@ -418,7 +418,7 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 			return res, err
 		}
 	}
-	if _, err := k.append(id, item.KindTransitioned, actor, item.Move{From: it.Status, To: to, Hold: hold, Change: frozen}); err != nil {
+	if _, err := k.append(id, item.KindTransitioned, actor, item.Move{From: it.Status, To: to, Terminal: w.States[to].Terminal, Hold: hold, Change: frozen}); err != nil {
 		return res, err
 	}
 	res.Moved = true

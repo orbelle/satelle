@@ -30,13 +30,13 @@ func (r *rules) WorkflowFor(it item.Item) (string, string, error) {
 }
 
 func (r *rules) ItemWorkflow(it item.Item) (*workflow.Workflow, error) {
-	states := map[string][]string{"default": {"backlog", "doing"}, "bugflow": {"triage", "fixing"}}[it.Workflow]
+	states := map[string][]string{"default": {"backlog", "doing", "done"}, "bugflow": {"triage", "fixing"}}[it.Workflow]
 	if states == nil {
 		return nil, fmt.Errorf("workflow %q does not exist", it.Workflow)
 	}
 	w := &workflow.Workflow{Name: it.Workflow, States: map[string]workflow.State{}}
 	for i, s := range states {
-		w.States[s] = workflow.State{Start: i == 0}
+		w.States[s] = workflow.State{Start: i == 0, Terminal: s == "done"}
 	}
 	return w, nil
 }
@@ -278,6 +278,30 @@ func TestPullPlacesAMigratedChainAtMovedState(t *testing.T) {
 		checkPlacedAt(t, evs, from, "doing")
 		if strings.Join(w.serverHashes(id), ",") != hashes(evs) {
 			t.Errorf("%s: the server's chain is not the local one", id)
+		}
+	}
+}
+
+func TestPullPlacesATerminalMovedStateWithTheMark(t *testing.T) {
+	w := newWorld(t)
+	done := migrated(t, w, true, "done")
+	doing := migrated(t, w, true, "doing")
+	a := w.home(t, &rules{})
+	if res, err := a.Pull(context.Background()); err != nil || len(res.Placed) != 2 {
+		t.Fatalf("placed %v (%v)", res.Placed, err)
+	}
+	for id, want := range map[string]struct {
+		to       string
+		terminal bool
+	}{done: {"done", true}, doing: {"doing", false}} {
+		evs := chainOf(t, a, id)
+		checkPlacedAt(t, evs, "wip", want.to)
+		var m item.Move
+		if err := json.Unmarshal(evs[len(evs)-1].Payload, &m); err != nil || m.Terminal != want.terminal {
+			t.Errorf("%s placed with %s, want terminal %v", want.to, evs[len(evs)-1].Payload, want.terminal)
+		}
+		if it, err := item.Fold(evs); err != nil || it.TerminalMark != want.terminal {
+			t.Errorf("%s folds to mark %v (%v), want %v", want.to, it.TerminalMark, err, want.terminal)
 		}
 	}
 }
