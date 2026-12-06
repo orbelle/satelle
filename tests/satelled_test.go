@@ -3,51 +3,191 @@
 package tests
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/uipush"
 )
 
-func startSatelled(t *testing.T, s *sandbox) string {
+const (
+	satelledStartAttempts = 5
+	satelledAttemptBound  = 15 * time.Second
+)
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *syncBuf) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuf) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+func loopbackPort(t *testing.T) int {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := l.Addr().(*net.TCPAddr).Port
-	l.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, satelledBin, "--addr", "127.0.0.1", "--port", fmt.Sprint(port))
-	cmd.Dir = s.dir
-	cmd.Env = s.environ()
-	var log strings.Builder
-	cmd.Stdout, cmd.Stderr = &log, &log
-	if err := cmd.Start(); err != nil {
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func startSatelled(t *testing.T, s *sandbox) string {
+	t.Helper()
+	return startSatelledWith(t, s, loopbackPort)
+}
+
+func startSatelledWith(t *testing.T, s *sandbox, nextPort func(t *testing.T) int) string {
+	t.Helper()
+	want := config.InstanceID(s.env["SATELLE_HOME"])
+	if want == "" {
+		t.Fatalf("sandbox has no SATELLE_HOME to name its satelled's instance")
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	var tried []string
+	for attempt := 0; attempt < satelledStartAttempts; attempt++ {
+		port := nextPort(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		cmd := exec.CommandContext(ctx, satelledBin, "--addr", "127.0.0.1", "--port", fmt.Sprint(port))
+		cmd.Dir = s.dir
+		cmd.Env = s.environ()
+		log := &syncBuf{}
+		cmd.Stdout, cmd.Stderr = log, log
+		if err := cmd.Start(); err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(done) }()
+		stop := func() { cancel(); <-done }
+		base := fmt.Sprintf("http://127.0.0.1:%d", port)
+		deadline := time.Now().Add(satelledAttemptBound)
+		for retry := false; !retry; {
+			select {
+			case <-done:
+				cancel()
+				tried = append(tried, fmt.Sprintf("port %d: satelled exited: %s", port, log.String()))
+				retry = true
+				continue
+			default:
+			}
+			resp, err := client.Get(base + "/healthz")
+			if err == nil {
+				got := resp.Header.Get("X-Satelle-Instance")
+				ok := resp.StatusCode == http.StatusOK
+				resp.Body.Close()
+				switch {
+				case ok && got == want:
+					t.Cleanup(stop)
+					s.env["SATELLE_SERVER_ENDPOINT"] = base
+					return base
+				case ok:
+					stop()
+					tried = append(tried, fmt.Sprintf("port %d: answered by instance %q, want %q", port, got, want))
+					retry = true
+					continue
+				}
+			}
+			if time.Now().After(deadline) {
+				stop()
+				t.Fatalf("satelled did not answer /healthz at %s within %s: %v\n%s\nearlier attempts:\n%s", base, satelledAttemptBound, err, log.String(), strings.Join(tried, "\n"))
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	t.Fatalf("satelled found no free port of its own in %d attempts:\n%s", satelledStartAttempts, strings.Join(tried, "\n"))
+	return ""
+}
+
+func healthzInstance(t *testing.T, base string) string {
+	t.Helper()
+	resp, err := http.Get(base + "/healthz")
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cancel(); _ = cmd.Wait() })
-	url := fmt.Sprintf("http://127.0.0.1:%d", port)
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		resp, err := http.Get(url + "/")
-		if err == nil {
-			resp.Body.Close()
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("satelled did not answer at %s: %v\n%s", url, err, log.String())
-		}
-		time.Sleep(50 * time.Millisecond)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s/healthz: %s", base, resp.Status)
 	}
-	s.env["SATELLE_SERVER_ENDPOINT"] = url
-	return url
+	return resp.Header.Get("X-Satelle-Instance")
+}
+
+func TestStartSatelledAnswersWithItsOwnHome(t *testing.T) {
+	t.Parallel()
+	s := newSandboxOutsideTemp(t)
+	base := startSatelled(t, s)
+	want := config.InstanceID(s.env["SATELLE_HOME"])
+	if got := healthzInstance(t, base); want == "" || got != want {
+		t.Fatalf("%s/healthz names instance %q, want this sandbox's %q", base, got, want)
+	}
+}
+
+func TestStartSatelledSkipsAForeignSatelled(t *testing.T) {
+	t.Parallel()
+	a := newSandboxOutsideTemp(t)
+	foreign := startSatelled(t, a)
+	u, err := url.Parse(foreign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignPort, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b := newSandboxOutsideTemp(t)
+	calls := 0
+	nextPort := func(t *testing.T) int {
+		calls++
+		if calls == 1 {
+			return foreignPort
+		}
+		return loopbackPort(t)
+	}
+	got := startSatelledWith(t, b, nextPort)
+	if got == foreign {
+		t.Fatalf("b uses a's satelled at %s", foreign)
+	}
+	if calls < 2 {
+		t.Fatalf("b did not move off the foreign port: port source called %d time(s)", calls)
+	}
+	if b.env["SATELLE_SERVER_ENDPOINT"] != got {
+		t.Fatalf("SATELLE_SERVER_ENDPOINT = %q, want %q", b.env["SATELLE_SERVER_ENDPOINT"], got)
+	}
+	if inst, want := healthzInstance(t, got), config.InstanceID(b.env["SATELLE_HOME"]); inst != want {
+		t.Fatalf("%s/healthz names instance %q, want b's %q", got, inst, want)
+	}
+
+	b.must("init")
+	out := b.must("project", "add")
+	if !strings.Contains(out, "seeded satelled at "+got) || strings.Contains(out, uipush.ErrOtherInstance.Error()) {
+		t.Fatalf("project add: %s", out)
+	}
+	if inst, want := healthzInstance(t, foreign), config.InstanceID(a.env["SATELLE_HOME"]); inst != want {
+		t.Fatalf("a's satelled at %s now names instance %q, want %q", foreign, inst, want)
+	}
 }
 
 func httpGet(t *testing.T, url string) string {
