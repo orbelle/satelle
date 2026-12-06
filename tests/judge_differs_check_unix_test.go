@@ -112,6 +112,17 @@ func TestJudgeDiffersCheck(t *testing.T) {
 		"literal-quoted review header":                             "\n[review]\ntier_tag = \"risk\"\n\n['review'.panels.look]\nhigh = [\"twin\"]\n",
 		"unreadable tier panel":                                    "\n[review]\ntier_tag = \"risk\"\n\n[review.panels.look]\nhigh = [\n  \"twin\",\n  \"gpt\",\n]\n",
 	}
+	orders := map[string][]string{
+		"passing gate with a session performer": {
+			"every judged gate has a judge of another model family",
+			"workflow default: state doing: performer executor is the session",
+		},
+		"same-family judge with a session performer": {
+			"workflow default: plan -> doing: gate look: no judge is of another model family",
+			"1 gate(s) have no judge of another model family",
+			"workflow default: state doing: performer executor is the session",
+		},
+	}
 	baseToml := readSandbox(t, s, ".satelle/satelle.toml")
 	star := "\n[[transition]]\nfrom = [\"*\"]\nto = \"cancelled\"\ngroups = [{ gates = [\"look\"] }]\n"
 	explicit := "\n[[transition]]\nfrom = [\"plan\"]\nto = \"cancelled\"\n"
@@ -132,6 +143,10 @@ func TestJudgeDiffersCheck(t *testing.T) {
 			[]string{"gate pnl", "twin (claude), twin2 (claude)"}, nil},
 		{"session performer", judgeDiffersAgents, judgeDiffersFlow(look("twin"), "", `"look"`, ""), "", 0,
 			[]string{"performer executor is the session", "not compared", "0 gates compared"}, nil},
+		{"passing gate with a session performer", judgeDiffersAgents, judgeDiffersFlow(look("gem"), `"look"`, `"look"`, ""), "", 0,
+			[]string{"1 workflows, 3 transitions, 1 gates compared", "performer executor is the session"}, nil},
+		{"same-family judge with a session performer", judgeDiffersAgents, judgeDiffersFlow(look("twin"), `"look"`, `"look"`, ""), "", 1,
+			[]string{"1 gate(s) have no judge", "performer executor is the session"}, nil},
 		{"unknown judge", judgeDiffersAgents + mystery, judgeDiffersFlow(look("mystery"), `"look"`, "", ""), "", 1,
 			[]string{"mystery (unknown)", "FAMILIES"}, nil},
 		{"unknown performer", strings.Replace(judgeDiffersAgents, "command = \"claude\"\nmodel = \"claude-x\"", "command = \"cursor-agent\"\nmodel = \"mystery-1\"", 1),
@@ -201,6 +216,9 @@ func TestJudgeDiffersCheck(t *testing.T) {
 				if strings.Contains(out, n) {
 					t.Errorf("output names %q:\n%s", n, out)
 				}
+			}
+			if o := orders[c.name]; len(o) > 0 {
+				assertInOrder(t, out, o...)
 			}
 		})
 	}

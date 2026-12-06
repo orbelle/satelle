@@ -1,6 +1,6 @@
 #!/bin/sh
 
-ALLOW="TERM TMPDIR SATELLE_BIN SATELLE_SUBSTRATE SATELLE_CHROME GOFLAGS GOPROXY GOTOOLCHAIN GONOSUMDB GOPRIVATE GONOPROXY GOSUMDB SATELLE_HERMETIC_ALLOW_SNAPSHOT SATELLE_HERMETIC_FORCE_NO_BWRAP"
+ALLOW="TERM SATELLE_BIN SATELLE_SUBSTRATE SATELLE_CHROME GOFLAGS GOPROXY GOTOOLCHAIN GONOSUMDB GOPRIVATE GONOPROXY GOSUMDB SATELLE_HERMETIC_ALLOW_SNAPSHOT SATELLE_HERMETIC_FORCE_NO_BWRAP"
 
 [ "$1" = "--" ] && shift
 if [ "$#" -eq 0 ]; then
@@ -151,26 +151,46 @@ else
 	before2=$(hostsnap "$real2")
 fi
 
-workroot=${TMPDIR:-/tmp}
-ownTMP=
-if underhome "$workroot"; then
-	workroot=/tmp
-	ownTMP=1
+sig=
+trap 'sig=129' HUP
+trap 'sig=130' INT
+trap 'sig=143' TERM
+
+workroot=/tmp
+if [ -n "${TMPDIR:-}" ] && ! underhome "$TMPDIR"; then
+	tphys=$(cd "$TMPDIR" 2>/dev/null && pwd -P) || {
+		echo "hermetic: TMPDIR $TMPDIR is not a directory; failing closed" >&2
+		exit 2
+	}
+	workroot=$tphys
+	underhome "$tphys" && workroot=/tmp
+	if [ -n "$real1" ]; then
+		r1phys=$(cd "$real1" 2>/dev/null && pwd -P) || r1phys=$real1
+		case "$tphys" in
+		"$real1" | "$real1"/* | "$r1phys" | "$r1phys"/*) workroot=/tmp ;;
+		esac
+	fi
 fi
-work=$(mktemp -d "$workroot/hermetic.XXXXXX") || exit 2
-trap 'rm -rf "$work"' HUP INT TERM
-mkdir -p "$work/home" "$work/xdg/config" "$work/xdg/data" "$work/xdg/cache" "$work/xdg/state" "$work/tmp" || {
-	rm -rf "$work"
+work=$(mktemp -d "$workroot/hermetic.XXXXXX") || {
+	echo "hermetic: cannot make a scratch dir in $workroot; failing closed" >&2
 	exit 2
 }
+cleanup() {
+	if [ -n "$work" ]; then
+		chmod -R u+w "$work" 2>/dev/null
+		rm -rf "$work"
+	fi
+	work=
+}
+trap cleanup EXIT
+mkdir -p "$work/home" "$work/xdg/config" "$work/xdg/data" "$work/xdg/cache" "$work/xdg/state" "$work/tmp" || exit 2
 
 names=$(env | sed -n 's/^\(SATELLE_TEST_PROBE_[A-Za-z0-9_]*\)=.*/\1/p')
 for name in $ALLOW $names; do
 	eval "isset=\${$name+x}"
 	[ -n "$isset" ] || continue
 	eval "val=\${$name}"
-	[ "$name" = TMPDIR ] && [ -n "$ownTMP" ] && val="$work/tmp"
-	val=$(hide "$val") || { rm -rf "$work"; exit 2; }
+	val=$(hide "$val") || exit 2
 	case "$val" in
 	*"$home"* | *"$homephys"*)
 		echo "hermetic: $name names the caller's HOME and is not a path under it; dropped" >&2
@@ -186,6 +206,7 @@ set -- \
 	"XDG_DATA_HOME=$work/xdg/data" \
 	"XDG_CACHE_HOME=$work/xdg/cache" \
 	"XDG_STATE_HOME=$work/xdg/state" \
+	"TMPDIR=$work/tmp" \
 	"PATH=$goroot/bin:/usr/local/bin:/usr/bin:/bin" \
 	"GOROOT=$goroot" \
 	"GOMODCACHE=$gomodcache" \
@@ -198,15 +219,9 @@ set -- \
 
 leak="$work/home/.satelle"
 snap() { stat -c '%i %a %z' "$1" 2>/dev/null || stat -f '%i %Lp %Fc' "$1" 2>/dev/null; }
-mkdir "$leak" && chmod 0555 "$leak" && guard=$(snap "$leak") && [ -n "$guard" ] || {
-	rm -rf "$work"
-	exit 2
-}
+mkdir "$leak" && chmod 0555 "$leak" && guard=$(snap "$leak") && [ -n "$guard" ] || exit 2
 
-here=$(hide "$(pwd)") && cd "$here" || {
-	rm -rf "$work"
-	exit 2
-}
+here=$(hide "$(pwd)") && cd "$here" || exit 2
 set -- "PWD=$here" "$@"
 
 set -- env -i "$@"
@@ -224,8 +239,13 @@ if [ "$mode" = bwrap ]; then
 	IFS=$oldifs
 	set -- "$bwrap" --dev-bind / / "$@"
 fi
-"$@"
-status=$?
+if [ -n "$sig" ]; then
+	status=$sig
+else
+	"$@"
+	status=$?
+fi
+trap '' HUP INT TERM
 if [ -L "$leak" ] || [ ! -d "$leak" ] || [ "$(snap "$leak")" != "$guard" ] || [ -n "$(ls -A "$leak" 2>/dev/null)" ]; then
 	echo "hermetic: the run wrote to ~/.satelle (a satelle process resolved the home with no SATELLE_HOME of its own):" >&2
 	if [ -d "$leak" ] && [ -n "$(ls -A "$leak" 2>/dev/null)" ]; then
@@ -250,6 +270,5 @@ if [ "$mode" = snapshot ]; then
 	hostcheck "$real1" "$before1"
 	hostcheck "$real2" "$before2"
 fi
-chmod -R u+w "$work" 2>/dev/null
-rm -rf "$work"
+[ "$status" -eq 0 ] && [ -n "$sig" ] && status=$sig
 exit "$status"
