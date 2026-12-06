@@ -41,21 +41,30 @@ not fit is rejected, or the architecture is amended first (see "Amending").
   repository registers, the control repository itself (`self`) included; in
   N=1 that is the repo's own worktree ([[satelle-control-plane-architecture]]
   §2, §3).
-- Offline appends wait locally and are pushed by the next automatic pass once
-  the store is reachable. An append that forks a chain another location
-  extended is re-based onto the store's head when every local event after the
-  fork commutes with each of the store's newer events, by a closed allowlist
-  (`item.Commutes`, sto_ebdd6380): a seat release, and a queue add the store's
-  newer events neither claimed nor kept. The re-based events keep their ids and
-  content, and the same pass pushes them. Any other fork is a conflict: nothing
-  is written, the item is reported naming both events, and the local events
-  stay for `satelle ledger adopt --session <session>`. Events commute, except **status
-  transitions**: a transition must match the story's fold at its position (its
-  `from` is the folded status), or it is a chain break, always reported. A
-  transition is never re-based, so one whose `from` no longer matches the
-  store's fold is reported as a conflict. A break never moves a story out of a state its
-  governing route marks final (terminal, or a park that does not resume).
-  Elsewhere it applies out of order, so a legacy chain linked once in
+- Offline appends wait for the next automatic pass that reaches the store. A
+  local fork of a chain another location extended re-bases onto the store's head
+  when every local event after the fork commutes with each newer store event, by
+  a closed allowlist (`item.Commutes`): a seat release, a queue add the store's
+  newer events neither claimed nor kept, and a request event whose request they
+  do not touch; any local event commutes with a store `attachment.added` by
+  another session unless the local tail or the shared prefix carries an
+  attachment of the same name. A queue's fork is
+  also re-based when every store event past it is a queue file's setting rewrite
+  whose settings the local chain already held
+  (`item.QueueSettingsRewritesOnly`): an `item.updated` by actor `satelle` with
+  cause `queue file <path>` whose payload holds only title, inputs, trigger and
+  cause, and no local event past the fork is a status transition; then every
+  local event past the fork, queue adds and fires included, is re-based.
+  Re-based events keep their ids and content; the same pass pushes them. Any
+  other fork is a conflict: nothing is written, both events are reported, the
+  local events kept for `satelle ledger adopt --session <session>`. Events
+  commute, except **status transitions**: a transition must match the story's
+  fold at its position (its `from` is the folded status), or it is a chain
+  break, always reported. A transition is never re-based over a store event
+  other than such an attachment, so one whose `from` no longer matches the
+  store's fold conflicts. A break never moves a story out of a state its
+  governing route marks final (terminal, or a park that does not resume);
+  elsewhere it applies out of order, so a legacy chain linked once in
   insertion order still folds to the status its transitions reached.
 - Only two locations moving the **same** story is a real conflict, and the
   chain itself refuses it: an append must build on the latest event the server
