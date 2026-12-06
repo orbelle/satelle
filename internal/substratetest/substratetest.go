@@ -161,6 +161,12 @@ func rootAndShared(t testing.TB) (root, partDir, shared string) {
 	return dst, dir, shared
 }
 
+func IsPart(t testing.TB) bool {
+	t.Helper()
+	_, _, shared := rootAndShared(t)
+	return shared != ""
+}
+
 func Root(t testing.TB) string {
 	t.Helper()
 	root, _, _ := rootAndShared(t)

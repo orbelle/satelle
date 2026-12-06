@@ -2013,11 +2013,14 @@ func TestPRGatePack(t *testing.T) {
 	}
 	for _, w := range []string{"ruleset", "satelle/<gate>", "after", "checkout.defaultRemote",
 		".satelle/skills/satelle-pack.md", "substrate story", "satelle init",
-		"code-ac", "in_progress", "integration", "cannot use", "unwired", "own skill",
+		"cannot use", "unwired", "own skill",
 		"verdict_gate=", "verdict_from=", "verdict_to=", prGateRoutes, "unedited", "base branch"} {
 		if !strings.Contains(guide, w) {
 			t.Errorf("the pack guide does not say %q", w)
 		}
+	}
+	if miss := verdictDefaultsMissing(guide, repoText(t, repoSkillRel(t, approveFromReviewSkill))); len(miss) != 0 {
+		t.Errorf("the pack guide neither says %v nor names %s saying them", miss, approveFromReviewSkill)
 	}
 	if strings.Contains(guide, "edits those three lines") {
 		t.Error("the pack guide still tells a route to edit its installed copy of the member")
