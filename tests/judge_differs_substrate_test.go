@@ -23,7 +23,7 @@ func TestJudgeDiffersIsWired(t *testing.T) {
 		t.Fatal("satelle-judge-differs-from-performer-check is not a check skill of this repo")
 	}
 	for _, c := range []struct{ workflow, from, to string }{
-		{"substrate", "in_progress", ""},
+		{"substrate", "in_progress", "integration"},
 		{"delivery", "in_progress", "integration"},
 		{"chore", "in_progress", "integration"},
 	} {
@@ -32,17 +32,13 @@ func TestJudgeDiffersIsWired(t *testing.T) {
 			t.Errorf("no workflow %s", c.workflow)
 			continue
 		}
-		to := c.to
-		if to == "" {
-			to = substrateBuildTo(w)
-		}
-		tr, err := w.Find(c.from, to, "")
+		tr, err := w.Find(c.from, c.to, "")
 		if err != nil {
 			t.Errorf("%s: %v", c.workflow, err)
 			continue
 		}
 		if len(tr.Groups) == 0 {
-			t.Errorf("%s %s -> %s has no gates", c.workflow, c.from, to)
+			t.Errorf("%s %s -> %s has no gates", c.workflow, c.from, c.to)
 			continue
 		}
 		wired := false
@@ -56,14 +52,7 @@ func TestJudgeDiffersIsWired(t *testing.T) {
 			}
 		}
 		if !wired {
-			t.Errorf("%s %s -> %s: no gate in the first group runs satelle-judge-differs-from-performer-check (%v)", c.workflow, c.from, to, tr.Groups[0].Gates)
+			t.Errorf("%s %s -> %s: no gate in the first group runs satelle-judge-differs-from-performer-check (%v)", c.workflow, c.from, c.to, tr.Groups[0].Gates)
 		}
 	}
-}
-
-func substrateBuildTo(w *workflow.Workflow) string {
-	if _, err := w.Find("in_progress", "integration", ""); err == nil {
-		return "integration"
-	}
-	return "done"
 }
