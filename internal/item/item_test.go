@@ -1,8 +1,10 @@
 package item
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/ledger"
@@ -240,5 +242,38 @@ func TestFoldIgnoresRepoAfterSeat(t *testing.T) {
 	}
 	if (Item{}).Target() != "self" {
 		t.Fatal("absent repo is not self")
+	}
+}
+
+func TestFoldKeepsTheLastTransitionsTerminalMark(t *testing.T) {
+	s, _ := ledger.Open(t.TempDir())
+	s.Append("i", KindCreated, "me", Fields{Kind: ptr("story"), Status: ptr("s0")})
+	fold := func() Item {
+		t.Helper()
+		events, _ := s.Read("i")
+		it, err := Fold(events)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	s.Append("i", KindTransitioned, "me", Move{From: "s0", To: "s1", Terminal: true})
+	if it := fold(); it.Status != "s1" || !it.TerminalMark {
+		t.Fatalf("a terminal move folded to %+v, want the mark", it)
+	}
+	s.Append("i", KindTransitioned, "me", Move{From: "s1", To: "s2"})
+	if it := fold(); it.Status != "s2" || it.TerminalMark {
+		t.Fatalf("a later non-terminal move kept the mark: %+v", it)
+	}
+	s.Append("i", KindTransitioned, "me", map[string]string{"from": "a", "to": "b"})
+	if it := fold(); it.Status != "b" || it.TerminalMark {
+		t.Fatalf("a move recorded before the mark folded to %+v", it)
+	}
+	b, err := json.Marshal(Move{From: "a", To: "b"})
+	if err != nil || strings.Contains(string(b), "terminal") {
+		t.Fatalf("a non-terminal move serialises as %s (%v)", b, err)
+	}
+	if b, _ := json.Marshal(Item{TerminalMark: true}); strings.Contains(string(b), "erminal") {
+		t.Fatalf("the item's --json shape carries the mark: %s", b)
 	}
 }

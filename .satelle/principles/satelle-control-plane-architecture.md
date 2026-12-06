@@ -133,10 +133,10 @@ key, runtime path, satelle.dev binding and stories; the standing suite
 
 An item names its target repository in `repo`, set at creation (`self` when
 omitted, or when its chain records none, read without an event) and checked
-against `.satelle/repos.toml`. A GitHub owner/name that exactly one registered
-repository's canonical origin names is read as that repository on every client
-read, the ledger value kept; any other name the registry lacks is shown and
-refused a seat. It does not change once the item has held a seat, counting for a
+against `.satelle/repos.toml`. A GitHub owner/name or an origin URL naming
+exactly one registered repository's canonical origin is read as that
+repository on every client read, the ledger value kept; any other name the
+registry lacks is shown and refused a seat. It does not change once the item has held a seat, counting for a
 migrated item only seats since its latest move. satelle-server reads it to
 choose the GitHub repository (§6).
 

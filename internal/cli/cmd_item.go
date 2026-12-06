@@ -597,7 +597,7 @@ func mineFlag(cmd *cobra.Command) func() (string, error) {
 
 func openFlag(cmd *cobra.Command) *bool {
 	var onlyOpen bool
-	cmd.Flags().BoolVar(&onlyOpen, "open", false, "only items not in a terminal state of their workflow")
+	cmd.Flags().BoolVar(&onlyOpen, "open", false, "only items not in a terminal state of their workflow, or, when their workflow does not resolve, not left terminal by their last transition")
 	return &onlyOpen
 }
 
@@ -623,7 +623,7 @@ func listedItems(k *kernel.Kernel, kind string, q cache.Query, onlyOpen bool, re
 	}
 	kept := items[:0]
 	for _, it := range items {
-		if onlyOpen && itemTerminal(it, k.Resolver()) {
+		if onlyOpen && listedTerminal(it, k.Resolver()) {
 			continue
 		}
 		if repoTag != "" && !slices.Contains(repos, it.Target()) {
@@ -632,6 +632,13 @@ func listedItems(k *kernel.Kernel, kind string, q cache.Query, onlyOpen bool, re
 		kept = append(kept, it)
 	}
 	return kept, nil
+}
+
+func listedTerminal(it item.Item, res kernel.Resolver) bool {
+	if _, err := res.ItemWorkflow(it); err != nil {
+		return it.TerminalMark
+	}
+	return itemTerminal(it, res)
 }
 
 type listRow struct {
@@ -668,9 +675,9 @@ func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
 		}
 		if w, err := k.Resolver().ItemWorkflow(it); err == nil {
 			row.Start = w.StartState() == it.Status
-			row.Terminal = itemTerminal(it, k.Resolver())
 			row.Park = w.States[it.Status].Park
 		}
+		row.Terminal = listedTerminal(it, k.Resolver())
 		rows = append(rows, row)
 	}
 	return rows, nil

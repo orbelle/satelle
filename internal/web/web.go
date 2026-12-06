@@ -174,6 +174,7 @@ type kindGroup struct {
 
 type detailData struct {
 	Item          Item
+	BodyHTML      template.HTML
 	StateClass    string
 	TagColours    map[string]string
 	BackTab       string

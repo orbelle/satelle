@@ -15,7 +15,7 @@ var (
 	mdBold    = regexp.MustCompile(`\*\*([^*]+)\*\*`)
 	mdItalic  = regexp.MustCompile(`\*([^*]+)\*`)
 	mdUnder   = regexp.MustCompile(`_([^_]+)_`)
-	mdLink    = regexp.MustCompile(`\[([^\]]+)\]\(([^)\s]+)\)`)
+	mdLink    = regexp.MustCompile(`\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)`)
 )
 
 func renderMarkdown(src string) template.HTML {
@@ -120,9 +120,33 @@ func inlineMarkdown(s string) string {
 	})
 	s = mdLink.ReplaceAllStringFunc(s, func(m string) string {
 		sub := mdLink.FindStringSubmatch(m)
+		if !linkTargetAllowed(sub[2]) {
+			return sub[1]
+		}
 		return `<a href="` + sub[2] + `">` + sub[1] + `</a>`
 	})
 	return s
+}
+
+func linkTargetAllowed(escaped string) bool {
+	t := strings.Map(func(r rune) rune {
+		if r <= 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, html.UnescapeString(escaped))
+	colon := strings.IndexByte(t, ':')
+	if colon < 0 {
+		return true
+	}
+	if sep := strings.IndexAny(t, "/?#"); sep >= 0 && sep < colon {
+		return true
+	}
+	switch strings.ToLower(t[:colon]) {
+	case "http", "https", "mailto":
+		return true
+	}
+	return false
 }
 
 func stripLeadingHeading(src string) string {

@@ -11,7 +11,10 @@ import (
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
-const BoardOther = "other"
+const (
+	BoardOther      = "other"
+	BoardUnresolved = "unresolved"
+)
 
 type BoardSettings struct {
 	Phases []string `toml:"phases"`
@@ -26,6 +29,8 @@ func (b BoardSettings) problems() []error {
 			errs = append(errs, fmt.Errorf("%s [board] phases: entry %d is blank", config.ConfigName, i+1))
 		case p == BoardOther:
 			errs = append(errs, fmt.Errorf("%s [board] phases: entry %d is %q, the column for stories in no listed phase", config.ConfigName, i+1, BoardOther))
+		case p == BoardUnresolved:
+			errs = append(errs, fmt.Errorf("%s [board] phases: entry %d is %q, the column for items whose workflow does not resolve", config.ConfigName, i+1, BoardUnresolved))
 		case seen[p]:
 			errs = append(errs, fmt.Errorf("%s [board] phases: %q is listed twice", config.ConfigName, p))
 		}
@@ -58,12 +63,6 @@ func Board(items []item.Item, phases []string, r Resolver) []BoardColumn {
 		names = workflow.BoardOrder(flows)
 	}
 	column := func(it item.Item, w *workflow.Workflow) string {
-		if w == nil {
-			if slices.Contains(names, it.Status) {
-				return it.Status
-			}
-			return BoardOther
-		}
 		st, ok := w.States[it.Status]
 		if !ok {
 			return BoardOther
@@ -78,15 +77,16 @@ func Board(items []item.Item, phases []string, r Resolver) []BoardColumn {
 	}
 	byName := map[string][]item.Item{}
 	for _, it := range items {
-		w, err := r.ItemWorkflow(it)
-		if err != nil {
-			w = nil
+		c := BoardUnresolved
+		if w, err := r.ItemWorkflow(it); err == nil {
+			c = column(it, w)
 		}
-		c := column(it, w)
 		byName[c] = append(byName[c], it)
 	}
-	if len(byName[BoardOther]) > 0 && !slices.Contains(names, BoardOther) {
-		names = append(names, BoardOther)
+	for _, last := range []string{BoardOther, BoardUnresolved} {
+		if len(byName[last]) > 0 && !slices.Contains(names, last) {
+			names = append(names, last)
+		}
 	}
 	cols := make([]BoardColumn, 0, len(names))
 	for _, n := range names {
