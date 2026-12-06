@@ -19,9 +19,13 @@ origin. Paths under `.satelle/runs/` are not counted. What the base branch
 held at the fork, and what the item's branch merged or fast-forwarded in from
 it since, is not in the diff: the merge base moves with the merge.
 
-**The base branch.** `origin/main`, unless the item is stacked: then it is
-`origin/<parent id>` for the newest `--base` any seat of the item named (a
-released or replaced seat's too) that holds all of:
+**The base branch.** `origin/main`, unless the item is stacked. The newest
+`--base` any seat of the item named (a released or replaced seat's too) that
+names `origin/main` or a qualifying parent decides. A `--base` naming
+`origin/main` or `refs/remotes/origin/main` is the default base and is used:
+when it is the newest such `--base`, the base is `origin/main`. A `--base`
+names a qualifying parent, and the base is `origin/<parent id>`, when it holds
+all of:
 
 - with a leading `origin/` or `refs/remotes/origin/` removed, it is the id of
   an item on the ledger;
@@ -34,7 +38,8 @@ released or replaced seat's too) that holds all of:
 - that item's branch is on origin: `refs/remotes/origin/<its id>` names a
   commit.
 
-Every other `--base`, `HEAD`, a commit, a tag, a local branch, a branch on
+Every other `--base` (neither of those two spellings of `origin/main` nor a
+qualifying parent), `HEAD`, a commit, a tag, a local branch, a branch on
 origin with any other name, is ignored, so no seat empties the diff: seating
 at the coded commit, or pushing the code under another branch name and naming
 it, still leaves the code in the diff. Only `refs/remotes/origin/main` and
@@ -44,10 +49,11 @@ refuses.
 
 **On a refusal** the full list of paths, one per line, is the item's
 `tree-changes` attachment (recorded again only when the list changed), and the
-notes name it, the base and every path (bounded by the gate's notes). Two
-remedies: move the work off the item's branch and present again, or cancel the
-item and raise it again. Seating is not a remedy, because no seat changes the
-diff.
+notes name it, the base and every path (bounded by the gate's notes). When a
+seat named a `--base` the check ignored, the notes name that `--base`, why it
+was ignored, and the one base the check used. Two remedies: move the work off
+the item's branch and present again, or cancel the item and raise it again.
+Seating is not a remedy, because no seat changes the diff.
 
 ```sh
 set -u
@@ -90,6 +96,11 @@ IFS=$nl
 set -f
 for ref in $candidates; do
   IFS=$saved_ifs
+  case "$ref" in
+    origin/main|refs/remotes/origin/main)
+      base_ref=origin/main
+      break ;;
+  esac
   name=${ref#refs/remotes/origin/}
   name=${name#origin/}
   why=
@@ -141,8 +152,8 @@ for ref in $candidates; do
 done
 IFS=$saved_ifs
 set +f
-if [ -z "$base_ref" ]; then
-  base_ref=origin/main
+[ -n "$base_ref" ] || base_ref=origin/main
+if [ "$base_ref" = origin/main ]; then
   tip=$(git rev-parse --verify --quiet "$trunk^{commit}") || tip=
   if [ -z "$tip" ]; then
     echo "$item: origin/main names no commit here; fetch it"
@@ -175,7 +186,7 @@ if [ "$latest" != "$sum" ]; then
 fi
 echo "$item: the tree already differs from where its branch left $base_ref ($short): $n path(s) outside .satelle/runs. A plan is judged before any code. ${attached}Every path is in the item's tree-changes attachment: satelle $kind attachment $item tree-changes --session <session>. Move this work off the item's branch and present again, or cancel the item and raise it again: satelle $kind set $item --status cancelled --session <session>."
 if [ -n "$ignored_ref" ]; then
-  echo "The base a seat named, $ignored_ref, is not used: $ignored_why. The base is origin/main, or the branch on origin of another item that has passed its own plan."
+  echo "The base a seat named, $ignored_ref, is not used: $ignored_why. The base used is $base_ref."
 fi
 printf '%s\n' "$paths"
 exit 1
