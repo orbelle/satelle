@@ -1,7 +1,7 @@
 ---
 name: satelle-drift-resolved-check
 type: check
-description: The drift workflow's done gate (open → done). A drift item's blocking keys are its "drift-key:" lines of every kind but prose; its "drift-warning:" lines and prose keys never block. Each blocking key must be carried — the item is tagged drift-carried-by:<fix> and that fix item is open on the drift workflow with the key in its body — or resolved by the in-progress drift review run's drift-report, which lists it under "No longer found" and re-checks it (a substrate kind when drift-check ran, exit 0 or 1, and its findings lack the key; constitution only with a "RESOLVED <drift-key>" line and the key absent). An item with only warnings accepts; one with no line at all accepts only when the fix item it is carried by names it in a drift-warning. Otherwise rejects naming each key and why. Deterministic, no agent.
+description: The drift workflow's done gate (open → done). A drift item's blocking keys are its "drift-key:" lines of every kind but prose; its "drift-warning:" lines and prose keys never block. Each blocking key must be carried — the item is tagged drift-carried-by:<fix> and that fix item is open on the same drift workflow as the item (drift, or satelle/drift from the factory) with the key in its body — or resolved by the in-progress drift review run's drift-report, which lists it under "No longer found" and re-checks it (a substrate kind when drift-check ran, exit 0 or 1, and its findings lack the key; constitution only with a "RESOLVED <drift-key>" line and the key absent). An item with only warnings accepts; one with no line at all accepts only when the fix item it is carried by names it in a drift-warning. Otherwise rejects naming each key and why. Deterministic, no agent.
 ---
 
 # Drift resolved (a drift item closes when each finding is carried or fixed)
@@ -16,7 +16,8 @@ A blocking key passes in one of two ways, and the evidence stays on the
 ledger: this gate's run on the item, and the fix item or the run's report.
 
 - **Carried.** The item carries the tag `drift-carried-by:<fix>`, `<fix>` is
-  another item, open on the drift workflow, and its body has the line
+  another item, open on the same workflow as the item it carries (drift, or
+  satelle/drift from the factory), and its body has the line
   `drift-key: <key>` or `drift-warning: <key>`. The finding lives on in that
   fix item; no drift run is needed (`scripts/drift-fix.sh --close`).
 - **Resolved.** A drift review run is in progress (its procedure is
@@ -59,6 +60,7 @@ lines() { printf '%s' "$story" | jq -r --arg p "$1" '(.body // "") | split("\n")
 keys=$(lines 'drift-key: ')
 warnings=$(lines 'drift-warning: ')
 blocking=$(printf '%s\n' "$keys" | awk 'NF && $0 !~ /^prose:/')
+wf=$(printf '%s' "$story" | jq -r '.workflow // "" | if . == "" then "drift" else . end')
 fix=$(printf '%s' "$story" | jq -r '[.tags[]? | select(startswith("drift-carried-by:")) | ltrimstr("drift-carried-by:")] | .[0] // empty')
 fixbody=
 fixwhy="no drift-carried-by:<fix> tag"
@@ -68,8 +70,8 @@ if [ -n "$fix" ]; then
   elif ! open=$(satelle story list --tag drift --open --json 2>&1); then
     echo "cannot list the open drift items: $open"
     exit 1
-  elif ! printf '%s' "$open" | jq -e --arg f "$fix" 'any(.[]; .id == $f and .workflow == "drift")' >/dev/null; then
-    fixwhy="its fix item $fix is not open on the drift workflow"
+  elif ! printf '%s' "$open" | jq -e --arg f "$fix" --arg w "$wf" 'any(.[]; .id == $f and .workflow == $w)' >/dev/null; then
+    fixwhy="its fix item $fix is not open on the $wf workflow"
   else
     fixbody=$(printf '%s' "$open" | jq -r --arg f "$fix" '.[] | select(.id == $f) | .body // ""')
     fixwhy="its fix item $fix does not list it"

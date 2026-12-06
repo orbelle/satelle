@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/bobmcallan/satelle/internal/gittest"
 )
 
 func driftRule(t *testing.T) string {
@@ -216,6 +218,44 @@ func TestDriftResolvedCarried(t *testing.T) {
 	byDone := old(constitutionKey, lines[1], other)
 	d.must("story", "set", other, "--status", "done")
 	present(byDone, "reject", "is not open on the drift workflow")
+}
+
+func TestDriftResolvedCarriedOnThePartDriftWorkflow(t *testing.T) {
+	t.Parallel()
+	d := newDriftStorySandbox(t)
+	x := externalTarget(t, "https://github.com/o/x")
+	writeFile(t, filepath.Join(x, "scripts", "drift-fix.sh"), repoText(t, "scripts/drift-fix.sh"), 0o755)
+	gittest.Git(t, x, "add", "-A")
+	gittest.Git(t, x, "commit", "-q", "-m", "drift-fix.sh")
+	d.write(".satelle/repos.toml", "[repos.x]\norigin = \"https://github.com/o/x\"\n")
+	d.write(".satelle/repos.local.toml", "[repos.x]\npath = \""+x+"\"\n")
+	d.write(".satelle/repos/x/satelle.toml", driftRule(t))
+	d.write(".satelle/repos/x/workflows/drift.toml", repoText(t, ".satelle/workflows/drift.toml"))
+	d.must("validate")
+	d.git("add", "-A")
+	d.git("commit", "-q", "-m", "part x")
+	lines := strings.Split(strings.TrimSpace(driftFindings), "\n")
+	present := func(id, wantResult, wantNotes string) {
+		t.Helper()
+		d.run("story", "set", id, "--status", "done")
+		g := latestRun(d.sandbox, id, "drift-resolved")
+		if g.Result != wantResult || !strings.Contains(g.Notes, wantNotes) {
+			t.Fatalf("%s done: drift-resolved = %s (%q), want %s naming %q", id, g.Result, g.Notes, wantResult, wantNotes)
+		}
+	}
+
+	fix := parseFixed(t, d.driftFixFor("x", lines[0]+"\n", "9.9.9").out).id
+	if wf := d.get(fix).Workflow; wf != "x/drift" {
+		t.Fatalf("the fix item is on %s, want x/drift", wf)
+	}
+	onPart := d.create("story", "--title", "Drift: "+commandKey, "--repo", "x", "--tag", "drift", "--tag", "drift-carried-by:"+fix, "--body", oldDriftBody(commandKey, lines[0], true)).ID
+	if wf := d.get(onPart).Workflow; wf != "x/drift" {
+		t.Fatalf("the carried item is on %s, want x/drift", wf)
+	}
+	present(onPart, "accept", "carried: "+commandKey+" is listed by the fix item "+fix)
+
+	shared := d.create("story", "--title", "Drift: "+commandKey, "--tag", "drift", "--tag", "drift-carried-by:"+fix, "--body", oldDriftBody(commandKey, lines[0], true)).ID
+	present(shared, "reject", "is not open on the drift workflow")
 }
 
 func TestDriftResolvedIgnoresWarnings(t *testing.T) {
