@@ -84,3 +84,43 @@ func TestPartCheckReadsIgnoresCasePatterns(t *testing.T) {
 		t.Fatalf("case patterns reported as reads: %+v", got)
 	}
 }
+
+func TestPartCheckReadsVariableRoot(t *testing.T) {
+	root := skillRoot(t, skillRepos)
+	write(t, filepath.Join(root, PartsDir, "x", SkillsDir, "rd.md"), "---\ntype: check\n---\n```sh\n"+
+		"cat \"$root/.satelle/satelle.toml\"\n"+
+		"cat \"$SATELLE_SUBSTRATE_DIR/x\"\n"+
+		"cat \"$SATELLE_PROJECT_DIR/.satelle/x\"\n"+
+		"cat \"${SATELLE_PROJECT_DIR}/.satelle/x\"\n```\n")
+	cfg, err := LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.PartCheckReads()
+	want := PartCheckRead{Repo: "x", Skill: "rd", File: "skills/rd.md", Line: 5, Path: "$root/.satelle/satelle.toml", Use: `"$SATELLE_SUBSTRATE_DIR"/'satelle.toml'`}
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("got %+v, want [%+v]", got, want)
+	}
+	if s := got[0].String(); !strings.Contains(s, "through a shell variable") || !strings.Contains(s, `"$SATELLE_SUBSTRATE_DIR"/'satelle.toml'`) {
+		t.Errorf("String() = %q", s)
+	}
+}
+
+func TestPartCheckReadsIgnoresMessageText(t *testing.T) {
+	root := skillRoot(t, skillRepos)
+	write(t, filepath.Join(root, PartsDir, "x", SkillsDir, "msg.md"), "---\ntype: check\n---\n```sh\n"+
+		"echo \".satelle/x is missing\" >&2\n"+
+		"echo missing .satelle/x\n"+
+		"printf '%s\\n' .satelle/x\n"+
+		"echo \"missing .satelle/x\" >&2\n"+
+		"test -f .satelle/y || echo \".satelle/y is missing\"\n```\n")
+	cfg, err := LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.PartCheckReads()
+	want := PartCheckRead{Repo: "x", Skill: "msg", File: "skills/msg.md", Line: 9, Path: ".satelle/y", Use: `"$SATELLE_SUBSTRATE_DIR"/'y'`}
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("got %+v, want [%+v]", got, want)
+	}
+}

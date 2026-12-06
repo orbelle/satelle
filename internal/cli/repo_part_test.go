@@ -432,6 +432,82 @@ func TestPartCheckReadValidates(t *testing.T) {
 	}
 }
 
+func TestPartCheckVariableReadValidates(t *testing.T) {
+	dir := partFixture(t)
+	skill := filepath.Join(dir, ".satelle", "repos", "x", "skills", "rd.md")
+	writeFile(t, skill, "---\ntype: check\n---\n```sh\ncat \"$root/.satelle/satelle.toml\"\n```\n")
+	out := must(t, "validate")
+	for _, want := range []string{"configuration valid", "repos/x/skills/rd.md:5:", "through a shell variable", `"$SATELLE_SUBSTRATE_DIR"/'satelle.toml'`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("validate lacks %q:\n%s", want, out)
+		}
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	reads, _ := doc["part_check_reads"].([]any)
+	if doc["valid"] != true || len(reads) != 1 {
+		t.Fatalf("validate --json: %v", doc)
+	}
+	if r, _ := reads[0].(map[string]any); r["path"] != "$root/.satelle/satelle.toml" || r["use"] != `"$SATELLE_SUBSTRATE_DIR"/'satelle.toml'` {
+		t.Errorf("part_check_reads entry %v", r)
+	}
+	writeFile(t, skill, "---\ntype: check\n---\n```sh\ncat \"$SATELLE_SUBSTRATE_DIR/x\"\ncat \"$SATELLE_PROJECT_DIR/.satelle/x\"\n```\n")
+	if out := must(t, "validate"); strings.Contains(out, "part checks that read") {
+		t.Errorf("validate lists a read through the control variables:\n%s", out)
+	}
+	doc = nil
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc["part_check_reads"]; ok {
+		t.Errorf("validate --json lists part_check_reads: %v", doc["part_check_reads"])
+	}
+}
+
+func TestPartCheckMessageTextValidates(t *testing.T) {
+	dir := partFixture(t)
+	writeFile(t, filepath.Join(dir, ".satelle", "repos", "x", "skills", "msg.md"), "---\ntype: check\n---\n```sh\n"+
+		"echo \".satelle/x is missing\" >&2\n"+
+		"echo missing .satelle/x\n"+
+		"printf '%s\\n' .satelle/x\n"+
+		"echo \"missing .satelle/x\" >&2\n"+
+		"test -f .satelle/y || echo \".satelle/y is missing\"\n```\n")
+	out := must(t, "validate")
+	if n := strings.Count(out, "repos/x/skills/msg.md:"); n != 1 || !strings.Contains(out, "repos/x/skills/msg.md:9:") {
+		t.Errorf("validate lists %d entries, want one at line 9:\n%s", n, out)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &doc); err != nil {
+		t.Fatal(err)
+	}
+	reads, _ := doc["part_check_reads"].([]any)
+	if len(reads) != 1 {
+		t.Fatalf("validate --json part_check_reads: %v", doc["part_check_reads"])
+	}
+	if r, _ := reads[0].(map[string]any); r["path"] != ".satelle/y" || r["line"] != float64(9) {
+		t.Errorf("part_check_reads entry %v", r)
+	}
+}
+
+func TestPartCheckReadsHelpNamesVariablesAndMessages(t *testing.T) {
+	isolate(t)
+	flat := func(s string) string { return strings.Join(strings.Fields(strings.ReplaceAll(s, "`", "")), " ") }
+	out := flat(must(t, "validate", "--help"))
+	for _, want := range []string{"$root/.satelle/", "SATELLE_PROJECT_DIR", "an argument of echo or printf"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("validate --help lacks %q", want)
+		}
+	}
+	out = flat(must(t, "help", "workflows"))
+	for _, want := range []string{"$root/.satelle/", "printf"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help workflows lacks %q", want)
+		}
+	}
+}
+
 const casePatternCheck = "---\ntype: check\n---\n```sh\n" +
 	"satelle \"$kind\" diff \"$item\" --json | jq -r '.paths[]' | while IFS= read -r p; do\n" +
 	"  case \"$p\" in\n" +
