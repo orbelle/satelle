@@ -247,6 +247,13 @@ func TestNoPartsDirectoryPlacesAsToday(t *testing.T) {
 			{Kind: "story", Tags: []string{"t"}},
 		} {
 			name, start, err := k.WorkflowFor(it)
+			if it.Repo != "" && !withRepos {
+				var u *RepoUnregistered
+				if !errors.As(err, &u) {
+					t.Errorf("WorkflowFor(%+v) = %s %s %v, want RepoUnregistered", it, name, start, err)
+				}
+				continue
+			}
 			want := k.Rules.Select(it)
 			if err != nil || name != want || start != k.Workflows[want].StartState() {
 				t.Errorf("WorkflowFor(%+v) = %s %s %v, want %s", it, name, start, err, want)

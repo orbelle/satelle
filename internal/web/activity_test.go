@@ -184,7 +184,7 @@ func TestActivityLiveWiring(t *testing.T) {
 		`refetch[tp] = debounce(function () { refetchPanel(tp); }, 250)`,
 		`(DERIVED_TOPICS[ev.data] || []).forEach(function (tp) { if (refetch[tp]) refetch[tp](); })`,
 		`(DERIVED_TOPICS[ev.data] || []).indexOf(detailTopic) !== -1`,
-		`tab.textContent = panel.querySelectorAll("[data-rows] .row").length`,
+		`tab.textContent = panel.querySelectorAll("[data-rows] .row:not([data-panel-topic])").length`,
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("app.js lacks %s", want)

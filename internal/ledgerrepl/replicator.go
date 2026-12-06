@@ -94,6 +94,7 @@ type Result struct {
 	Refused          []string
 	Written          []string
 	Placed, Unplaced []string
+	NeedsRepo        []string
 	Adopted          []string
 	Rebased          []string
 }
@@ -108,6 +109,7 @@ func (r *Result) add(o Result) {
 	r.Written = append(r.Written, o.Written...)
 	r.Placed = append(r.Placed, o.Placed...)
 	r.Unplaced = append(r.Unplaced, o.Unplaced...)
+	r.NeedsRepo = append(r.NeedsRepo, o.NeedsRepo...)
 	r.Adopted = append(r.Adopted, o.Adopted...)
 	r.Rebased = append(r.Rebased, o.Rebased...)
 }
