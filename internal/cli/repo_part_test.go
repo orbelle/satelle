@@ -611,6 +611,80 @@ func TestPartMismatchDoctorKeepsSeat(t *testing.T) {
 	}
 }
 
+func TestDoctorUnregisteredTargetNoteOrIssue(t *testing.T) {
+	dir := partFixture(t)
+	a := createID(t, "story", "create", "--title", "a", "--repo", "x", "--category", "c")
+	must(t, "story", "set", a, "--status", "build")
+	must(t, "story", "set", a, "--status", "shipped")
+	b := createID(t, "story", "create", "--title", "b", "--repo", "x", "--category", "c")
+	s := createID(t, "story", "create", "--title", "s", "--repo", "x", "--category", "c")
+	staleSeat(t, s, "s-e", "m-other", "other-host")
+	g := createID(t, "story", "create", "--title", "g", "--category", "c")
+	plantRepo(t, g, "ghost")
+	writeRepos(t, dir, "y")
+
+	reposIssue := func(rep doctorReport, id string) *doctorIssue {
+		for i, is := range rep.Issues {
+			if is.Check == checkReposName && strings.Contains(is.Problem, id) {
+				return &rep.Issues[i]
+			}
+		}
+		return nil
+	}
+	notesNaming := func(rep doctorReport, id string) []string {
+		var out []string
+		for _, n := range rep.Notes {
+			if strings.HasPrefix(n, checkReposName+": ") && strings.Contains(n, id) {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	checkNoted := func(t *testing.T, rep doctorReport, id string) {
+		t.Helper()
+		if is := reposIssue(rep, id); is != nil {
+			t.Errorf("%s is a repos issue, want a note: %+v", id, *is)
+		}
+		notes := notesNaming(rep, id)
+		if len(notes) != 1 {
+			t.Fatalf("notes naming %s = %q, want one", id, notes)
+		}
+		n := notes[0]
+		for _, want := range []string{id + " targets repo x", "does not resolve and it holds no seat", "satelle repo add x --origin <url> --path <dir>, or drive " + id + " from a control repository that registers it"} {
+			if !strings.Contains(n, want) {
+				t.Errorf("note %q lacks %q", n, want)
+			}
+		}
+	}
+
+	_, rep, _, _ := doctorRepos(t)
+	checkNoted(t, rep, a)
+	checkNoted(t, rep, b)
+	for id, lit := range map[string]string{s: "x", g: "ghost"} {
+		is := reposIssue(rep, id)
+		if is == nil || !strings.Contains(is.Problem, id+" targets repo "+lit) {
+			t.Errorf("%s: want a repos issue naming repo %s, got %v\nissues: %+v", id, lit, is, rep.Issues)
+		}
+		if n := notesNaming(rep, id); len(n) != 0 {
+			t.Errorf("%s: unexpected notes %q", id, n)
+		}
+	}
+
+	t.Run("no repos.toml", func(t *testing.T) {
+		if err := os.Remove(filepath.Join(dir, ".satelle", kernel.ReposFile)); err != nil {
+			t.Fatal(err)
+		}
+		_, rep, _, _ := doctorRepos(t)
+		checkNoted(t, rep, a)
+		checkNoted(t, rep, b)
+	})
+
+	help := strings.Join(strings.Fields(must(t, "doctor", "--help")), " ")
+	if !strings.Contains(help, "is an issue when it holds a seat or its workflow resolves, and a note otherwise") {
+		t.Errorf("doctor --help does not name the unregistered-target finding:\n%s", help)
+	}
+}
+
 func TestItemTerminalGuardsThePart(t *testing.T) {
 	res := kernel.Resolver{Workflows: map[string]*workflow.Workflow{"x/infra": {Name: "x/infra", Part: "x", States: map[string]workflow.State{"shipped": {Terminal: true}}}}}
 	if !itemTerminal(item.Item{Workflow: "x/infra", Status: "shipped", Repo: "x"}, res) {
