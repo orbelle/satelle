@@ -126,6 +126,28 @@ func firstShellBlock(body string) string {
 }
 
 func CheckScriptLines(text string) []ShellLine {
+	var out []ShellLine
+	for _, l := range CheckScriptArgs(text) {
+		var words []string
+		for _, a := range l.Args {
+			words = append(words, a.Text)
+		}
+		out = append(out, ShellLine{Line: l.Line, Words: words})
+	}
+	return out
+}
+
+type ShellArg struct {
+	Text    string
+	Command string
+}
+
+type ShellArgLine struct {
+	Line int
+	Args []ShellArg
+}
+
+func CheckScriptArgs(text string) []ShellArgLine {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	off := frontmatterEnd(lines)
 	if off < 0 {
@@ -135,11 +157,46 @@ func CheckScriptLines(text string) []ShellLine {
 	if !ok {
 		return nil
 	}
-	var out []ShellLine
+	var out []ShellArgLine
 	var sc heredocScanner
 	for i, line := range block {
-		if words, ok := sc.next(line); ok {
-			out = append(out, ShellLine{Line: off + start + i + 1, Words: words})
+		if toks, body, ok := sc.tokens(line); ok {
+			out = append(out, ShellArgLine{Line: off + start + i + 1, Args: argCommands(toks, body)})
+		}
+	}
+	return out
+}
+
+func argCommands(toks []shellToken, body bool) []ShellArg {
+	var out []ShellArg
+	if body {
+		for _, t := range toks {
+			out = append(out, ShellArg{Text: t.Text})
+		}
+		return out
+	}
+	type scope struct {
+		parens   int
+		backtick bool
+	}
+	names, atCmd := commandHeads(toks)
+	cur := map[scope]string{}
+	for i, t := range toks {
+		if t.Pattern {
+			continue
+		}
+		key := scope{t.parens, t.backtick}
+		switch {
+		case names[i] != "":
+			cur[key] = names[i]
+			out = append(out, ShellArg{Text: t.Text})
+		case atCmd[i]:
+			cur[key] = ""
+			out = append(out, ShellArg{Text: t.Text})
+		case t.Redir:
+			out = append(out, ShellArg{Text: t.Text})
+		default:
+			out = append(out, ShellArg{Text: t.Text, Command: cur[key]})
 		}
 	}
 	return out
@@ -1073,18 +1130,31 @@ func continuedLine(line string) bool {
 
 func commandWords(toks []shellToken, line int) []Command {
 	var out []Command
+	names, _ := commandHeads(toks)
+	for _, n := range names {
+		if n != "" {
+			out = append(out, Command{Line: line, Name: n})
+		}
+	}
+	return out
+}
+
+func commandHeads(toks []shellToken) (names []string, atCmd []bool) {
+	names = make([]string, len(toks))
+	atCmd = make([]bool, len(toks))
 	carry := -1
-	for _, t := range toks {
-		atCmd := t.Cmd
+	for i, t := range toks {
+		at := t.Cmd
 		switch {
 		case t.parens < carry:
 			carry = -1
 		case t.parens == carry && !t.Redir:
-			atCmd, carry = true, -1
+			at, carry = true, -1
 		}
-		if t.Redir || !atCmd || t.Pattern {
+		if t.Redir || !at || t.Pattern {
 			continue
 		}
+		atCmd[i] = true
 		if (!t.Quoted && t.Text == "time") || (!t.QuotedHead && assignmentWord.MatchString(t.Text)) {
 			if strings.Count(t.Text, "${") <= strings.Count(t.Text, "}") {
 				carry = t.parens
@@ -1094,7 +1164,7 @@ func commandWords(toks []shellToken, line int) []Command {
 		if (!t.Quoted && shellReserved[t.Text]) || !commandNamePattern.MatchString(t.Text) {
 			continue
 		}
-		out = append(out, Command{Line: line, Name: t.Text})
+		names[i] = t.Text
 	}
-	return out
+	return names, atCmd
 }

@@ -3,6 +3,7 @@ package kernel
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/reporeg"
@@ -24,9 +25,15 @@ func (r PartCheckRead) String() string {
 	if r.Use != "" {
 		end = " use " + r.Use + " to read the control substrate (" + config.SubstrateDirEnv + ")"
 	}
-	return fmt.Sprintf("%s/%s/%s:%d: check skill %s reads %s relative to its working directory, which for a part check is the target repository's worktree;%s",
-		PartsDir, reporeg.Literal(r.Repo), reporeg.PathLiteral(r.File), r.Line, reporeg.Literal(r.Skill), reporeg.PathLiteral(r.Path), end)
+	how := "relative to its working directory, which for a part check is the target repository's worktree"
+	if strings.HasPrefix(r.Path, "$") {
+		how = "through a shell variable, which for a part check can name the target repository's worktree"
+	}
+	return fmt.Sprintf("%s/%s/%s:%d: check skill %s reads %s %s;%s",
+		PartsDir, reporeg.Literal(r.Repo), reporeg.PathLiteral(r.File), r.Line, reporeg.Literal(r.Skill), reporeg.PathLiteral(r.Path), how, end)
 }
+
+var messageCommands = map[string]bool{"echo": true, "printf": true}
 
 func partCheckReads(x string, skills map[string]workflow.Skill, partDir string, files map[string][]byte) []PartCheckRead {
 	var out []PartCheckRead
@@ -44,9 +51,15 @@ func partCheckReads(x string, skills map[string]workflow.Skill, partDir string, 
 		if !ok {
 			continue
 		}
-		for _, l := range workflow.CheckScriptLines(string(b)) {
-			for _, w := range l.Words {
-				p, rest, ok := substrate.RelativePath(w)
+		for _, l := range workflow.CheckScriptArgs(string(b)) {
+			for _, a := range l.Args {
+				if messageCommands[a.Command] {
+					continue
+				}
+				p, rest, ok := substrate.RelativePath(a.Text)
+				if !ok {
+					p, rest, ok = substrate.VariablePath(a.Text)
+				}
 				if !ok {
 					continue
 				}

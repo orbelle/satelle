@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -102,6 +103,24 @@ func RelativePath(word string) (string, string, bool) {
 		return "", "", false
 	}
 	return w, rest, true
+}
+
+var variablePath = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})/(?:\./)?` + regexp.QuoteMeta(config.DefaultDataDir) + `/(.*)$`)
+
+func VariablePath(word string) (string, string, bool) {
+	w := strings.TrimLeft(word, "<>")
+	if f := strings.Fields(w); len(f) > 0 {
+		w = f[0]
+	}
+	m := variablePath.FindStringSubmatch(w)
+	if m == nil {
+		return "", "", false
+	}
+	switch m[1] + m[2] {
+	case config.SubstrateDirEnv, config.ProjectDirEnv:
+		return "", "", false
+	}
+	return w, m[3], true
 }
 
 func SubstrateUse(rest string) (string, bool) {

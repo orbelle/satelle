@@ -284,6 +284,33 @@ func TestCheckScriptLinesReadsTheBlockTheCheckRuns(t *testing.T) {
 	}
 }
 
+func TestCheckScriptArgsNamesTheCommand(t *testing.T) {
+	type arg struct{ text, cmd string }
+	for _, c := range []struct {
+		block string
+		want  []arg
+	}{
+		{"echo \".satelle/x is missing\" >&2\n", []arg{{"echo", ""}, {".satelle/x is missing", "echo"}, {"2", ""}}},
+		{"printf '%s\\n' .satelle/x\n", []arg{{"printf", ""}, {"%s\\n", "printf"}, {".satelle/x", "printf"}}},
+		{"test -f .satelle/y || echo .satelle/y\n", []arg{{"test", ""}, {"-f", "test"}, {".satelle/y", "test"}, {"echo", ""}, {".satelle/y", "echo"}}},
+		{"x=$(echo .satelle/x)\n", []arg{{"x=$", ""}, {"echo", ""}, {".satelle/x", "echo"}}},
+		{"echo \"$(cat .satelle/x)\"\n", []arg{{"echo", ""}, {"cat", ""}, {".satelle/x", "cat"}}},
+		{"FOO=1 echo .satelle/x\n", []arg{{"FOO=1", ""}, {"echo", ""}, {".satelle/x", "echo"}}},
+		{"if test -f .satelle/x; then echo .satelle/x; fi\n", []arg{{"if", ""}, {"test", ""}, {"-f", "test"}, {".satelle/x", "test"}, {"then", ""}, {"echo", ""}, {".satelle/x", "echo"}, {"fi", ""}}},
+		{"cat <<EOF\necho .satelle/x\nEOF\n", []arg{{"cat", ""}, {"EOF", ""}, {"echo", ""}, {".satelle/x", ""}}},
+	} {
+		var got []arg
+		for _, l := range CheckScriptArgs(checkText(c.block)) {
+			for _, a := range l.Args {
+				got = append(got, arg{a.Text, a.Command})
+			}
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("CheckScriptArgs(%q) = %q, want %q", c.block, got, c.want)
+		}
+	}
+}
+
 const caseLoopBlock = "while IFS= read -r p; do\n  case \"$p\" in\n    .satelle/volatile.toml) continue ;;\n    .satelle/repos/*/volatile.toml|.satelle/x) continue ;;\n    .satelle/*) ;;\n    *) continue ;;\n  esac\ndone\n"
 
 func checkText(block string) string {
