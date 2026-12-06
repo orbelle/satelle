@@ -611,3 +611,192 @@ func TestTargetRecordScratchWithoutAttachments(t *testing.T) {
 		t.Fatalf("temp parent %s left: %v", parent, err)
 	}
 }
+
+func namedOther(t *testing.T, k *Kernel) item.Item {
+	t.Helper()
+	other, err := k.Create(item.Fields{
+		Kind: ptr("thing"), Title: ptr("superseding story"), Body: ptr("other-body-marker"),
+		Criteria: &[]string{"crit one", "crit two"},
+	}, "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return other
+}
+
+func checkNamedFile(t *testing.T, where, got string, other item.Item) {
+	t.Helper()
+	for _, want := range []string{
+		"id: " + other.ID, "title: superseding story", "status: open",
+		"other-body-marker", "1. crit one", "2. crit two",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s: items file lacks %q:\n%s", where, want, got)
+		}
+	}
+}
+
+func TestJudgeRecordCarriesNamedItems(t *testing.T) {
+	k, d, repo := multiState(t)
+	it := toWork(t, k, repo)
+	other := namedOther(t, k)
+	mustAttach(t, k, it.ID, "cancel-reason", "superseded by "+other.ID+"\n")
+	seen := watch(d)
+	d.reqs = nil
+	if _, err := k.Transition(context.Background(), it.ID, "closed", "me"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*seen) == 0 || len(d.reqs) != len(*seen) {
+		t.Fatalf("judges dispatched %d, seen %d", len(d.reqs), len(*seen))
+	}
+	rel := filepath.Join("items", other.ID+".md")
+	for i, s := range *seen {
+		name := d.reqs[i].Binding.Name
+		got, ok := s.files[rel]
+		if !ok {
+			t.Fatalf("%s: record folder lacks %s: %v", name, rel, s.files)
+		}
+		checkNamedFile(t, name, got, other)
+		if s.modes["items"] != 0o555 || s.modes[rel] != 0o444 {
+			t.Errorf("%s: modes items %v file %v", name, s.modes["items"], s.modes[rel])
+		}
+		p := d.reqs[i].Prompt
+		for _, want := range []string{filepath.Join(s.dir, rel), "[open] superseding story"} {
+			if !strings.Contains(p, want) {
+				t.Errorf("%s: the prompt lacks %q", name, want)
+			}
+		}
+	}
+	runsEmpty(t, k)
+
+	it, events, err := k.load(it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := k.targetRecord(it, events, recordPointers, worktree{dir: t.TempDir(), target: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rec.Close()
+	path := filepath.Join(rec.Dir, rel)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkNamedFile(t, "target judge", string(b), other)
+	if !strings.Contains(rec.Section, path) {
+		t.Errorf("target judge section lacks %s:\n%s", path, rec.Section)
+	}
+}
+
+func TestJudgeRecordNamedItemsCap(t *testing.T) {
+	k, _, repo := multiState(t)
+	it := toWork(t, k, repo)
+	var ids []string
+	for i := 0; i <= InlineChildrenMax; i++ {
+		o, err := k.Create(item.Fields{Kind: ptr("thing"), Title: ptr(fmt.Sprintf("n%d", i))}, "me")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, o.ID)
+	}
+	mustAttach(t, k, it.ID, "list", strings.Join(ids, "\n")+"\n")
+	it, events, err := k.load(it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := k.record(it, events, recordPointers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rec.Close()
+	entries, err := os.ReadDir(filepath.Join(rec.Dir, "items"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != InlineChildrenMax {
+		t.Fatalf("items written %d, want %d", len(entries), InlineChildrenMax)
+	}
+	for _, id := range ids[:2] {
+		if _, err := os.Stat(filepath.Join(rec.Dir, "items", id+".md")); err != nil {
+			t.Errorf("first-named %s: %v", id, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(rec.Dir, "items", ids[InlineChildrenMax]+".md")); !os.IsNotExist(err) {
+		t.Errorf("last-named %s written: %v", ids[InlineChildrenMax], err)
+	}
+	if !strings.Contains(rec.Section, "[… 1 more items named; not written]") {
+		t.Errorf("section lacks the more line:\n%s", rec.Section)
+	}
+}
+
+func TestJudgeRecordNamedItemsSkipped(t *testing.T) {
+	k, d, repo := multiState(t)
+	it := toWork(t, k, repo)
+	mustAttach(t, k, it.ID, "a", "see sto_0badf00d\n")
+	mustAttach(t, k, it.ID, "b", "this is "+it.ID+"\n")
+	mustAttach(t, k, it.ID, "c", "no id here\n")
+	seen := watch(d)
+	d.reqs = nil
+	if _, err := k.Transition(context.Background(), it.ID, "closed", "me"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*seen) == 0 {
+		t.Fatal("no judge dispatched")
+	}
+	for i, s := range *seen {
+		if s.dir == "" {
+			t.Fatalf("judge %d: no record folder", i)
+		}
+		for rel := range s.modes {
+			if strings.HasPrefix(rel, "items") {
+				t.Errorf("judge %d: record folder holds %s", i, rel)
+			}
+		}
+		if strings.Contains(d.reqs[i].Prompt, filepath.Join(s.dir, "items")) {
+			t.Errorf("judge %d: the prompt names an items path", i)
+		}
+	}
+	runsEmpty(t, k)
+}
+
+func TestPerformerRecordHasNoNamedItems(t *testing.T) {
+	k, d, repo := multiState(t)
+	it := toWork(t, k, repo)
+	other := namedOther(t, k)
+	mustAttach(t, k, it.ID, "cancel-reason", "superseded by "+other.ID+"\n")
+	seen := watch(d)
+	d.reqs = nil
+	if _, err := k.Perform(context.Background(), it.ID, "me"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*seen) == 0 {
+		t.Fatal("no performer dispatched")
+	}
+	s := (*seen)[len(*seen)-1]
+	if s.dir == "" {
+		t.Fatal("performer has no record folder")
+	}
+	for rel := range s.modes {
+		if strings.HasPrefix(rel, "items") {
+			t.Errorf("performer record folder holds %s", rel)
+		}
+	}
+	p := d.reqs[len(d.reqs)-1].Prompt
+	for _, bad := range []string{"other-body-marker", filepath.Join(s.dir, "items")} {
+		if strings.Contains(p, bad) {
+			t.Errorf("performer prompt holds %q", bad)
+		}
+	}
+	r, err := k.OpenRecord(it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err := os.Stat(filepath.Join(r.Dir, "items")); !os.IsNotExist(err) {
+		t.Errorf("OpenRecord folder holds items: %v", err)
+	}
+	if strings.Contains(r.Section, "other-body-marker") {
+		t.Error("OpenRecord section holds the named item's body")
+	}
+}

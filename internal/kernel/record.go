@@ -292,26 +292,78 @@ func (k *Kernel) recordUnder(it item.Item, events []ledger.Event, view recordVie
 			return Record{}, fmt.Errorf("%s: attachment %q body %s: %w", it.ID, a.Name, a.SHA256, err)
 		}
 	}
+	var named []item.Item
+	more := 0
+	if view == recordPointers {
+		if named, more, err = k.namedItems(it.ID, bodies); err != nil {
+			return Record{}, err
+		}
+	}
 	var rec Record
 	paths := make([]string, len(atts))
+	itemPaths := make([]string, len(named))
 	childrenPath := ""
 	if view != recordInline {
 		p, err := parent()
 		if err != nil {
 			return Record{}, err
 		}
-		if rec.Dir, err = writeRecord(p, it, atts, bodies, children, paths, rules); err != nil {
+		if rec.Dir, err = writeRecord(p, it, atts, bodies, children, paths, named, itemPaths, rules); err != nil {
 			return Record{}, err
 		}
 		childrenPath = filepath.Join(rec.Dir, "children.md")
 	}
 	if len(atts) > 0 || len(children) > 0 {
-		rec.Section = renderRecord(atts, bodies, paths, children, rec.Dir, childrenPath, view == recordPointers)
+		rec.Section = renderRecord(atts, bodies, paths, children, named, itemPaths, more, rec.Dir, childrenPath, view == recordPointers)
 	}
 	return rec, nil
 }
 
-func writeRecord(parent string, it item.Item, atts []item.Attachment, bodies [][]byte, children []item.Item, paths []string, rules []ruleCopy) (string, error) {
+func (k *Kernel) namedItems(self string, bodies [][]byte) ([]item.Item, int, error) {
+	var named []item.Item
+	more := 0
+	seen := map[string]bool{self: true}
+	for _, body := range bodies {
+		for _, id := range item.IDShape.FindAllString(string(body), -1) {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			other, ok, err := k.CachedItem(id)
+			if err != nil {
+				return nil, 0, fmt.Errorf("%s: named item %s: %w", self, id, err)
+			}
+			if !ok {
+				continue
+			}
+			if len(named) == InlineChildrenMax {
+				more++
+				continue
+			}
+			named = append(named, other)
+		}
+	}
+	return named, more, nil
+}
+
+func namedItemFile(it item.Item) []byte {
+	var b strings.Builder
+	fmt.Fprintf(&b, "id: %s\ntitle: %s\nstatus: %s\n\nbody:\n%s", it.ID, it.Title, it.Status, it.Body)
+	if !strings.HasSuffix(it.Body, "\n") {
+		b.WriteString("\n")
+	}
+	if len(it.Criteria) == 0 {
+		b.WriteString("\ncriteria: none\n")
+		return []byte(b.String())
+	}
+	b.WriteString("\ncriteria:\n")
+	for i, c := range it.Criteria {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, c)
+	}
+	return []byte(b.String())
+}
+
+func writeRecord(parent string, it item.Item, atts []item.Attachment, bodies [][]byte, children []item.Item, paths []string, named []item.Item, itemPaths []string, rules []ruleCopy) (string, error) {
 	dir, err := claimRun(parent, it.ID)
 	if err != nil {
 		return "", err
@@ -339,6 +391,18 @@ func writeRecord(parent string, it item.Item, atts []item.Attachment, bodies [][
 			return fail(err)
 		}
 	}
+	idir := filepath.Join(dir, "items")
+	if len(named) > 0 {
+		if err := os.Mkdir(idir, 0o755); err != nil {
+			return fail(err)
+		}
+	}
+	for i, n := range named {
+		itemPaths[i] = filepath.Join(idir, n.ID+".md")
+		if err := os.WriteFile(itemPaths[i], namedItemFile(n), 0o444); err != nil {
+			return fail(err)
+		}
+	}
 	var cb strings.Builder
 	for _, c := range children {
 		fmt.Fprintf(&cb, "- %s [%s] %s\n", c.ID, c.Status, c.Title)
@@ -350,7 +414,7 @@ func writeRecord(parent string, it item.Item, atts []item.Attachment, bodies [][
 	if err != nil {
 		return fail(err)
 	}
-	for _, d := range append(locked, adir, dir) {
+	for _, d := range append(locked, adir, idir, dir) {
 		if _, err := os.Stat(d); err == nil {
 			if err := os.Chmod(d, 0o555); err != nil {
 				return fail(err)
@@ -417,7 +481,7 @@ func clip(s string, max int) (string, int) {
 	return s[:n], n
 }
 
-func renderRecord(atts []item.Attachment, bodies [][]byte, paths []string, children []item.Item, dir, childrenPath string, pointersOnly bool) string {
+func renderRecord(atts []item.Attachment, bodies [][]byte, paths []string, children, named []item.Item, itemPaths []string, more int, dir, childrenPath string, pointersOnly bool) string {
 	var b strings.Builder
 	where := func(i int) string {
 		if dir == "" {
@@ -432,6 +496,12 @@ func renderRecord(atts []item.Attachment, bodies [][]byte, paths []string, child
 			fmt.Fprintf(&b, "- %s (%s, %s, %d bytes, sha256 %s)\n", paths[i], a.Name, a.MediaType, a.Size, ledger.ShortHash(a.SHA256))
 		}
 		fmt.Fprintf(&b, "- %s (%d children)\n", childrenPath, len(children))
+		for i, n := range named {
+			fmt.Fprintf(&b, "- %s (%s [%s] %s)\n", itemPaths[i], n.ID, n.Status, n.Title)
+		}
+		if more > 0 {
+			fmt.Fprintf(&b, "[… %d more items named; not written]\n", more)
+		}
 		if pointersOnly {
 			b.WriteString("Read a file there for its full body; no attachment body is in this prompt.\n")
 		} else {
