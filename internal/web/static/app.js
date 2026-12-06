@@ -76,7 +76,20 @@
     return { filters: filters, order: order, free: free };
   }
 
+  function panelReached(row, parsed) {
+    if (!row.dataset.panelTopic) return true;
+    var wf = (row.dataset.workflow || "").toLowerCase();
+    var named = parsed.filters.some(function (t) {
+      return t.key === "workflow" && (t.vals.indexOf("all") !== -1 || t.vals.indexOf(wf) !== -1);
+    });
+    if (named) return true;
+    var url = row.dataset.expandUrl || "";
+    var hay = (row.dataset.title || "") + " " + url.slice(url.lastIndexOf("/") + 1).toLowerCase();
+    return parsed.free.length > 0 && parsed.free.every(function (term) { return hay.indexOf(term) !== -1; });
+  }
+
   function rowMatches(row, parsed) {
+    if (!panelReached(row, parsed)) return false;
     var hasStatus = false;
     for (var k = 0; k < parsed.filters.length; k++) {
       var t = parsed.filters[k];
@@ -200,7 +213,7 @@
     panel.querySelectorAll("[data-rows] .row, [data-rows] .doc").forEach(function (row) {
       var match = rowMatches(row, parsed);
       row.style.display = match ? "" : "none";
-      total++;
+      if (panelReached(row, parsed)) total++;
       if (match) shown++;
     });
     applyOrder(panel, parsed.order || DEFAULT_ORDER);
@@ -340,7 +353,7 @@
           refreshPanelTab(topic);
         } else {
           var tab = document.querySelector('.tab[data-panel="' + topic + '"] .n');
-          if (tab) tab.textContent = panel.querySelectorAll("[data-rows] .row").length;
+          if (tab) tab.textContent = panel.querySelectorAll("[data-rows] .row:not([data-panel-topic])").length;
         }
         if (topic === "stories") {
           refreshBacklogBadge();
@@ -682,7 +695,8 @@
     var id = pendingExpand;
     pendingExpand = null;
     showTab((location.hash || "#stories").slice(1));
-    var row = document.querySelector('tr.row[data-expand-url$="' + id + '"]');
+    var row = document.querySelector('.panel.active tr.row[data-expand-url$="' + id + '"]') ||
+      document.querySelector('tr.row[data-expand-url$="' + id + '"]');
     if (!row) return;
     expandRow(row);
     try { row.scrollIntoView({ block: "nearest" }); } catch (e) {}

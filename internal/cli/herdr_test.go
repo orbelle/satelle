@@ -491,6 +491,23 @@ func TestHerdrHelpDescribesTheIDClick(t *testing.T) {
 	}
 }
 
+func TestHerdrHelpStatesWhenThePanelShows(t *testing.T) {
+	isolate(t)
+	for _, args := range [][]string{{"herdr", "--help"}, {"herdr", "install", "--help"}, {"help", "agents"}} {
+		out := strings.Join(strings.Fields(must(t, args...)), " ")
+		for _, want := range []string{"shows the focused folder's project while that folder is governed or mapped",
+			"keeps the last project it showed in the space", "in a folder nothing governs or maps",
+			"hides only in a space that has not shown a project yet"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v lacks %q", args, want)
+			}
+		}
+		if strings.Contains(out, "shows it only while the focused folder") {
+			t.Errorf("%v still says the panel shows only while the focused folder is governed", args)
+		}
+	}
+}
+
 func TestHelpStatesTheActiveRule(t *testing.T) {
 	isolate(t)
 	const rule = "active hides a story in a terminal state, and a story in its workflow's start state unless its working list is non-empty; open hides only a story in a terminal state; all shows every story"

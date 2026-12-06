@@ -68,6 +68,10 @@ lists its stories on a tab of that name instead of Stories (they leave the
 Stories count, its backlog badge and the projects list's count), and the tab
 counts those not in a terminal state, highlighted while that count is above
 zero. Workflows naming the same panel share its tab. A blank panel is refused.
+By default they leave Stories; satelled's Stories filter still lists them,
+with the same chips, order and expansion as any other row, when it holds
+`workflow:<name>` naming their workflow, `workflow:all`, or search text
+matching one of their ids or titles.
 
 A state may name queues an item entering it joins, `enqueue = ["<name>"]`,
 each a `.satelle/queues/<name>.toml`: `satelle validate --session <session>` refuses a name with no

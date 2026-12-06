@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -524,4 +525,41 @@ extra_ledger = ["a", "b"]
 			t.Fatalf("UnknownKeys:\ngot:  %+v\nwant: %+v", c.UnknownKeys, want)
 		}
 	})
+}
+
+func TestWorkflowForRefusesAnUnregisteredRepo(t *testing.T) {
+	root := filepath.Join(t.TempDir(), ".satelle")
+	if err := Init(root); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "repos.toml"), "[repos.api]\norigin = \"https://github.com/o/api\"\ntags = [\"backend\"]\n")
+	k, err := Open(Options{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	ghost := item.Item{ID: "sto_1", Kind: "story", Repo: "o/ghost"}
+	_, _, err = k.WorkflowFor(ghost)
+	var u *RepoUnregistered
+	if !errors.As(err, &u) || !u.NeedsRepo() {
+		t.Fatalf("WorkflowFor(o/ghost) = %v, want RepoUnregistered", err)
+	}
+	for _, want := range []string{"o/ghost", "api (tags: backend)", "satelle story set sto_1 --repo"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q does not name %q", err, want)
+		}
+	}
+	if !k.NeedsRepo(ghost) {
+		t.Errorf("NeedsRepo(o/ghost) = false")
+	}
+	for _, it := range []item.Item{{Kind: "story", Repo: "o/api"}, {Kind: "story"}} {
+		name, start, err := k.WorkflowFor(it)
+		want := k.Rules.Select(it)
+		if err != nil || name != want || start != k.Workflows[want].StartState() {
+			t.Errorf("WorkflowFor(%+v) = %s %s %v, want %s", it, name, start, err, want)
+		}
+		if k.NeedsRepo(it) {
+			t.Errorf("NeedsRepo(%+v) = true", it)
+		}
+	}
 }

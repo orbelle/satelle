@@ -189,7 +189,15 @@ The rules are the same for every store:
   `item.updated {workflow}` then `item.transitioned {from, to}`, by actor
   `satelle`, on the store first. A chain this client already placed after its
   `moved_state` event is left as it is, as is an item with a workflow and no
-  `moved_state`.
+  `moved_state`. An item whose repo, read that way, names no repository
+  `.satelle/repos.toml` registers, including an owner/name that several
+  registered origins name, is not placed: pull writes nothing for it, names
+  it among the items that need a registered repo with the registered
+  repositories and their tags, and placement is tried again on every pull;
+  `satelle <kind> get` and `list` show it needs a registered repo until
+  `satelle <kind> set <id> --repo <registered> --session <session>` stamps the
+  workflow this repo's rules choose for that repository, or a later pull
+  places it once the repository is registered.
 - Status prints one row per item, `ITEM LOCAL STORE STATE`, the event counts
   and `in sync`, `ahead`, `behind`, `diverged at <seq>`, `local only` or
   `store only`. It writes nothing and exits 0.

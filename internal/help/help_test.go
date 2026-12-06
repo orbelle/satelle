@@ -1303,3 +1303,16 @@ func TestEditGateTopicNamesRate(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkflowsDocumentsPanelStoriesInStoriesFilter(t *testing.T) {
+	top, ok := Get("workflows")
+	if !ok {
+		t.Fatal("no workflows topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{"they leave Stories", "`workflow:<name>`", "`workflow:all`", "search text matching one of their ids or titles"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("workflows topic lacks %q", want)
+		}
+	}
+}

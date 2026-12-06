@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -223,6 +224,43 @@ func TestPullLeavesAnUnresolvedPartsItemUnplaced(t *testing.T) {
 	}
 	if n := len(chainOf(t, a, infra)); n != 1 {
 		t.Errorf("the unresolved part's item has %d events", n)
+	}
+}
+
+type unregisteredRules struct{ rules }
+
+func (r *unregisteredRules) WorkflowFor(it item.Item) (string, string, error) {
+	if it.Repo == "ghost" {
+		return "", "", &kernel.RepoUnregistered{Item: it.ID, Kind: it.Kind, Repo: it.Repo, Registered: "self"}
+	}
+	return r.rules.WorkflowFor(it)
+}
+
+func TestPullLeavesAnUnregisteredRepoItemNeedingARepo(t *testing.T) {
+	w := newWorld(t)
+	ghost := w.srv.SeedItem(w.project, map[string]any{"kind": "story", "title": "ghost", "repo": "ghost"})
+	plain := w.srv.SeedItem(w.project, map[string]any{"kind": "story", "title": "plain"})
+	a := w.home(t, &unregisteredRules{})
+	for range 2 {
+		res, err := a.Pull(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.NeedsRepo) != 1 || res.NeedsRepo[0] != ghost {
+			t.Errorf("needs repo %v", res.NeedsRepo)
+		}
+		if slices.Contains(res.Placed, ghost) || slices.Contains(res.Unplaced, ghost) {
+			t.Errorf("placed %v unplaced %v", res.Placed, res.Unplaced)
+		}
+	}
+	if n := len(chainOf(t, a, ghost)); n != 1 {
+		t.Errorf("the unregistered repo's item has %d local events", n)
+	}
+	if n := len(w.srv.Events(w.project, ghost)); n != 1 {
+		t.Errorf("the unregistered repo's item has %d store events", n)
+	}
+	if n := len(chainOf(t, a, plain)); n != 3 {
+		t.Errorf("the repo-less item has %d events, want it placed", n)
 	}
 }
 
