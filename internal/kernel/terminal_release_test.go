@@ -252,3 +252,33 @@ func TestPerformReleaseToleratesASeatTheTerminalMoveReleased(t *testing.T) {
 		t.Fatalf("%d seat.released events, want 1", n)
 	}
 }
+
+func TestTerminalMoveRecordsTheMark(t *testing.T) {
+	k, _, id := terminalKernel(t)
+	lastMove := func() item.Move {
+		t.Helper()
+		evs := chainOf(t, k, id)
+		for i := len(evs) - 1; i >= 0; i-- {
+			if evs[i].Kind == item.KindTransitioned {
+				var m item.Move
+				if err := evs[i].Decode(&m); err != nil {
+					t.Fatal(err)
+				}
+				return m
+			}
+		}
+		t.Fatal("no item.transitioned")
+		return item.Move{}
+	}
+	move(t, k, id, "b")
+	if m := lastMove(); m.To != "b" || m.Terminal {
+		t.Fatalf("a move to the non-terminal b recorded %+v", m)
+	}
+	move(t, k, id, "cancelled")
+	if m := lastMove(); m.To != "cancelled" || !m.Terminal {
+		t.Fatalf("a move to the terminal cancelled recorded %+v, want terminal true", m)
+	}
+	if it, err := k.Get(id); err != nil || !it.TerminalMark {
+		t.Fatalf("the folded item keeps no terminal mark: %+v (%v)", it, err)
+	}
+}
