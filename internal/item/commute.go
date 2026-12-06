@@ -2,21 +2,54 @@ package item
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 
 	"github.com/bobmcallan/satelle/internal/ledger"
 )
 
-func Commutes(before []ledger.Event, local, store ledger.Event) (bool, error) {
-	switch local.Kind {
-	case KindSeatReleased:
+func Commutes(before []ledger.Event, fork int, local, store ledger.Event) (bool, error) {
+	if fork < 0 || fork > len(before) {
+		return false, fmt.Errorf("fork %d outside the %d events before the store event", fork, len(before))
+	}
+	switch {
+	case local.Kind == KindSeatReleased:
 		return releaseCommutes(local, store)
-	case KindQueueAdded:
-		return queueAddCommutes(before, local, store)
-	case KindRequestOpened, KindRequestAmended, KindRequestNoted, KindRequestWithdrawn, KindRequestAnswered, KindRequestActioned, KindRequestAssessed:
+	case isRequestKind(local.Kind):
 		return requestCommutes(local, store)
+	case store.Kind == KindAttachmentAdd:
+		return storeAttachmentCommutes(before[:fork], local, store)
+	case local.Kind == KindQueueAdded:
+		return queueAddCommutes(before, local, store)
 	}
 	return false, nil
+}
+
+func storeAttachmentCommutes(shared []ledger.Event, local, store ledger.Event) (bool, error) {
+	var s Attachment
+	if err := store.Decode(&s); err != nil {
+		return false, err
+	}
+	for _, e := range shared {
+		if e.Kind != KindAttachmentAdd {
+			continue
+		}
+		var a Attachment
+		if err := e.Decode(&a); err != nil {
+			return false, err
+		}
+		if a.Name == s.Name {
+			return false, nil
+		}
+	}
+	if local.Kind != KindAttachmentAdd {
+		return true, nil
+	}
+	var l Attachment
+	if err := local.Decode(&l); err != nil {
+		return false, err
+	}
+	return l.Name != s.Name, nil
 }
 
 func isRequestKind(kind string) bool {

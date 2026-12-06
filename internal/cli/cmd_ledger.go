@@ -33,12 +33,16 @@ ledger to and from the [ledger] store (satelle.dev, a store command, or local),
 by the same rules for every store. The automatic pass that installing or
 updating satelle starts (satelle-sync.timer, or the dev.satelle.sync launch agent on macOS, every 30 seconds) runs
 the same push, then pull, for each project on this machine whose store is not
-local. A fork whose local events are all seat releases, queue adds and request
-events that commute with the store's newer events is re-based onto the store's
-head (a queue add passes a fire only when the fire did not claim or keep its
-item; a request event, opened, amended, noted, withdrawn, answered,
-actioned or assessed, passes
+local. A fork whose local events all commute with the store's newer events
+(seat releases, queue adds and request events, and any local event beside such
+an attachment) is re-based onto the store's head (a queue add passes a fire
+only when the fire did not claim or keep its item; a request event, opened,
+amended, noted, withdrawn, answered, actioned or assessed, passes
 every store event but a request event of the same request, which is a
+conflict; a store attachment.added by another session whose name is neither
+on the shared chain up to the fork nor attached by a local event past it
+passes every local event, a status transition included, and one of a name
+already on the chain or attached by a local event past the fork is a
 conflict); a queue
 fork whose store side holds only setting rewrites already on the local chain
 (the queue file's item.updated events) is re-based too, a status transition
@@ -176,14 +180,22 @@ events: a seat release, except beside a bind of the same session, and a queue
 add, beside adds of other items or the same cause, removes of other items, seat
 events, and a fire that neither claimed nor kept its item on a queue with no
 input filter, and a request event (request.opened, amended, noted, withdrawn,
-answered, actioned or assessed), beside every store event but a request event of the same request.
+answered, actioned or assessed), beside every store event but a request event of the same request,
+and every local event, a status transition included, beside a store
+attachment.added by another session (as every store event past the fork is)
+whose name is neither on the shared chain up to the fork nor attached by a
+local event past it; a transition re-based past such attachments keeps a from
+that matches the store's fold, since an attachment moves no status. A store
+attachment.added of a name already on the chain up to the fork, or of a name a
+local event past the fork also attaches, could supersede a body a local gate
+judged, and is a conflict.
 A queue fork whose store side holds only setting rewrites
 already on the local chain (the queue file's mirror item.updated events, each
 setting a title, inputs and trigger this runtime's chain already held) is
 re-based too, whatever this runtime's events past the fork, a status
 transition excepted. Its events keep their ids, are re-linked onto the store's
-head, and the next push writes them. Any other fork, every status transition
-and every store request event of the same request included, is a conflict: pull names the item and both sides, re-bases nothing,
+head, and the next push writes them. Any other fork, a status transition past any other store
+event and every store request event of the same request included, is a conflict: pull names the item and both sides, re-bases nothing,
 keeps this runtime's events for 'satelle ledger adopt', and exits 1. A fork at
 event 0, or a chain that does not fold as an item, is refused with nothing
 appended. A store chain that is a prefix of the local one is not a conflict: pull imports

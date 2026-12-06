@@ -27,7 +27,7 @@ func (r *Replicator) rebase(ctx context.Context, res *Result, c Chain, local []l
 	if !item.QueueSettingsRewritesOnly(local, fork, newer) {
 		for i, l := range tail {
 			for j, s := range newer {
-				ok, err := item.Commutes(fetched[:fork+j], l, s)
+				ok, err := item.Commutes(fetched[:fork+j], fork, l, s)
 				if err == nil && ok {
 					continue
 				}

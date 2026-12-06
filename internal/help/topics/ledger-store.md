@@ -143,7 +143,15 @@ The rules are the same for every store:
   input filter, and a request event (`request.opened`, `request.amended`,
   `request.noted`, `request.withdrawn`, `request.answered` or
   `request.actioned`), beside every
-  store event but a request event of the same request. Its events keep their ids and content and are re-linked onto
+  store event but a request event of the same request, and every local event,
+  a status transition included, beside a store `attachment.added` by another
+  session (as every store event past the fork is) whose name is neither on the
+  shared chain up to the fork nor attached by a local event past it; a
+  transition re-based past such attachments keeps a `from` that matches the
+  store's fold, since an attachment moves no status. A store
+  `attachment.added` of a name already on the chain up to the fork, or of a
+  name a local event past the fork also attaches, could supersede a body a
+  local gate judged, and is a conflict. Its events keep their ids and content and are re-linked onto
   the store's head, `rebased: <item>: ...`; nothing is set aside, and the next
   push (or the same automatic pass) writes them. A queue fork whose store side
   holds only setting rewrites already on the local chain is re-based too, the
@@ -151,8 +159,9 @@ The rules are the same for every store:
   excepted: every store event past the fork is a queue file's mirror
   `item.updated` (actor `satelle`, cause `queue file <path>`) setting the
   title, inputs and trigger to values this runtime's chain already held after
-  one of its own events. Any other fork, every status
-  transition and every store request event of the same request included, is a
+  one of its own events. Any other fork, a status
+  transition past any other store event and every store request event of the
+  same request included, is a
   conflict, `conflict: <item> at event <seq>: this
   runtime's <kind or transition> does not commute with the store's <kind or
   transition> (event <seq>); nothing re-based, ...`: one such event leaves the

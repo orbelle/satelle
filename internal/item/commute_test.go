@@ -82,7 +82,7 @@ func TestCommutesAllowlist(t *testing.T) {
 		"operator attachment": op, "attachment": att, "fire": fired(t),
 	} {
 		l := released(t, "S")
-		ok, err := Commutes(seatPrefix, l, s)
+		ok, err := Commutes(seatPrefix, len(seatPrefix), l, s)
 		if err != nil || !ok {
 			t.Errorf("seat.released{S} beside %s: %v %v", name, ok, err)
 			continue
@@ -98,7 +98,7 @@ func TestCommutesAllowlist(t *testing.T) {
 		"bind": bound(t, "S"), "release": released(t, "S"),
 	} {
 		l := added(t, "id", "c")
-		ok, err := Commutes(queuePrefix, l, s)
+		ok, err := Commutes(queuePrefix, len(queuePrefix), l, s)
 		if err != nil || !ok {
 			t.Errorf("queue.added{id} beside %s: %v %v", name, ok, err)
 			continue
@@ -112,7 +112,7 @@ func TestCommutesAllowlist(t *testing.T) {
 func judge(t *testing.T, before []ledger.Event, newer []ledger.Event, l ledger.Event) (bool, error) {
 	t.Helper()
 	for j, s := range newer {
-		ok, err := Commutes(cat(before, newer[:j]), l, s)
+		ok, err := Commutes(cat(before, newer[:j]), len(before), l, s)
 		if err != nil || !ok {
 			return ok, err
 		}
@@ -126,7 +126,7 @@ func TestCommutesQueueAddAfterFire(t *testing.T) {
 
 	t.Run("new id is re-based", func(t *testing.T) {
 		fire, l := fired(t), added(t, "y", "c")
-		ok, err := Commutes(withX, l, fire)
+		ok, err := Commutes(withX, len(withX), l, fire)
 		if err != nil || !ok {
 			t.Fatalf("Commutes %v %v", ok, err)
 		}
@@ -162,16 +162,16 @@ func TestCommutesQueueAddAfterFire(t *testing.T) {
 
 	t.Run("add then fire pairs", func(t *testing.T) {
 		add, l := added(t, "x", "c"), added(t, "x", "c")
-		if ok, err := Commutes(one(created), l, add); err != nil || !ok {
+		if ok, err := Commutes(one(created), 1, l, add); err != nil || !ok {
 			t.Fatalf("add beside add %v %v", ok, err)
 		}
-		if ok, err := Commutes(one(created, add), l, fired(t)); err != nil || ok {
+		if ok, err := Commutes(one(created, add), 1, l, fired(t)); err != nil || ok {
 			t.Fatalf("add beside the fire that claimed it %v %v", ok, err)
 		}
 	})
 
 	t.Run("undecodable fire", func(t *testing.T) {
-		if _, err := Commutes(withX, added(t, "y", "c"), raw(KindQueueFired, `{"kept":7}`)); err == nil {
+		if _, err := Commutes(withX, len(withX), added(t, "y", "c"), raw(KindQueueFired, `{"kept":7}`)); err == nil {
 			t.Fatal("an undecodable fire did not error")
 		}
 	})
@@ -201,7 +201,6 @@ func TestCommutesRefuses(t *testing.T) {
 		{"add past transition", l, store, false},
 		{"add past update", l, ev(t, KindUpdated, Fields{}), false},
 		{"add past gate.run", l, ev(t, "gate.run", map[string]string{}), false},
-		{"add past attachment", l, ev(t, KindAttachmentAdd, Attachment{Name: "n"}), false},
 		{"add past branch.collected", l, ev(t, "branch.collected", map[string]string{}), false},
 		{"add past add of another cause", l, added(t, "id", "c2"), false},
 		{"add past remove of it", l, removed(t, "id"), false},
@@ -210,7 +209,7 @@ func TestCommutesRefuses(t *testing.T) {
 		{"undecodable store add", l, raw(KindQueueAdded, `{"item":1}`), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ok, err := Commutes(prefix, tc.local, tc.store)
+			ok, err := Commutes(prefix, len(prefix), tc.local, tc.store)
 			if ok {
 				t.Fatal("commutes")
 			}
@@ -362,7 +361,7 @@ func TestCommutesRequestEvents(t *testing.T) {
 	}
 	for lk, l := range requestEvents(t, "r1") {
 		for name, s := range stores {
-			ok, err := Commutes(prefix, l, s)
+			ok, err := Commutes(prefix, len(prefix), l, s)
 			if err != nil || !ok {
 				t.Errorf("%s{r1} beside %s: %v %v", lk, name, ok, err)
 				continue
@@ -387,7 +386,7 @@ func TestCommutesRefusesASameRequestEvent(t *testing.T) {
 	prefix := one(requestEvents(t, "r1")[KindRequestOpened])
 	for lk, l := range requestEvents(t, "r1") {
 		for sk, s := range requestEvents(t, "r1") {
-			if ok, err := Commutes(prefix, l, s); ok || err != nil {
+			if ok, err := Commutes(prefix, len(prefix), l, s); ok || err != nil {
 				t.Errorf("%s{r1} beside the store's %s{r1}: %v %v", lk, sk, ok, err)
 			}
 		}
@@ -407,12 +406,149 @@ func TestCommutesRefusesASameRequestEvent(t *testing.T) {
 		{"transition past a store request", moved(t, "plan", "blocked"), requestEvents(t, "r2")[KindRequestOpened], false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ok, err := Commutes(prefix, tc.local, tc.store)
+			ok, err := Commutes(prefix, len(prefix), tc.local, tc.store)
 			if ok {
 				t.Fatal("commutes")
 			}
 			if (err != nil) != tc.wantsErr {
 				t.Fatalf("error %v, want one: %v", err, tc.wantsErr)
+			}
+		})
+	}
+}
+
+func attached(t *testing.T, name string, operator bool) ledger.Event {
+	return ev(t, KindAttachmentAdd, Attachment{Name: name, SHA256: name, Operator: operator})
+}
+
+func latestByName(events []ledger.Event) map[string]string {
+	latest, _ := LatestAttachments(FoldAttachments(events))
+	out := map[string]string{}
+	for _, a := range latest {
+		out[a.Name] = a.SHA256
+	}
+	return out
+}
+
+func storyPrefix(t *testing.T, more ...ledger.Event) []ledger.Event {
+	kind, status := "story", "plan"
+	return cat(one(ev(t, KindCreated, Fields{Kind: &kind, Title: new(string), Status: &status}), bound(t, "S")), more)
+}
+
+func TestCommutesPastANewStoreAttachment(t *testing.T) {
+	prefix := storyPrefix(t, attached(t, "old", false))
+	fork := len(prefix)
+	locals := map[string]ledger.Event{
+		"transition":          moved(t, "plan", "in_progress"),
+		"gate":                ev(t, "gate.run", map[string]string{"gate": "g", "verdict": "accept"}),
+		"update":              ev(t, KindUpdated, Fields{Title: new(string)}),
+		"bind":                bound(t, "T"),
+		"release":             released(t, "S"),
+		"collect":             ev(t, "branch.collected", map[string]string{}),
+		"unknown kind":        ev(t, "mystery", map[string]string{}),
+		"attachment":          attached(t, "m", false),
+		"operator attachment": attached(t, "m", true),
+	}
+	for k, e := range requestEvents(t, "r1") {
+		locals[k] = e
+	}
+	queueLocals := map[string]ledger.Event{"queue add": added(t, "id", "c"), "fire": fired(t), "queue remove": removed(t, "x")}
+	queuePrefix := one(queueCreated(t, nil), added(t, "x", "c0"), attached(t, "old", false))
+	for sname, s := range map[string]ledger.Event{"attachment": attached(t, "n", false), "operator attachment": attached(t, "n", true)} {
+		for lname, l := range locals {
+			ok, err := Commutes(prefix, fork, l, s)
+			if err != nil || !ok {
+				t.Errorf("%s beside a store %s n: %v %v", lname, sname, ok, err)
+				continue
+			}
+			ab, ba := cat(prefix, one(l, s)), cat(prefix, one(s, l))
+			x, errA := Fold(ab)
+			y, errB := Fold(ba)
+			if errA != nil || errB != nil || !reflect.DeepEqual(x, y) {
+				t.Errorf("%s beside a store %s n folds %+v (%v) one way and %+v (%v) the other", lname, sname, x, errA, y, errB)
+			}
+			if a, b := FoldSeats(ab), FoldSeats(ba); !slices.Equal(a, b) {
+				t.Errorf("%s beside a store %s n folds the seats %v one way and %v the other", lname, sname, a, b)
+			}
+			if a, b := latestByName(ab), latestByName(ba); !maps.Equal(a, b) {
+				t.Errorf("%s beside a store %s n holds %v one way and %v the other", lname, sname, a, b)
+			}
+		}
+		for lname, l := range queueLocals {
+			ok, err := Commutes(queuePrefix, len(queuePrefix), l, s)
+			if err != nil || !ok {
+				t.Errorf("%s beside a store %s n: %v %v", lname, sname, ok, err)
+				continue
+			}
+			if a, b := FoldQueue(cat(queuePrefix, one(l, s))), FoldQueue(cat(queuePrefix, one(s, l))); !sameQueue(a, b) {
+				t.Errorf("%s beside a store %s n folds %+v one way and %+v the other", lname, sname, a, b)
+			}
+		}
+	}
+
+	t.Run("two store attachments of one new name", func(t *testing.T) {
+		before := cat(prefix, one(attached(t, "n", false)))
+		if ok, err := Commutes(before, fork, moved(t, "plan", "in_progress"), attached(t, "n", false)); err != nil || !ok {
+			t.Fatalf("Commutes %v %v", ok, err)
+		}
+	})
+}
+
+func TestCommutesRefusesBesideAStoreAttachment(t *testing.T) {
+	onPrefix := storyPrefix(t, attached(t, "n", false))
+	locals := map[string]ledger.Event{
+		"transition":   moved(t, "plan", "in_progress"),
+		"gate":         ev(t, "gate.run", map[string]string{"gate": "g", "verdict": "accept"}),
+		"update":       ev(t, KindUpdated, Fields{Title: new(string)}),
+		"bind":         bound(t, "T"),
+		"queue add":    added(t, "id", "c"),
+		"attachment":   attached(t, "m", false),
+		"unknown kind": ev(t, "mystery", map[string]string{}),
+	}
+	for _, op := range []bool{false, true} {
+		s := attached(t, "n", op)
+		for lname, l := range locals {
+			if ok, err := Commutes(onPrefix, len(onPrefix), l, s); ok || err != nil {
+				t.Errorf("%s beside a store attachment (operator %v) of a name on the prefix: %v %v", lname, op, ok, err)
+			}
+		}
+		if ok, err := Commutes(onPrefix, len(onPrefix), released(t, "S"), s); !ok || err != nil {
+			t.Errorf("a release beside a store attachment of a name on the prefix: %v %v", ok, err)
+		}
+		for lk, l := range requestEvents(t, "r1") {
+			if ok, err := Commutes(onPrefix, len(onPrefix), l, s); !ok || err != nil {
+				t.Errorf("%s beside a store attachment of a name on the prefix: %v %v", lk, ok, err)
+			}
+		}
+	}
+
+	prefix := storyPrefix(t, attached(t, "old", false))
+	for _, lop := range []bool{false, true} {
+		for _, sop := range []bool{false, true} {
+			if ok, err := Commutes(prefix, len(prefix), attached(t, "n", lop), attached(t, "n", sop)); ok || err != nil {
+				t.Errorf("local attachment n (operator %v) beside the store's (operator %v): %v %v", lop, sop, ok, err)
+			}
+		}
+	}
+
+	undecodable := raw(KindAttachmentAdd, `{"name":1}`)
+	for _, tc := range []struct {
+		name   string
+		before []ledger.Event
+		fork   int
+		local  ledger.Event
+		store  ledger.Event
+	}{
+		{"undecodable store attachment", prefix, len(prefix), moved(t, "plan", "in_progress"), undecodable},
+		{"undecodable prefix attachment", storyPrefix(t, undecodable), len(prefix), moved(t, "plan", "in_progress"), attached(t, "n", false)},
+		{"undecodable local attachment", prefix, len(prefix), undecodable, attached(t, "n", false)},
+		{"fork past the events before", prefix, len(prefix) + 1, moved(t, "plan", "in_progress"), attached(t, "n", false)},
+		{"negative fork", prefix, -1, moved(t, "plan", "in_progress"), attached(t, "n", false)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ok, err := Commutes(tc.before, tc.fork, tc.local, tc.store)
+			if ok || err == nil {
+				t.Fatalf("Commutes %v %v, want false with an error", ok, err)
 			}
 		})
 	}
