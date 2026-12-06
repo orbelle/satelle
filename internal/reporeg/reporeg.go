@@ -183,10 +183,18 @@ func (r Registry) Resolve(repo string) string {
 	if repo == "" || repo == Self || ValidName(repo) || HasUnsafe(repo) {
 		return repo
 	}
-	want, err := NormaliseOrigin("https://" + gitHubHost + "/" + repo)
+	origin := repo
+	if !originRE.MatchString(repo) {
+		origin = "https://" + gitHubHost + "/" + repo
+	}
+	want, err := NormaliseOrigin(origin)
 	if err != nil {
 		return repo
 	}
+	return r.matchOrigin(want, repo)
+}
+
+func (r Registry) matchOrigin(want, repo string) string {
 	match := ""
 	for _, name := range sortedKeys(r.Tracked) {
 		if name == Self || !r.EntryOK(name) {

@@ -178,10 +178,10 @@ The rules are the same for every store:
   first. A chain migrated through the satelle MCP, whose latest `item.updated`
   carries `moved_state`, is placed too, with or without a workflow: the
   workflow this repo's rules choose is stamped (an item whose repo is a GitHub
-  owner/name equal to the canonical origin of exactly one `.satelle/repos.toml`
-  entry is read as that entry, so its part's rules choose; the ledger keeps
-  the owner/name, and an owner/name matching no entry or several is read as
-  it is), and the item moves to
+  owner/name, or an origin URL, that names the canonical origin of exactly one
+  `.satelle/repos.toml` entry is read as that entry, so its part's rules
+  choose; the ledger keeps the value as written, and one matching no entry or
+  several is read as it is), and the item moves to
   `moved_state` when that names a state of that workflow, else to the start
   state, which the moved check of `satelle doctor --session <session>` reports
   until the owner moves it
@@ -190,8 +190,8 @@ The rules are the same for every store:
   `satelle`, on the store first. A chain this client already placed after its
   `moved_state` event is left as it is, as is an item with a workflow and no
   `moved_state`. An item whose repo, read that way, names no repository
-  `.satelle/repos.toml` registers, including an owner/name that several
-  registered origins name, is not placed: pull writes nothing for it, names
+  `.satelle/repos.toml` registers, including an owner/name or origin URL that
+  several registered origins name, is not placed: pull writes nothing for it, names
   it among the items that need a registered repo with the registered
   repositories and their tags, and placement is tried again on every pull;
   `satelle <kind> get` and `list` show it needs a registered repo until

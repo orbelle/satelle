@@ -22,6 +22,9 @@ func TestRegistryResolve(t *testing.T) {
 	}
 	bad := reg(map[string]string{"x": "https://github.com/o/x"})
 	bad.Tracked["x"] = Entry{URL: "https://github.com/o/x", Tier: "bogus"}
+	const azure = "https://dev.azure.com/org/proj/_git/x"
+	badAzure := reg(map[string]string{"x": azure})
+	badAzure.Tracked["x"] = Entry{URL: azure, Tier: "bogus"}
 	for _, c := range []struct {
 		name string
 		reg  Registry
@@ -38,6 +41,16 @@ func TestRegistryResolve(t *testing.T) {
 		{"self", reg(map[string]string{"x": "https://github.com/o/x"}), Self, Self},
 		{"empty", reg(map[string]string{"x": "https://github.com/o/x"}), "", ""},
 		{"control character", reg(map[string]string{"x": "https://github.com/o/x"}), "o/x\x07", "o/x\x07"},
+		{"azure one match", reg(map[string]string{"x": azure, "y": "https://dev.azure.com/org/proj/_git/y"}), azure, "x"},
+		{"azure normalised forms", reg(map[string]string{"x": azure}), "https://DEV.AZURE.COM/org/proj/_git/x.git", "x"},
+		{"scp form", reg(map[string]string{"x": "https://gitlab.com/o/x"}), "git@gitlab.com:o/x.git", "x"},
+		{"ssh form", reg(map[string]string{"x": "https://gitlab.com/o/x"}), "ssh://git@gitlab.com/o/x", "x"},
+		{"github url", reg(map[string]string{"x": "https://github.com/o/x"}), "https://github.com/o/x", "x"},
+		{"azure two matches", reg(map[string]string{"x": azure, "x2": azure + ".git"}), azure, azure},
+		{"azure no match", reg(map[string]string{"y": "https://dev.azure.com/org/proj/_git/y"}), azure, azure},
+		{"azure invalid entry", badAzure, azure, azure},
+		{"azure other host", reg(map[string]string{"x": "git@ssh.dev.azure.com:v3/org/proj/x"}), azure, azure},
+		{"credentialed url not accepted", reg(map[string]string{"x": "https://github.com/o/x"}), "https://u:tok@github.com/o/x", "https://u:tok@github.com/o/x"},
 	} {
 		if got := c.reg.Resolve(c.repo); got != c.want {
 			t.Errorf("%s: Resolve(%q) = %q, want %q", c.name, c.repo, got, c.want)
