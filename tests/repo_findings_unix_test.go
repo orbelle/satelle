@@ -61,10 +61,47 @@ func TestRepoFindingsMatchTheRecordedBase(t *testing.T) {
 		t.Logf("wrote %s: %d lines", repoFindingsGolden, len(got))
 		return
 	}
-	want := readGolden(t)
+	golden := readGolden(t)
+	want := declaredAgentNotes(golden, declaredAgents(t, s))
 	if !slices.Equal(got, want) {
 		t.Fatalf("this repo's findings differ from %s:\n%s", repoFindingsGolden, lineDiff(want, got))
 	}
+
+	t.Run("a part's cancel reviewer is compared", func(t *testing.T) {
+		agents := filepath.Join(s.dir, ".satelle", "agents.toml")
+		own, err := os.ReadFile(agents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.write(".satelle/agents.toml", string(own))
+		names := declaredAgents(t, s)
+		if !slices.Contains(names, partCancelAgent) {
+			s.write(".satelle/agents.toml", string(own)+"\n[agents.\""+partCancelAgent+"\"]\ncommand = \"agy\"\nmodel = \"gemini-4-hydrogen-medium\"\ntools = [\"Read\", \"Grep\", \"Glob\"]\n")
+		}
+		flows, err := filepath.Glob(filepath.Join(s.dir, ".satelle", "workflows", "*.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range flows {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rel, err := filepath.Rel(s.dir, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.write(rel, string(b))
+			s.write(rel, cancelPanel.ReplaceAllString(string(b), "${1}panel = [\""+partCancelAgent+"\"]"))
+		}
+		want := declaredAgentNotes(golden, declaredAgents(t, s))
+		if !slices.Contains(want, "doctor note agents: "+partCancelAgent+" resolves (<home>/agents/agy); not probed (--no-probe)") {
+			t.Fatalf("%s carries no agents note for %s", repoFindingsGolden, partCancelAgent)
+		}
+		if got := repoFindings(t, s, bin); !slices.Equal(got, want) {
+			t.Fatalf("with %s declared the findings differ from %s:\n%s", partCancelAgent, repoFindingsGolden, lineDiff(want, got))
+		}
+	})
 
 	t.Run("dated key is live", func(t *testing.T) {
 		const probe = ".satelle/skills/zz-dated-probe.md"
@@ -280,6 +317,54 @@ func repoFindings(t *testing.T, s *sandbox, bin string) []string {
 	out = append(out, group("doctor issue ", issues)...)
 	out = append(out, group("doctor note ", notes)...)
 	return out
+}
+
+const partCancelAgent = "reviewer-cancel-gemini-4-hydrogen-medium"
+
+var agentTable = regexp.MustCompile(`(?m)^\[agents\.(?:"([^"]+)"|([^\]\s]+))\]`)
+
+var cancelPanel = regexp.MustCompile(`(?m)(^skill = "satelle-story-cancel-review"\n)panel = \[[^\]]*\]`)
+
+var agentNote = regexp.MustCompile(`^doctor note agents: (\S+) resolves `)
+
+func declaredAgents(t *testing.T, s *sandbox) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(s.dir, ".satelle", "agents.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range agentTable.FindAllStringSubmatch(string(b), -1) {
+		out = append(out, m[1]+m[2])
+	}
+	return out
+}
+
+func declaredAgentNotes(golden, declared []string) []string {
+	out := make([]string, 0, len(golden))
+	for _, l := range golden {
+		if m := agentNote.FindStringSubmatch(l); m != nil && !slices.Contains(declared, m[1]) {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+func TestDeclaredAgentNotesKeepsEveryDeclaredAgent(t *testing.T) {
+	golden := []string{
+		"doctor note agents: a resolves (<home>/agents/x); not probed (--no-probe)",
+		"doctor note agents: b resolves (<home>/agents/x); not probed (--no-probe)",
+		"doctor note hooks: fine",
+	}
+	got := declaredAgentNotes(golden, []string{"a"})
+	want := []string{golden[0], golden[2]}
+	if !slices.Equal(got, want) {
+		t.Fatalf("declaredAgentNotes = %q, want %q", got, want)
+	}
+	if !slices.Equal(declaredAgentNotes(golden, []string{"a", "b"}), golden) {
+		t.Fatal("a golden note of a declared agent was dropped")
+	}
 }
 
 var agentCommand = regexp.MustCompile(`(?m)^command\s*=\s*"([^"]+)"`)
