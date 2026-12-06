@@ -39,8 +39,10 @@ first with its phase and state. The stories panel holds the story filter (id,
 title, status and tag, an epic id included), the active, open or all switch,
 active by default, and the grouped or working switch, each kept per space. Active
 hides a story in a terminal state, and a story in its workflow's start state
-unless its working list is non-empty; open hides only a story in a terminal
-state; all shows every story. Active and open run 'satelle story list' (or
+unless its working list is non-empty; open hides a story in a terminal
+state; all shows every story. Active and open also leave out a story whose
+workflow does not resolve, which is listed only under all, in the unresolved
+group. Active and open run 'satelle story list' (or
 'satelle story board') with --open, all with no filter. The start state is
 the state marked start = true and a terminal state one marked terminal = true in
 the workflow files (--open leaves out the terminal ones; --mine keeps only
@@ -50,9 +52,9 @@ that tag in .satelle/repos.toml); the working list is
 the working field of --json. A story whose workflow does not resolve keeps the
 terminal mark its last transition recorded: a transition into a state its
 workflow marks terminal = true records terminal on its item.transitioned event,
-and --open, the active and open switches and the terminal field of --json read
-that mark when the workflow no longer resolves; on the board the story sits in
-the unresolved column. The mine switch, off by default and kept per space, adds --mine so
+and the terminal field of --json carries that mark when the workflow no longer
+resolves, while --open and the active and open switches leave the story out
+whatever the mark; on the board the story sits in the unresolved column. The mine switch, off by default and kept per space, adds --mine so
 the panel lists only the stories with an event written under the signed-in
 satelle account's principal, with active, open or all and grouped or working
 still applying; it needs a satelle login, and without one the panel shows
@@ -76,7 +78,8 @@ last.
 Within a column, items are newest first. --json prints
 {"columns":[{"name":...,"stories":[...]}]}, each story the row story list --json
 prints, which carries start, terminal and park: true when the story is in its
-workflow's start state, a terminal state or a park state.`,
+workflow's start state, a terminal state or a park state, and unresolved: true
+when its workflow does not resolve.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			principal, err := mine()

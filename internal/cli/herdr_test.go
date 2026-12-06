@@ -510,7 +510,7 @@ func TestHerdrHelpStatesWhenThePanelShows(t *testing.T) {
 
 func TestHelpStatesTheActiveRule(t *testing.T) {
 	isolate(t)
-	const rule = "active hides a story in a terminal state, and a story in its workflow's start state unless its working list is non-empty; open hides only a story in a terminal state; all shows every story"
+	const rule = "active hides a story in a terminal state, and a story in its workflow's start state unless its working list is non-empty; open hides a story in a terminal state; all shows every story. active and open also leave out a story whose workflow does not resolve, which is listed only under all, in the unresolved group"
 	for _, args := range [][]string{
 		{"herdr", "--help"}, {"herdr", "install", "--help"},
 		{"story", "board", "--help"},
@@ -527,6 +527,11 @@ func TestHelpStatesTheActiveRule(t *testing.T) {
 		}
 		if strings.Contains(out, "hides the stories in their workflow's start state") {
 			t.Errorf("%v still states the retired active rule", args)
+		}
+		for _, bad := range []string{"open hides only a story in a terminal state", "read that mark"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("%v still says %q", args, bad)
+			}
 		}
 	}
 }

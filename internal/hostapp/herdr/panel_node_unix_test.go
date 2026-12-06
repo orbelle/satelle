@@ -2030,10 +2030,10 @@ func TestPanelGroupsFollowTheBoardColumnOrder(t *testing.T) {
 const unresolvedColumns = `{"columns":[` +
 	`{"name":"plan","stories":[{"id":"sto_p","title":"Plan one","status":"plan","workflow":"phased","updated_at":"2026-01-02T00:00:00Z"}]},` +
 	`{"name":"other","stories":[{"id":"sto_o","title":"Other one","status":"park","workflow":"phased","updated_at":"2026-01-03T00:00:00Z"}]},` +
-	`{"name":"unresolved","stories":[{"id":"sto_u","title":"Retired one","status":"cancelled","workflow":"delivery","updated_at":"2026-01-04T00:00:00Z"}]}]}`
+	`{"name":"unresolved","stories":[{"id":"sto_u","title":"Retired one","status":"cancelled","workflow":"delivery","unresolved":true,"updated_at":"2026-01-04T00:00:00Z"}]}]}`
 
 func TestPanelListsUnresolvedLast(t *testing.T) {
-	r := runPanel(t, panelCase{board: unresolvedColumns, version: "satelle 1.0.0"})
+	r := runPanel(t, panelCase{scenario: "restart-read", board: unresolvedColumns, seed: `{"mode:s1":"all"}`, version: "satelle 1.0.0"})
 	s := r.Snaps[0]
 	wantGroups(t, "grouped", s, []wantGroup{
 		{"group-plan", "[1]", "accent", "sto_p"},
@@ -2049,6 +2049,45 @@ func TestPanelListsUnresolvedLast(t *testing.T) {
 		}
 	}
 	t.Errorf("stories = %+v, want a row for sto_u", s.Stories)
+}
+
+func TestPanelActiveAndOpenLeaveOutAnUnresolvedWorkflow(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "steps", board: unresolvedColumns,
+		steps: steps(t, []any{"snap"}, []any{"click", "mode-open"}, []any{"snap"}, []any{"click", "mode-all"}, []any{"snap"})})
+	if len(r.Snaps) < 4 {
+		t.Fatalf("driver rendered %d times, want 4", len(r.Snaps))
+	}
+	kept := []wantGroup{
+		{"group-plan", "[1]", "accent", "sto_p"},
+		{"group-other", "[1]", "accent", "sto_o"},
+	}
+	for i, label := range map[int]string{1: "active", 2: "open"} {
+		s := r.Snaps[i]
+		wantGroups(t, label, s, kept)
+		for _, st := range s.Stories {
+			if st.ID == "story-sto_u" {
+				t.Errorf("%s lists sto_u, whose workflow does not resolve", label)
+			}
+		}
+	}
+	wantGroups(t, "all", r.Snaps[3], append(kept, wantGroup{"group-unresolved", "[1]", "accent", "sto_u"}))
+
+	r = runPanel(t, panelCase{scenario: "steps", board: unresolvedColumns, seed: `{"mode:s1":"open","empty:s1":"on"}`,
+		steps: steps(t, []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	if s.Chip != "mode-open" {
+		t.Fatalf("seeded open: chip %q, want mode-open", s.Chip)
+	}
+	for _, g := range s.Groups {
+		if g.ID == "group-unresolved" && (g.Count != "[0]" || len(g.Rows) != 0) {
+			t.Errorf("open with Show Empty: group-unresolved %s rows %v, want [0] with no row", g.Count, g.Rows)
+		}
+	}
+	for _, st := range s.Stories {
+		if st.ID == "story-sto_u" {
+			t.Errorf("open with Show Empty lists sto_u, whose workflow does not resolve")
+		}
+	}
 }
 
 func TestPanelViewSwitchFollowsSpace(t *testing.T) {
