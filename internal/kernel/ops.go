@@ -579,6 +579,51 @@ func (k *Kernel) Seat(id, session, location, baseRef, actor string) (item.Seat, 
 	return k.bindSeat(id, s, actor)
 }
 
+func (k *Kernel) RecordProvisionedBase(target, ref, actor string) ([]item.Seat, error) {
+	if target == "" || target == reporeg.Self {
+		return nil, errors.New("only a registered target's seats take a provisioned base")
+	}
+	wt, err := k.worktreeNamed(target)
+	if err != nil {
+		return nil, err
+	}
+	commit, err := k.seatBase(wt, ref)
+	if err != nil {
+		return nil, err
+	}
+	all, err := k.Cache.Seats("", "")
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, s := range all {
+		if s.Base == "" && s.Machine == k.Machine && !slices.Contains(ids, s.Item) {
+			ids = append(ids, s.Item)
+		}
+	}
+	var out []item.Seat
+	for _, id := range ids {
+		it, events, err := k.load(id)
+		if err != nil {
+			return out, err
+		}
+		if it.Target() != target {
+			continue
+		}
+		for _, s := range item.FoldSeats(events) {
+			if s.Base != "" || s.Checkout != wt.dir || s.Machine != k.Machine {
+				continue
+			}
+			bound, err := k.bindSeat(id, item.Seat{Session: s.Session, Location: s.Location, Checkout: s.Checkout, Base: commit, BaseRef: ref}, actor)
+			if err != nil {
+				return out, err
+			}
+			out = append(out, bound)
+		}
+	}
+	return out, nil
+}
+
 func (k *Kernel) bindSeat(id string, s item.Seat, actor string) (item.Seat, error) {
 	session, location := s.Session, s.Location
 	it, err := k.Get(id)

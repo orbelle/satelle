@@ -44,7 +44,8 @@ func repoProvisionCmd() *cobra.Command {
 			"fetches the base from the registered origin, checks the base out at the fetched head, resets to it and re-applies " +
 			"the sparse pattern.\n\n" +
 			"It needs a seat at this worktree on an item that targets the repository, in a state whose performer may change " +
-			"the tree (an item whose registered, mapped checkout does not exist yet can be seated for this, without --base), and it is " +
+			"the tree (an item whose registered, mapped checkout does not exist yet can be seated for this, without --base; when it clones, each such seat on this machine is re-bound with the cloned " +
+			"commit as its base (origin/<base>)), and it is " +
 			"refused while any of the session's seats has another registry problem, as every edit is: the edit gate judges the " +
 			"checkout path before any clone or fetch runs. The checkout must belong to one registered name, lie outside the " +
 			"control repository and every other work tree, and enclose neither the control repository nor another registered " +
@@ -100,6 +101,19 @@ func repoProvision(cmd *cobra.Command, name string) error {
 	out := cmd.OutOrStdout()
 	if res.Action == reporeg.ActionCloned {
 		fmt.Fprintf(out, "cloned %s to %s at %s (%s)\n", name, show(res.Path), res.Base, head)
+		ref := "origin/" + res.Base
+		seats, err := k.RecordProvisionedBase(name, ref, actor())
+		for _, s := range seats {
+			base := s.Base
+			if len(base) > 12 {
+				base = base[:12]
+			}
+			fmt.Fprintf(out, "seat of session %s on %s based at %s (%s)\n", s.Session, s.Item, ref, base)
+		}
+		if err != nil {
+			return fmt.Errorf("repo provision: cloned %s to %s, but the base of its seats was not recorded: %w; re-seat each item with satelle <kind> seat <id> --base %s",
+				name, show(res.Path), err, ref)
+		}
 	} else {
 		fmt.Fprintf(out, "refreshed %s at %s to %s (%s)\n", name, show(res.Path), res.Base, head)
 	}
