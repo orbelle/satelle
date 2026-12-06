@@ -167,6 +167,7 @@ func mirrorLoadPanels(ctx context.Context, s *mirror.Store, repoKey, slug string
 		SyncStore:         syncSt.SyncStore,
 		SyncUpgrade:       syncSt.SyncUpgrade,
 		Stories:           storyRows,
+		StoryCount:        len(listed),
 		Panels:            panels,
 		BacklogCount:      backlogCount(listed, workflows),
 		EngagementCount:   len(engagedIDs),
@@ -561,6 +562,7 @@ func splitPanels(rows []rowVM, workflows map[string]*mirror.Workflow) ([]rowVM, 
 		}
 	}
 	stories := make([]rowVM, 0, len(rows))
+	var reached []rowVM
 	for _, r := range rows {
 		p := byName[panelOf(workflows, r.Item)]
 		if p == nil {
@@ -571,12 +573,15 @@ func splitPanels(rows []rowVM, workflows map[string]*mirror.Workflow) ([]rowVM, 
 		if r.StateClass != "terminal" {
 			p.Open++
 		}
+		c := r
+		c.PanelTopic = p.Topic
+		reached = append(reached, c)
 	}
 	panels := make([]panelVM, 0, len(byName))
 	for _, n := range slices.Sorted(maps.Keys(byName)) {
 		panels = append(panels, *byName[n])
 	}
-	return stories, panels
+	return append(stories, reached...), panels
 }
 
 func backlogCount(stories []Item, workflows map[string]*mirror.Workflow) int {
