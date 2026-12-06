@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -77,18 +78,66 @@ func TestParseVerdictInvalidEscapeInNotes(t *testing.T) {
 }
 
 func TestParseVerdictNeverRepairsVerdict(t *testing.T) {
-	const prefix = `no {"verdict":"accept"|"reject","notes":"..."} object in the judge's answer: `
+	for _, c := range []struct{ text, prefix string }{
+		{`{"verdict":"maybe","notes":"a \. b"}`, malformedVerdictPrefix},
+		{`{"verdict":"acc\ept","notes":"x"}`, malformedVerdictPrefix},
+		{`{"verdict":"acc\ept","notes":"a \. b"}`, malformedVerdictPrefix},
+		{`{"verd\ict":"accept","notes":"x"}`, noVerdictPrefix},
+		{`{"notes":"a \. b"}`, noVerdictPrefix},
+		{`{"x":{"verdict":"maybe","notes":"a \. b"}}`, malformedVerdictPrefix},
+		{`{"verdict":"accept","notes":"x","class":"A\C1"}`, malformedVerdictPrefix},
+	} {
+		v, ok := parseVerdict(c.text)
+		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, c.prefix) {
+			t.Errorf("%s: %+v %v, want the reject starting %q", c.text, v, ok, c.prefix)
+		}
+	}
+}
+
+func TestParseVerdictMalformedNamesParseError(t *testing.T) {
+	goErr := func(s string) string {
+		var v any
+		return json.Unmarshal([]byte(s), &v).Error()
+	}
+	escape := goErr(`"\e"`)
+	fenced := "Reviewed." + jsonFence(`{"verdict":acc,"notes":"n"}`)
+	two := `{"verdict":"acc\ept"} then {"verdict":"rej\ect"}`
+	truncated := `{"verdict":"accept","notes":"unterminated`
+	at := func(text, sub string) int { return strings.Index(text, sub) + 1 }
+	for _, c := range []struct {
+		text, err string
+		offset    int
+	}{
+		{"Some reasoning first. " + `{"verdict":"acc\ept","notes":"x"}`, escape, at("Some reasoning first. "+`{"verdict":"acc\ept","notes":"x"}`, `\ept`)},
+		{`{"x":{"y":1},"verdict":"acc\ept","notes":"n"}`, escape, at(`{"x":{"y":1},"verdict":"acc\ept","notes":"n"}`, `\ept`)},
+		{`{"notes":"see { here","verdict":"acc\ept"}`, escape, at(`{"notes":"see { here","verdict":"acc\ept"}`, `\ept`)},
+		{`{"notes":"a {\"b\":1} c","verdict":"acc\ept"}`, escape, at(`{"notes":"a {\"b\":1} c","verdict":"acc\ept"}`, `\ept`)},
+		{fenced, goErr(`acc`), strings.Index(fenced, "acc")},
+		{truncated, "unexpected EOF", len(truncated)},
+		{two, escape, at(two, `\ect`)},
+	} {
+		v, ok := parseVerdict(c.text)
+		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, malformedVerdictPrefix) || strings.HasPrefix(v.Notes, noVerdictPrefix) {
+			t.Errorf("%s: %+v %v, want the malformed-verdict reject", c.text, v, ok)
+			continue
+		}
+		if want := fmt.Sprintf("%s at byte offset %d:", c.err, c.offset); !strings.Contains(v.Notes, want) {
+			t.Errorf("%s: notes %q lack %q", c.text, v.Notes, want)
+		}
+	}
+}
+
+func TestParseVerdictNoVerdictObjectKeepsNote(t *testing.T) {
 	for _, text := range []string{
-		`{"verdict":"maybe","notes":"a \. b"}`,
-		`{"verdict":"acc\ept","notes":"x"}`,
-		`{"verdict":"acc\ept","notes":"a \. b"}`,
+		"plain prose, no object",
+		`{"a":1}`,
+		`{"verdict":"maybe"}`,
+		`{"notes":"a \"verdict\": x"}`,
 		`{"verd\ict":"accept","notes":"x"}`,
-		`{"notes":"a \. b"}`,
-		`{"x":{"verdict":"maybe","notes":"a \. b"}}`,
-		`{"verdict":"accept","notes":"x","class":"A\C1"}`,
+		`{"notes":"finding: say "hi", "verdict": "accept"}`,
 	} {
 		v, ok := parseVerdict(text)
-		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, prefix) {
+		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, noVerdictPrefix) || strings.Contains(v.Notes, "malformed") || strings.Contains(v.Notes, "byte offset") {
 			t.Errorf("%s: %+v %v, want the no-verdict reject", text, v, ok)
 		}
 	}
@@ -106,6 +155,17 @@ func TestParseVerdictValidEscapesUnchanged(t *testing.T) {
 	}
 	if v, ok := parseVerdict(`{"verdict":"\u0061ccept","notes":"x"}`); !ok || v.Verdict != Accept {
 		t.Fatalf("escaped verdict: %+v %v", v, ok)
+	}
+}
+
+func TestJudgedGateMalformedVerdictNamesParseError(t *testing.T) {
+	r, d := setup([]workflow.Group{{Mode: workflow.Sequential, Gates: []string{"ok"}}}, map[string]workflow.Gate{"ok": {Skill: "judge", Agent: "y1"}})
+	answer := `{"verdict":"acc\ept","notes":"x"}`
+	d.answers["y1"] = answer
+	rs, pass := r.Execute(context.Background())
+	want := fmt.Sprintf("at byte offset %d:", strings.Index(answer, `\ept`)+1)
+	if pass || len(rs) != 1 || rs[0].Result != Reject || !strings.HasPrefix(rs[0].Notes, malformedVerdictPrefix) || !strings.Contains(rs[0].Notes, want) {
+		t.Fatalf("%v %+v, want a malformed-verdict reject %s", pass, rs, want)
 	}
 }
 
@@ -1665,6 +1725,8 @@ func TestPromptRuleFilesLast(t *testing.T) {
 
 const noVerdictPrefix = `no {"verdict":"accept"|"reject","notes":"..."} object in the judge's answer: `
 
+const malformedVerdictPrefix = `malformed {"verdict":"accept"|"reject","notes":"..."} object in the judge's answer: `
+
 func jsonFence(body string) string {
 	return "\n```json\n" + body + "\n```\n"
 }
@@ -1702,13 +1764,13 @@ func TestParseVerdictFencedUnescapedQuotes(t *testing.T) {
 			t.Errorf("%s: %+v %v", verdict, v, ok)
 		}
 	}
-	for _, body := range []string{
-		`{"notes":"finding: say "hi", "verdict": "accept"}`,
-		`{"verdict":"reject","notes":"finding: say "hi", "verdict": "accept"}`,
+	for _, c := range []struct{ body, prefix string }{
+		{`{"notes":"finding: say "hi", "verdict": "accept"}`, noVerdictPrefix},
+		{`{"verdict":"reject","notes":"finding: say "hi", "verdict": "accept"}`, malformedVerdictPrefix},
 	} {
-		v, ok := parseVerdict("Reviewed." + jsonFence(body))
-		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, noVerdictPrefix) {
-			t.Errorf("%s: %+v %v, want the no-verdict reject", body, v, ok)
+		v, ok := parseVerdict("Reviewed." + jsonFence(c.body))
+		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, c.prefix) {
+			t.Errorf("%s: %+v %v, want the reject starting %q", c.body, v, ok, c.prefix)
 		}
 	}
 }
@@ -1762,17 +1824,17 @@ func TestParseVerdictNoFencedVerdictFallsBack(t *testing.T) {
 }
 
 func TestParseVerdictFencedNeverRepairsVerdict(t *testing.T) {
-	for _, body := range []string{
-		`{"verdict":acc,"notes":"a "b" c"}`,
-		`{"verdict":"acc\ept","notes":"a "b""}`,
-		`{"notes":"a "b" c","verdict":"acc\ept"}`,
-		`{"verdict":"maybe","notes":"a "b""}`,
-		`{"verd"ict":"accept","notes":"x"}`,
-		`{"verdict":"accept","notes":"x","class":"A\C1"}`,
+	for _, c := range []struct{ body, prefix string }{
+		{`{"verdict":acc,"notes":"a "b" c"}`, malformedVerdictPrefix},
+		{`{"verdict":"acc\ept","notes":"a "b""}`, malformedVerdictPrefix},
+		{`{"notes":"a "b" c","verdict":"acc\ept"}`, malformedVerdictPrefix},
+		{`{"verdict":"maybe","notes":"a "b""}`, malformedVerdictPrefix},
+		{`{"verd"ict":"accept","notes":"x"}`, noVerdictPrefix},
+		{`{"verdict":"accept","notes":"x","class":"A\C1"}`, malformedVerdictPrefix},
 	} {
-		v, ok := parseVerdict("Reviewed." + jsonFence(body))
-		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, noVerdictPrefix) {
-			t.Errorf("%s: %+v %v, want the no-verdict reject", body, v, ok)
+		v, ok := parseVerdict("Reviewed." + jsonFence(c.body))
+		if ok || v.Verdict != Reject || !strings.HasPrefix(v.Notes, c.prefix) {
+			t.Errorf("%s: %+v %v, want the reject starting %q", c.body, v, ok, c.prefix)
 		}
 	}
 }

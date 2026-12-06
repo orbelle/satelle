@@ -43,6 +43,10 @@ func parseVerdict(text string) (Verdict, bool) {
 		_ = json.Unmarshal(raw, &v)
 		return v, true
 	}
+	if m, ok := agent.MalformedObject(text, "verdict"); ok {
+		excerpt := strings.TrimSpace(text[m.Start:min(len(text), m.Start+500)])
+		return Verdict{Verdict: Reject, Notes: fmt.Sprintf(`malformed {"verdict":"accept"|"reject","notes":"..."} object in the judge's answer: %v at byte offset %d: %s`, m.Err, m.Offset, excerpt)}, false
+	}
 	snippet := strings.TrimSpace(text)
 	if len(snippet) > 500 {
 		snippet = snippet[len(snippet)-500:]
