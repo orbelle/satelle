@@ -473,8 +473,8 @@ func TestItemWorkflowGuardsThePart(t *testing.T) {
 		if got := itemWorkflow(ws, it); got != nil {
 			t.Errorf("repo %q: a mismatched item shows x's workflow", repo)
 		}
-		if c := stateClass(itemWorkflow(ws, it), it.Status); c != "" {
-			t.Errorf("repo %q: state class %q", repo, c)
+		if c := stateClass(itemWorkflow(ws, it), it.Status); c != "unresolved" {
+			t.Errorf("repo %q: state class %q, want unresolved: a mismatched part's workflow does not resolve", repo, c)
 		}
 	}
 	for _, repo := range []string{"", "y"} {

@@ -85,6 +85,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: 12px; border-top: 1px
 .here-mark { margin-left: 6px; font-size: 10.5px; font-weight: 600; color: var(--ok); white-space: nowrap; }
 .here-mark.here-unverified { border-bottom: 1px dashed var(--ok); }
 .where-mark { margin-left: 6px; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.unresolved-mark { margin-left: 6px; font-size: 10.5px; font-weight: 600; color: var(--warn); white-space: nowrap; }
 .epic-rollup { font-weight: 600; }
 .epic-members .epic-wave { font-size: 11px; color: var(--muted); }
 .epic-members .wave-runnable { color: var(--accent); font-weight: 600; }
@@ -321,6 +322,7 @@ td.updated-cell { white-space: nowrap; }
 .badge.st-active   { --badge-c: #e0a200; }
 .badge.st-park     { --badge-c: #e74c3c; }
 .badge.st-terminal { --badge-c: #16a34a; }
+.badge.st-unresolved { --badge-c: #9333ea; }
 
 tr.expansion > td { background: var(--expand-bg); padding: 0; }
 .expbody { padding: 14px 16px 18px 32px; }
