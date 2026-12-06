@@ -197,7 +197,15 @@ else to the start state, which satelle doctor reports. An item whose repo is
 a GitHub owner/name equal to the canonical origin of exactly one
 .satelle/repos.toml entry is read as that entry, so its part's rules choose;
 the ledger keeps the owner/name, and an owner/name matching no entry or
-several is read as it is. A chain this client
+several is read as it is. An item whose repo, read that way, names no
+repository .satelle/repos.toml registers, including an owner/name that
+several registered origins name, is not placed: pull writes nothing for it,
+names it among the items that need a registered repo with the registered
+repositories and their tags, and tries to place it again on every pull;
+satelle <kind> get and list show it needs a registered repo until satelle
+<kind> set <id> --repo <registered> stamps the workflow this repo's rules
+choose for that repository, or a later pull places it once the repository is
+registered. A chain this client
 already placed after its moved_state event is left as it is, as is an item
 with a workflow and no moved_state. With the local store pull says so and
 makes no store or network call.
@@ -208,7 +216,7 @@ with other bytes, is a gap: named, never fatal. See 'satelle help
 ledger-store'.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
-			return withStore(out, out, "pull", func(_ *kernel.Kernel, r *ledgerrepl.Replicator) error {
+			return withStore(out, out, "pull", func(k *kernel.Kernel, r *ledgerrepl.Replicator) error {
 				res, err := r.Pull(cmd.Context(), args...)
 				if err != nil {
 					return err
@@ -224,6 +232,10 @@ ledger-store'.`,
 				if len(res.Unplaced) > 0 {
 					fmt.Fprintf(out, "%d item(s) awaiting placement were not placed (local events unpushed or the store kept moving): %s; push, then pull again\n",
 						len(res.Unplaced), strings.Join(res.Unplaced, ", "))
+				}
+				if len(res.NeedsRepo) > 0 {
+					fmt.Fprintf(out, "%d item(s) target a repo .satelle/repos.toml does not register and were not placed: %s (registered: %s); set one with satelle <kind> set <id> --repo <name>\n",
+						len(res.NeedsRepo), strings.Join(res.NeedsRepo, ", "), k.Repos.TargetsText())
 				}
 				return replicationFailure("pull", res)
 			})

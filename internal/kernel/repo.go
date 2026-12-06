@@ -3,7 +3,6 @@ package kernel
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
@@ -11,7 +10,45 @@ import (
 )
 
 func (k *Kernel) RepoRegistered(name string) bool {
-	return slices.Contains(k.Repos.Targets(), name)
+	return k.Repos.Registers(name)
+}
+
+type RepoUnregistered struct {
+	Item, Kind, Repo, Registered string
+}
+
+func (e *RepoUnregistered) Error() string {
+	return fmt.Sprintf("item %s targets repo %s, which .satelle/%s does not register (registered: %s); %s",
+		e.Item, reporeg.Literal(e.Repo), reporeg.TrackedFile, e.Registered, SetRepoHint(e.Kind, e.Item))
+}
+
+func (e *RepoUnregistered) NeedsRepo() bool { return true }
+
+func (e *RepoUnregistered) Unplaceable() bool { return true }
+
+func SetRepoHint(kind, id string) string {
+	if kind == "" {
+		kind = "<kind>"
+	}
+	if id == "" {
+		id = "<id>"
+	}
+	return fmt.Sprintf("set a registered one with satelle %s set %s --repo <name>", kind, id)
+}
+
+func (k *Kernel) NeedsRepo(it item.Item) bool {
+	if k.RepoRegistered(k.resolved(it).Target()) {
+		return false
+	}
+	if it.Workflow == "" {
+		return true
+	}
+	events, err := k.Ledger.Read(it.ID)
+	return err == nil && k.needsRepo(it, events)
+}
+
+func (k *Kernel) needsRepo(it item.Item, events []ledger.Event) bool {
+	return (it.Workflow == "" || item.FindMoved(events).Pending()) && !k.RepoRegistered(k.resolved(it).Target())
 }
 
 func (k *Kernel) registeredRepos() string { return k.Repos.TargetsText() }
