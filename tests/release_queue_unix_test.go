@@ -88,7 +88,11 @@ func TestReleaseSkillScriptNamesAreNotRepoScriptNames(t *testing.T) {
 
 func shBlockVar(t *testing.T, rel, heading, name, value string) string {
 	t.Helper()
-	doc := skillDoc(t, rel)
+	return shBlockVarIn(t, rel, skillDoc(t, rel), heading, name, value)
+}
+
+func shBlockVarIn(t *testing.T, rel, doc, heading, name, value string) string {
+	t.Helper()
 	if heading != "" {
 		i := strings.Index(doc, heading)
 		if i < 0 {
