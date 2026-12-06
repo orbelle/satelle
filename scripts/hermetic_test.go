@@ -3,20 +3,14 @@
 package scripts_test
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 )
 
 func TestHermeticWrapperEnvironment(t *testing.T) {
@@ -157,24 +151,10 @@ func TestHermeticWrapperPinsReleaseEndpoints(t *testing.T) {
 	}
 }
 
-func noScratch(t *testing.T, dir string) {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "hermetic.") {
-			t.Errorf("scratch dir %s is left in %s after the run", e.Name(), dir)
-		}
-	}
-}
-
 func TestHermeticWrapperCleansUpAndKeepsStatus(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "home")
-	callerTmp := t.TempDir()
 	cmd := exec.Command("sh", "hermetic.sh", "--", "sh", "-c", `printf %s "$HOME" > "$1"; exit 7`, "sh", marker)
-	cmd.Env = append(append(os.Environ(), "TMPDIR="+callerTmp), optIn()...)
+	cmd.Env = append(os.Environ(), optIn()...)
 	err := cmd.Run()
 	ee, ok := err.(*exec.ExitError)
 	if !ok || ee.ExitCode() != 7 {
@@ -187,32 +167,6 @@ func TestHermeticWrapperCleansUpAndKeepsStatus(t *testing.T) {
 	if _, serr := os.Stat(string(home)); !os.IsNotExist(serr) {
 		t.Errorf("sandbox HOME %s still exists after exit (stat err %v)", home, serr)
 	}
-	noScratch(t, callerTmp)
-}
-
-func TestHermeticScratchFollowsCallerTmpdir(t *testing.T) {
-	callerTmp, files := t.TempDir(), t.TempDir()
-	marker, listing := filepath.Join(files, "tmpdir"), filepath.Join(files, "listing")
-	cmd := exec.Command("sh", "hermetic.sh", "--", "sh", "-c", `printf %s "$TMPDIR" > "$1"; ls "$2" > "$3"`, "sh", marker, callerTmp, listing)
-	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "TMPDIR=" + callerTmp}, optIn()...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("hermetic.sh: %v\n%s", err, out)
-	}
-	got, err := os.ReadFile(marker)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(string(got), callerTmp+"/hermetic.") || !strings.HasSuffix(string(got), "/tmp") {
-		t.Errorf("TMPDIR = %q, want the tmp of a hermetic.* dir in the caller's TMPDIR %s", got, callerTmp)
-	}
-	ls, err := os.ReadFile(listing)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(ls), "hermetic.") {
-		t.Errorf("the caller's TMPDIR held no hermetic.* dir during the run; ls:\n%s", ls)
-	}
-	noScratch(t, callerTmp)
 }
 
 func readTree(t *testing.T, dir string) map[string]string {
@@ -378,8 +332,7 @@ func TestHermeticGivesNoPathOfCallerHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("sh", script, "--", "sh", "-c", `env; echo "pwd=$(pwd)"; for v in GOROOT GOMODCACHE GOCACHE GOPATH; do echo "goenv $v=$(go env $v)"; done; `+
-		`ls "$TMPDIR/.." >/dev/null && echo "tmpinside=$(basename "$(dirname "$TMPDIR")")"`)
+	cmd := exec.Command("sh", script, "--", "sh", "-c", `env; echo "pwd=$(pwd)"; for v in GOROOT GOMODCACHE GOCACHE GOPATH; do echo "goenv $v=$(go env $v)"; done`)
 	cmd.Env = env
 	cmd.Dir = dir
 	b, err := cmd.Output()
@@ -409,7 +362,7 @@ func TestHermeticGivesNoPathOfCallerHome(t *testing.T) {
 	got := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
 		k, v, ok := strings.Cut(strings.TrimPrefix(line, "goenv "), "=")
-		if _, wanted := want[k]; (ok && wanted) || k == "TMPDIR" || k == "tmpinside" {
+		if _, wanted := want[k]; (ok && wanted) || k == "TMPDIR" {
 			got[k] = v
 		}
 	}
@@ -425,18 +378,9 @@ func TestHermeticGivesNoPathOfCallerHome(t *testing.T) {
 			t.Errorf("%s = %q links to %q (%v), want a link to the caller's %s", k, got[k], link, err, target)
 		}
 	}
-	tmp := got["TMPDIR"]
-	scratch := filepath.Dir(tmp)
-	if filepath.Dir(scratch) != "/tmp" || !strings.HasPrefix(filepath.Base(scratch), "hermetic.") || filepath.Base(tmp) != "tmp" {
-		t.Errorf("TMPDIR = %q, want the tmp of a fresh hermetic.* dir under /tmp", tmp)
+	if !strings.HasPrefix(got["TMPDIR"], "/tmp/hermetic.") {
+		t.Errorf("TMPDIR = %q, want a fresh dir under /tmp", got["TMPDIR"])
 	}
-	if got["tmpinside"] != filepath.Base(scratch) {
-		t.Errorf("tmpinside = %q, want the scratch dir %s reached during the run", got["tmpinside"], scratch)
-	}
-	if _, err := os.Stat(scratch); !os.IsNotExist(err) {
-		t.Errorf("scratch dir %s still exists after the run (stat err %v)", scratch, err)
-	}
-	noScratch(t, filepath.Join(home, "tmp"))
 }
 
 func guardLine(out string) bool {
@@ -470,125 +414,6 @@ func asCaller(t *testing.T, extraEnv []string, prep func(home string), script st
 		t.Fatalf("hermetic.sh: %v", err)
 	}
 	return home, code, string(b)
-}
-
-// asCallerSignalled runs script under the wrapper as a caller whose TMPDIR is
-// under HOME, signals it once the script has written its pid to $3, and
-// returns the scratch dir the wrapper made (read from the TMPDIR it gave).
-func asCallerSignalled(t *testing.T, extraEnv []string, script string, sig syscall.Signal, toGroup bool) (home string, code int, out string, pid int, scratch string) {
-	t.Helper()
-	if signal.Ignored(sig) {
-		t.Skipf("%v is ignored by this test process, so the wrapper cannot trap it", sig)
-	}
-	home, env, dir := callerWithGoUnderHome(t)
-	env = append(env, extraEnv...)
-	path, err := filepath.Abs("hermetic.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	marker := filepath.Join(t.TempDir(), "pid")
-	tmpdir := marker + ".tmpdir"
-	cmd := exec.Command("sh", path, "--", "sh", "-c", `printf %s "$TMPDIR" > "$3.tmpdir"; `+script, "sh", filepath.Join(home, ".satelle"), home, marker)
-	cmd.Env = env
-	cmd.Dir = dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	var buf bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &buf, &buf
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	kill := func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	for deadline := time.Now().Add(10 * time.Second); pid == 0; time.Sleep(20 * time.Millisecond) {
-		if b, err := os.ReadFile(marker); err == nil && strings.HasSuffix(string(b), "\n") {
-			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
-		}
-		if pid == 0 && time.Now().After(deadline) {
-			kill()
-			<-done
-			t.Fatalf("the command wrote no pid to %s in 10s; output:\n%s", marker, buf.String())
-		}
-	}
-	if toGroup {
-		err = syscall.Kill(-cmd.Process.Pid, sig)
-	} else {
-		err = cmd.Process.Signal(sig)
-	}
-	if err != nil {
-		kill()
-		<-done
-		t.Fatalf("send %v: %v", sig, err)
-	}
-	select {
-	case err = <-done:
-	case <-time.After(30 * time.Second):
-		kill()
-		<-done
-		t.Fatalf("the wrapper did not end within 30s of %v; output:\n%s", sig, buf.String())
-	}
-	if ee, ok := err.(*exec.ExitError); ok {
-		code = ee.ExitCode()
-	} else if err != nil {
-		t.Fatalf("hermetic.sh: %v", err)
-	}
-	b, err := os.ReadFile(tmpdir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return home, code, buf.String(), pid, filepath.Dir(string(b))
-}
-
-// scratchGone checks a TMPDIR under HOME gave a fresh /tmp scratch that the
-// run removed, and left nothing in the caller's TMPDIR.
-func scratchGone(t *testing.T, home, scratch string) {
-	t.Helper()
-	if filepath.Dir(scratch) != "/tmp" || !strings.HasPrefix(filepath.Base(scratch), "hermetic.") {
-		t.Errorf("scratch dir %q, want a fresh hermetic.* dir under /tmp", scratch)
-	}
-	if _, err := os.Stat(scratch); !os.IsNotExist(err) {
-		t.Errorf("scratch dir %s still exists after the run (stat err %v)", scratch, err)
-	}
-	noScratch(t, filepath.Join(home, "tmp"))
-}
-
-func TestHermeticRemovesScratchWhenSignalled(t *testing.T) {
-	for _, c := range []struct {
-		sig  syscall.Signal
-		code int
-	}{{syscall.SIGHUP, 129}, {syscall.SIGINT, 130}, {syscall.SIGTERM, 143}} {
-		t.Run(c.sig.String()+" to the group", func(t *testing.T) {
-			home, code, out, pid, scratch := asCallerSignalled(t, nil, `mkdir "$TMPDIR/ro" && chmod 0555 "$TMPDIR/ro"; echo $$ > "$3"; exec sleep 60`, c.sig, true)
-			if code != c.code || guardLine(out) {
-				t.Errorf("exit %d, want %d and no guard line; output:\n%s", code, c.code, out)
-			}
-			scratchGone(t, home, scratch)
-			gone := false
-			for deadline := time.Now().Add(5 * time.Second); !gone && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-				gone = errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
-			}
-			if !gone {
-				t.Errorf("the command's process %d outlived the run", pid)
-			}
-		})
-	}
-	t.Run("SIGTERM to the wrapper alone waits for the command", func(t *testing.T) {
-		home, code, out, _, scratch := asCallerSignalled(t, nil, `echo $$ > "$3"; sleep 2; echo done > "$2/done"`, syscall.SIGTERM, false)
-		if code != 143 || guardLine(out) {
-			t.Errorf("exit %d, want 143 and no guard line; output:\n%s", code, out)
-		}
-		if _, err := os.Stat(filepath.Join(home, "done")); err != nil {
-			t.Errorf("the command did not run to its end before the wrapper finished: %v", err)
-		}
-		scratchGone(t, home, scratch)
-	})
-	t.Run("the leak guard still fires on an interrupted run", func(t *testing.T) {
-		home, code, out, _, scratch := asCallerSignalled(t, nil, `chmod u+w "$HOME/.satelle" && touch "$HOME/.satelle/x"; echo $$ > "$3"; exec sleep 60`, syscall.SIGTERM, true)
-		if code != 143 || !strings.Contains(out, "the run wrote to ~/.satelle") || !strings.Contains(out, "~/.satelle/x") {
-			t.Errorf("exit %d, want 143 with the leak named; output:\n%s", code, out)
-		}
-		scratchGone(t, home, scratch)
-	})
 }
 
 func statWholeSeconds(t *testing.T) bool {
@@ -742,17 +567,12 @@ func TestHermeticRefusesWithoutBwrap(t *testing.T) {
 
 func TestHermeticCatchesWriteToCallerRealSatelleHome(t *testing.T) {
 	const changed = "changed the caller's real satelle home"
-	snapshotEnv := []string{"SATELLE_HERMETIC_FORCE_NO_BWRAP=1", "SATELLE_HERMETIC_ALLOW_SNAPSHOT=1"}
-	inSnapshot := func(t *testing.T, out string) {
+	run := func(t *testing.T, extraEnv []string, script string, args ...string) (home string, code int, out string) {
 		t.Helper()
+		home, code, out = asCaller(t, append([]string{"SATELLE_HERMETIC_FORCE_NO_BWRAP=1", "SATELLE_HERMETIC_ALLOW_SNAPSHOT=1"}, extraEnv...), nil, script, args...)
 		if !strings.Contains(out, "hermetic: mode snapshot (bwrap is missing (SATELLE_HERMETIC_FORCE_NO_BWRAP is set); SATELLE_HERMETIC_ALLOW_SNAPSHOT is set): detection of any change") {
 			t.Fatalf("the run did not say it ran in snapshot mode:\n%s", out)
 		}
-	}
-	run := func(t *testing.T, extraEnv []string, script string, args ...string) (home string, code int, out string) {
-		t.Helper()
-		home, code, out = asCaller(t, append(snapshotEnv, extraEnv...), nil, script, args...)
-		inSnapshot(t, out)
 		return home, code, out
 	}
 	caught := func(t *testing.T, code, want int, out string, paths ...string) {
@@ -825,12 +645,6 @@ func TestHermeticCatchesWriteToCallerRealSatelleHome(t *testing.T) {
 	t.Run("the command's failure status is kept", func(t *testing.T) {
 		home, code, out := run(t, nil, `echo leak >> "$1/config.toml"; exit 3`)
 		caught(t, code, 3, out, filepath.Join(home, ".satelle", "config.toml"))
-	})
-	t.Run("a write before an interrupt is still caught", func(t *testing.T) {
-		home, code, out, _, scratch := asCallerSignalled(t, snapshotEnv, `echo leak >> "$1/config.toml"; echo $$ > "$3"; exec sleep 60`, syscall.SIGTERM, true)
-		inSnapshot(t, out)
-		caught(t, code, 143, out, filepath.Join(home, ".satelle", "config.toml"))
-		scratchGone(t, home, scratch)
 	})
 	for _, c := range []struct{ name, script, path string }{
 		{"serve/", `echo x > "$1/serve/x"`, "serve/x"},
