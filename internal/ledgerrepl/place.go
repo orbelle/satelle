@@ -63,7 +63,8 @@ func (r *Replicator) place(ctx context.Context, res *Result, id string) error {
 			}
 			return fmt.Errorf("place %s: %w", id, err)
 		}
-		f, m := item.Placement(name, it.Status, r.placeAt(draft, name, start, mv))
+		land, terminal := r.placeAt(draft, name, start, mv)
+		f, m := item.Placement(name, it.Status, land, terminal)
 		e1, err := r.Ledger.NewEvent(id, item.KindUpdated, Actor, f, head)
 		if err != nil {
 			return err
@@ -102,19 +103,17 @@ func (r *Replicator) place(ctx context.Context, res *Result, id string) error {
 	return nil
 }
 
-func (r *Replicator) placeAt(it item.Item, name, start string, mv item.Moved) string {
-	if !mv.Pending() {
-		return start
-	}
+func (r *Replicator) placeAt(it item.Item, name, start string, mv item.Moved) (string, bool) {
 	it.Workflow = name
 	w, err := r.Choose.ItemWorkflow(it)
 	if err != nil {
-		return start
+		return start, false
 	}
-	if _, ok := w.States[mv.State]; !ok {
-		return start
+	land := start
+	if _, ok := w.States[mv.State]; ok && mv.Pending() {
+		land = mv.State
 	}
-	return mv.State
+	return land, w.States[land].Terminal
 }
 
 func (r *Replicator) listOne(ctx context.Context, id string) (Listing, error) {

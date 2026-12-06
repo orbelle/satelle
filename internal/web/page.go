@@ -552,7 +552,7 @@ const templatesSrc = `
     {{if .Item.Tags}}<dt>Tags</dt><dd class="wi-tags">{{range .Item.Tags}}{{tagchip . $.TagColours}}{{end}}</dd>{{end}}
     <dt>Updated</dt><dd>{{ftime .Item.UpdatedAt}}</dd>
   </dl>
-  {{if .Item.Body}}<h4>Description</h4><pre class="prose">{{.Item.Body}}</pre>{{end}}
+  {{if .BodyHTML}}<h4>Description</h4><article class="doc-article">{{.BodyHTML}}</article>{{end}}
   {{if .Item.Criteria}}<h4>Criteria</h4><ul class="criteria">{{range .Item.Criteria}}<li>{{.}}</li>{{end}}</ul>{{else if .Item.AcceptanceCriteria}}<h4>Criteria</h4><pre class="prose">{{.Item.AcceptanceCriteria}}</pre>{{end}}
   {{if .Progress}}<h4>Progress</h4>
   <ol class="stage-rejections">{{range .Progress}}<li>{{template "stageChip" .}}{{if .Rejected}}<ol>{{range .Rejected}}<li><span class="wf-node sm">{{.From}}</span> → <span class="wf-node sm">{{.To}}</span> <span class="meta">{{ftime .At}}</span>{{range .Verdicts}}<div class="stage-rejection">{{.Gate}} <span class="meta">{{if .JudgeMembers}}{{range $i, $m := .JudgeMembers}}{{if $i}}, {{end}}{{$m.Binding}} ({{$m.Model}}): {{$m.Result}}{{end}}{{else if .Binding}}{{.Binding}} · {{.JudgeModel}}{{else if .JudgeModel}}{{.JudgeModel}}{{else}}—{{end}}</span>{{if .Notes}}<pre class="verdict-notes">{{.Notes}}</pre>{{end}}</div>{{end}}</li>{{end}}</ol>{{end}}</li>{{end}}</ol>{{end}}

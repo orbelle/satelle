@@ -131,17 +131,20 @@ func TestBoardOtherColumnIsLast(t *testing.T) {
 		boardItem("x1", "missing", "plan", 0),
 	}
 	names, at := boardView(Board(items, []string{"design", "build"}, boardResolver(t)))
-	if !slices.Equal(names, []string{"design", "build", BoardOther}) {
-		t.Fatalf("columns = %v, want [design build other]", names)
+	if !slices.Equal(names, []string{"design", "build", BoardOther, BoardUnresolved}) {
+		t.Fatalf("columns = %v, want [design build other unresolved]", names)
 	}
-	for _, id := range []string{"a2", "a3", "a4", "x1"} {
+	for _, id := range []string{"a2", "a3", "a4"} {
 		if at[id] != BoardOther {
 			t.Errorf("%s in column %q, want %q", id, at[id], BoardOther)
 		}
 	}
+	if at["x1"] != BoardUnresolved {
+		t.Errorf("x1 in column %q, want %q", at["x1"], BoardUnresolved)
+	}
 	names, _ = boardView(Board(items[:1], []string{"design", "build"}, boardResolver(t)))
-	if slices.Contains(names, BoardOther) {
-		t.Errorf("columns = %v, want no other column when nothing overflows", names)
+	if slices.Contains(names, BoardOther) || slices.Contains(names, BoardUnresolved) {
+		t.Errorf("columns = %v, want no other or unresolved column when nothing overflows", names)
 	}
 }
 
@@ -160,42 +163,42 @@ func TestBoardWithoutPhasesHasOneColumnPerState(t *testing.T) {
 	cols := Board(items, []string{}, r)
 	names, at = boardView(cols)
 	wantAll := []string{"backlog", "todo", "plan", "build", "review", "blocked", "making", "done", "shipped"}
-	if !slices.Equal(names, wantAll) {
-		t.Errorf("columns = %v, want %v", names, wantAll)
+	if !slices.Equal(names, append(slices.Clone(wantAll), BoardUnresolved)) {
+		t.Errorf("columns = %v, want %v then unresolved", names, wantAll)
 	}
-	if at["b1"] != "making" || at["x1"] != "plan" {
-		t.Errorf("items at %v, want x1 of a missing workflow in the plan column", at)
+	if at["b1"] != "making" || at["x1"] != BoardUnresolved {
+		t.Errorf("items at %v, want x1 of a missing workflow in the unresolved column", at)
 	}
 	for _, c := range cols {
-		if c.Name == "plan" && len(c.Items) != 1 {
-			t.Errorf("plan column holds %d items, want 1", len(c.Items))
+		if c.Name == "plan" && len(c.Items) != 0 {
+			t.Errorf("plan column holds %d items, want 0", len(c.Items))
 		}
 	}
-	items = append(items, boardItem("x3", "missing", "cancelled", 0))
+	items = append(items, boardItem("x3", "missing", "cancelled", 0), boardItem("b2", "beta", "nosuchstate", 0))
 	names, at = boardView(Board(items, []string{}, r))
-	if !slices.Equal(names, append(slices.Clone(wantAll), BoardOther)) {
-		t.Errorf("columns = %v, want %v then other", names, wantAll)
+	if !slices.Equal(names, append(slices.Clone(wantAll), BoardOther, BoardUnresolved)) {
+		t.Errorf("columns = %v, want %v then other then unresolved", names, wantAll)
 	}
-	if at["x1"] != "plan" || at["x3"] != BoardOther {
-		t.Errorf("items at %v, want x1 in plan and x3 in other", at)
+	if at["x1"] != BoardUnresolved || at["x3"] != BoardUnresolved || at["b2"] != BoardOther {
+		t.Errorf("items at %v, want x1 and x3 in unresolved and b2 in other", at)
 	}
 }
 
-func TestBoardUnresolvedWorkflowSitsInItsStatusColumn(t *testing.T) {
+func TestBoardUnresolvedWorkflowSitsInTheUnresolvedColumn(t *testing.T) {
 	items := []item.Item{
 		boardItem("a1", "alpha", "build", 0),
 		boardItem("x2", "missing", "build", 0),
 	}
 	cols := Board(items, []string{"design", "build"}, boardResolver(t))
 	names, at := boardView(cols)
-	if !slices.Equal(names, []string{"design", "build"}) {
-		t.Fatalf("columns = %v, want [design build] and no other", names)
+	if !slices.Equal(names, []string{"design", "build", BoardUnresolved}) {
+		t.Fatalf("columns = %v, want [design build unresolved]", names)
 	}
-	if at["x2"] != "build" {
-		t.Errorf("x2 in column %q, want build", at["x2"])
+	if at["x2"] != BoardUnresolved {
+		t.Errorf("x2 in column %q, want %q", at["x2"], BoardUnresolved)
 	}
-	if len(cols[1].Items) != 2 {
-		t.Errorf("build column holds %d items, want 2", len(cols[1].Items))
+	if len(cols[1].Items) != 1 {
+		t.Errorf("build column holds %d items, want 1", len(cols[1].Items))
 	}
 }
 
@@ -204,6 +207,7 @@ func TestBoardSettingsRefuseBadPhases(t *testing.T) {
 		"[board]\nphases = [\"design\", \" \"]\n":      "entry 2 is blank",
 		"[board]\nphases = [\"design\", \"design\"]\n": `"design" is listed twice`,
 		"[board]\nphases = [\"other\"]\n":              `"other"`,
+		"[board]\nphases = [\"unresolved\"]\n":         `"unresolved"`,
 	} {
 		root := t.TempDir()
 		write(t, filepath.Join(root, SettingsFile), body)
