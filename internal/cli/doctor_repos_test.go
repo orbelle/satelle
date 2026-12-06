@@ -406,7 +406,7 @@ func TestDoctorReportsMissingCheckoutsAndRepoCountWithoutTouchingGit(t *testing.
 		name, _, _ := strings.Cut(is.Problem, ":")
 		byName[name] = is
 	}
-	if is := byName["gone"]; !strings.Contains(is.Problem, "does not exist") || !strings.Contains(is.Fix, "https://github.com/o/gone") {
+	if is := byName["gone"]; !strings.HasPrefix(is.Problem, "gone:") || !strings.Contains(is.Problem, "does not exist") || !strings.Contains(is.Fix, "satelle repo provision gone --session <session>") || !strings.Contains(is.Fix, "https://github.com/o/gone") {
 		t.Errorf("missing checkout: %+v", is)
 	}
 	if is := byName["far"]; !strings.Contains(is.Problem, "no local checkout mapped") || !strings.Contains(is.Fix, "satelle repo add far") {
@@ -446,6 +446,83 @@ func TestDoctorReportsMissingCheckoutsAndRepoCountWithoutTouchingGit(t *testing.
 	if _, err := os.Stat(fetched); !os.IsNotExist(err) {
 		t.Errorf("the fetch command ran (%v)", err)
 	}
+	if after := snapshot(); after != before {
+		t.Errorf("the checkout's git state changed:\n%s\n---\n%s", before, after)
+	}
+
+	if err := os.Symlink(filepath.Join(t.TempDir(), "nowhere"), gone); err != nil {
+		t.Fatal(err)
+	}
+	repos, _, _, _ = doctorRepos(t)
+	dangling := false
+	for _, is := range repos {
+		if strings.HasPrefix(is.Problem, "gone:") {
+			dangling = strings.Contains(is.Fix, "remove what lies at") && strings.Contains(is.Fix, "satelle repo provision gone --session <session>")
+			if !dangling {
+				t.Errorf("dangling link at the checkout path: %+v", is)
+			}
+		}
+	}
+	if !dangling {
+		t.Errorf("no issue for gone with a dangling link at its path: %+v", repos)
+	}
+}
+
+func TestDoctorReportsExcludedPathInCheckout(t *testing.T) {
+	dir := repoControl(t, "", "s-1")
+	co := checkoutWith(t, "https://github.com/o/r")
+	must(t, "repo", "add", "r", "--origin", "https://github.com/o/r", "--path", co, "--session", "s-1")
+	writeFile(t, filepath.Join(co, ".satelle", "skill.md"), "x\n")
+	settings := filepath.Join(dir, ".satelle", "satelle.toml")
+	orig := readFileString(t, settings)
+	writeFile(t, settings, orig+"\n[repo]\nprovision_exclude = [\".satelle/\", \".claude/\"]\n")
+	snapshot := func() string {
+		return gittest.Git(t, co, "for-each-ref") + gittest.Git(t, co, "config", "--list", "--local") + gittest.Git(t, co, "status", "--porcelain")
+	}
+	before := snapshot()
+
+	named := func(repos []doctorIssue) []doctorIssue {
+		var out []doctorIssue
+		for _, is := range repos {
+			if strings.HasPrefix(is.Problem, "r:") {
+				out = append(out, is)
+			}
+		}
+		return out
+	}
+	repos, _, _, _ := doctorRepos(t)
+	got := named(repos)
+	if len(got) != 1 {
+		t.Fatalf("issues for r %+v, want one", repos)
+	}
+	is := got[0]
+	if !strings.Contains(is.Problem, co) || !strings.Contains(is.Problem, ".satelle/") || strings.Contains(is.Problem, ".claude/") {
+		t.Errorf("held path problem: %q", is.Problem)
+	}
+	if !strings.Contains(is.Fix, "satelle repo provision r --session <session>") {
+		t.Errorf("held path fix: %q", is.Fix)
+	}
+
+	if err := os.RemoveAll(filepath.Join(co, ".satelle")); err != nil {
+		t.Fatal(err)
+	}
+	if repos, _, _, _ := doctorRepos(t); len(named(repos)) != 0 {
+		t.Errorf("issues for r with nothing excluded held: %+v", repos)
+	}
+
+	writeFile(t, settings, orig+"\n[repo]\nprovision_exclude = [\"../sibling\", \".satelle/\"]\n")
+	writeFile(t, filepath.Join(filepath.Dir(co), "sibling"), "x\n")
+	writeFile(t, filepath.Join(co, ".satelle", "skill.md"), "x\n")
+	repos, _, _, _ = doctorRepos(t)
+	if got := named(repos); len(got) != 1 || !strings.Contains(got[0].Problem, ".satelle/") {
+		t.Errorf("issues for r with an invalid entry: %+v, want the .satelle/ one only", repos)
+	}
+	for _, is := range repos {
+		if strings.Contains(is.Problem+is.Fix, "sibling") {
+			t.Errorf("an invalid entry was reported: %+v", is)
+		}
+	}
+
 	if after := snapshot(); after != before {
 		t.Errorf("the checkout's git state changed:\n%s\n---\n%s", before, after)
 	}

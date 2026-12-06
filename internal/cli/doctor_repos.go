@@ -188,6 +188,7 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 	undeclared := undeclaredRepoNotes(in.r.DataDir, reg)
 	out = append(out, machineFileIssues(in, checkReposName, kernel.ReposLocalFile, "a machine's checkout paths")...)
 	remap := func(name string) string { return "satelle repo add " + name + " --path <dir>" }
+	provision := func(name string) string { return "satelle repo provision " + name + " --session <session>" }
 	for _, name := range declaredNames(reg) {
 		co := checkoutOf(reg, name, in.r.gitEnv)
 		tracked := showOrigin(reg.Tracked[name].URL)
@@ -198,10 +199,20 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 			out = append(out, doctorIssue{Check: checkReposName,
 				Problem: prefix + checkoutProblem(reg, name, co),
 				Fix:     "clone " + tracked + " on this machine, then " + remap(name)})
+		case repoOK:
+			for _, e := range reporeg.HeldExcluded(co.path, in.cfg.Settings.Repo.ProvisionExclude) {
+				out = append(out, doctorIssue{Check: checkReposName,
+					Problem: prefix + "checkout " + show(co.path) + " holds " + show(e) + ", which .satelle/" + config.ConfigName + " [repo] provision_exclude leaves out of a target checkout",
+					Fix:     provision(name) + " (on an idle checkout it re-applies the sparse pattern that leaves " + show(e) + " out)"})
+			}
 		case repoMissing:
+			fix := provision(name) + " (it clones " + tracked + " to " + show(co.path) + "), or " + remap(name) + " to map another checkout"
+			if !reporeg.CloneTarget(reporeg.Checkout{State: reporeg.CheckoutMissing, Path: co.path}) {
+				fix = "remove what lies at " + show(co.path) + ", then " + provision(name) + " (it clones " + tracked + " there), or " + remap(name) + " to map another checkout"
+			}
 			out = append(out, doctorIssue{Check: checkReposName,
 				Problem: prefix + checkoutProblem(reg, name, co),
-				Fix:     "clone " + tracked + " to " + show(co.path) + " with your own git credentials, or " + remap(name) + " to map another checkout"})
+				Fix:     fix})
 		case repoUnreadable, repoMismatch:
 			out = append(out, doctorIssue{Check: checkReposName, Problem: prefix + checkoutProblem(reg, name, co), Fix: repointFix})
 		case repoUnsafe:

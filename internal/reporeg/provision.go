@@ -69,6 +69,46 @@ func Excluded(exclude []string, rel string) bool {
 	return false
 }
 
+func ExcludeEntryOK(e string) bool {
+	if !ShellSafePath(e) || strings.ContainsAny(e[:1], "/!#-") {
+		return false
+	}
+	for _, s := range strings.Split(strings.TrimSuffix(e, "/"), "/") {
+		if s == "" || s == "." || s == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func HeldExcluded(checkout string, exclude []string) []string {
+	var out []string
+	for _, e := range exclude {
+		if !ExcludeEntryOK(e) {
+			continue
+		}
+		segs := strings.Split(strings.TrimSuffix(e, "/"), "/")
+		p := checkout
+		held := true
+		for i, s := range segs {
+			p = filepath.Join(p, s)
+			fi, err := os.Lstat(p)
+			if err != nil {
+				held = false
+				break
+			}
+			if i < len(segs)-1 && (!fi.IsDir() || fi.Mode()&fs.ModeSymlink != 0) {
+				held = false
+				break
+			}
+		}
+		if held {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 func (r Registry) MappedPaths(canon func(string) string) map[string]string {
 	out := map[string]string{}
 	for _, n := range sortedKeys(r.Local) {

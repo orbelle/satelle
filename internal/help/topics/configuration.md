@@ -206,7 +206,10 @@ its `commands` key.
   pattern (`/*`, then `!/<entry>` for each). Each entry is a literal relative
   path of letters, digits and `. _ / + @ -`, with no glob and no `.` or `..`
   segment; one ending in `/` is a directory. No list is compiled in: an absent
-  or empty list gives a full checkout. `[repo]` is decoded strictly, and a bad
+  or empty list gives a full checkout. `satelle doctor --session <session>` reports a registered
+  target whose checkout is missing, or whose existing checkout holds a path
+  this list names, and gives `satelle repo provision <name> --session <session>`
+  as the fix. `[repo]` is decoded strictly, and a bad
   entry is refused by its index. A refresh reads the checkout's own git
   configuration (`.git/config`, and `config.worktree` when
   `extensions.worktreeConfig` is on, never an included file) and refuses any
