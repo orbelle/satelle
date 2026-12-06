@@ -47,24 +47,11 @@ type RepoSettings struct {
 func (r RepoSettings) problems() []error {
 	var errs []error
 	for i, e := range r.ProvisionExclude {
-		if !provisionEntryOK(e) {
+		if !reporeg.ExcludeEntryOK(e) {
 			errs = append(errs, fmt.Errorf("%s [repo] provision_exclude: entry %d is not a relative path of letters, digits and . _ / + @ -", config.ConfigName, i+1))
 		}
 	}
 	return errs
-}
-
-func provisionEntryOK(e string) bool {
-	if !reporeg.ShellSafePath(e) || strings.ContainsAny(e[:1], "/!#-") {
-		return false
-	}
-	segs := strings.Split(strings.TrimSuffix(e, "/"), "/")
-	for _, s := range segs {
-		if s == "" || s == "." || s == ".." {
-			return false
-		}
-	}
-	return true
 }
 
 type DispatchSettings struct {

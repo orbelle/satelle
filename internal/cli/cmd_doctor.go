@@ -67,9 +67,12 @@ Its checks:
   repos      with a .satelle/repos.toml or .satelle/repos.local.toml present
              (none: no finding and no git call): each registered repository
              with no checkout mapped here, a mapped checkout that does not
-             exist, has no origin remote, or whose origin names another
+             exist (fix: satelle repo provision <name> --session <session>),
+             has no origin remote, or whose origin names another
              repository than repos.toml (both URLs named, never with
-             credentials, query or fragment); a checkout that another control
+             credentials, query or fragment); a checkout that holds a path
+             .satelle/satelle.toml [repo] provision_exclude lists (fix:
+             satelle repo provision <name> --session <session>); a checkout that another control
              repository of this machine ([projects] paths) also maps, or that
              is either one's own root, naming both; more repositories than
              .satelle/doctor.toml [repos] max_count; and repos.local.toml not

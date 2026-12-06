@@ -274,6 +274,24 @@ func TestConfigurationNamesSharedRepoMap(t *testing.T) {
 	}
 }
 
+func TestConfigurationProvisionExcludeNamesDoctor(t *testing.T) {
+	c, ok := Get("configuration")
+	if !ok {
+		t.Fatal("no configuration topic")
+	}
+	body := strings.Join(strings.Fields(c.Body), " ")
+	_, after, ok := strings.Cut(body, "`[repo] provision_exclude` lists")
+	if !ok {
+		t.Fatal("no [repo] provision_exclude paragraph")
+	}
+	para, _, _ := strings.Cut(after, "`[repo] branch_prefixes`")
+	for _, want := range []string{"satelle doctor", "missing", "holds a path", "satelle repo provision <name> --session <session>"} {
+		if !strings.Contains(para, want) {
+			t.Errorf("[repo] provision_exclude paragraph lacks %q", want)
+		}
+	}
+}
+
 func TestConfigurationDocumentsSubstrateBudgets(t *testing.T) {
 	sec := helpSection(t, "configuration", "## Substrate budgets")
 	for _, want := range []string{"skill_bytes", "principle_bytes", "gate_bytes", "session_start_bytes", "[[substrate.exception]]", "context_limit_bytes", "satelle substrate report", "removable", "substrate-budget"} {

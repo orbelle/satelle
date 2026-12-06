@@ -361,3 +361,47 @@ func listTree(t *testing.T, root string) []string {
 	})
 	return out
 }
+
+func TestExcludeEntryOK(t *testing.T) {
+	for _, bad := range []string{"/x", "!x", "-x", "#x", "a/../b", "./a", "a//b", "a*", "a b", "", "..", ".", "../x"} {
+		if ExcludeEntryOK(bad) {
+			t.Errorf("%q: accepted, want refused", bad)
+		}
+	}
+	for _, good := range []string{".satelle/", "docs/notes.md", "a+b@c/"} {
+		if !ExcludeEntryOK(good) {
+			t.Errorf("%q: refused, want accepted", good)
+		}
+	}
+}
+
+func TestHeldExcluded(t *testing.T) {
+	root := t.TempDir()
+	co := filepath.Join(root, "co")
+	out := filepath.Join(root, "out")
+	for _, f := range []string{filepath.Join(co, ".satelle", "x"), filepath.Join(co, "docs", "notes.md"), filepath.Join(out, "f"), filepath.Join(root, "x"), filepath.Join(co, "plain")} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(out, filepath.Join(co, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	got := HeldExcluded(co, []string{".satelle/", "docs/notes.md", "build", ".claude/", "link/f", "plain/y"})
+	if want := []string{".satelle/", "docs/notes.md"}; !slices.Equal(got, want) {
+		t.Errorf("valid entries: held %q, want %q", got, want)
+	}
+
+	invalid := []string{"../x", "../out/f", filepath.Join(root, "x"), "/etc/hostname", ".", "", "./", "docs/../.satelle/", "-x", "a b"}
+	if got := HeldExcluded(co, invalid); got != nil {
+		t.Errorf("invalid entries: held %q, want none", got)
+	}
+
+	if got := HeldExcluded(co, nil); len(got) != 0 {
+		t.Errorf("no list: held %q", got)
+	}
+}
