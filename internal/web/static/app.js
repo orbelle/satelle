@@ -297,17 +297,50 @@
   function toggleRow(row) {
     if (row.getAttribute("aria-expanded") === "true") collapseRow(row); else expandRow(row);
   }
+  function execCopy(text) {
+    var prev = document.activeElement;
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.setAttribute("aria-hidden", "true");
+    ta.style.position = "fixed";
+    ta.style.top = "0";
+    ta.style.left = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    var ok = false;
+    try {
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      ok = document.execCommand("copy") === true;
+    } catch (e) {
+      ok = false;
+    } finally {
+      document.body.removeChild(ta);
+      if (prev && typeof prev.focus === "function") prev.focus();
+    }
+    return ok;
+  }
   function copyId(el) {
     var id = el.dataset.id || el.textContent;
-    function feedback() {
-      el.classList.add("copied");
-      el.textContent = "copied ✓";
-      setTimeout(function () { el.textContent = id; el.classList.remove("copied"); }, 1000);
+    function show(ok) {
+      el.classList.add(ok ? "copied" : "copy-failed");
+      el.textContent = ok ? "copied ✓" : "copy failed";
+      setTimeout(function () {
+        el.textContent = id;
+        el.classList.remove("copied");
+        el.classList.remove("copy-failed");
+      }, ok ? 1000 : 1500);
     }
+    function fallback() { show(execCopy(id)); }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(id).then(feedback, feedback);
+      try {
+        navigator.clipboard.writeText(id).then(function () { show(true); }, fallback);
+      } catch (e) {
+        fallback();
+      }
     } else {
-      feedback();
+      fallback();
     }
   }
 
