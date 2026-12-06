@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -293,6 +294,108 @@ func TestRepoProvisionFromRealSeatOnAbsentCheckout(t *testing.T) {
 	}
 	if _, err := provItemChange(t, id); err != nil {
 		t.Errorf("a change read after the clone: %v", err)
+	}
+}
+
+func provSeats(t *testing.T, id string) (seats []item.Seat, bound int) {
+	t.Helper()
+	k, _, err := openKernel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	events, err := k.Ledger.Read(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if e.Kind == item.KindSeatBound {
+			bound++
+		}
+	}
+	return item.FoldSeats(events), bound
+}
+
+func TestRepoProvisionCloneRecordsTheSeatBase(t *testing.T) {
+	f := provisionFixture(t)
+	absent(t, filepath.Dir(f.path))
+	id := seatOnTarget(t, "r", "st-build")
+	res := f.provision(t, "r", "--session", "s-1")
+	res.mustSucceed(t)
+	if !strings.Contains(res.out, "based at origin/main") {
+		t.Errorf("provision output does not name the recorded base:\n%s", res.out)
+	}
+	want := revParse(t, f.bare, "main")
+	seats, _ := provSeats(t, id)
+	var got item.Seat
+	for _, s := range seats {
+		if s.Session == "s-1" {
+			got = s
+		}
+	}
+	if got.Base != want || got.BaseRef != "origin/main" || got.Checkout != hook.CanonicalPath(f.path) {
+		t.Fatalf("seat after the clone %+v, want base %s at origin/main on %s", got, want, hook.CanonicalPath(f.path))
+	}
+	writeFile(t, filepath.Join(f.path, "later.txt"), "later\n")
+	gittest.Git(t, f.path, "add", "--", "later.txt")
+	gittest.Git(t, f.path, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "later")
+	k, _, err := openKernel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := k.ItemChange(id)
+	k.Close()
+	if err != nil || d.Base != want || !slices.Contains(d.Paths, "later.txt") {
+		t.Fatalf("ItemChange %+v, %v; want base %s listing later.txt", d, err, want)
+	}
+	var diff struct {
+		Base  string
+		Paths []string
+	}
+	if err := json.Unmarshal([]byte(must(t, "story", "diff", id, "--json")), &diff); err != nil {
+		t.Fatal(err)
+	}
+	if diff.Base != want || !slices.Equal(diff.Paths, []string{"later.txt"}) {
+		t.Errorf("story diff %+v, want base %s and later.txt", diff, want)
+	}
+}
+
+func TestRepoProvisionCloneKeepsAnEarlierBase(t *testing.T) {
+	f := provisionFixture(t)
+	id := f.cloned(t)
+	earlier := revParse(t, f.bare, "main")
+	must(t, "story", "release", id, "--session", "s-1")
+	if err := os.RemoveAll(f.path); err != nil {
+		t.Fatal(err)
+	}
+	f.push(t, map[string]string{"src/b": "b\n"})
+	if revParse(t, f.bare, "main") == earlier {
+		t.Fatal("the origin's main did not move")
+	}
+	must(t, "story", "seat", id, "--session", "s-1")
+	_, before := provSeats(t, id)
+	f.provision(t, "r", "--session", "s-1").mustSucceed(t)
+	if _, after := provSeats(t, id); after != before {
+		t.Errorf("a clone re-bound %d seats of an item that already had a base", after-before)
+	}
+	k, _, err := openKernel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := k.ItemChange(id)
+	k.Close()
+	if err != nil || d.Base != earlier {
+		t.Fatalf("ItemChange %+v, %v; want the earlier base %s kept", d, err, earlier)
+	}
+}
+
+func TestRepoProvisionRefreshLeavesSeatBases(t *testing.T) {
+	f := provisionFixture(t)
+	id := f.cloned(t)
+	_, before := provSeats(t, id)
+	f.provision(t, "r", "--session", "s-1").mustSucceed(t)
+	if _, after := provSeats(t, id); after != before {
+		t.Errorf("a refresh bound %d seats, want none (%d before, %d after)", after-before, before, after)
 	}
 }
 
