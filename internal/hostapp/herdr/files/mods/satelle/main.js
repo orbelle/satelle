@@ -32,7 +32,24 @@ function location() {
   if (!cwd && space) { const tabs = space.tabs.map((tab) => tab.id); cwd = all.find((p) => tabs.includes(p.tab) && p.cwd)?.cwd; }
   return { cwd: cwd || space?.folder || null, on: space?.machine ?? null };
 }
-const key = () => JSON.stringify(location());
+const key = () => JSON.stringify({ ...location(), space: spaceId() });
+
+async function projectOf(loc) {
+  const slot = "project:" + spaceId();
+  if (loc.cwd) {
+    try {
+      if ((await exec("satelle", ["runtime", "path"], { cwd: loc.cwd, on: loc.on })).code === 0) {
+        const place = { cwd: loc.cwd, on: loc.on ?? null }, value = JSON.stringify(place);
+        if (shared(slot) !== value) setShared(slot, value);
+        return place;
+      }
+    } catch {}
+  }
+  try {
+    const kept = JSON.parse(shared(slot) ?? "null");
+    return kept && typeof kept === "object" && typeof kept.cwd === "string" ? { cwd: kept.cwd, on: kept.on ?? null } : null;
+  } catch { return null; }
+}
 const repoOf = (s) => s.repo || "self";
 const took = (ms) => !ms ? null : ms < 1000 ? ms + "ms" : ms < 60000 ? Math.round(ms / 1000) + "s" : Math.floor(ms / 60000) + "m " + Math.round((ms % 60000) / 1000) + "s";
 const two = (n) => String(n).padStart(2, "0");
@@ -310,7 +327,7 @@ export default class Satelle extends View {
     this.detecting = true;
     cx.spawn(async (cx) => {
       let found = false;
-      try { found = Boolean(cwd) && (await exec("satelle", ["runtime", "path"], { cwd, on })).code === 0; } catch {}
+      try { found = Boolean(await projectOf({ cwd, on })); } catch {}
       this.detecting = false; this.context = context;
       if (found !== this.found) { this.found = found; for (const id of this.watcher) run(found ? "layout.show" : "layout.hide", { id }); }
       if (key() !== context) this.detect(cx);
@@ -319,13 +336,14 @@ export default class Satelle extends View {
 
   refresh(cx) {
     if (this.loading) { this.again = true; return; }
-    const { cwd, on } = location(), context = key(), onlyOpen = fetchesOpen(this.mode), mine = this.mine;
+    const focus = location(), context = key(), onlyOpen = fetchesOpen(this.mode), mine = this.mine;
     this.context = context; this.loadedOpen = onlyOpen; this.loadedMine = mine;
-    this.loadVersion(cwd, on, cx);
-    if (!cwd) { this.error = "No folder"; this.stories = []; this.phases = []; this.phaseOf = {}; return; }
+    this.loadVersion(focus.cwd, focus.on, cx);
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
+        const { cwd, on } = (await projectOf(focus)) ?? focus;
+        if (!cwd) { if (key() === context) { this.error = "No folder"; this.stories = []; this.phases = []; this.phaseOf = {}; } return; }
         const r = await exec("satelle", ["story", board() ? "board" : "list", "--json", ...(onlyOpen ? ["--open"] : []), ...(mine ? ["--mine"] : [])], { cwd, on });
         if (r.code !== 0) throw new Error(refusalOf(r));
         const out = JSON.parse(r.stdout || "[]") ?? [];
@@ -396,13 +414,15 @@ export default class Satelle extends View {
 
   refreshRequests(cx) {
     if (this.loadingRequests) { this.againRequests = true; return; }
-    const { cwd, on } = location(), context = key(), started = Date.now();
+    const focus = location(), context = key(), started = Date.now();
     if (context !== this.requestsContext) { this.itemState = {}; this.requestNotes = {}; this.loadedVersion = {}; this.reworded = {}; this.banner = null; this.selected = null; this.expanded = null; }
     this.requestsContext = context;
-    if (!cwd) { this.mineRows = []; this.everyoneRows = []; this.keepNoteInputs([]); this.waitingCount = null; this.mineError = this.everyoneError = "No folder"; return; }
     this.loadingRequests = true;
     cx.spawn(async (cx) => {
       try {
+        const where = (await projectOf(focus)) ?? focus, { cwd, on } = where;
+        if (key() === context) this.where = cwd ? where : null;
+        if (!cwd) { if (key() === context) { this.mineRows = []; this.everyoneRows = []; this.keepNoteInputs([]); this.waitingCount = null; this.mineError = this.everyoneError = "No folder"; } return; }
         const m = await exec("satelle", [...REQ_LIST, "--mine"], { cwd, on });
         const r = await exec("satelle", REQ_LIST, { cwd, on });
         if (key() !== context) return;
@@ -467,13 +487,13 @@ export default class Satelle extends View {
   }
 
   loadNotes(id, cx) {
-    const { cwd, on } = location();
+    const { cwd, on } = this.where ?? location();
     if (!cwd) return;
     cx.spawn(async (cx) => { await this.readNotes(id, cwd, on); cx.notify(); });
   }
 
   asPerson(args, cx, done) {
-    const { cwd, on } = location();
+    const { cwd, on } = this.where ?? location();
     if (!cwd) return false;
     cx.spawn(async (cx) => {
       let r;
