@@ -156,9 +156,20 @@ trap 'sig=129' HUP
 trap 'sig=130' INT
 trap 'sig=143' TERM
 
-workroot=${TMPDIR:-/tmp}
-if underhome "$workroot"; then
-	workroot=/tmp
+workroot=/tmp
+if [ -n "${TMPDIR:-}" ] && ! underhome "$TMPDIR"; then
+	tphys=$(cd "$TMPDIR" 2>/dev/null && pwd -P) || {
+		echo "hermetic: TMPDIR $TMPDIR is not a directory; failing closed" >&2
+		exit 2
+	}
+	workroot=$tphys
+	underhome "$tphys" && workroot=/tmp
+	if [ -n "$real1" ]; then
+		r1phys=$(cd "$real1" 2>/dev/null && pwd -P) || r1phys=$real1
+		case "$tphys" in
+		"$real1" | "$real1"/* | "$r1phys" | "$r1phys"/*) workroot=/tmp ;;
+		esac
+	fi
 fi
 work=$(mktemp -d "$workroot/hermetic.XXXXXX") || {
 	echo "hermetic: cannot make a scratch dir in $workroot; failing closed" >&2

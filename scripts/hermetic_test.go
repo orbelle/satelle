@@ -89,6 +89,9 @@ func TestHermeticWrapperEnvironment(t *testing.T) {
 	if v, ok := got["UNLISTED"]; ok {
 		t.Errorf("UNLISTED = %q, want it dropped", v)
 	}
+	if !strings.HasPrefix(got["TMPDIR"], "/tmp/hermetic.") {
+		t.Errorf("TMPDIR = %q with no caller TMPDIR, want the tmp of a fresh hermetic.* dir under /tmp", got["TMPDIR"])
+	}
 }
 
 func TestHermeticPassesTheSubstrateRoot(t *testing.T) {
@@ -437,6 +440,78 @@ func TestHermeticGivesNoPathOfCallerHome(t *testing.T) {
 		t.Errorf("scratch dir %s still exists after the run (stat err %v)", scratch, err)
 	}
 	noScratch(t, filepath.Join(home, "tmp"))
+}
+
+func TestHermeticTmpdirReachingHomeGoesToTmp(t *testing.T) {
+	cases := []struct {
+		name string
+		prep func(t *testing.T, home string) []string
+	}{
+		{"a link into HOME", func(t *testing.T, home string) []string {
+			link := filepath.Join(t.TempDir(), "tmp")
+			if err := os.Symlink(filepath.Join(home, "tmp"), link); err != nil {
+				t.Fatal(err)
+			}
+			return []string{"TMPDIR=" + link}
+		}},
+		{"inside the caller's SATELLE_HOME", func(t *testing.T, home string) []string {
+			sh := t.TempDir()
+			tmp := filepath.Join(sh, "tmp")
+			if err := os.MkdirAll(tmp, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return []string{"SATELLE_HOME=" + sh, "TMPDIR=" + tmp}
+		}},
+	}
+	script, err := filepath.Abs("hermetic.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			home, env, dir := callerWithGoUnderHome(t)
+			extra := c.prep(t, home)
+			env = append(env, extra...)
+			target := ""
+			for _, e := range extra {
+				if v, ok := strings.CutPrefix(e, "TMPDIR="); ok {
+					target = v
+				}
+			}
+			cmd := exec.Command("sh", script, "--", "sh", "-c", `env; echo "pwd=$(pwd)"`)
+			cmd.Env = env
+			cmd.Dir = dir
+			b, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("hermetic.sh: %v\n%s", err, b)
+			}
+			out := string(b)
+			tmp := ""
+			for _, line := range strings.Split(out, "\n") {
+				if v, ok := strings.CutPrefix(line, "TMPDIR="); ok {
+					tmp = v
+				}
+			}
+			if !strings.HasPrefix(tmp, "/tmp/hermetic.") {
+				t.Errorf("TMPDIR = %q, want the tmp of a fresh hermetic.* dir under /tmp", tmp)
+			}
+			if c.name == "a link into HOME" {
+				phys, err := filepath.EvalSymlinks(home)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, line := range strings.Split(out, "\n") {
+					if strings.Contains(line, home) || strings.Contains(line, phys) {
+						t.Errorf("the wrapped command was given a path of the caller's HOME: %s", line)
+					}
+				}
+			}
+			noScratch(t, target)
+			if _, err := os.Stat(filepath.Dir(tmp)); !os.IsNotExist(err) {
+				t.Errorf("scratch dir %s still exists after the run (stat err %v)", filepath.Dir(tmp), err)
+			}
+		})
+	}
 }
 
 func guardLine(out string) bool {
