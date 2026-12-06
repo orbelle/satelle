@@ -282,6 +282,7 @@ td.updated-cell { white-space: nowrap; }
 .id-copy { cursor: pointer; border-radius: 4px; padding: 1px 3px; }
 .id-copy:hover { background: var(--chip); color: var(--ink); }
 .id-copy.copied { color: var(--accent); }
+.id-copy.copy-failed { color: var(--fail); }
 .tag { font-size: 11.5px; color: var(--muted); }
 
 .col-reviews { white-space: normal; width: 20rem; }
