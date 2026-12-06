@@ -17,7 +17,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/syncstate"
 	"github.com/bobmcallan/satelle/internal/uipush"
-	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 var written struct {
@@ -128,10 +127,9 @@ func withUISource(r repo, fn func(uipush.Client, uipush.Source) error) error {
 		return err
 	}
 	defer ch.Close()
-	wfs, _ := workflow.Load(filepath.Join(r.DataDir, kernel.WorkflowsDir))
 	cfg, _ := kernel.LoadConfig(r.DataDir)
 	return fn(c, uipush.Source{
-		Ledger: led, Cache: ch, Workflows: wfs, DataDir: r.DataDir,
+		Ledger: led, Cache: ch, Workflows: cfg.Workflows, DataDir: r.DataDir,
 		RepoRoot: root, RepoKey: config.RepoKey(root), Slug: config.RepoName(root),
 		User: signedInUser(), Queues: kernel.QueueIndex(cfg.Settings, cfg.Queues),
 	})
