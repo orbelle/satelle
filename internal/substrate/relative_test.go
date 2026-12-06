@@ -126,6 +126,32 @@ func TestRelativePath(t *testing.T) {
 	}
 }
 
+func TestVariablePath(t *testing.T) {
+	for _, c := range []struct {
+		word, path, rest string
+		ok               bool
+	}{
+		{"$root/.satelle/satelle.toml", "$root/.satelle/satelle.toml", "satelle.toml", true},
+		{"${root}/.satelle/x", "${root}/.satelle/x", "x", true},
+		{"$root/./.satelle/x", "$root/./.satelle/x", "x", true},
+		{"<$root/.satelle/x", "$root/.satelle/x", "x", true},
+		{"$SATELLE_SUBSTRATE_DIR/x", "", "", false},
+		{"$SATELLE_SUBSTRATE_DIR/.satelle/x", "", "", false},
+		{"$SATELLE_PROJECT_DIR/.satelle/x", "", "", false},
+		{"${SATELLE_PROJECT_DIR}/.satelle/x", "", "", false},
+		{"$root/x", "", "", false},
+		{".satelle/x", "", "", false},
+		{"${root:-.}/.satelle/x", "", "", false},
+		{"$1/.satelle/x", "", "", false},
+		{"$root/sub/.satelle/x", "", "", false},
+	} {
+		path, rest, ok := substrate.VariablePath(c.word)
+		if ok != c.ok || path != c.path || rest != c.rest {
+			t.Errorf("VariablePath(%q) = %q, %q, %v; want %q, %q, %v", c.word, path, rest, ok, c.path, c.rest, c.ok)
+		}
+	}
+}
+
 func TestSubstrateUse(t *testing.T) {
 	for _, c := range []struct {
 		rest, use string

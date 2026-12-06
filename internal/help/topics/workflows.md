@@ -292,7 +292,8 @@ included, run as they always have and can use these helpers, because a
 target's committed content is reviewed like the control repository's own.
 Read `.satelle` through `$SATELLE_SUBSTRATE_DIR`, which is always the control
 repository's. The validate command lists a part check whose check block reads
-`.satelle/` by a relative path. When the worktree cannot be resolved the move is refused, and a
+`.satelle/` by a relative path or through a variable such as `$root/.satelle/`
+(an `echo` or `printf` argument is message text, not a read). When the worktree cannot be resolved the move is refused, and a
 part check never runs in another tree. For a self item neither variable is set
 (a `SATELLE_WORKTREE` in satelle's own environment is not passed on), and the
 working directory is the item's work tree.
