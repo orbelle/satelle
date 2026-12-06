@@ -252,3 +252,83 @@ func TestStoryRowsCarryWorkflowFlags(t *testing.T) {
 		t.Errorf("story board --json --open: shipped %v, idea %v; want the terminal story left out and the start story kept", open[shipped], open[ids["idea"]])
 	}
 }
+
+func TestFinishedStoryStaysFinishedWhenItsWorkflowGoes(t *testing.T) {
+	ids := boardSetup(t, "")
+	shipped := createID(t, "story", "create", "--title", "story at shipped", "--workflow", "phased")
+	for _, step := range []string{"making", "checking", "shipped"} {
+		must(t, "story", "set", shipped, "--status", step)
+	}
+	checking := ids["checking"]
+	_, beforeAt, _ := readBoard(t)
+
+	var moves []struct {
+		Payload map[string]any `json:"payload"`
+	}
+	if err := json.Unmarshal([]byte(must(t, "ledger", "list", shipped, "--kind", "item.transitioned", "--json")), &moves); err != nil || len(moves) == 0 {
+		t.Fatalf("item.transitioned of the shipped story: %v %v", moves, err)
+	}
+	if last := moves[len(moves)-1].Payload; last["to"] != "shipped" || last["terminal"] != true {
+		t.Fatalf("the move to shipped recorded %v, want terminal true", last)
+	}
+
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, ".satelle", "workflows", "phased.toml")); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := func(args ...string) map[string]map[string]any {
+		t.Helper()
+		var rows []map[string]any
+		if err := json.Unmarshal([]byte(must(t, append([]string{"story", "list", "--json"}, args...)...)), &rows); err != nil {
+			t.Fatal(err)
+		}
+		byID := map[string]map[string]any{}
+		for _, r := range rows {
+			id, _ := r["id"].(string)
+			byID[id] = r
+		}
+		return byID
+	}
+	open := listed("--open")
+	if _, ok := open[shipped]; ok {
+		t.Errorf("story list --open lists the shipped story after its workflow went")
+	}
+	if _, ok := open[checking]; !ok {
+		t.Errorf("story list --open leaves out the story at checking")
+	}
+	_, openAt, _ := readBoard(t, "--open")
+	if _, ok := openAt[shipped]; ok {
+		t.Errorf("story board --open lists the shipped story after its workflow went")
+	}
+	if _, ok := openAt[checking]; !ok {
+		t.Errorf("story board --open leaves out the story at checking")
+	}
+	all := listed()
+	if row := all[shipped]; row == nil || row["terminal"] != true {
+		t.Errorf("story list --json row of the shipped story = %v, want terminal true", row)
+	}
+	if row := all[checking]; row == nil || row["terminal"] != nil {
+		t.Errorf("story list --json row of the story at checking = %v, want no terminal", row)
+	}
+	_, at, _ := readBoard(t)
+	if want := beforeAt[shipped]; want == "" || at[shipped] == "" {
+		t.Errorf("story board placed the shipped story at %q, before at %q", at[shipped], want)
+	} else if at[shipped] != want && at[shipped] != "other" {
+		t.Errorf("story board placed the shipped story at %q, want %q or other", at[shipped], want)
+	}
+}
+
+func TestHelpStatesTheRecordedTerminalMark(t *testing.T) {
+	isolate(t)
+	const rule = "a story whose workflow does not resolve keeps the terminal mark its last transition recorded"
+	for _, args := range [][]string{{"help", "workflows"}, {"story", "board", "--help"}} {
+		out := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(must(t, args...), "`", "")), " "))
+		if !strings.Contains(out, rule) {
+			t.Errorf("%v does not state %q", args, rule)
+		}
+	}
+}
