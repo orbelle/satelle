@@ -2027,6 +2027,30 @@ func TestPanelGroupsFollowTheBoardColumnOrder(t *testing.T) {
 	})
 }
 
+const unresolvedColumns = `{"columns":[` +
+	`{"name":"plan","stories":[{"id":"sto_p","title":"Plan one","status":"plan","workflow":"phased","updated_at":"2026-01-02T00:00:00Z"}]},` +
+	`{"name":"other","stories":[{"id":"sto_o","title":"Other one","status":"park","workflow":"phased","updated_at":"2026-01-03T00:00:00Z"}]},` +
+	`{"name":"unresolved","stories":[{"id":"sto_u","title":"Retired one","status":"cancelled","workflow":"delivery","updated_at":"2026-01-04T00:00:00Z"}]}]}`
+
+func TestPanelListsUnresolvedLast(t *testing.T) {
+	r := runPanel(t, panelCase{board: unresolvedColumns, version: "satelle 1.0.0"})
+	s := r.Snaps[0]
+	wantGroups(t, "grouped", s, []wantGroup{
+		{"group-plan", "[1]", "accent", "sto_p"},
+		{"group-other", "[1]", "accent", "sto_o"},
+		{"group-unresolved", "[1]", "accent", "sto_u"},
+	})
+	for _, st := range s.Stories {
+		if st.ID == "story-sto_u" {
+			if !strings.Contains(st.Text, "workflow:delivery") {
+				t.Errorf("unresolved row text = %q, want its workflow:delivery chip", st.Text)
+			}
+			return
+		}
+	}
+	t.Errorf("stories = %+v, want a row for sto_u", s.Stories)
+}
+
 func TestPanelViewSwitchFollowsSpace(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "store.json")
 	r := runPanel(t, panelCase{scenario: "views", storeFile: file, board: phaseColumns})

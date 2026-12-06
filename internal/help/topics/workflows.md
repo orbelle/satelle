@@ -120,9 +120,11 @@ a story with no repo sits under self, the control repository.
 the grouped view a row whose state is not named as its phase shows its state, so
 approved reads under release. A
 state with no phase, or one the list does not name, goes in the column `other`.
-An item whose workflow does not resolve sits in the column named by its status
-when the board has one, and in `other` otherwise.
-A blank phase is refused. The working view lists every story newest updated
+An item whose workflow does not resolve sits in a last column named
+`unresolved`, whatever its status, in place of the column named by its status,
+and its row shows its workflow.
+A blank phase is refused. `[board] phases` refuses a phase named `unresolved`,
+as it refuses `other`. The working view lists every story newest updated
 first with its phase and state. The stories panel on the right holds the
 filter, the grouped or working switch and the active, open or all switch, which
 reads the state marks, not names: active hides a story in a terminal state, and
@@ -138,8 +140,8 @@ workflow does not resolve keeps the terminal mark its last transition recorded:
 a transition into a state its workflow marks `terminal = true` records
 `terminal` on its `item.transitioned` event, and `--open`, the active and open
 switches and the `terminal` field of `--json` read that mark when the workflow
-no longer resolves; the story still sits in the board column named by its
-status. The mine switch, off by default and kept per space, adds `--mine` so
+no longer resolves; on the board the story sits in the unresolved column.
+The mine switch, off by default and kept per space, adds `--mine` so
 the panel lists only the stories with an event written under the signed-in
 satelle account's principal, with active, open or all and grouped or working
 still applying; it needs a satelle login, and without one the panel shows
