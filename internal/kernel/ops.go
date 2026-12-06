@@ -339,7 +339,8 @@ func (k *Kernel) Update(id string, f item.Fields, actor string) (item.Item, erro
 		return it, err
 	}
 	if placeAs != "" {
-		pf, m := item.Placement(placeAs, it.Status, placeAt)
+		w, ok := k.Workflows[placeAs]
+		pf, m := item.Placement(placeAs, it.Status, placeAt, ok && w.States[placeAt].Terminal)
 		e1, err := k.appendAfter(id, item.KindUpdated, item.PlacementActor, e.Hash, pf)
 		if err != nil {
 			return it, err
