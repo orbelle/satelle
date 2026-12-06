@@ -597,7 +597,7 @@ func mineFlag(cmd *cobra.Command) func() (string, error) {
 
 func openFlag(cmd *cobra.Command) *bool {
 	var onlyOpen bool
-	cmd.Flags().BoolVar(&onlyOpen, "open", false, "only items not in a terminal state of their workflow, or, when their workflow does not resolve, not left terminal by their last transition")
+	cmd.Flags().BoolVar(&onlyOpen, "open", false, "only items whose workflow resolves and whose state is not terminal; like the panel's active and open, --open leaves out an item whose workflow does not resolve, which is listed only under all (without --open)")
 	return &onlyOpen
 }
 
@@ -623,7 +623,7 @@ func listedItems(k *kernel.Kernel, kind string, q cache.Query, onlyOpen bool, re
 	}
 	kept := items[:0]
 	for _, it := range items {
-		if onlyOpen && listedTerminal(it, k.Resolver()) {
+		if onlyOpen && !listedOpen(it, k.Resolver()) {
 			continue
 		}
 		if repoTag != "" && !slices.Contains(repos, it.Target()) {
@@ -632,6 +632,13 @@ func listedItems(k *kernel.Kernel, kind string, q cache.Query, onlyOpen bool, re
 		kept = append(kept, it)
 	}
 	return kept, nil
+}
+
+func listedOpen(it item.Item, res kernel.Resolver) bool {
+	if _, err := res.ItemWorkflow(it); err != nil {
+		return false
+	}
+	return !itemTerminal(it, res)
 }
 
 func listedTerminal(it item.Item, res kernel.Resolver) bool {
@@ -643,14 +650,15 @@ func listedTerminal(it item.Item, res kernel.Resolver) bool {
 
 type listRow struct {
 	item.Item
-	Repo      string        `json:"repo"`
-	Assignees []string      `json:"assignees"`
-	Working   []string      `json:"working"`
-	Authors   []item.Author `json:"authors"`
-	Start     bool          `json:"start,omitempty"`
-	Terminal  bool          `json:"terminal,omitempty"`
-	Park      bool          `json:"park,omitempty"`
-	NeedsRepo bool          `json:"needs_repo,omitempty"`
+	Repo       string        `json:"repo"`
+	Assignees  []string      `json:"assignees"`
+	Working    []string      `json:"working"`
+	Authors    []item.Author `json:"authors"`
+	Start      bool          `json:"start,omitempty"`
+	Terminal   bool          `json:"terminal,omitempty"`
+	Park       bool          `json:"park,omitempty"`
+	NeedsRepo  bool          `json:"needs_repo,omitempty"`
+	Unresolved bool          `json:"unresolved,omitempty"`
 }
 
 func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
@@ -676,6 +684,8 @@ func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
 		if w, err := k.Resolver().ItemWorkflow(it); err == nil {
 			row.Start = w.StartState() == it.Status
 			row.Park = w.States[it.Status].Park
+		} else {
+			row.Unresolved = true
 		}
 		row.Terminal = listedTerminal(it, k.Resolver())
 		rows = append(rows, row)
