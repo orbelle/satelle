@@ -621,8 +621,9 @@ release. Selecting a group folds or unfolds it; the folded groups are kept per
 space. A workflow state names its phase with `phase = "<name>"` in its workflow
 file; a story whose current state declares no phase, or a phase not in the
 list, counts under a last phase named `other`. An item whose workflow does
-not resolve sits in the column named by its status when the board has one, and
-in `other` otherwise. With no `[board] phases`, there
+not resolve sits in a last column named `unresolved`, whatever its status, in
+place of the column named by its status, and its row shows its workflow.
+`[board] phases` refuses a phase named `unresolved`, as it refuses `other`. With no `[board] phases`, there
 is one phase per state, in workflow order: the start states first, then the
 states in the order each workflow declares them, a state shared by several
 workflows at its earliest position, and the terminal states last. The working view lists every story

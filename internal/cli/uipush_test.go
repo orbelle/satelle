@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,9 +18,14 @@ import (
 	"github.com/bobmcallan/satelle/internal/web"
 )
 
-func TestCommandsPushToSatelled(t *testing.T) {
-	isolate(t)
-	outsideTemp(t)
+type satelled struct {
+	t   *testing.T
+	ms  *mirror.Store
+	url string
+}
+
+func newSatelled(t *testing.T) *satelled {
+	t.Helper()
 	ms, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -28,23 +34,34 @@ func TestCommandsPushToSatelled(t *testing.T) {
 	srv := httptest.NewServer(web.NewMirrorWithInstance(ms, config.CurrentInstanceID()).Handler)
 	t.Cleanup(srv.Close)
 	t.Setenv("SATELLE_SERVER_ENDPOINT", srv.URL)
-	get := func(path string) string {
-		t.Helper()
-		resp, err := http.Get(srv.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return string(b)
+	return &satelled{t: t, ms: ms, url: srv.URL}
+}
+
+func (s *satelled) get(path string) string {
+	s.t.Helper()
+	resp, err := http.Get(s.url + path)
+	if err != nil {
+		s.t.Fatal(err)
 	}
-	slug := func() string {
-		parts, _ := ms.ListPartitions(context.Background())
-		if len(parts) != 1 {
-			t.Fatalf("partitions = %d, want 1", len(parts))
-		}
-		return parts[0].Slug
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
+}
+
+func (s *satelled) slug() string {
+	s.t.Helper()
+	parts, _ := s.ms.ListPartitions(context.Background())
+	if len(parts) != 1 {
+		s.t.Fatalf("partitions = %d, want 1", len(parts))
 	}
+	return parts[0].Slug
+}
+
+func TestCommandsPushToSatelled(t *testing.T) {
+	isolate(t)
+	outsideTemp(t)
+	sd := newSatelled(t)
+	ms, get, slug := sd.ms, sd.get, sd.slug
 
 	must(t, "init")
 	id := createID(t, "story", "create", "--title", "pushed by the cli", "--criteria", "lands")
@@ -53,7 +70,7 @@ func TestCommandsPushToSatelled(t *testing.T) {
 		t.Fatalf("the create did not reach satelled:\n%s", list)
 	}
 
-	if out := must(t, "project", "add"); !strings.Contains(out, "seeded satelled at "+srv.URL) {
+	if out := must(t, "project", "add"); !strings.Contains(out, "seeded satelled at "+sd.url) {
 		t.Fatalf("project add: %s", out)
 	}
 	if wf := get("/r/" + slug() + "/fragment/workflow/default"); !strings.Contains(wf, `class="route-line"`) {
@@ -108,15 +125,8 @@ func TestStatusNamesAFailedSeed(t *testing.T) {
 		t.Fatalf("status --json seed_failure = %+v", rep.Seed)
 	}
 
-	ms, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ms.Close() })
-	srv := httptest.NewServer(web.NewMirrorWithInstance(ms, config.CurrentInstanceID()).Handler)
-	t.Cleanup(srv.Close)
-	t.Setenv("SATELLE_SERVER_ENDPOINT", srv.URL)
-	if out := must(t, "project", "add"); !strings.Contains(out, "seeded satelled at "+srv.URL) {
+	sd := newSatelled(t)
+	if out := must(t, "project", "add"); !strings.Contains(out, "seeded satelled at "+sd.url) {
 		t.Fatalf("project add: %s", out)
 	}
 	if out := must(t, "status"); strings.Contains(out, "seed failed") {
@@ -126,15 +136,7 @@ func TestStatusNamesAFailedSeed(t *testing.T) {
 
 func mirrorFor(t *testing.T) *mirror.Store {
 	t.Helper()
-	ms, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ms.Close() })
-	srv := httptest.NewServer(web.NewMirrorWithInstance(ms, config.CurrentInstanceID()).Handler)
-	t.Cleanup(srv.Close)
-	t.Setenv("SATELLE_SERVER_ENDPOINT", srv.URL)
-	return ms
+	return newSatelled(t).ms
 }
 
 func partitionCount(t *testing.T, ms *mirror.Store) int {
@@ -264,4 +266,71 @@ func TestProgressPushesTheItemItIsGiven(t *testing.T) {
 	if !strings.Contains(stories(), "pushed by progress") {
 		t.Error("Progress did not push the item it was given")
 	}
+}
+
+const partDeliveryWorkflow = `[states.intake]
+start = true
+[states.cancelled]
+terminal = true
+[[transition]]
+from = ["intake"]
+to = "cancelled"
+`
+
+func TestPartWorkflowTerminalStoriesAreMarkedTerminalInSatelled(t *testing.T) {
+	dir := partFixture(t)
+	outsideTemp(t)
+	sat := filepath.Join(dir, ".satelle", "repos", "y")
+	writeFile(t, filepath.Join(sat, "satelle.toml"), "[[workflows.rule]]\nworkflow = \"delivery\"\ncategory = \"c\"\n")
+	writeFile(t, filepath.Join(sat, "workflows", "delivery.toml"), partDeliveryWorkflow)
+	must(t, "validate")
+	sd := newSatelled(t)
+
+	sy := createID(t, "story", "create", "--title", "y cancelled", "--repo", "y", "--category", "c")
+	if w := workflowOfItem(t, sy); w != "y/delivery" {
+		t.Fatalf("workflow %q, want y/delivery", w)
+	}
+	must(t, "story", "set", sy, "--status", "cancelled")
+	sx := createID(t, "story", "create", "--title", "x shipped", "--repo", "x", "--category", "c")
+	must(t, "story", "set", sx, "--status", "build")
+	must(t, "story", "set", sx, "--status", "shipped")
+	sa := createID(t, "story", "create", "--title", "y active", "--repo", "y", "--category", "c")
+
+	terminal := func(when string, ids ...string) {
+		t.Helper()
+		list := sd.get("/r/" + sd.slug() + "/fragment/stories")
+		for _, id := range ids {
+			row := storyRow(list, id)
+			if row == "" {
+				t.Fatalf("%s: %s is not listed:\n%s", when, id, list)
+			}
+			if !strings.Contains(row, `data-terminal="1"`) || !strings.Contains(row, "st-terminal") {
+				t.Errorf("%s: %s is not marked terminal:\n%s", when, id, row)
+			}
+		}
+		if row := storyRow(list, sa); row == "" || strings.Contains(row, `data-terminal="1"`) || strings.Contains(row, "st-terminal") {
+			t.Errorf("%s: the active story %s is missing or marked terminal:\n%s", when, sa, row)
+		}
+	}
+	flushUI(context.Background())
+	terminal("delta", sy, sx)
+
+	must(t, "project", "add")
+	terminal("seed", sy)
+	if wf := sd.get("/r/" + sd.slug() + "/fragment/workflow/" + url.PathEscape("y/delivery")); !strings.Contains(wf, `class="route-line"`) {
+		t.Errorf("the seed did not push the part workflow:\n%s", wf)
+	}
+}
+
+func storyRow(body, id string) string {
+	at := strings.Index(body, `data-expand-url="fragment/story/`+id+`"`)
+	if at < 0 {
+		return ""
+	}
+	start := strings.LastIndex(body[:at], "<tr")
+	end := strings.Index(body[at:], "</tr>")
+	if start < 0 || end < 0 {
+		return ""
+	}
+	return body[start : at+end]
 }

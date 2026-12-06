@@ -9,6 +9,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/seatlife"
 	"github.com/bobmcallan/satelle/internal/syncstate"
+	"html/template"
 	"maps"
 	"net/url"
 	"os"
@@ -682,8 +683,13 @@ func mirrorLoadDetail(ctx context.Context, s *mirror.Store, repoKey, group, id s
 	if group == "story" {
 		progress = progressOf(itemWorkflow(workflows, it), it, events, itemSeats, standing, engagements(itemSeats, []Item{it}, workflows, standing)[it.ID])
 	}
+	var bodyHTML template.HTML
+	if strings.TrimSpace(it.Body) != "" {
+		bodyHTML = renderMarkdown(it.Body)
+	}
 	return detailData{
 		Item:          it,
+		BodyHTML:      bodyHTML,
 		TagColours:    tagColourOverrides(settings),
 		Progress:      progress,
 		Assignees:     assignees,

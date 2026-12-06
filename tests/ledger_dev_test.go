@@ -246,7 +246,7 @@ func TestLedgerDevPlacesAnItemThatArrivesWithoutAWorkflow(t *testing.T) {
 	}
 	bu, bm := events(b, "item.updated"), events(b, "item.transitioned")
 	if len(bu) != 1 || bu[0].Actor != "satelle" || len(bm) != 2 || bm[0].Actor != "satelle" ||
-		string(bm[0].Payload) != `{"from":"","to":"triage"}` || string(bm[1].Payload) != `{"from":"triage","to":"done"}` {
+		string(bm[0].Payload) != `{"from":"","to":"triage"}` || string(bm[1].Payload) != `{"from":"triage","terminal":true,"to":"done"}` {
 		t.Fatalf("b's placing events: updated %+v transitioned %+v", bu, bm)
 	}
 	if b.get(id).Status != "done" {

@@ -151,14 +151,17 @@ its `commands` key.
   when empty; a story goes in the column of its current state's phase. A story
   whose state declares no phase, or a phase not in the list, sits in a last
   column named `other`, shown only when it holds a story. An item whose
-  workflow does not resolve sits in the column named by its status when the
-  board has one, and in `other` otherwise. With no
+  workflow does not resolve sits in a last column named `unresolved`,
+  whatever its status, in place of the column named by its status, and its
+  row shows its workflow. With no
   `[board] phases` at all, the board shows one
   column per state, in workflow order: the start states first, then the
   states in the order each workflow declares them, a state shared by several
   workflows at its earliest position, and the terminal states last.
   `[board]` is decoded strictly; a blank entry, an entry listed twice and the
-  entry `other` are refused, as is a blank `phase` on a state. The stories
+  entries `other` and `unresolved` are refused, as is a blank `phase` on a
+  state: `[board] phases` refuses a phase named `unresolved`, as it refuses
+  `other`. The stories
   panel on the right holds the story filter (id, title, status and tag, an epic
   id included), the active, open or all switch and a grouped or working switch,
   each kept per space: active hides a story in a terminal state, and a story in its
