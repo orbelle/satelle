@@ -2,10 +2,14 @@ package cli
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bobmcallan/satelle/internal/cache"
+	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/kernel"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 )
 
 func boardCmd(kind string) *cobra.Command {
@@ -55,8 +59,10 @@ A workflow state names its phase with phase = "<name>" in its workflow file;
 the column order is the [board] phases list in .satelle/satelle.toml. Each
 listed phase is a column, in list order, even when empty. An item whose current
 state declares no phase, or a phase not in the list, sits in a last column
-named other. An item whose workflow does not resolve sits in the column named
-by its status when the board has one, and in other otherwise. With no [board]
+named other. An item whose workflow does not resolve sits in a last column
+named unresolved, whatever its status, in place of the column named by its
+status, and its row shows its workflow. [board] phases refuses a phase named
+unresolved, as it refuses other. With no [board]
 phases at all, there is one column per state, in workflow order: the start
 states first, then the states in the order each workflow declares them, a state
 shared by several workflows at its earliest position, and the terminal states
@@ -115,6 +121,10 @@ workflow's start state, a terminal state or a park state.`,
 				}
 				fmt.Fprintf(out, "%s (%d)\n", c.Name, len(c.Items))
 				for _, it := range c.Items {
+					if c.Name == kernel.BoardUnresolved {
+						printUnresolvedLine(out, it, withRepo)
+						continue
+					}
 					printListLine(out, it, withRepo)
 				}
 			}
@@ -126,4 +136,9 @@ workflow's start state, a terminal state or a park state.`,
 	mine = mineFlag(cmd)
 	asJSON = jsonFlag(cmd)
 	return cmd
+}
+
+func printUnresolvedLine(w io.Writer, it item.Item, withRepo bool) {
+	it.Title = "workflow:" + reporeg.Literal(it.Workflow) + " " + it.Title
+	printListLine(w, it, withRepo)
 }

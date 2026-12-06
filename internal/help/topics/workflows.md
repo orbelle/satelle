@@ -116,9 +116,11 @@ a story with no repo sits under self, the control repository.
 the grouped view a row whose state is not named as its phase shows its state, so
 approved reads under release. A
 state with no phase, or one the list does not name, goes in the column `other`.
-An item whose workflow does not resolve sits in the column named by its status
-when the board has one, and in `other` otherwise.
-A blank phase is refused. The working view lists every story newest updated
+An item whose workflow does not resolve sits in a last column named
+`unresolved`, whatever its status, in place of the column named by its status,
+and its row shows its workflow.
+A blank phase is refused. `[board] phases` refuses a phase named `unresolved`,
+as it refuses `other`. The working view lists every story newest updated
 first with its phase and state. The stories panel on the right holds the
 filter, the grouped or working switch and the active, open or all switch, which
 reads the state marks, not names: active hides a story in a terminal state, and
