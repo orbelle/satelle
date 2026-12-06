@@ -84,6 +84,7 @@ type Item struct {
 	UpdatedAt time.Time  `json:"updated_at"`
 
 	RegisteredAs string `json:"-"`
+	TerminalMark bool   `json:"-"`
 }
 
 type Fields struct {
@@ -104,15 +105,16 @@ type Fields struct {
 	Repo      *string    `json:"repo,omitempty"`
 }
 
-func Placement(workflow, from, start string) (Fields, Move) {
-	return Fields{Workflow: &workflow}, Move{From: from, To: start}
+func Placement(workflow, from, start string, terminal bool) (Fields, Move) {
+	return Fields{Workflow: &workflow}, Move{From: from, To: start, Terminal: terminal}
 }
 
 type Move struct {
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Hold   *Hold  `json:"hold,omitempty"`
-	Change *Span  `json:"change,omitempty"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Terminal bool   `json:"terminal,omitempty"`
+	Hold     *Hold  `json:"hold,omitempty"`
+	Change   *Span  `json:"change,omitempty"`
 }
 
 type Span struct {
@@ -242,6 +244,7 @@ func Fold(events []ledger.Event) (Item, error) {
 				return it, fmt.Errorf("item: %s: %w", e.Item, err)
 			}
 			it.Status = m.To
+			it.TerminalMark = m.Terminal
 		default:
 			seated = seated || e.Kind == KindSeatBound
 			if i == 0 {

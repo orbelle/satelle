@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -479,6 +480,88 @@ func TestItemWorkflowGuardsThePart(t *testing.T) {
 	for _, repo := range []string{"", "y"} {
 		if got := itemWorkflow(ws, Item{Workflow: "default", Repo: repo}); got != shared {
 			t.Errorf("repo %q: a shared workflow was hidden", repo)
+		}
+	}
+}
+
+var descriptionSection = regexp.MustCompile(`(?s)<h4>Description</h4>(.*?)<h4>`)
+
+func snapshotWithBody(t *testing.T, body string) mirror.Snapshot {
+	t.Helper()
+	snap := fixtureSnapshot()
+	var it mirror.Item
+	if err := json.Unmarshal(snap.Stories[0], &it); err != nil {
+		t.Fatal(err)
+	}
+	it.Body = body
+	snap.Stories[0] = raw(it)
+	return snap
+}
+
+func descriptionOf(t *testing.T, body string) map[string]string {
+	t.Helper()
+	srv := mirrorWith(t, snapshotWithBody(t, body))
+	out := map[string]string{}
+	for _, path := range []string{"/r/proj/story/sto_1", "/r/proj/fragment/story/sto_1"} {
+		m := descriptionSection.FindStringSubmatch(httpGetBody(t, srv.URL+path))
+		if m == nil {
+			t.Fatalf("%s: no Description section", path)
+		}
+		out[path] = m[1]
+	}
+	return out
+}
+
+func TestStoryDetailRendersBodyMarkdown(t *testing.T) {
+	body := "## Goal\n\n- first point\n- second point\n\nRun `satelle up` and read [docs](https://example.com/docs)."
+	for path, sec := range descriptionOf(t, body) {
+		if !strings.HasPrefix(strings.TrimSpace(sec), `<article class="doc-article">`) {
+			t.Errorf("%s: description not in article.doc-article:\n%s", path, sec)
+		}
+		for _, want := range []string{"<h2>Goal</h2>", "<ul>", "<li>first point</li>", "<code>satelle up</code>", `<a href="https://example.com/docs">docs</a>`} {
+			if !strings.Contains(sec, want) {
+				t.Errorf("%s: description missing %q:\n%s", path, want, sec)
+			}
+		}
+		for _, bad := range []string{`<pre class="prose">`, "## Goal"} {
+			if strings.Contains(sec, bad) {
+				t.Errorf("%s: description holds %q:\n%s", path, bad, sec)
+			}
+		}
+	}
+}
+
+func TestStoryDetailEscapesBodyHTML(t *testing.T) {
+	body := "<script>alert(1)</script>\n\n# <img src=x onerror=alert(2)>\n\n- <b>x</b>\n\n```\n<iframe src=evil></iframe>\n```\n"
+	for path, sec := range descriptionOf(t, body) {
+		for _, want := range []string{
+			"&lt;script&gt;alert(1)&lt;/script&gt;",
+			"<h1>&lt;img src=x onerror=alert(2)&gt;</h1>",
+			"<li>&lt;b&gt;x&lt;/b&gt;</li>",
+			"<pre><code>&lt;iframe src=evil&gt;&lt;/iframe&gt;",
+		} {
+			if !strings.Contains(sec, want) {
+				t.Errorf("%s: description missing escaped %q:\n%s", path, want, sec)
+			}
+		}
+		for _, bad := range []string{"<script", "<img", "<b>", "<iframe"} {
+			if strings.Contains(sec, bad) {
+				t.Errorf("%s: raw HTML %q injected:\n%s", path, bad, sec)
+			}
+		}
+	}
+}
+
+func TestStoryDetailRefusesUnsafeLinkScheme(t *testing.T) {
+	for path, sec := range descriptionOf(t, "[x](javascript:alert(1)) and [ok](https://example.com)") {
+		if strings.Contains(sec, "javascript:") || strings.Contains(sec, `href="javascript`) {
+			t.Errorf("%s: javascript: link reached the page:\n%s", path, sec)
+		}
+		if !strings.Contains(sec, "x and ") || !strings.Contains(sec, `<a href="https://example.com">ok</a>`) {
+			t.Errorf("%s: link text or safe link missing:\n%s", path, sec)
+		}
+		if n := strings.Count(sec, "<a "); n != 1 {
+			t.Errorf("%s: want exactly one anchor, got %d:\n%s", path, n, sec)
 		}
 	}
 }
