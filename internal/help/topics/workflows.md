@@ -140,8 +140,8 @@ workflow does not resolve keeps the terminal mark its last transition recorded:
 a transition into a state its workflow marks `terminal = true` records
 `terminal` on its `item.transitioned` event, and `--open`, the active and open
 switches and the `terminal` field of `--json` read that mark when the workflow
-no longer resolves; the story still sits in the board column named by its
-status. The mine switch, off by default and kept per space, adds `--mine` so
+no longer resolves; on the board the story sits in the unresolved column.
+The mine switch, off by default and kept per space, adds `--mine` so
 the panel lists only the stories with an event written under the signed-in
 satelle account's principal, with active, open or all and grouped or working
 still applying; it needs a satelle login, and without one the panel shows

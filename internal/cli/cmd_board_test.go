@@ -368,10 +368,8 @@ func TestFinishedStoryStaysFinishedWhenItsWorkflowGoes(t *testing.T) {
 		t.Errorf("story list --json row of the story at checking = %v, want no terminal", row)
 	}
 	_, at, _ := readBoard(t)
-	if want := beforeAt[shipped]; want == "" || at[shipped] == "" {
-		t.Errorf("story board placed the shipped story at %q, before at %q", at[shipped], want)
-	} else if at[shipped] != want && at[shipped] != "other" {
-		t.Errorf("story board placed the shipped story at %q, want %q or other", at[shipped], want)
+	if beforeAt[shipped] == "" || at[shipped] != "unresolved" {
+		t.Errorf("story board placed the shipped story at %q, before at %q, want unresolved", at[shipped], beforeAt[shipped])
 	}
 }
 
