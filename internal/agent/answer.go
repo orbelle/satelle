@@ -2,6 +2,8 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"regexp"
 	"strings"
 
@@ -150,6 +152,75 @@ func repairQuotes(body, member string) (string, bool) {
 	}
 	b.WriteString(body[closeQuote:])
 	return b.String(), true
+}
+
+type Malformed struct {
+	Start, Offset int
+	Err           error
+}
+
+func MalformedObject(text, key string) (Malformed, bool) {
+	keyRe := regexp.MustCompile(`(^|[^\\])"` + regexp.QuoteMeta(key) + `"\s*:`)
+	var found Malformed
+	ok := false
+	seen := map[int]bool{}
+	for _, m := range keyRe.FindAllStringIndex(text, -1) {
+		q := m[0]
+		if text[q] != '"' {
+			q++
+		}
+		start, has := objectStart(text, q)
+		if !has || seen[start] {
+			continue
+		}
+		seen[start] = true
+		var raw json.RawMessage
+		err := json.NewDecoder(strings.NewReader(text[start:])).Decode(&raw)
+		var f Malformed
+		var se *json.SyntaxError
+		switch {
+		case errors.As(err, &se):
+			f = Malformed{Start: start, Offset: start + int(se.Offset) - 1, Err: se}
+		case errors.Is(err, io.ErrUnexpectedEOF):
+			f = Malformed{Start: start, Offset: len(text), Err: err}
+		default:
+			continue
+		}
+		if !ok || f.Start > found.Start {
+			found, ok = f, true
+		}
+	}
+	return found, ok
+}
+
+func objectStart(text string, q int) (int, bool) {
+	depth, inString := 0, false
+	for i := q - 1; i >= 0; i-- {
+		c := text[i]
+		if c == '"' {
+			n := 0
+			for j := i - 1; j >= 0 && text[j] == '\\'; j-- {
+				n++
+			}
+			if n%2 == 0 {
+				inString = !inString
+			}
+			continue
+		}
+		if inString {
+			continue
+		}
+		switch c {
+		case '}':
+			depth++
+		case '{':
+			if depth == 0 {
+				return i, true
+			}
+			depth--
+		}
+	}
+	return 0, false
 }
 
 func decodeAt(s string, i int, v any) (int, bool) {

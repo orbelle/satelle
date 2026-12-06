@@ -682,7 +682,9 @@ A judge answers with a JSON object `{"verdict": "accept"|"reject", "notes":
 its notes read even when they hold unescaped double quotes as long as notes is
 the object's last member; a verdict object after that block that disagrees
 with it makes the answer a reject naming both. Else the last such object in its
-answer counts, and an answer without one is a reject.
+answer counts, and an answer without one is a reject. When the answer holds a
+`"verdict"` key whose object is not valid JSON, the reject's notes name the
+parse error and its byte offset in the answer instead.
 
 Each judge's dispatch is logged under the runtime logs dir (`satelle logs
 --path --session <session>`, then `dispatch/`), one file per dispatch named for the binding, the
