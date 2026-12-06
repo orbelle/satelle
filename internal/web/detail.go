@@ -74,6 +74,9 @@ const (
 )
 
 func stateClass(w *mirror.Workflow, status string) string {
+	if w == nil {
+		return "unresolved"
+	}
 	s, ok := workflowState(w, status)
 	switch {
 	case !ok:

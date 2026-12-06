@@ -109,7 +109,7 @@
         if (t.vals.indexOf("all") === -1 && t.vals.indexOf(val) === -1) return false;
       }
     }
-    if (!hasStatus && row.dataset.terminal === "1") return false;
+    if (!hasStatus && (row.dataset.terminal === "1" || row.dataset.unresolved === "1")) return false;
     var search = (row.dataset.search || "").toLowerCase();
     return parsed.free.every(function (term) { return search.indexOf(term) !== -1; });
   }
