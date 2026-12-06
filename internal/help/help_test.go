@@ -1319,3 +1319,24 @@ func TestWorkflowsDocumentsPanelStoriesInStoriesFilter(t *testing.T) {
 		}
 	}
 }
+
+func TestEditGateTopicDocumentsStartStateProvision(t *testing.T) {
+	gate, ok := Get("edit-gate")
+	if !ok {
+		t.Fatal("no edit-gate topic")
+	}
+	body := strings.Join(strings.Fields(gate.Body), " ")
+	i := strings.Index(body, "`satelle repo provision <name> --session <session>`")
+	if i < 0 {
+		t.Fatal("edit-gate lacks the repo provision bullet")
+	}
+	bullet := body[i:]
+	if j := strings.Index(bullet, "While the configuration is invalid"); j >= 0 {
+		bullet = bullet[:j]
+	}
+	for _, want := range []string{"start state", "does not exist yet", "refresh", "tree-edit seat"} {
+		if !strings.Contains(bullet, want) {
+			t.Errorf("the repo provision bullet lacks %q", want)
+		}
+	}
+}

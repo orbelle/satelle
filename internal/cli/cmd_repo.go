@@ -43,8 +43,10 @@ func repoProvisionCmd() *cobra.Command {
 			"satelle.toml [repo] provision_exclude (none listed: a full checkout). When the checkout exists and is idle, it " +
 			"fetches the base from the registered origin, checks the base out at the fetched head, resets to it and re-applies " +
 			"the sparse pattern.\n\n" +
-			"It needs a seat at this worktree on an item that targets the repository, in a state whose performer may change " +
-			"the tree (an item whose registered, mapped checkout does not exist yet can be seated for this, without --base), and it is " +
+			"A clone needs a seat at this worktree on an item that targets the repository, either in a state whose performer may " +
+			"change the tree or at the start state of the item's workflow, while the registered, mapped checkout does not exist yet " +
+			"(such an item is seated without --base); the start-state seat opens no path of the checkout to edits. A refresh of an " +
+			"existing checkout needs a tree-edit seat: a seat in a state whose performer may change the tree. Either is " +
 			"refused while any of the session's seats has another registry problem, as every edit is: the edit gate judges the " +
 			"checkout path before any clone or fetch runs. The checkout must belong to one registered name, lie outside the " +
 			"control repository and every other work tree, and enclose neither the control repository nor another registered " +

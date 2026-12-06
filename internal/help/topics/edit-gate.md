@@ -105,8 +105,12 @@ Always and never:
   checkout: it clones a missing checkout, or fetches and resets an idle one,
   with the `[repo] provision_exclude` sparse pattern. It is judged by the same
   gate in-process: it needs a tree-edit seat at this worktree on an item that
-  targets that repository, it is refused while any of the session's seats has
-  a registry problem (the one exception is that repository's own missing
+  targets that repository. A clone of a checkout that does not exist yet may
+  also run from a seat at the start state of such an item, so the first story
+  on a new target can provision its own checkout; a refresh of an existing
+  checkout always needs a tree-edit seat, and the start-state seat still opens
+  no path of the checkout to edits. It is refused while any of the session's
+  seats has a registry problem (the one exception is that repository's own missing
   checkout, the one being created). The gate judges the checkout path before
   any clone, fetch or other git child runs, and every file it would write or
   remove is asked of `[gate] locked_paths` before git touches the working tree.
