@@ -118,7 +118,10 @@ Always and never:
   seat on an item whose registered, mapped checkout does not exist yet is
   accepted for this, without `--base`; the gate still reports that seat as a
   problem (no tree) until `satelle repo provision` creates the checkout, and
-  gated moves on the item still need the checkout.
+  gated moves on the item still need the checkout. The clone records the
+  cloned commit (`origin/<base>`) as the base of every baseless seat on that
+  checkout on this machine, so `satelle story diff` and the gates judge the
+  item's later changes.
 - While the configuration is invalid, only `.satelle/` itself may be edited.
 - Pushes. A `git push` whose destination is an item's branch (its id, bare or
   under `refs/heads/`) is refused unless the session holds a seat on that item
