@@ -165,8 +165,10 @@ its `commands` key.
   panel on the right holds the story filter (id, title, status and tag, an epic
   id included), the active, open or all switch and a grouped or working switch,
   each kept per space: active hides a story in a terminal state, and a story in its
-  workflow's start state unless its working list is non-empty; open hides only a
-  story in a terminal state; all shows every story. Active and open run
+  workflow's start state unless its working list is non-empty; open hides a
+  story in a terminal state; all shows every story. Active and open also leave
+  out a story whose workflow does not resolve, which is listed only under all,
+  in the unresolved group. Active and open run
   `satelle story list --session <session>` (or
   `satelle story board --session <session>`) with `--open`, all with no filter.
   The start state is the state marked `start = true` and a terminal

@@ -75,7 +75,14 @@ Its checks:
              .satelle/doctor.toml [repos] max_count; and repos.local.toml not
              covered by an ignore rule or tracked by git. Its only git command
              is a read of each existing checkout's origin URL; it never runs
-             a repository's fetch command (satelle repo add, satelle repo list)
+             a repository's fetch command (satelle repo add, satelle repo list).
+             Whether or not either file is present, an item not in a terminal
+             state that targets a repository .satelle/repos.toml does not
+             register (satelle repo add <name> --origin <url> --path <dir>, or
+             drive it from a control repository that registers it) is an
+             issue when it holds a seat or its workflow resolves, and a note
+             otherwise, since an item whose workflow does not resolve and that
+             holds no seat cannot move
   harness    a harness in use (agents.toml runs it, or the repo has its
              .claude, .cursor, .grok or .pi directory) whose hook file differs
              from satelle's current hooks: absent, holding none, running a

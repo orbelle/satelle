@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -304,17 +306,70 @@ func TestLoginDiscoveryFailuresAbortBeforeBrowser(t *testing.T) {
 	}
 }
 
-func TestLoginFixedCallbackPort(t *testing.T) {
+func pickLoopbackPort(t *testing.T) int {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	ln.Close()
+	return port
+}
 
-	f := newOAuthFakes(t)
-	if _, err := f.login(t, LoginOptions{Port: port}); err != nil {
+func loginOnFixedPort(t *testing.T, pick func(*testing.T) int, attempts int) (*oauthFakes, int) {
+	t.Helper()
+	var tried []int
+	for i := 0; i < attempts; i++ {
+		port := pick(t)
+		tried = append(tried, port)
+		f := newOAuthFakes(t)
+		_, err := f.login(t, LoginOptions{Port: port})
+		if err == nil {
+			return f, port
+		}
+		if errors.Is(err, syscall.EADDRINUSE) {
+			t.Logf("callback port %d taken before Login bound it; picking another", port)
+			continue
+		}
 		t.Fatalf("Login: %v", err)
+	}
+	t.Fatalf("Login: every callback port tried was taken: %v", tried)
+	return nil, 0
+}
+
+func TestLoginFixedCallbackPort(t *testing.T) {
+	f, port := loginOnFixedPort(t, pickLoopbackPort, 5)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if want := fmt.Sprintf("http://127.0.0.1:%d/callback", port); f.authRedirect != want {
+		t.Errorf("redirect_uri = %q, want %q", f.authRedirect, want)
+	}
+}
+
+func TestLoginFixedCallbackPortRetriesTakenPort(t *testing.T) {
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { held.Close() })
+	heldPort := held.Addr().(*net.TCPAddr).Port
+
+	picks := 0
+	pick := func(t *testing.T) int {
+		picks++
+		if picks == 1 {
+			return heldPort
+		}
+		return pickLoopbackPort(t)
+	}
+
+	f, port := loginOnFixedPort(t, pick, 5)
+	if picks < 2 {
+		t.Errorf("picks = %d, want at least 2 after the held port was refused", picks)
+	}
+	if port == heldPort {
+		t.Errorf("Login completed on the held port %d", heldPort)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

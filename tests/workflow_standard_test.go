@@ -72,7 +72,7 @@ func TestInitWritesTheWorkflowStandardSkill(t *testing.T) {
 	if _, err := toml.Decode(readRepo(t, ".satelle/satelle.toml"), &own); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(own.Hook.Inject, workflowStandardSkill) {
+	if standardInjectMissing(own.Hook.Inject, substratetest.IsPart(t)) {
 		t.Errorf("this repo does not inject %s: %v", workflowStandardSkill, own.Hook.Inject)
 	}
 }

@@ -288,6 +288,9 @@ func TestStoryRowsCarryWorkflowFlags(t *testing.T) {
 			if _, ok := row["park"]; ok {
 				t.Errorf("%s: story at %s carries park", label, state)
 			}
+			if _, ok := row["unresolved"]; ok {
+				t.Errorf("%s: story at %s carries unresolved while its workflow resolves", label, state)
+			}
 		}
 	}
 	_, _, board := readBoard(t)
@@ -350,15 +353,15 @@ func TestFinishedStoryStaysFinishedWhenItsWorkflowGoes(t *testing.T) {
 	if _, ok := open[shipped]; ok {
 		t.Errorf("story list --open lists the shipped story after its workflow went")
 	}
-	if _, ok := open[checking]; !ok {
-		t.Errorf("story list --open leaves out the story at checking")
+	if _, ok := open[checking]; ok {
+		t.Errorf("story list --open lists the story at checking after its workflow went")
 	}
 	_, openAt, _ := readBoard(t, "--open")
 	if _, ok := openAt[shipped]; ok {
 		t.Errorf("story board --open lists the shipped story after its workflow went")
 	}
-	if _, ok := openAt[checking]; !ok {
-		t.Errorf("story board --open leaves out the story at checking")
+	if _, ok := openAt[checking]; ok {
+		t.Errorf("story board --open lists the story at checking after its workflow went")
 	}
 	all := listed()
 	if row := all[shipped]; row == nil || row["terminal"] != true {
@@ -380,6 +383,101 @@ func TestHelpStatesTheRecordedTerminalMark(t *testing.T) {
 		out := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(must(t, args...), "`", "")), " "))
 		if !strings.Contains(out, rule) {
 			t.Errorf("%v does not state %q", args, rule)
+		}
+	}
+}
+
+func TestOpenLeavesOutAnUnresolvedWorkflow(t *testing.T) {
+	ids := boardSetup(t, "")
+	shipped := createID(t, "story", "create", "--title", "story at shipped", "--workflow", "phased")
+	for _, step := range []string{"making", "checking", "shipped"} {
+		must(t, "story", "set", shipped, "--status", step)
+	}
+	ids["shipped"] = shipped
+	task := createID(t, "task", "create", "--title", "task at making", "--workflow", "phased")
+	must(t, "task", "set", task, "--status", "making")
+
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, ".satelle", "workflows", "kept.toml"), strings.Replace(boardFlow, `name = "phased"`, `name = "kept"`, 1))
+	kept := createID(t, "story", "create", "--title", "story kept", "--workflow", "kept")
+	must(t, "story", "set", kept, "--status", "making")
+	if err := os.Remove(filepath.Join(dir, ".satelle", "workflows", "phased.toml")); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := func(kind string, args ...string) map[string]map[string]any {
+		t.Helper()
+		var rows []map[string]any
+		if err := json.Unmarshal([]byte(must(t, append([]string{kind, "list", "--json"}, args...)...)), &rows); err != nil {
+			t.Fatal(err)
+		}
+		byID := map[string]map[string]any{}
+		for _, r := range rows {
+			id, _ := r["id"].(string)
+			byID[id] = r
+		}
+		return byID
+	}
+
+	open := listed("story", "--open")
+	_, openAt, _ := readBoard(t, "--open")
+	for state, id := range ids {
+		if _, ok := open[id]; ok {
+			t.Errorf("story list --open lists the story at %s, whose workflow does not resolve", state)
+		}
+		if _, ok := openAt[id]; ok {
+			t.Errorf("story board --open lists the story at %s, whose workflow does not resolve", state)
+		}
+	}
+	if _, ok := listed("task", "--open")[task]; ok {
+		t.Errorf("task list --open lists the task whose workflow does not resolve")
+	}
+	if row, ok := open[kept]; !ok {
+		t.Errorf("story list --open leaves out the story whose workflow resolves")
+	} else if _, has := row["unresolved"]; has {
+		t.Errorf("story list --json row of the story whose workflow resolves carries unresolved: %v", row)
+	}
+	if _, ok := openAt[kept]; !ok {
+		t.Errorf("story board --open leaves out the story whose workflow resolves")
+	}
+	openNames, _, _ := readBoard(t, "--open")
+	if slices.Contains(openNames, "unresolved") {
+		t.Errorf("story board --json --open columns = %v, want no unresolved column", openNames)
+	}
+	if text := must(t, "story", "board", "--open"); strings.Contains(text, "unresolved (") {
+		t.Errorf("story board --open prints an unresolved column:\n%s", text)
+	}
+
+	all := listed("story")
+	_, at, rows := readBoard(t)
+	for state, id := range ids {
+		if _, ok := all[id]; !ok {
+			t.Errorf("story list leaves out the story at %s without --open", state)
+		}
+		if at[id] != "unresolved" {
+			t.Errorf("story board placed the story at %s in %q, want unresolved", state, at[id])
+		}
+		if rows[id]["unresolved"] != true {
+			t.Errorf("story board --json row of the story at %s = %v, want unresolved true", state, rows[id])
+		}
+	}
+	if row, ok := listed("task")[task]; !ok || row["unresolved"] != true {
+		t.Errorf("task list --json row of the task = %v, want listed with unresolved true", row)
+	}
+}
+
+func TestOpenFlagHelpLeavesOutAnUnresolvedWorkflow(t *testing.T) {
+	isolate(t)
+	for _, args := range [][]string{{"story", "list", "--help"}, {"task", "list", "--help"}, {"story", "board", "--help"}} {
+		out := strings.ToLower(strings.Join(strings.Fields(must(t, args...)), " "))
+		if !strings.Contains(out, "leaves out an item whose workflow does not resolve, which is listed only under all") {
+			t.Errorf("%v --open help does not leave out an item whose workflow does not resolve", args)
+		}
+		if strings.Contains(out, "not left terminal by their last transition") {
+			t.Errorf("%v --open help still keeps an unresolved item not left terminal", args)
 		}
 	}
 }

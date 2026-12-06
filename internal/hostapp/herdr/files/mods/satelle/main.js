@@ -649,6 +649,7 @@ export default class Satelle extends View {
 
   shown(s) {
     if (this.mode === "all") return true;
+    if (s.unresolved) return false;
     if (this.mode === "open") return !s.terminal;
     return !s.terminal && (!s.start || (s.working ?? []).length > 0);
   }
