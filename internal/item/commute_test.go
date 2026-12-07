@@ -382,16 +382,150 @@ func TestCommutesRequestEvents(t *testing.T) {
 	}
 }
 
+type registerRow struct {
+	status, option, proof string
+	notes                 int
+}
+
+func registerRows(events []ledger.Event) map[string]registerRow {
+	out := map[string]registerRow{}
+	for _, r := range registerOf(events) {
+		out[r.ID] = registerRow{r.Status, r.AnswerOption, r.AnsweredProof, r.Notes}
+	}
+	return out
+}
+
+func answered(t *testing.T, id, option, proof string, at time.Time) ledger.Event {
+	e := ev(t, KindRequestAnswered, RequestAnswered{Request: id, Option: option, Proof: proof})
+	e.At = at
+	return e
+}
+
+func withdrawn(t *testing.T, id string, at time.Time) ledger.Event {
+	e := ev(t, KindRequestWithdrawn, RequestWithdrawn{Request: id})
+	e.At = at
+	return e
+}
+
+func sameRegisterBothWays(t *testing.T, prefix []ledger.Event, name string, l, s ledger.Event) {
+	t.Helper()
+	ab, ba := cat(prefix, one(l, s)), cat(prefix, one(s, l))
+	if a, b := registerRows(ab), registerRows(ba); !maps.Equal(a, b) {
+		t.Errorf("%s folds the requests %+v one way and %+v the other", name, a, b)
+	}
+}
+
+func TestCommutesPastAStoreAnswerOrNote(t *testing.T) {
+	prefix := storyPrefix(t, requestEvents(t, "r1")[KindRequestOpened], requestEvents(t, "r2")[KindRequestOpened])
+	locals := map[string]ledger.Event{
+		"transition":          moved(t, "plan", "in_progress"),
+		"gate.start":          ev(t, "gate.start", map[string]string{"gate": "g"}),
+		"gate.run":            ev(t, "gate.run", map[string]string{"gate": "g", "verdict": "accept"}),
+		"update":              ev(t, KindUpdated, Fields{Title: new(string)}),
+		"bind":                bound(t, "T"),
+		"release":             released(t, "S"),
+		"attachment":          attached(t, "m", false),
+		"operator attachment": attached(t, "m", true),
+		"collect":             ev(t, "branch.collected", map[string]string{}),
+		"unknown kind":        ev(t, "mystery", map[string]string{}),
+	}
+	for k, e := range requestEvents(t, "r1") {
+		locals[k+" r1"] = e
+	}
+	stores := map[string]ledger.Event{
+		"answered r2": requestEvents(t, "r2")[KindRequestAnswered],
+		"noted r2":    requestEvents(t, "r2")[KindRequestNoted],
+	}
+	for sname, s := range stores {
+		for lname, l := range locals {
+			name := lname + " beside a store " + sname
+			ok, err := Commutes(prefix, len(prefix), l, s)
+			if err != nil || !ok {
+				t.Errorf("%s: %v %v", name, ok, err)
+				continue
+			}
+			ab, ba := cat(prefix, one(l, s)), cat(prefix, one(s, l))
+			x, errA := Fold(ab)
+			y, errB := Fold(ba)
+			if errA != nil || errB != nil || !reflect.DeepEqual(x, y) {
+				t.Errorf("%s folds %+v (%v) one way and %+v (%v) the other", name, x, errA, y, errB)
+			}
+			if a, b := FoldSeats(ab), FoldSeats(ba); !slices.Equal(a, b) {
+				t.Errorf("%s folds the seats %v one way and %v the other", name, a, b)
+			}
+			sameRegisterBothWays(t, prefix, name, l, s)
+		}
+	}
+}
+
 func TestCommutesRefusesASameRequestEvent(t *testing.T) {
 	prefix := one(requestEvents(t, "r1")[KindRequestOpened])
+	commutes := map[[2]string]bool{
+		{KindRequestNoted, KindRequestNoted}:     true,
+		{KindRequestWithdrawn, KindRequestNoted}: true,
+		{KindRequestAnswered, KindRequestNoted}:  true,
+		{KindRequestNoted, KindRequestAnswered}:  true,
+	}
 	for lk, l := range requestEvents(t, "r1") {
 		for sk, s := range requestEvents(t, "r1") {
-			if ok, err := Commutes(prefix, len(prefix), l, s); ok || err != nil {
-				t.Errorf("%s{r1} beside the store's %s{r1}: %v %v", lk, sk, ok, err)
+			want := commutes[[2]string{lk, sk}]
+			ok, err := Commutes(prefix, len(prefix), l, s)
+			if ok != want || err != nil {
+				t.Errorf("%s{r1} beside the store's %s{r1}: %v %v, want %v", lk, sk, ok, err, want)
+			}
+			if want {
+				sameRegisterBothWays(t, prefix, lk+" beside the store's "+sk, l, s)
 			}
 		}
 	}
+
+	storeAnswer := answered(t, "r1", "a", AnswerProofUnverified, commuteAt)
+	personAnswer := answered(t, "r1", "a", AnswerProofTerminal, commuteAt)
+	later := commuteAt.Add(time.Minute)
+	for _, tc := range []struct {
+		name  string
+		local ledger.Event
+		store ledger.Event
+		want  bool
+	}{
+		{"withdrawal after the answer", withdrawn(t, "r1", later), storeAnswer, true},
+		{"withdrawal before the answer", withdrawn(t, "r1", commuteAt.Add(-time.Minute)), storeAnswer, false},
+		{"withdrawal at the answer's instant", withdrawn(t, "r1", commuteAt), storeAnswer, false},
+		{"same option, terminal, beside an unverified answer", answered(t, "r1", "a", AnswerProofTerminal, later), storeAnswer, true},
+		{"same option, terminal, beside a terminal answer", answered(t, "r1", "a", AnswerProofTerminal, later), personAnswer, true},
+		{"same option, relayed", answered(t, "r1", "a", AnswerProofRelayed, later), personAnswer, false},
+		{"same option, independent", answered(t, "r1", "a", AnswerProofIndependent, later), personAnswer, false},
+		{"same option, unverified", answered(t, "r1", "a", AnswerProofUnverified, later), personAnswer, false},
+		{"same option, no proof", answered(t, "r1", "a", "", later), personAnswer, false},
+		{"different option, terminal", answered(t, "r1", "b", AnswerProofTerminal, later), storeAnswer, false},
+		{"no option, terminal", answered(t, "r1", "", AnswerProofTerminal, later), answered(t, "r1", "", AnswerProofTerminal, commuteAt), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ok, err := Commutes(prefix, len(prefix), tc.local, tc.store)
+			if err != nil || ok != tc.want {
+				t.Fatalf("Commutes %v %v, want %v", ok, err, tc.want)
+			}
+			if tc.want {
+				sameRow := func(events []ledger.Event) registerRow { return registerRows(events)["r1"] }
+				got := sameRow(cat(prefix, one(tc.store, tc.local)))
+				if got.status != RequestStatusAnswered || got.option != "a" {
+					t.Fatalf("re-based r1 folds %+v, want answered a", got)
+				}
+				if tc.local.Kind == KindRequestWithdrawn {
+					sameRegisterBothWays(t, prefix, tc.name, tc.local, tc.store)
+				}
+			}
+		})
+	}
+	t.Run("a later withdrawal keeps the store's answer", func(t *testing.T) {
+		rows := registerOf(cat(prefix, one(storeAnswer, withdrawn(t, "r1", later))))
+		if r := rows[0]; r.Status != RequestStatusAnswered || r.AnswerOption != "a" || r.AnsweredProof != AnswerProofUnverified {
+			t.Fatalf("r1 folds %+v", r)
+		}
+	})
+
 	store := moved(t, "plan", "in_progress")
+	r2 := requestEvents(t, "r2")
 	for _, tc := range []struct {
 		name     string
 		local    ledger.Event
@@ -400,10 +534,13 @@ func TestCommutesRefusesASameRequestEvent(t *testing.T) {
 	}{
 		{"undecodable local request", raw(KindRequestAnswered, `{"request":1}`), store, true},
 		{"undecodable store request", requestEvents(t, "r1")[KindRequestNoted], raw(KindRequestAnswered, `{"request":1}`), true},
+		{"undecodable local answer of the same request", raw(KindRequestAnswered, `{"request":"r1","option":1}`), storeAnswer, true},
+		{"undecodable store answer beside a transition", moved(t, "plan", "blocked"), raw(KindRequestAnswered, `{"request":1}`), true},
+		{"undecodable store note beside a gate run", ev(t, "gate.run", map[string]string{}), raw(KindRequestNoted, `{"request":1}`), true},
 		{"local request with no id", raw(KindRequestAnswered, `{"option":"a"}`), store, false},
-		{"update past a store request", ev(t, KindUpdated, Fields{}), requestEvents(t, "r2")[KindRequestOpened], false},
-		{"gate.run past a store request", ev(t, "gate.run", map[string]string{}), requestEvents(t, "r2")[KindRequestAnswered], false},
-		{"transition past a store request", moved(t, "plan", "blocked"), requestEvents(t, "r2")[KindRequestOpened], false},
+		{"update past a store request", ev(t, KindUpdated, Fields{}), r2[KindRequestOpened], false},
+		{"transition past a store request", moved(t, "plan", "blocked"), r2[KindRequestOpened], false},
+		{"queue add past a store answer", added(t, "id", "c"), r2[KindRequestAnswered], false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ok, err := Commutes(prefix, len(prefix), tc.local, tc.store)
@@ -414,6 +551,22 @@ func TestCommutesRefusesASameRequestEvent(t *testing.T) {
 				t.Fatalf("error %v, want one: %v", err, tc.wantsErr)
 			}
 		})
+	}
+
+	stores := map[string]ledger.Event{
+		"transition": store,
+		"seat.bound": bound(t, "T"),
+		"gate.run":   ev(t, "gate.run", map[string]string{"gate": "g", "verdict": "accept"}),
+	}
+	for _, k := range []string{KindRequestOpened, KindRequestAmended, KindRequestWithdrawn, KindRequestActioned, KindRequestAssessed} {
+		stores[k+" r2"] = r2[k]
+	}
+	for lname, l := range map[string]ledger.Event{"transition": moved(t, "plan", "blocked"), "gate.run": ev(t, "gate.run", map[string]string{"gate": "g"})} {
+		for sname, s := range stores {
+			if ok, err := Commutes(prefix, len(prefix), l, s); ok || err != nil {
+				t.Errorf("%s beside a store %s: %v %v", lname, sname, ok, err)
+			}
+		}
 	}
 }
 

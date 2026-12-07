@@ -482,6 +482,10 @@ func fixtureSteps(t *testing.T) []step {
 	if err := json.Unmarshal(b, &evs); err != nil {
 		t.Fatal(err)
 	}
+	return recordedSteps(evs)
+}
+
+func recordedSteps(evs []recorded) []step {
 	steps := make([]step, 0, len(evs))
 	for _, e := range evs {
 		steps = append(steps, func(t *testing.T, s *ledger.Store) {
@@ -575,8 +579,16 @@ func requestStep(kind, id string) step {
 		return app(kind, item.RequestNoted{Request: id, Body: "n"})
 	case item.KindRequestWithdrawn:
 		return app(kind, item.RequestWithdrawn{Request: id})
+	case item.KindRequestActioned:
+		return app(kind, item.RequestActioned{Request: id, Answer: "ans", Session: "s"})
+	case item.KindRequestAssessed:
+		return app(kind, item.RequestAssessed{Request: id, Risk: item.RiskLow, Reason: "r", By: item.AssessedByPerson})
 	}
-	return app(kind, item.RequestAnswered{Request: id, Option: "a", Proof: item.AnswerProofUnverified})
+	return answerStep(id, "a", item.AnswerProofUnverified)
+}
+
+func answerStep(id, option, proof string) step {
+	return app(item.KindRequestAnswered, item.RequestAnswered{Request: id, Option: option, Proof: proof})
 }
 
 func TestPullKeepsAConflictForARequestBesideAnotherLocalEvent(t *testing.T) {
@@ -641,6 +653,26 @@ func TestPullReportsASameRequestFork(t *testing.T) {
 			}
 		})
 	}
+	t.Run("same option terminal re-bases", func(t *testing.T) {
+		_, b, o := forkWith(t, prefix, []step{answerStep("r1", "a", item.AnswerProofUnverified)}, []step{gateStep("accept"), answerStep("r1", "a", item.AnswerProofTerminal)})
+		res, out := pull(t, b, o)
+		if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+			t.Fatalf("pull %+v\n%s", res, out)
+		}
+		if r := requestByID(t, chain(t, b, "it"), "r1"); r.Status != item.RequestStatusAnswered || r.AnswerOption != "a" || r.AnsweredProof != item.AnswerProofTerminal {
+			t.Errorf("r1 folds %+v", r)
+		}
+	})
+	t.Run("a different option past a gate run", func(t *testing.T) {
+		_, b, o := forkWith(t, prefix, []step{answerB}, []step{gateStep("accept"), answerStep("r1", "a", item.AnswerProofTerminal)})
+		before := snapshot(t, b, o)
+		res, out := syncOut(t, b, o)
+		before.check(t, b, o, res)
+		want := fmt.Sprintf("conflict: it at event %d: this runtime's request.answered does not commute with the store's request.answered (event %d)", at+1, at)
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	})
 	t.Run("another request's answer re-bases", func(t *testing.T) {
 		_, b, o := forkWith(t, prefix, []step{requestStep(item.KindRequestOpened, "r2"), requestStep(item.KindRequestAnswered, "r2")}, []step{requestStep(item.KindRequestAnswered, "r1")})
 		res, out := pull(t, b, o)
@@ -755,6 +787,328 @@ func TestPullKeepsAConflictPastStoreAttachments(t *testing.T) {
 			if c == nil || c.LocalKind != kind(tc.lk) || c.StoreKind != kind(tc.sk) || c.LocalSeq != tc.lseq || c.StoreSeq != tc.sseq {
 				t.Fatalf("conflict %+v", c)
 			}
+		})
+	}
+}
+
+func forkLocalFirst(t *testing.T, prefix, store, local []step) (a, b *ledger.Store, o Objects) {
+	t.Helper()
+	o = newMem()
+	a, b = newStore(t), newStore(t)
+	run(t, a, prefix)
+	push(t, a, o)
+	copyChain(t, a, b, "it")
+	run(t, b, local)
+	run(t, a, store)
+	push(t, a, o)
+	return a, b, o
+}
+
+func requestByID(t *testing.T, events []ledger.Event, id string) item.Request {
+	t.Helper()
+	for _, r := range requestsOf(events) {
+		if r.ID == id {
+			return r
+		}
+	}
+	t.Fatalf("no request %s", id)
+	return item.Request{}
+}
+
+func lastOfKind(t *testing.T, events []ledger.Event, kind string) ledger.Event {
+	t.Helper()
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind == kind {
+			return events[i]
+		}
+	}
+	t.Fatalf("no %s", kind)
+	return ledger.Event{}
+}
+
+func movesFollowTheFold(t *testing.T, events []ledger.Event) {
+	t.Helper()
+	for i, e := range events {
+		if e.Kind != item.KindTransitioned {
+			continue
+		}
+		var m item.Move
+		if err := e.Decode(&m); err != nil {
+			t.Fatal(err)
+		}
+		it, err := item.Fold(events[:i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.From != it.Status {
+			t.Errorf("event %d moves from %q, the fold before it is %q", i, m.From, it.Status)
+		}
+	}
+}
+
+func checkAnswerRebase(t *testing.T, a, b *ledger.Store, tail []ledger.Event, out string) {
+	t.Helper()
+	if !strings.Contains(out, "rebased: it:") {
+		t.Errorf("output lacks the rebase:\n%s", out)
+	}
+	if got := forksDir(t, b); len(got) != 0 {
+		t.Errorf("set aside %v", got)
+	}
+	theirs, mine := chain(t, a, "it"), chain(t, b, "it")
+	if !slices.Equal(hashesOf(mine[:len(theirs)]), hashesOf(theirs)) {
+		t.Error("B's chain does not start with the store's")
+	}
+	sameContent(t, mine[len(theirs):], tail)
+	if err := ledger.VerifyChain("it", mine); err != nil {
+		t.Fatal(err)
+	}
+	movesFollowTheFold(t, mine)
+}
+
+var (
+	answerPrefix = []step{storyCreated("plan"), bindStep("x"), requestStep(item.KindRequestOpened, "r1"), requestStep(item.KindRequestOpened, "r2")}
+	answerStore  = []step{answerStep("r2", "a", item.AnswerProofUnverified), requestStep(item.KindRequestNoted, "r2")}
+	answerLocal  = []step{app("gate.start", map[string]any{"transition": "plan → in_progress", "gate": "g", "attempt": "att_1", "seq": 1}), moveStep("plan", "in_progress"), gateStep("accept"),
+		requestStep(item.KindRequestOpened, "r3"), requestStep(item.KindRequestNoted, "r1"), answerStep("r1", "a", item.AnswerProofUnverified), moveStep("in_progress", "blocked")}
+)
+
+func checkLocalRunPastAnswers(t *testing.T, a, b *ledger.Store, tail []ledger.Event, out string) {
+	t.Helper()
+	checkAnswerRebase(t, a, b, tail, out)
+	mine := chain(t, b, "it")
+	if it, err := item.Fold(mine); err != nil || it.Status != "blocked" {
+		t.Errorf("item folds to %q (%v), want blocked", it.Status, err)
+	}
+	got := map[string]string{}
+	for _, r := range requestsOf(mine) {
+		got[r.ID] = fmt.Sprintf("%s %s %d", r.Status, r.AnswerOption, r.Notes)
+	}
+	if want := map[string]string{"r1": "answered a 1", "r2": "answered a 1", "r3": "open  0"}; !maps.Equal(got, want) {
+		t.Errorf("requests %v, want %v", got, want)
+	}
+}
+
+func TestPullRebasesALocalRunPastStoreAnswersAndNotes(t *testing.T) {
+	a, b, o := forkWith(t, answerPrefix, answerStore, answerLocal)
+	tail := slices.Clone(chain(t, b, "it")[len(answerPrefix):])
+	res, out := pull(t, b, o)
+	if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+		t.Fatalf("pull %+v\n%s", res, out)
+	}
+	checkLocalRunPastAnswers(t, a, b, tail, out)
+	if res, out := push(t, b, o); res.Failed() || res.Events != len(tail) {
+		t.Fatalf("push %+v\n%s", res, out)
+	}
+	sameAsStore(t, "B", b, o)
+}
+
+func TestSyncRebasesALocalRunPastStoreAnswersAndNotes(t *testing.T) {
+	a, b, o := forkWith(t, answerPrefix, answerStore, answerLocal)
+	tail := slices.Clone(chain(t, b, "it")[len(answerPrefix):])
+	res, out := syncOut(t, b, o)
+	if res.Failed() || !slices.Equal(res.Pull.Rebased, []string{"it"}) {
+		t.Fatalf("sync %+v\n%s", res, out)
+	}
+	checkLocalRunPastAnswers(t, a, b, tail, out)
+	sameAsStore(t, "B", b, o)
+}
+
+var r1Prefix = []step{storyCreated("plan"), bindStep("x"), requestStep(item.KindRequestOpened, "r1")}
+
+func TestPullRebasesALaterWithdrawalPastTheStoreAnswer(t *testing.T) {
+	a, b, o := forkWith(t, r1Prefix, []step{answerStep("r1", "a", item.AnswerProofUnverified)},
+		[]step{gateStep("accept"), moveStep("plan", "in_progress"), gateStep("accept"), requestStep(item.KindRequestNoted, "r1"), requestStep(item.KindRequestWithdrawn, "r1"), moveStep("in_progress", "blocked")})
+	storeAnswer := lastOfKind(t, chain(t, a, "it"), item.KindRequestAnswered)
+	if w := lastOfKind(t, chain(t, b, "it"), item.KindRequestWithdrawn); !w.At.After(storeAnswer.At) {
+		t.Fatalf("the local withdrawal at %v is not after the store answer at %v", w.At, storeAnswer.At)
+	}
+	tail := slices.Clone(chain(t, b, "it")[len(r1Prefix):])
+	res, out := pull(t, b, o)
+	if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+		t.Fatalf("pull %+v\n%s", res, out)
+	}
+	checkAnswerRebase(t, a, b, tail, out)
+	r := requestByID(t, chain(t, b, "it"), "r1")
+	if r.Status != item.RequestStatusAnswered || r.AnswerOption != "a" || r.AnsweredEvent != storeAnswer.ID || r.Notes != 1 {
+		t.Errorf("r1 folds %+v, want the store's answer with one note", r)
+	}
+}
+
+func TestPullRefusesASameOptionAnswerThatIsNotThePersonsOwn(t *testing.T) {
+	at := len(r1Prefix)
+	for _, proof := range []string{item.AnswerProofRelayed, item.AnswerProofIndependent, item.AnswerProofUnverified, ""} {
+		t.Run("proof "+proof, func(t *testing.T) {
+			a, b, o := forkWith(t, r1Prefix, []step{answerStep("r1", "a", item.AnswerProofTerminal)}, []step{gateStep("accept"), answerStep("r1", "a", proof)})
+			before := snapshot(t, b, o)
+			res, out := syncOut(t, b, o)
+			before.check(t, b, o, res)
+			want := fmt.Sprintf("conflict: it at event %d: this runtime's request.answered does not commute with the store's request.answered (event %d)", at+1, at)
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q:\n%s", want, out)
+			}
+			theirs := chain(t, a, "it")
+			r := requestByID(t, theirs, "r1")
+			if r.Status != item.RequestStatusAnswered || r.AnsweredProof != item.AnswerProofTerminal || r.AnsweredEvent != lastOfKind(t, theirs, item.KindRequestAnswered).ID {
+				t.Errorf("the store's r1 folds %+v", r)
+			}
+		})
+	}
+}
+
+func TestPullRefusesAWithdrawalBeforeTheStoreAnswer(t *testing.T) {
+	a, b, o := forkLocalFirst(t, r1Prefix, []step{answerStep("r1", "a", item.AnswerProofUnverified)}, []step{requestStep(item.KindRequestWithdrawn, "r1")})
+	if w, s := lastOfKind(t, chain(t, b, "it"), item.KindRequestWithdrawn), lastOfKind(t, chain(t, a, "it"), item.KindRequestAnswered); !w.At.Before(s.At) {
+		t.Fatalf("the local withdrawal at %v is not before the store answer at %v", w.At, s.At)
+	}
+	before := snapshot(t, b, o)
+	res, out := syncOut(t, b, o)
+	before.check(t, b, o, res)
+	at := len(r1Prefix)
+	if want := fmt.Sprintf("conflict: it at event %d: this runtime's request.withdrawn does not commute with the store's request.answered (event %d)", at, at); !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
+	}
+}
+
+func TestPullRebasesPastAStoreNoteOfTheSameRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		local step
+		want  string
+	}{
+		{"note", requestStep(item.KindRequestNoted, "r1"), "open  2"},
+		{"withdrawal", requestStep(item.KindRequestWithdrawn, "r1"), "withdrawn  1"},
+		{"answer", requestStep(item.KindRequestAnswered, "r1"), "answered a 1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b, o := forkWith(t, r1Prefix, []step{requestStep(item.KindRequestNoted, "r1")}, []step{tc.local, gateStep("accept")})
+			tail := slices.Clone(chain(t, b, "it")[len(r1Prefix):])
+			res, out := pull(t, b, o)
+			if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+				t.Fatalf("pull %+v\n%s", res, out)
+			}
+			checkAnswerRebase(t, a, b, tail, out)
+			r := requestByID(t, chain(t, b, "it"), "r1")
+			if got := fmt.Sprintf("%s %s %d", r.Status, r.AnswerOption, r.Notes); got != tc.want {
+				t.Errorf("r1 folds %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPullReportsALifecycleEventBesideAStoreAnswerOrNote(t *testing.T) {
+	at := len(r1Prefix)
+	for _, sk := range []string{item.KindRequestAnswered, item.KindRequestNoted} {
+		for _, lk := range []string{item.KindRequestOpened, item.KindRequestAmended, item.KindRequestActioned, item.KindRequestAssessed} {
+			t.Run(lk+" beside "+sk, func(t *testing.T) {
+				_, b, o := forkWith(t, r1Prefix, []step{requestStep(sk, "r1")}, []step{requestStep(lk, "r1")})
+				before := snapshot(t, b, o)
+				res, out := syncOut(t, b, o)
+				before.check(t, b, o, res)
+				if want := fmt.Sprintf("conflict: it at event %d: this runtime's %s does not commute with the store's %s (event %d)", at, lk, sk, at); !strings.Contains(out, want) {
+					t.Errorf("output lacks %q:\n%s", want, out)
+				}
+			})
+		}
+	}
+}
+
+func TestPullKeepsAConflictPastAStoreAnswerAndAnotherEvent(t *testing.T) {
+	prefix := []step{storyCreated("plan"), bindStep("x"), requestStep(item.KindRequestOpened, "r1"), requestStep(item.KindRequestOpened, "r2")}
+	at := len(prefix)
+	for _, sc := range []struct {
+		name string
+		step step
+	}{
+		{"transition", moveStep("plan", "in_progress")},
+		{"bind", bindStep("y")},
+		{"gate run", gateStep("accept")},
+		{"another request opened", requestStep(item.KindRequestOpened, "r3")},
+		{"another request withdrawn", requestStep(item.KindRequestWithdrawn, "r2")},
+	} {
+		for _, lc := range []struct {
+			name, kind string
+			step       step
+		}{
+			{"transition", "transition plan → blocked", moveStep("plan", "blocked")},
+			{"gate run", "gate.run", gateStep("accept")},
+		} {
+			t.Run(lc.name+" past an answer and a "+sc.name, func(t *testing.T) {
+				_, b, o := forkWith(t, prefix, []step{answerStep("r1", "a", item.AnswerProofUnverified), sc.step}, []step{lc.step})
+				before := snapshot(t, b, o)
+				res, out := syncOut(t, b, o)
+				before.check(t, b, o, res)
+				if want := fmt.Sprintf("conflict: it at event %d: this runtime's %s does not commute", at, lc.kind); !strings.Contains(out, want) {
+					t.Errorf("output lacks %q:\n%s", want, out)
+				}
+			})
+		}
+	}
+}
+
+type answerFork struct {
+	Name    string     `json:"name"`
+	Request string     `json:"request"`
+	Prefix  []recorded `json:"prefix"`
+	Store   []recorded `json:"store"`
+	Local   []recorded `json:"local"`
+}
+
+func factoryForks(t *testing.T) []answerFork {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "forked-request-answer.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var forks []answerFork
+	if err := json.Unmarshal(raw, &forks); err != nil {
+		t.Fatal(err)
+	}
+	return forks
+}
+
+func TestPullRebasesTheFactoryAnswerForks(t *testing.T) {
+	forks := factoryForks(t)
+	if len(forks) != 3 {
+		t.Fatalf("%d forks in the fixture", len(forks))
+	}
+	for _, f := range forks {
+		t.Run(f.Name, func(t *testing.T) {
+			prefix := slices.Concat([]step{storyCreated("plan"), bindStep("x")}, recordedSteps(f.Prefix))
+			local := slices.Concat([]step{attachNamed("decision", false)}, recordedSteps(f.Local))
+			a, b, o := forkWith(t, prefix, recordedSteps(f.Store), local)
+			tail := slices.Clone(chain(t, b, "it")[len(prefix):])
+			var opened []string
+			for _, e := range tail {
+				if e.Kind == item.KindRequestAnswered {
+					t.Fatalf("the local side answers %s", e.Payload)
+				}
+				if e.Kind == item.KindRequestOpened {
+					var p item.RequestOpened
+					if err := e.Decode(&p); err != nil {
+						t.Fatal(err)
+					}
+					opened = append(opened, p.Request)
+				}
+			}
+			res, out := pull(t, b, o)
+			if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+				t.Fatalf("pull %+v\n%s", res, out)
+			}
+			checkAnswerRebase(t, a, b, tail, out)
+			mine := chain(t, b, "it")
+			storeAnswer := lastOfKind(t, chain(t, a, "it"), item.KindRequestAnswered)
+			if r := requestByID(t, mine, f.Request); r.Status != item.RequestStatusAnswered || r.AnswerOption != item.Acknowledge || r.AnsweredEvent != storeAnswer.ID {
+				t.Errorf("%s folds %+v, want the store's ack", f.Request, r)
+			}
+			for _, id := range opened {
+				if r := requestByID(t, mine, id); r.Status != item.RequestStatusOpen {
+					t.Errorf("%s folds %s, want open", id, r.Status)
+				}
+			}
+			if res, out := push(t, b, o); res.Failed() || res.Events != len(tail) {
+				t.Fatalf("push %+v\n%s", res, out)
+			}
+			sameAsStore(t, "B", b, o)
 		})
 	}
 }

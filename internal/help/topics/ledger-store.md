@@ -147,8 +147,20 @@ The rules are the same for every store:
   a status transition included, beside a store `attachment.added` by another
   session (as every store event past the fork is) whose name is neither on the
   shared chain up to the fork nor attached by a local event past it; a
-  transition re-based past such attachments keeps a `from` that matches the
-  store's fold, since an attachment moves no status. A store
+  transition re-based past such attachments, answers or notes keeps a `from`
+  that matches the store's fold, since none of them moves a status.
+  A store `request.answered` or `request.noted` moves no status, seat or gate
+  outcome, so every local event but a queue add passes it, a status transition
+  and a gate run included, except a request event of the same request. Beside a
+  store `request.answered`, a local `request.noted`, a `request.withdrawn` timestamped
+  after the store's answer (the earlier act holds, so the request folds as
+  answered), and a `request.answered` with the same option and terminal proof (a
+  person's own act) pass. A `request.answered` whose proof is relayed, independent
+  or unverified, an answer with a different option, a withdrawal timestamped
+  before the store's answer, or a `request.opened`, amended, actioned or assessed
+  of that request is a conflict. Beside a store `request.noted`, a local
+  `request.noted`, withdrawn or answered of that request passes, and any other
+  request event of that request is a conflict. A store
   `attachment.added` of a name already on the chain up to the fork, or of a
   name a local event past the fork also attaches, could supersede a body a
   local gate judged, and is a conflict. Its events keep their ids and content and are re-linked onto
@@ -160,8 +172,8 @@ The rules are the same for every store:
   `item.updated` (actor `satelle`, cause `queue file <path>`) setting the
   title, inputs and trigger to values this runtime's chain already held after
   one of its own events. Any other fork, a status
-  transition past any other store event and every store request event of the
-  same request included, is a
+  transition past any other store event and every other store request event
+  of the same request included, is a
   conflict, `conflict: <item> at event <seq>: this
   runtime's <kind or transition> does not commute with the store's <kind or
   transition> (event <seq>); nothing re-based, ...`: one such event leaves the
