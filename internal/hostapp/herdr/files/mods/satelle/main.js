@@ -157,6 +157,14 @@ function withRejectAll(options) {
   return [...list.filter((o) => o.id !== REJECT_ALL), { label: REJECT_ALL_LABEL, ...(own ?? {}), id: REJECT_ALL }];
 }
 
+function literalMarkdown(text) {
+  return String(text ?? "").replace(/[!-\/:-@\[-\x60{-~]/g, "\\$&").replace(/\r?\n/g, "  \n");
+}
+
+function selectableText(id, text) {
+  return TextView.markdown(id, literalMarkdown(text)).selectable(true);
+}
+
 function optionBlocks(card) {
   const present = (v) => v !== undefined && v !== null && v !== "";
   const text = !card || Boolean(card.text), ackable = text || Boolean(card.noOptions);
@@ -971,11 +979,11 @@ export default class Satelle extends View {
     return v_flex().id("cardcol-" + id).gap(6)
       .when(Boolean(reworded), (e) => e.child(div().id("reworded-" + id).text_size(11).text_color(t.ansi3)
         .child("Reworded since this tab loaded it (version " + reworded?.from + " → " + reworded?.to + "): read it again before choosing.")))
-      .when(Boolean(card?.question), (e) => e.child(div().id("cardq-" + id).font_semibold().child(card.question)))
-      .when(Boolean(card?.summary), (e) => e.child(div().id("reason-" + id).child(card.summary)))
+      .when(Boolean(card?.question), (e) => e.child(selectableText("cardq-" + id, card.question).font_semibold()))
+      .when(Boolean(card?.summary), (e) => e.child(selectableText("reason-" + id, card.summary)))
       .when(settled, (e) => e.child(this.decisionBlock(row, card, t)))
       .when(!card && Boolean(row.body), (e) => e.child(v_flex().id("reqbody-" + id).gap(1).text_color(t.muted)
-        .children(String(row.body).split(/\r?\n/).map((line, i) => div().id("reqline-" + id + "-" + i).child(line)))))
+        .children(String(row.body).split(/\r?\n/).map((line, i) => selectableText("reqline-" + id + "-" + i, line)))))
       .when(fields.length > 0, (e) => e.child(v_flex().id("shown-" + id).gap(1).text_size(11).text_color(t.muted)
         .children(fields.map(([k, v]) => div().child(k + ": " + (typeof v === "string" ? v : JSON.stringify(v)))))))
       .when(Boolean(rowLink), (e) => e.child(rowLink))
@@ -993,7 +1001,7 @@ export default class Satelle extends View {
         return i ? [div().id("optdiv-" + id + "-" + b.id).h(1).bg(t.border), block] : [block];
       }))))
       .when(Boolean(card?.details), (e) => e.child(div().id("details-" + id)
-        .child(this.section(row, "details", "Details", false, t, () => div().text_size(11).text_color(t.muted).child(card.details)))))
+        .child(this.section(row, "details", "Details", false, t, () => selectableText("detailstext-" + id, card.details).text_size(11).text_color(t.muted)))))
       .when(staleRefusal, (e) => e.child(div().id("reworded-refusal-" + id).text_size(11).text_color(t.blocked)
         .child("answer " + refusal?.option + " was refused because the request was reworded to version " + row.body_version
           + " after you read version " + refusal?.version + "; its new wording is above — choose again.")))
@@ -1018,7 +1026,7 @@ export default class Satelle extends View {
     const b = optionBlocks(card).find((o) => o.id === row.answer_option);
     const line = (lid, parts, color) => {
       const text = parts.filter(Boolean).join(" · ");
-      return text ? div().id(lid).text_color(color).child(text) : null;
+      return text ? selectableText(lid, text).text_color(color) : null;
     };
     const lines = withdrawn
       ? [line("decisionopt-" + id, ["withdrawn"], t.foreground),
@@ -1044,9 +1052,9 @@ export default class Satelle extends View {
         .child(div().flex_1())
         .when(mode === "select" && !b.display, (e) => e.child(this.control("select-" + k, t, tone).on_click(press).child(busy ? "…" : b.button)))
         .when(mode === "change" && !b.display, (e) => e.child(this.control("change-" + k, t, tone).on_click(press).child(busy ? "…" : "Change"))))
-      .when(Boolean(b.label), (e) => e.child(div().id("optlabel-" + k).child(b.label)))
-      .when(Boolean(b.cost), (e) => e.child(div().id("optcost-" + k).text_size(11).text_color(t.muted).child("Cost " + b.cost)))
-      .when(Boolean(b.description), (e) => e.child(div().id("optdesc-" + k).text_size(11).text_color(t.dim).child(b.description)));
+      .when(Boolean(b.label), (e) => e.child(selectableText("optlabel-" + k, b.label)))
+      .when(Boolean(b.cost), (e) => e.child(selectableText("optcost-" + k, "Cost " + b.cost).text_size(11).text_color(t.muted)))
+      .when(Boolean(b.description), (e) => e.child(selectableText("optdesc-" + k, b.description).text_size(11).text_color(t.dim)));
   }
 
   settledRow(row, t, now, mineIds) {
