@@ -528,10 +528,10 @@ answer with the act's acted-as identity and result, and a failed act shows its
 output on the card as the refusal, with the request still open. An answered
 line shows acted as <identity> and the result.
 
-The header shows a subtitle of the class_title of the classes shown, a count
-badge, the toggles waiting on you (N) and everyone (M) with their counts, kept
-per space, an active or all switch beside them, active by default and kept per
-space, and refreshed HH:MM:SS with the read's duration. Waiting on you (the
+The header shows the title Approvals, a count badge, the toggles waiting on
+you (N) and everyone (M) with their counts, kept per space, an active or all
+switch beside them, active by default and kept per space, and refreshed
+HH:MM:SS with the read's duration. Waiting on you (the
 default) reads satelle request list --mine and everyone satelle request
 list; under active each lists open requests only, and under all each adds its
 answered, actioned and withdrawn requests as dim settled lines, so everyone

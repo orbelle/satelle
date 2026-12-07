@@ -1087,7 +1087,6 @@ export default class Satelle extends View {
 
   approvalsView(t) {
     const { open, settled } = this.requestModel(), now = Date.now(), shown = [...open, ...settled], mineIds = new Set(this.mineRows.map((row) => row.id));
-    const titles = [...new Set(shown.map((row) => row.class_title).filter((x) => typeof x === "string" && x))];
     const counts = { [ASKED_MINE]: this.mineError || typeof this.waitingCount !== "number" ? null : this.requestModel(ASKED_MINE).open.length,
       [ASKED_EVERYONE]: this.everyoneError ? null : this.requestModel(ASKED_EVERYONE).open.length };
     const error = this.asked === ASKED_MINE ? this.mineError : this.everyoneError;
@@ -1099,8 +1098,7 @@ export default class Satelle extends View {
         .child(v_flex().flex_1().min_w(0)
           .child(h_flex().gap(6).items_center()
             .child(div().id("approvals-title").flex_none().font_semibold().child("Approvals"))
-            .child(div().id("approvals-badge").flex_none().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(shown.length))))
-          .when(titles.length > 0, (e) => e.child(div().id("approvals-subtitle").min_w(0).truncate().text_size(11).text_color(t.dim).child(titles.join(" · ")))))
+            .child(div().id("approvals-badge").flex_none().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(shown.length)))))
         .child(this.askedSwitch(t, counts))
         .child(this.reqScopeSwitch(t))
         .when(Boolean(this.requestsAt), (e) => e.child(div().id("approvals-refreshed").flex_none().text_size(10).text_color(t.dim)

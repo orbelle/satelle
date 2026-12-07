@@ -570,7 +570,7 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 		"satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "as the signed-in person",
 		"Open in browser", "req_<hex>", "stale", "30 minutes",
 		"laid out like a story row", "status badge and the request id", "the state the story was in", "or the story title",
-		"waiting on you (N)", "everyone (M)", "class_title", "settled lines", "banner",
+		"waiting on you (N)", "everyone (M)", "The header shows the title Approvals, a count badge", "settled lines", "banner",
 		"j/k", "e toggle", "one row is open at a time", "satelle request list --mine",
 		"active or all switch beside them", "settled lines only under all",
 		"expands it to its card", "the option chosen with its label", "how (its proof)", "change button", "not yet actioned", "offers no change",
@@ -595,6 +595,20 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 	}
 	if strings.Contains(out, "--open --mine") {
 		t.Error("herdr --help still says waiting on you reads --open --mine")
+	}
+	for _, bad := range []string{"subtitle", "class_title"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("herdr --help still mentions %q in the Approvals header", bad)
+		}
+	}
+	agents := strings.Join(strings.Fields(must(t, "help", "agents")), " ")
+	for _, want := range []string{"The header shows the title Approvals, a count badge", "waiting on you (N)", "an active or all switch beside them"} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("help agents lacks %q", want)
+		}
+	}
+	if strings.Contains(agents, "subtitle of the class_title") {
+		t.Error("help agents still describes a class_title subtitle in the Approvals header")
 	}
 }
 

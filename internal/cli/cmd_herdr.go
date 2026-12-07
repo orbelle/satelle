@@ -66,10 +66,10 @@ display-only option blocks, its question, or else its first line, as the row's
 question; any other non-JSON body shows as plain muted text; an open non-JSON
 request keeps ack and reject all, and a settled one shows neither.
 
-The header shows the title, a subtitle of the class_title of the classes shown,
-a count badge, two toggles kept per space, waiting on you (N) and everyone (M)
-with their counts, an active or all switch beside them, active by default and
-kept per space, and refreshed HH:MM:SS with how long the read took. Waiting on
+The header shows the title Approvals, a count badge, two toggles kept per
+space, waiting on you (N) and everyone (M) with their counts, an active or all
+switch beside them, active by default and kept per space, and refreshed
+HH:MM:SS with how long the read took. Waiting on
 you (the default) reads the requests addressed to you ('satelle request list
 --mine') and everyone reads every request ('satelle request list'); under
 active each lists open requests only, and under all each adds its answered,

@@ -2959,12 +2959,22 @@ func TestPanelApprovalsHeaderCounts(t *testing.T) {
 		if got, _ := nodeOf(s, "approvals-refreshed"); !regexp.MustCompile(`^refreshed \d\d:\d\d:\d\d \(.+\)$`).MatchString(got) {
 			t.Errorf("%s: refreshed = %q, want refreshed HH:MM:SS (duration)", label, got)
 		}
+		if _, ok := nodeOf(s, "approvals-badge"); !ok {
+			t.Errorf("%s: no approvals-badge in the header", label)
+		}
+		_, active := nodeOf(s, "reqscope-active")
+		_, all := nodeOf(s, "reqscope-all")
+		if !active || !all {
+			t.Errorf("%s: scope switch reqscope-active %v, reqscope-all %v, want both", label, active, all)
+		}
+		if got, ok := nodeOf(s, "approvals-subtitle"); ok {
+			t.Errorf("%s: approvals-subtitle present (%q), want no class_title subtitle in the header", label, got)
+		}
 	}
-	if got, _ := nodeOf(mine, "approvals-subtitle"); got != "Decision: a choice" {
-		t.Errorf("mine subtitle = %q, want the one class title shown", got)
-	}
-	if got, _ := nodeOf(everyone, "approvals-subtitle"); got != "Decision: a choice · Approval" {
-		t.Errorf("everyone subtitle = %q, want both class titles", got)
+	for id, want := range map[string]string{"classpill-req_x": "class:decision", "classpill-req_y": "class:approval"} {
+		if got, _ := nodeOf(everyone, id); got != want {
+			t.Errorf("everyone %s = %q, want %q, each row keeps its class chip", id, got, want)
+		}
 	}
 	if got, _ := nodeOf(mine, "approvals-badge"); got != "1" {
 		t.Errorf("mine badge = %q, want 1", got)
@@ -2977,11 +2987,6 @@ func TestPanelApprovalsHeaderCounts(t *testing.T) {
 	}
 	if callCount(r, mineCall) == 0 || callCount(r, everyoneCall) == 0 {
 		t.Errorf("calls = %v, want %q and %q", r.Calls, mineCall, everyoneCall)
-	}
-
-	r = runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, waitingReq("req_n", nil)), steps: steps(t, openTab, []any{"snap"})})
-	if _, ok := nodeOf(r.Snaps[1], "approvals-subtitle"); ok {
-		t.Error("a subtitle shows with no class_title on the records")
 	}
 }
 
