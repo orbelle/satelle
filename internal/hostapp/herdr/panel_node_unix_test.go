@@ -36,6 +36,7 @@ export function el() {
       if (k === "on_click") return (f) => { node.click = f; return p; };
       if (k === "on_key_down") return (f) => { node.key = f; return p; };
       if (k === "cursor_pointer") return () => { node.pointer = true; return p; };
+      if (k === "selectable") return (v) => { node.selectable = v; return p; };
       if (k === "hover") return (f) => {
         if (typeof f === "function") {
           const st = new Proxy(function () {}, { get(_, m) {
@@ -75,7 +76,12 @@ export const InputState = {
 };
 export const Input = { new: () => el() };
 export const Scrollbar = { vertical: () => el() };
-export const TextView = { markdown: (_id, md) => el().child(md) };
+export const TextView = { markdown: (id, md) => {
+  const p = el().id(id);
+  p.__node.textView = true;
+  p.__node.md = md;
+  return p.child(String(md).replace(/  \n/g, "\n").replace(/\\([!-\/:-@\[-\x60{-~])/g, "$1"));
+} };
 `
 
 const panelHerdr = `import { execFile } from "node:child_process";
@@ -218,6 +224,7 @@ const snap = (view, label) => {
       ...find(root, (n) => n.kids.some((k) => k === "copy")).map((n) => "<" + text(n) + ">")],
     steps: counted(root, "step-"),
     gates: counted(root, "gate-"),
+    textViews: find(root, (n) => n.textView).map((n) => ({ id: n.id, md: n.md, selectable: n.selectable === true })),
     store: { ...store },
     local: JSON.parse(JSON.stringify(local)),
   };
@@ -460,6 +467,12 @@ runtime)
 esac
 `
 
+type panelTextView struct {
+	ID         string `json:"id"`
+	MD         string `json:"md"`
+	Selectable bool   `json:"selectable"`
+}
+
 type panelSnap struct {
 	Tabs           string                  `json:"tabs"`
 	ApprovalsCount *string                 `json:"approvalsCount"`
@@ -514,6 +527,7 @@ type panelSnap struct {
 	Local          map[string]map[string]string `json:"local"`
 	Steps          []panelStep                  `json:"steps"`
 	Gates          []panelStep                  `json:"gates"`
+	TextViews      []panelTextView              `json:"textViews"`
 	Detail         *string                      `json:"detail"`
 	Details        int                          `json:"details"`
 	State          string                       `json:"state"`
@@ -2396,6 +2410,15 @@ func nodeOf(s panelSnap, id string) (string, bool) {
 	return "", false
 }
 
+func textViewOf(s panelSnap, id string) (panelTextView, bool) {
+	for _, v := range s.TextViews {
+		if v.ID == id {
+			return v, true
+		}
+	}
+	return panelTextView{}, false
+}
+
 func nodeColor(s panelSnap, id string) (string, bool) {
 	for _, n := range s.Nodes {
 		if n.ID == id {
@@ -3094,6 +3117,87 @@ func TestPanelApprovalsSettledCardShowsDecision(t *testing.T) {
 	}
 }
 
+func wantSelectable(t *testing.T, s panelSnap, want map[string]string) {
+	t.Helper()
+	for id, text := range want {
+		v, ok := textViewOf(s, id)
+		if !ok || !v.Selectable {
+			t.Errorf("%s: TextView %v, selectable %v; want a selectable TextView", id, ok, v.Selectable)
+		}
+		if text == "" {
+			continue
+		}
+		if got, _ := nodeOf(s, id); got != text {
+			t.Errorf("%s shows %q, want %q", id, got, text)
+		}
+	}
+}
+
+func TestPanelApprovalsCardTextIsSelectable(t *testing.T) {
+	body := `{"question":"Which store?","summary":"Redis is cheaper to run here.",` +
+		`"options":[{"id":"a","label":"Redis","cost":"$5/mo","description":"One more service to run."},{"id":"b","label":"Postgres"}]}`
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, waitingReq("req_s", map[string]any{"body": body})),
+		steps: steps(t, openTab, expand("req_s"), []any{"snap"})})
+	wantSelectable(t, r.Snaps[len(r.Snaps)-1], map[string]string{
+		"cardq-req_s": "Which store?", "reason-req_s": "Redis is cheaper to run here.", "optlabel-req_s-a": "Redis",
+		"optcost-req_s-a": "Cost $5/mo", "optdesc-req_s-a": "One more service to run.",
+	})
+}
+
+func TestPanelApprovalsPlainBodyAndDetailsAreSelectable(t *testing.T) {
+	x, y := waitingReq("req_x", nil), waitingReq("req_y", map[string]any{"body": "Ship it **plain**?\nmore"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+		steps: steps(t, openTab, expand("req_y"), []any{"snap"}, expand("req_x"), []any{"click", "sec-req_x:details"}, []any{"snap"})})
+	plain, details := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	wantSelectable(t, plain, map[string]string{"reqline-req_y-0": "Ship it **plain**?", "reqline-req_y-1": "more"})
+	wantSelectable(t, details, map[string]string{"detailstext-req_x": "tech: TTL eviction"})
+}
+
+func TestPanelApprovalsDecisionLinesAreSelectable(t *testing.T) {
+	a := answeredReq("req_a")
+	maps.Copy(a, map[string]any{"answered_proof": "terminal", "answered_source": "cli", "act_identity": "ada", "act_result": "merged"})
+	c := answeredReq("req_c")
+	maps.Copy(c, map[string]any{"status": "actioned", "actioned_by": "bo@example.com", "actioned_at": "2026-12-04T04:00:00Z"})
+	r := runPanel(t, panelCase{scenario: "steps", requests: reqJSON(t, a, c),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, []any{"click", "asked-everyone"},
+			settledRowClick("req_a"), []any{"snap"}, settledRowClick("req_c"), []any{"snap"})})
+	s, sc := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	wantSelectable(t, s, map[string]string{"decisionopt-req_a": "", "decisionby-req_a": "", "decisionhow-req_a": "", "decisionact-req_a": ""})
+	wantSelectable(t, sc, map[string]string{"actioned-req_c": ""})
+	if got, _ := nodeColor(sc, "actioned-req_c"); got != "done" {
+		t.Errorf("actioned-req_c colour = %q, want done", got)
+	}
+}
+
+func TestPanelApprovalsSelectableTextIsLiteral(t *testing.T) {
+	const punct = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+	question := "Use *a* _b_ # `c`"
+	body, err := json.Marshal(map[string]any{"question": question, "summary": punct, "details": "one\ntwo",
+		"options": []map[string]any{{"id": "a", "label": "x"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, waitingReq("req_l", map[string]any{"body": string(body)})),
+		steps: steps(t, openTab, expand("req_l"), []any{"click", "sec-req_l:details"}, []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	var escaped strings.Builder
+	for _, ch := range punct {
+		escaped.WriteString("\\" + string(ch))
+	}
+	for id, want := range map[string][2]string{
+		"cardq-req_l":       {"Use \\*a\\* \\_b\\_ \\# \\`c\\`", question},
+		"reason-req_l":      {escaped.String(), punct},
+		"detailstext-req_l": {"one  \ntwo", "one\ntwo"},
+	} {
+		v, ok := textViewOf(s, id)
+		if !ok || v.MD != want[0] {
+			t.Errorf("%s markdown = %q (built %v), want %q", id, v.MD, ok, want[0])
+		}
+		if got, _ := nodeOf(s, id); got != want[1] {
+			t.Errorf("%s shows %q, want the source text %q", id, got, want[1])
+		}
+	}
+}
 func TestPanelApprovalsChangeAnswer(t *testing.T) {
 	a := answeredReq("req_a")
 	a["body_version"] = 2
