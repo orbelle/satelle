@@ -322,8 +322,9 @@ under the person's login.
 The scan matches the verb words `answer` and `rate` only: `satelle request
 relay` and `satelle request independent` are agent verbs the gate does not
 refuse. What keeps an agent from answering a class that needs the person is
-the request's stamped kinds, which accept person only unless the class's
-`accept` says otherwise; `satelle request answer` stays refused for every
+the request's stamped kinds, which accept person and relayed unless the
+class's `accept` says otherwise (a class declaring `accept = ["person"]`
+keeps the person alone); `satelle request answer` stays refused for every
 session. `satelle request raise` is not refused either: a raise records only
 a higher risk, and a higher risk accepts no more kinds, so a raise only
 narrows what may answer; `satelle request rate`, which may lower a risk,

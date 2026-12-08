@@ -68,7 +68,7 @@ func (k *Kernel) checkAnswerable(r item.Request, kind, what string, version *int
 		return nil, err
 	}
 	if !item.AcceptsKind(r, kind) {
-		return c, acceptRefusal(r, what)
+		return c, acceptRefusal(r, c, kind, what)
 	}
 	return c, nil
 }
@@ -123,7 +123,7 @@ func actScript(r item.Request, c *workflow.RequestClass) string {
 	return ""
 }
 
-func acceptRefusal(r item.Request, what string) error {
+func acceptRefusal(r item.Request, c *workflow.RequestClass, kind, what string) error {
 	var kinds []string
 	for _, kind := range item.AcceptKinds {
 		if item.AcceptsKind(r, kind) {
@@ -134,8 +134,24 @@ func acceptRefusal(r item.Request, what string) error {
 	if r.PerRisk() {
 		class += ", risk " + r.CurrentRisk()
 	}
-	return fmt.Errorf("request %s (class %s) accepts %s; %s answer is not one of them, and nothing was appended",
+	err := fmt.Sprintf("request %s (class %s) accepts %s; %s answer is not one of them, and nothing was appended",
 		r.ID, class, strings.Join(kinds, ", "), what)
+	if classAccepts(c, r, kind) {
+		err += fmt.Sprintf("; class %s now accepts %s, but a request keeps the kinds stamped when it opened: withdraw it (satelle request withdraw %s) and re-open it for the class's accept to apply",
+			r.Class, kind, r.ID)
+	}
+	return errors.New(err)
+}
+
+func classAccepts(c *workflow.RequestClass, r item.Request, kind string) bool {
+	if c == nil {
+		return false
+	}
+	kinds := c.AcceptedKinds()
+	if c.Accept.PerRisk() && r.PerRisk() {
+		kinds = c.Accept.KindsByRisk()[r.CurrentRisk()]
+	}
+	return slices.Contains(kinds, kind)
 }
 
 func checkAnswerBody(r item.Request, c *workflow.RequestClass, option, text string) error {

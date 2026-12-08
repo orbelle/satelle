@@ -239,6 +239,9 @@ func (k *Kernel) Reselect(id, want, actor string) (item.Item, []string, error) {
 	if err != nil {
 		return it, nil, err
 	}
+	if err := k.refuseMoved(id, events); err != nil {
+		return it, nil, err
+	}
 	w, ok := k.Workflows[want]
 	if !ok {
 		return it, nil, fmt.Errorf("workflow %s does not exist", want)
@@ -281,6 +284,9 @@ func (k *Kernel) Reselect(id, want, actor string) (item.Item, []string, error) {
 func (k *Kernel) Update(id string, f item.Fields, actor string) (item.Item, error) {
 	it, events, err := k.load(id)
 	if err != nil {
+		return it, err
+	}
+	if err := k.refuseMoved(id, events); err != nil {
 		return it, err
 	}
 	if f.Status != nil {
@@ -391,6 +397,9 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 	it, events, err := k.load(id)
 	if err != nil {
 		return TransitionResult{}, err
+	}
+	if err := k.refuseMoved(id, events); err != nil {
+		return TransitionResult{Item: it, From: it.Status, To: to}, err
 	}
 	res := TransitionResult{Item: it, From: it.Status, To: to}
 	if hold == nil {

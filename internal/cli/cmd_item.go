@@ -18,6 +18,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
+	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/procgroup"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/seatlife"
@@ -397,13 +398,17 @@ func itemGetCmd(kind string) *cobra.Command {
 					Held        *item.Hold        `json:"held,omitempty"`
 					Authors     []item.Author     `json:"authors"`
 					NeedsRepo   bool              `json:"needs_repo,omitempty"`
-				}{it, it.Target(), users, working, atts, seats, held, authors, k.NeedsRepo(it)})
+					MovedTo     *ledger.MovedTo   `json:"moved_to,omitempty"`
+				}{it, it.Target(), users, working, atts, seats, held, authors, k.NeedsRepo(it), movedTo(k, it)})
 			}
 			workflow := it.Workflow
 			if k.NeedsRepo(it) {
 				workflow = fmt.Sprintf("none: %s; set one with satelle %s set %s --repo <name>", needsRepoText, kind, it.ID)
 			}
 			printItem(out, it, users, working, repoText(k, it), workflow)
+			if to := movedTo(k, it); to != nil {
+				fmt.Fprintf(out, "moved      to %s; read-only here\n", to.Text())
+			}
 			for _, a := range authors {
 				fmt.Fprintf(out, "authors    %s\n", authorText(a))
 			}
@@ -550,12 +555,20 @@ func itemListCmd(kind string) *cobra.Command {
 			}
 			withRepo := repoShown(k, items...)
 			needs := 0
+			var moved []string
 			for _, it := range items {
 				if k.NeedsRepo(it) {
 					needs++
 					it.Status = "needs-repo"
 				}
+				if to := movedTo(k, it); to != nil {
+					moved = append(moved, it.ID+" → "+to.Text())
+					it.Status = "moved"
+				}
 				printListLine(cmd.OutOrStdout(), it, withRepo)
+			}
+			if len(moved) > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "%d item(s) moved to another project: %s\n", len(moved), strings.Join(moved, "; "))
 			}
 			if needs > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "%d item(s) need a registered repo (registered: %s): set one with satelle %s set <id> --repo <name>\n",
@@ -650,15 +663,23 @@ func listedTerminal(it item.Item, res kernel.Resolver) bool {
 
 type listRow struct {
 	item.Item
-	Repo       string        `json:"repo"`
-	Assignees  []string      `json:"assignees"`
-	Working    []string      `json:"working"`
-	Authors    []item.Author `json:"authors"`
-	Start      bool          `json:"start,omitempty"`
-	Terminal   bool          `json:"terminal,omitempty"`
-	Park       bool          `json:"park,omitempty"`
-	NeedsRepo  bool          `json:"needs_repo,omitempty"`
-	Unresolved bool          `json:"unresolved,omitempty"`
+	Repo       string          `json:"repo"`
+	Assignees  []string        `json:"assignees"`
+	Working    []string        `json:"working"`
+	Authors    []item.Author   `json:"authors"`
+	Start      bool            `json:"start,omitempty"`
+	Terminal   bool            `json:"terminal,omitempty"`
+	Park       bool            `json:"park,omitempty"`
+	NeedsRepo  bool            `json:"needs_repo,omitempty"`
+	Unresolved bool            `json:"unresolved,omitempty"`
+	MovedTo    *ledger.MovedTo `json:"moved_to,omitempty"`
+}
+
+func movedTo(k *kernel.Kernel, it item.Item) *ledger.MovedTo {
+	if to, ok := k.MovedTo(it); ok {
+		return &to
+	}
+	return nil
 }
 
 func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
@@ -677,7 +698,7 @@ func listRows(k *kernel.Kernel, items []item.Item) ([]listRow, error) {
 	rows := []listRow{}
 	for _, it := range items {
 		users, working := itemAssignees(it, byItem[it.ID])
-		row := listRow{Item: it, Repo: it.Target(), Assignees: users, Working: working, Authors: authors[it.ID], NeedsRepo: k.NeedsRepo(it)}
+		row := listRow{Item: it, Repo: it.Target(), Assignees: users, Working: working, Authors: authors[it.ID], NeedsRepo: k.NeedsRepo(it), MovedTo: movedTo(k, it)}
 		if row.Authors == nil {
 			row.Authors = []item.Author{}
 		}

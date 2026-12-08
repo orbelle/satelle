@@ -87,23 +87,33 @@ declares the ones it uses, such as decision, approval or action.
     with `satelle request independent`, naming a reasoning attachment on the
     item.
 
-  With no `accept` key a class accepts person only, so every class declared
-  before the key behaves as before. A kind outside the three, an empty list
-  or a repeated kind fails configuration loading, naming the file and the
-  kinds. `request.opened` stamps the class's accepted kinds (`person` when it
-  declares none), and every answer is judged against that stamp: a later
-  change to the class file does not change what an opened request accepts,
-  and a `request.opened` with no stamp is judged as person only. An answer of
-  a kind outside the stamp is refused, naming the class and the kinds it
-  accepts, and nothing is appended; so the herdr Approvals tab, which runs
-  `satelle request answer`, is refused on a class that does not accept
-  person.
+  With no `accept` key a class accepts person and relayed: the person's own
+  answer, or an agent session's relay of it. `independent` is never a
+  default; a class opts in by naming it. A class that declares `accept` (a
+  list or a per-risk table) is used as written. A kind outside the three, an
+  empty list or a repeated kind fails configuration loading, naming the file
+  and the kinds. `request.opened` stamps the class's accepted kinds (`person,
+  relayed` when it declares none), and every answer is judged against that
+  stamp. A `request.opened` with no stamp (opened before stamping existed)
+  is still judged as person only. An answer of a kind outside the stamp is
+  refused, naming the class and the kinds it accepts, and nothing is
+  appended; so the herdr Approvals tab, which runs `satelle request answer`,
+  is refused on a class that does not accept person.
+
+  Open requests keep their stamp: a later change to the class file, the
+  person-and-relayed default included, does not change what an opened
+  request accepts. A request opened before its class accepted a kind is
+  refused that kind, and the refusal adds that the class now accepts it and
+  that the request is withdrawn (`satelle request withdraw`) and re-opened
+  (`satelle request open`) for the class's accept to apply. When the class
+  file does not accept the kind either, the refusal is unchanged.
 
   The policy, not detection, is what keeps an agent from answering a class
   that needs the person: no record on the machine can prove the person typed
-  an answer an agent passes on, so a class that must have the person's own
-  hand leaves `accept` unset (person only), and a class that tolerates a
-  relayed or independent answer says so, and has it recorded as such.
+  an answer an agent passes on. A class that must have the person's own hand
+  declares `accept = ["person"]`. A class with no key accepts a relayed
+  answer, recorded with proof `relayed` and its `--source`; a class that
+  tolerates an independent answer says so, and has it recorded as such.
 
   `accept` may instead be a table, `[accept]`, naming the kinds per risk:
 
@@ -442,8 +452,10 @@ declares `[act]` keeps its first answer.
   records on the person's behalf or on its own reading, and the class's
   policy, not the identity, is the safeguard.
 - Refused, appending nothing: a kind the request does not accept (naming the
-  class and its kinds), a withdrawn or actioned request, a further answer
-  under a class that declares `[act]`, a stale body version, an
+  class and its kinds, and, when the class file now accepts the kind, that
+  the request is withdrawn and re-opened for it to apply), a withdrawn or
+  actioned request, a further answer under a class that declares `[act]`, a
+  stale body version, an
   option the body does not list, no named session (no `--session` and no
   SATELLE_SESSION), no satelle login, for relay an empty `--source`, and for
   independent a `--reasoning` attachment that is not on the request's item.
@@ -510,6 +522,9 @@ An answer of a kind the request's current risk does not accept is refused,
 appending nothing: `request <id> (class <c>, risk <r>) accepts <kinds>`. The
 kinds come from the stamp of `request.opened`, so a later change to the
 class file changes neither a request's risk nor what each risk accepts.
+When the class file, read now, accepts the kind at the request's current
+risk, the refusal adds that the request is withdrawn and re-opened for the
+class's accept to apply.
 
 ## Reading a request
 

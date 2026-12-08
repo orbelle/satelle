@@ -5,10 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
-
-const waitBudget = 10 * time.Second
 
 func isolateHome(t testing.TB) string {
 	t.Helper()
@@ -19,15 +16,4 @@ func isolateHome(t testing.TB) string {
 		t.Setenv("SATELLE_SERVER_ENDPOINT", "none")
 	}
 	return home
-}
-
-func eventually(t testing.TB, budget time.Duration, cond func() bool, msg string) {
-	t.Helper()
-	deadline := time.Now().Add(budget)
-	for !cond() {
-		if !time.Now().Before(deadline) {
-			t.Fatalf("%s (not met within %s)", msg, budget)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
 }

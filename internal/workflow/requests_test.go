@@ -156,8 +156,8 @@ func TestRequestClassAccept(t *testing.T) {
 		t.Errorf("AcceptedKinds %v", got)
 	}
 	writeClass(t, dir, "plain", "title = \"Plain\"\n")
-	if c, _ := ParseRequestClass(filepath.Join(dir, "plain.toml")); strings.Join(c.AcceptedKinds(), ",") != "person" {
-		t.Errorf("no accept key gives %v, want person", c.AcceptedKinds())
+	if c, _ := ParseRequestClass(filepath.Join(dir, "plain.toml")); strings.Join(c.AcceptedKinds(), ",") != "person,relayed" {
+		t.Errorf("no accept key gives %v, want person,relayed", c.AcceptedKinds())
 	}
 	for _, body := range []string{"accept = [\"bot\"]", "accept = []", "accept = [\"person\", \"person\"]"} {
 		writeClass(t, dir, "odd", "title = \"Odd\"\n"+body+"\n")
@@ -207,7 +207,7 @@ func TestRequestClassAcceptPerRisk(t *testing.T) {
 		t.Errorf("the list form: %v %v", errs, list.Accept.KindsByRisk())
 	}
 	var none *AcceptPolicy
-	if none.KindsByRisk() != nil || strings.Join(none.AcceptedKinds(), ",") != "person" {
+	if none.KindsByRisk() != nil || strings.Join(none.AcceptedKinds(), ",") != "person,relayed" {
 		t.Errorf("no accept key: %v", none.AcceptedKinds())
 	}
 }
