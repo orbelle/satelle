@@ -426,7 +426,7 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 		return res, err
 	}
 	defer done()
-	rec := &recorder{k: k, id: id, actor: actor, key: gate.TransitionKey(it.Status, to), at: item.NewID("att")}
+	rec := &recorder{k: k, id: id, actor: actor, key: gate.TransitionKey(it.Status, to), at: item.NewID("att"), head: events[len(events)-1].Hash}
 	run.Started, run.Finished = rec.start, rec.finish
 	run.Tags = func() ([]string, error) {
 		cur, err := k.Get(id)
