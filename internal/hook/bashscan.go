@@ -2094,12 +2094,12 @@ func unresolvedCloseIn(words []string) bool {
 			continue
 		}
 		for j := i + 1; j < len(words); j++ {
-			if !globMatches(verbWord(words[j]), unresolvedCloseVerb) || takesSeparateValue(words[j-1]) {
+			if !globMatches(verbWord(words[j]), unresolvedCloseVerb) {
 				continue
 			}
 			for k := j + 1; k < len(words); k++ {
 				flag, _, _ := strings.Cut(verbWord(words[k]), "=")
-				if globMatches(flag, unresolvedCloseFlag) && !takesSeparateValue(words[k-1]) {
+				if globMatches(flag, unresolvedCloseFlag) {
 					return true
 				}
 			}

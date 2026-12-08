@@ -1108,6 +1108,9 @@ func TestGateRefusesTheUnresolvedCloseInAnAgentSession(t *testing.T) {
 		"satelle story set sto_x --status cancelled --reason gone",
 		"bash -c 'satelle task set tas_x --status cancelled --reason=gone'",
 		"env -u SATELLE_SESSION satelle story set sto_x --reason gone --status cancelled",
+		"SATELLE_SESSION= satelle story set sto_x --status cancelled --json --reason gone",
+		"env -u SATELLE_SESSION satelle task set tas_x --status cancelled --json --reason=gone",
+		"satelle story --json set sto_x --status cancelled --reason gone",
 	}
 	allowed := []string{
 		"satelle story set sto_x --status review",
