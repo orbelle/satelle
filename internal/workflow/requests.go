@@ -18,6 +18,7 @@ type RequestClass struct {
 	Title  string              `toml:"title"`
 	Proof  string              `toml:"proof"`
 	Answer string              `toml:"answer"`
+	Blocks bool                `toml:"blocks"`
 	Accept *AcceptPolicy       `toml:"accept"`
 	Assess *RequestGate        `toml:"assess"`
 	Review *RequestGate        `toml:"review"`
@@ -76,7 +77,7 @@ func (a *AcceptPolicy) PerRisk() bool { return a != nil && a.perRisk }
 func (a *AcceptPolicy) AcceptedKinds() []string {
 	switch {
 	case a == nil:
-		return []string{item.AcceptPerson}
+		return []string{item.AcceptPerson, item.AcceptRelayed}
 	case a.perRisk:
 		return slices.Clone(a.ByRisk[item.RiskHigh])
 	}
@@ -144,6 +145,10 @@ func (c *RequestClass) DeclaresReview() bool {
 
 func (c *RequestClass) DeclaresAct() bool {
 	return c != nil && c.Act != nil
+}
+
+func (c *RequestClass) DeclaresBlocking() bool {
+	return c != nil && c.Blocks
 }
 
 func (c *RequestClass) AcceptedKinds() []string { return c.Accept.AcceptedKinds() }

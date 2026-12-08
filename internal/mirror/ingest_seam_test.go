@@ -96,7 +96,11 @@ func lineDuration(line, key string) (time.Duration, bool) {
 func TestFailedIngestLogsAndKeepsFreshness(t *testing.T) {
 	s := openStore(t)
 	var failApply atomic.Bool
+	var applies atomic.Int32
 	srv, lines := seamServer(t, s, func(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time) error {
+		if applies.Add(1) == 1 {
+			time.Sleep(slowIngest + 100*time.Millisecond)
+		}
 		if failApply.Load() {
 			return errors.New("apply refused")
 		}
@@ -104,6 +108,13 @@ func TestFailedIngestLogsAndKeepsFreshness(t *testing.T) {
 	})
 	if code := postSnapshotStatus(t, srv.URL, seamSnap); code != http.StatusOK {
 		t.Fatalf("seed ingest status %d", code)
+	}
+	seed := lines()
+	if len(seed) != 1 || !strings.Contains(seed[0], "ingest snapshot rk-seam:") || strings.Contains(seed[0], "err=") {
+		t.Fatalf("want one slow seed line without err=, got %q", seed)
+	}
+	if apply, ok := lineDuration(seed[0], "apply="); !ok || apply < slowIngest {
+		t.Fatalf("the held seed apply must read at least %s: %s", slowIngest, seed[0])
 	}
 	before, ok := partitionOf(t, s, "rk-seam").LastIngest()
 	if !ok {
@@ -121,7 +132,7 @@ func TestFailedIngestLogsAndKeepsFreshness(t *testing.T) {
 	if !after.Equal(before) {
 		t.Errorf("LastIngest moved on a failed apply: %s -> %s", before, after)
 	}
-	got := lines()
+	got := lines()[len(seed):]
 	if len(got) != 1 || !strings.Contains(got[0], "ingest snapshot rk-seam:") || !strings.Contains(got[0], "err=apply refused") {
 		t.Fatalf("want one failure line with err=, got %q", got)
 	}
@@ -133,5 +144,90 @@ func TestFailedIngestLogsAndKeepsFreshness(t *testing.T) {
 	}
 	if fresh, _ := partitionOf(t, s, "rk-seam").LastIngest(); !fresh.After(before) {
 		t.Errorf("LastIngest must move on a committed apply: %s -> %s", before, fresh)
+	}
+}
+
+func TestSnapshotApplyOutlivesClient(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	var applyCalls atomic.Int32
+	started := make(chan struct{})
+	var once sync.Once
+	srv, lines := seamServer(t, s, func(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time) error {
+		applyCalls.Add(1)
+		once.Do(func() { close(started) })
+		time.Sleep(slowIngest + 200*time.Millisecond)
+		return s.ApplySnapshot(ctx, repoKey, replace, merge, now)
+	})
+	body, err := json.Marshal(seamSnap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := SnapshotDigest(body)
+	reqCtx, cancelReq := context.WithCancel(ctx)
+	defer cancelReq()
+	go func() {
+		<-started
+		cancelReq()
+	}()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, srv.URL+"/ingest/snapshot", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("the client was meant to stop waiting before the apply finished")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for len(lines()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the apply never finished after the client stopped waiting")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	got := lines()
+	if len(got) != 1 || !strings.Contains(got[0], "ingest snapshot rk-seam:") {
+		t.Fatalf("want one ingest line, got %q", got)
+	}
+	if strings.Contains(got[0], "err=") {
+		t.Errorf("an apply the client stopped waiting for logged an error: %s", got[0])
+	}
+	if hash, err := s.SnapshotHash(ctx, "rk-seam"); err != nil || hash != digest {
+		t.Errorf("snapshot hash %q (%v), want %q", hash, err, digest)
+	}
+	p := partitionOf(t, s, "rk-seam")
+	if _, ok := p.LastIngest(); !ok || p.Stale(time.Now()) {
+		t.Errorf("the applied project is not marked fresh: %+v", p)
+	}
+	if n := applyCalls.Load(); n != 1 {
+		t.Errorf("apply ran %d times, want 1", n)
+	}
+	if rows, err := s.ListItems(ctx, "rk-seam", "story"); err != nil || len(rows) != 2 {
+		t.Errorf("story rows %v (%v), want 2", rows, err)
+	}
+
+	if err := s.MarkFresh(ctx, "rk-seam", time.Now().Add(-StaleAfter-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := postConfirm(t, srv.URL, ConfirmEvent{RepoKey: "rk-seam", Digest: digest}); code != http.StatusOK || out["fresh"] != true {
+		t.Fatalf("confirm with the applied digest: %d %v, want fresh", code, out)
+	}
+	if partitionOf(t, s, "rk-seam").Stale(time.Now()) {
+		t.Error("a matching confirm did not mark the project fresh")
+	}
+
+	calls, seq := applyCalls.Load(), partitionOf(t, s, "rk-seam").Seq
+	for i := range 10 {
+		if code, out := postConfirm(t, srv.URL, ConfirmEvent{RepoKey: "rk-seam", Digest: digest}); code != http.StatusOK || out["fresh"] != true {
+			t.Fatalf("idle confirm %d: %d %v, want fresh", i, code, out)
+		}
+	}
+	if n := applyCalls.Load(); n != calls {
+		t.Errorf("ten idle confirms ran %d applies", n-calls)
+	}
+	if after := partitionOf(t, s, "rk-seam").Seq; after != seq {
+		t.Errorf("ten idle confirms moved seq %d -> %d", seq, after)
 	}
 }

@@ -296,7 +296,7 @@ func TestReviewGateAcceptOpensAsToday(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.Ran || r.ID == "" || r.Class != "guarded" || r.Body != "Ship the docs fix?" || r.Addressee.String() != item.IdentityAddressee([]string{"ada@example.com"}).String() ||
-		strings.Join(r.Accept, ",") != item.AcceptPerson {
+		strings.Join(r.Accept, ",") != item.AcceptPerson+","+item.AcceptRelayed {
 		t.Errorf("request %+v, assessment %+v", r, a)
 	}
 	if n := countKind(t, k, id, item.KindRequestOpened); n != 1 {

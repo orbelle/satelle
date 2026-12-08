@@ -323,9 +323,14 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	replace, merge := snapshotKindRows(snap)
-	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applySnapshotTimeout)
+	if ctx.Err() != nil {
+		lap(&tm.apply)
+		fail("client gone before apply", http.StatusRequestTimeout)
+		return
+	}
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), applySnapshotTimeout)
 	defer cancel()
-	if err := h.applySnapshot(applyCtx, snap.RepoKey, replace, merge, now); err != nil {
+	if err := h.applySnapshot(work, snap.RepoKey, replace, merge, now); err != nil {
 		lap(&tm.apply)
 		fail(err.Error(), http.StatusInternalServerError)
 		return
@@ -334,12 +339,12 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	if partial {
 		hash = ""
 	}
-	if err := h.Store.SetSnapshotHash(ctx, snap.RepoKey, hash); err != nil {
+	if err := h.Store.SetSnapshotHash(work, snap.RepoKey, hash); err != nil {
 		lap(&tm.apply)
 		fail(err.Error(), http.StatusInternalServerError)
 		return
 	}
-	err = h.Store.MarkFresh(ctx, snap.RepoKey, now)
+	err = h.Store.MarkFresh(work, snap.RepoKey, now)
 	lap(&tm.apply)
 	if err != nil {
 		fail(err.Error(), http.StatusInternalServerError)

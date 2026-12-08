@@ -1209,6 +1209,8 @@ func TestRequestsTopicDocumentsAnswerKinds(t *testing.T) {
 		"satelle request relay", "--source", "--link", "satelle request independent", "--reasoning",
 		"answered_source", "answered_link", "answered_reasoning", "The policy, not detection",
 		"does not apply", "no named session", "no satelle login",
+		"person and relayed", `accept = ["person"]`, "withdraw", "re-open",
+		"no stamp (opened before stamping existed) is still judged as person only",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("requests lacks %q", want)
@@ -1225,6 +1227,7 @@ func TestEditGateTopicDocumentsAgentAnswerVerbs(t *testing.T) {
 	for _, want := range []string{
 		"`satelle request answer` stays refused for every session",
 		"`satelle request relay`", "`satelle request independent`", "does not refuse", "stamped kinds",
+		"person and relayed",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("edit-gate lacks %q", want)
@@ -1334,6 +1337,43 @@ func TestWorkflowsDocumentsPanelStoriesInStoriesFilter(t *testing.T) {
 	for _, want := range []string{"they leave Stories", "`workflow:<name>`", "`workflow:all`", "search text matching one of their ids or titles"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("workflows topic lacks %q", want)
+		}
+	}
+}
+
+func TestStopRuleNamesBlockingRequests(t *testing.T) {
+	const phrase = "an open request of a blocking class"
+	for _, name := range []string{"workflows", "edit-gate"} {
+		top, ok := Get(name)
+		if !ok {
+			t.Fatalf("no %s topic", name)
+		}
+		if body := strings.Join(strings.Fields(top.Body), " "); !strings.Contains(body, phrase) {
+			t.Errorf("topic %s does not state %q as a case where a turn may end short of terminal", name, phrase)
+		}
+	}
+	top, ok := Get("requests")
+	if !ok {
+		t.Fatal("no requests topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{"blocks = true", "- `blocks`:", "--for request:<request>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("topic requests lacks %q", want)
+		}
+	}
+}
+
+func TestLedgerStoreDescribesMovedItems(t *testing.T) {
+	top, _ := Get("ledger-store")
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{
+		"moved to project", "The one refusal that is not a failure", "moved_to_project", "moved_to_item",
+		"skip a moved item", "left untouched", "<runtime>/moved/<item>.json", "refuses it and appends nothing",
+		"One that moved to another project is skipped and does not fail the pass",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the ledger-store topic lacks %q", want)
 		}
 	}
 }

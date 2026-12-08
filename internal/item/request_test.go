@@ -189,3 +189,26 @@ func TestFoldRequestsAcceptStamp(t *testing.T) {
 		t.Errorf("relayed answer folds to %+v", r)
 	}
 }
+
+func TestFoldRequestsBlocksStamp(t *testing.T) {
+	at := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	opened := []ledger.Event{
+		requestEvent(t, "e1", "sto_1", KindRequestOpened, at, map[string]any{"request": "req_1", "class": "hold", "blocks": true}),
+		requestEvent(t, "e2", "sto_1", KindRequestOpened, at, map[string]any{"request": "req_2", "class": "plain"}),
+	}
+	rows := FoldRequests(opened, nil, nil)
+	if len(rows) != 2 || !rows[0].Blocks || !rows[0].Holds() {
+		t.Fatalf("a stamped blocking request folds to %+v", rows)
+	}
+	if rows[1].Blocks || rows[1].Holds() {
+		t.Errorf("an unstamped request holds: %+v", rows[1])
+	}
+	withdrawn := []ledger.Event{requestEvent(t, "e3", "sto_1", KindRequestWithdrawn, at, map[string]any{"request": "req_1"})}
+	if rows := FoldRequests(opened, withdrawn, nil); !rows[0].Blocks || rows[0].Holds() {
+		t.Errorf("a withdrawn blocking request still holds: %+v", rows[0])
+	}
+	answered := []ledger.Event{requestEvent(t, "e4", "sto_1", KindRequestAnswered, at, map[string]any{"request": "req_1", "option": "a", "proof": AnswerProofUnverified})}
+	if rows := FoldAnswers(FoldRequests(opened, nil, nil), answered); rows[0].Holds() {
+		t.Errorf("an answered blocking request still holds: %+v", rows[0])
+	}
+}

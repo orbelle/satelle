@@ -4,6 +4,7 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -740,6 +741,78 @@ func TestRecorderStopsStartsButRecordsResults(t *testing.T) {
 	if starts, runs := gateEvents(t, ev2); len(starts) != 1 || len(runs) != 1 {
 		t.Errorf("closed cache: starts %+v runs %+v, want one of each", starts, runs)
 	}
+}
+
+func lastHash(t *testing.T, k *Kernel, id string) string {
+	t.Helper()
+	ev, err := k.Ledger.Read(id)
+	if err != nil || len(ev) == 0 {
+		t.Fatalf("read %s: %d events, %v", id, len(ev), err)
+	}
+	return ev[len(ev)-1].Hash
+}
+
+func TestRecorderFirstStartRefusesAMovedChain(t *testing.T) {
+	k, _, id, _ := recFixture(t, `groups = [{ mode = "sequential", gates = ["first"] }]`, "")
+	head := lastHash(t, k, id)
+	if _, err := k.Ledger.Append(id, item.KindAttachmentAdd, "other", item.Attachment{Name: "plan", SHA256: "newer", Size: 1, MediaType: "text/plain"}); err != nil {
+		t.Fatal(err)
+	}
+	rc := &recorder{k: k, id: id, actor: "me", key: "a->z", at: "att_1", head: head}
+	err := rc.start(1, "first")
+	var stale *ledger.StaleTail
+	if !errors.As(err, &stale) || !strings.Contains(err.Error(), "run the transition again") {
+		t.Fatalf("first start on a moved chain returned %v, want a stale tail naming the retry", err)
+	}
+	if err := rc.start(2, "second"); err == nil {
+		t.Error("a start after a refused first start returned nil")
+	}
+	ev, _ := k.Ledger.Read(id)
+	if starts, runs := gateEvents(t, ev); len(starts) != 0 || len(runs) != 0 {
+		t.Errorf("moved chain: starts %+v runs %+v, want none", starts, runs)
+	}
+
+	k2, _, id2, _ := recFixture(t, `groups = [{ mode = "sequential", gates = ["first"] }]`, "")
+	head2 := lastHash(t, k2, id2)
+	rc2 := &recorder{k: k2, id: id2, actor: "me", key: "a->z", at: "att_2", head: head2}
+	if err := rc2.start(1, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rc2.start(2, "second"); err != nil {
+		t.Fatal(err)
+	}
+	ev2, _ := k2.Ledger.Read(id2)
+	var starts []ledger.Event
+	for _, e := range ev2 {
+		if e.Kind == gate.KindStart {
+			starts = append(starts, e)
+		}
+	}
+	if len(starts) != 2 {
+		t.Fatalf("unmoved chain: %d starts, want 2", len(starts))
+	}
+	if starts[0].Prev != head2 {
+		t.Errorf("unmoved chain: first start follows %q, want %q", starts[0].Prev, head2)
+	}
+}
+
+func TestTransitionBindsTheFirstStartToTheReadChain(t *testing.T) {
+	k, _, id, _ := recFixture(t, `groups = [{ mode = "sequential", gates = ["first"] }]`, "")
+	head := lastHash(t, k, id)
+	res, err := k.Transition(context.Background(), id, "z", "me")
+	if err != nil || !res.Moved {
+		t.Fatalf("transition %+v %v", res, err)
+	}
+	ev, _ := k.Ledger.Read(id)
+	for _, e := range ev {
+		if e.Kind == gate.KindStart {
+			if e.Prev != head {
+				t.Errorf("first gate.start follows %q, want the chain the transition read, %q", e.Prev, head)
+			}
+			return
+		}
+	}
+	t.Fatal("no gate.start on the ledger")
 }
 
 func runEvent(t *testing.T, r gate.Result) ledger.Event {

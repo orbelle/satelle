@@ -97,6 +97,12 @@ type Result struct {
 	NeedsRepo        []string
 	Adopted          []string
 	Rebased          []string
+	Moved            []Moved
+}
+
+type Moved struct {
+	Item string
+	To   ledger.MovedTo
 }
 
 func (r *Result) add(o Result) {
@@ -112,6 +118,11 @@ func (r *Result) add(o Result) {
 	r.NeedsRepo = append(r.NeedsRepo, o.NeedsRepo...)
 	r.Adopted = append(r.Adopted, o.Adopted...)
 	r.Rebased = append(r.Rebased, o.Rebased...)
+	r.Moved = append(r.Moved, o.Moved...)
+}
+
+func (r *Replicator) movedTo(id string, local []ledger.Event) (ledger.MovedTo, bool, error) {
+	return item.MovedAway(r.Ledger, id, local)
 }
 
 func (r Result) Failed() bool { return len(r.Diverged) > 0 || len(r.Refused) > 0 }

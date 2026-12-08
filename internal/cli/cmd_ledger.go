@@ -41,9 +41,12 @@ amended, noted, withdrawn, answered, actioned or assessed, passes
 every store event but a request event of the same request, which is a
 conflict save the store answer and note cases below; a store attachment.added by another session whose name is neither
 on the shared chain up to the fork nor attached by a local event past it
-passes every local event, a status transition included, and one of a name
-already on the chain or attached by a local event past the fork is a
-conflict). A store request.answered or request.noted moves no status, seat or gate
+passes every local event, a status transition included; one of a name
+already on the chain up to the fork, such as a per-machine sweep result
+re-attached on each run, passes every local event but a gate.start or a
+gate.run, so it re-bases when no local gate ran past the fork and is a conflict
+beside one; and one of a name a local event past the fork also attaches is
+always a conflict). A store request.answered or request.noted moves no status, seat or gate
 outcome, so every local event but a queue add passes it, a status transition
 and a gate run included, except a request event of the same request. Beside a
 store request.answered, a local request.noted, a request.withdrawn timestamped
@@ -160,7 +163,11 @@ hash at a sequence is a divergence: that item's push stops there, naming the
 item and sequence, other items continue, and push exits 1. A blob neither this
 runtime nor the store holds is a gap: named, never fatal. A store's refusal of
 one item (a read, an append or an attachment the store rejects) is named by
-item, that item is left untouched, other items continue, and push exits 1. A
+item, that item is left untouched, other items continue, and push exits 1. The
+one refusal that is not a failure is the store's refusal of an item that moved
+to another project (FailedPrecondition, "item <id> moved to project <slug>
+(<project id>) as <item>"): push names it as moved with its target, leaves its
+chain untouched, and does not exit 1 for it; later pushes skip it. A
 store that cannot be reached or used ends the push with its cause and exit 1;
 a rerun is safe.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -209,9 +216,12 @@ before the store's answer, or a request.opened, amended, actioned or assessed
 of that request is a conflict. Beside a store request.noted, a local
 request.noted, withdrawn or answered of that request passes, and any other
 request event of that request is a conflict. A store
-attachment.added of a name already on the chain up to the fork, or of a name a
-local event past the fork also attaches, could supersede a body a local gate
-judged, and is a conflict.
+attachment.added of a name already on the chain up to the fork, such as a
+per-machine sweep result re-attached on each run, could supersede a body a
+local gate judged or is judging: it is a conflict when a local event past the
+fork is a gate.start or a gate.run, and is re-based past every other local
+event when no local gate ran past the fork. One of a name a local event past
+the fork also attaches is always a conflict.
 A queue fork whose store side holds only setting rewrites
 already on the local chain (the queue file's mirror item.updated events, each
 setting a title, inputs and trigger this runtime's chain already held) is
