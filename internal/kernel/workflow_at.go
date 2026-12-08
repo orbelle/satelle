@@ -1,12 +1,15 @@
 package kernel
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path"
 	"sort"
 	"strings"
 
 	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
@@ -26,13 +29,46 @@ func shortOID(oid string) string {
 	return oid
 }
 
-func CommittedWorkflow(dir, commit, name string) (*workflow.Workflow, error) {
+type WorkflowNotInHistory struct {
+	Name, Dir string
+}
+
+func (e *WorkflowNotInHistory) Error() string {
+	return fmt.Sprintf("workflow %s is defined at no commit in the history from HEAD that touches %s", reporeg.Literal(e.Name), e.Dir)
+}
+
+func committedWorkflowDir(name string) (wdir, part string) {
 	x, _, isPart := strings.Cut(name, "/")
-	isPart = isPart && reporeg.ValidName(x)
-	wdir := path.Join(config.DefaultDataDir, WorkflowsDir)
-	if isPart {
-		wdir = path.Join(config.DefaultDataDir, PartsDir, x, WorkflowsDir)
+	if isPart && reporeg.ValidName(x) {
+		return path.Join(config.DefaultDataDir, PartsDir, x, WorkflowsDir), x
 	}
+	return path.Join(config.DefaultDataDir, WorkflowsDir), ""
+}
+
+func LastCommittedWorkflow(dir, name string) (*workflow.Workflow, string, error) {
+	wdir, _ := committedWorkflowDir(name)
+	g := gitfacts.Repo{Dir: dir, Env: ruleGitEnv(os.Environ())}
+	commits, err := g.PathHistory("HEAD", wdir)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, c := range commits {
+		w, err := CommittedWorkflow(dir, c, name)
+		var missing *WorkflowNotAtCommit
+		if errors.As(err, &missing) {
+			continue
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		return w, c, nil
+	}
+	return nil, "", &WorkflowNotInHistory{Name: name, Dir: wdir}
+}
+
+func CommittedWorkflow(dir, commit, name string) (*workflow.Workflow, error) {
+	wdir, x := committedWorkflowDir(name)
+	isPart := x != ""
 	t, err := OpenCommitTree(dir, commit, wdir)
 	if err != nil {
 		return nil, err
