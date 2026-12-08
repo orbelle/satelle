@@ -68,6 +68,41 @@ INSERT INTO partitions (repo_key, slug, seq, updated_at, snap_hash) VALUES ('rk'
 	if err != nil || got {
 		t.Fatalf("pre-migration partition seeded = %v (err %v), want false", got, err)
 	}
+	if h, err := s.SnapshotHash(context.Background(), "rk"); err != nil || h != "" {
+		t.Fatalf("legacy snap_hash = %q (err %v), want it reset to \"\"", h, err)
+	}
+}
+
+func TestDeletePartitionClearsKindDigests(t *testing.T) {
+	s, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	ctx := context.Background()
+	now := time.Now()
+	row := []mirror.ItemRow{{ID: "sty_1", Payload: `{"id":"sty_1"}`}}
+	if _, err := s.TouchPartition(ctx, "rk", "p", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceKind(ctx, "rk", "story", row, now); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := s.SnapshotHash(ctx, "rk"); h == "" {
+		t.Fatal("setup: a story replace must record a hash")
+	}
+	if err := s.DeletePartition(ctx, "rk"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TouchPartition(ctx, "rk", "p", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertItems(ctx, "rk", "story", row, now); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := s.SnapshotHash(ctx, "rk"); h != "" {
+		t.Fatalf("a merge-only apply after delete recorded %q; the kind's sum is unknown, want \"\"", h)
+	}
 }
 
 func TestMirrorPartitionedUpsertAndList(t *testing.T) {

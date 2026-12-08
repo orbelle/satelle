@@ -2,8 +2,6 @@ package mirror
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -272,8 +270,8 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	ctx := r.Context()
 	partial := len(snap.Kinds) > 0 || len(snap.MergeKinds) > 0
-	digest := SnapshotDigest(body)
 	if !partial {
+		digest := StateDigest(snap)
 		fresh, err := h.confirmFresh(ctx, snap.RepoKey, digest, now)
 		if err != nil {
 			lap(&tm.apply)
@@ -331,15 +329,6 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), applySnapshotTimeout)
 	defer cancel()
 	if err := h.applySnapshot(work, snap.RepoKey, replace, merge, now); err != nil {
-		lap(&tm.apply)
-		fail(err.Error(), http.StatusInternalServerError)
-		return
-	}
-	hash := digest
-	if partial {
-		hash = ""
-	}
-	if err := h.Store.SetSnapshotHash(work, snap.RepoKey, hash); err != nil {
 		lap(&tm.apply)
 		fail(err.Error(), http.StatusInternalServerError)
 		return
@@ -428,11 +417,6 @@ func snapshotKindRows(snap Snapshot) (replace, merge []KindRows) {
 		}
 	}
 	return replace, merge
-}
-
-func SnapshotDigest(body []byte) string {
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:])
 }
 
 func slugConflictMessage(store *Store, ctx context.Context, slug, existingKey, incomingKey string) string {

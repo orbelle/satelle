@@ -19,7 +19,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/shq"
-	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func reposCmd() *cobra.Command {
@@ -467,17 +466,20 @@ func repoRemoveCmd() *cobra.Command {
 			"working tree's map, shared by every worktree). A name only in the map, which this checkout's repos.toml does not " +
 			"declare, has just that mapping removed. It refuses self, a name in neither file, and a name any open item (one not " +
 			"in a terminal state) targets, naming those items. An item whose workflow does not resolve in the working tree (its part " +
-			"directory removed, or present but refused as unresolved) is judged by the workflow at the seat's base commit, read with " +
-			"read-only object reads (git ls-tree and git cat-file); the terminal mark comes from that workflow's states. An item it " +
-			"cannot judge that way is refused by name, never called open, and a configuration that fails to load is refused with " +
-			"its load error. An item a person closed with satelle <kind> set <id> --status <state> --reason <text> counts as " +
-			"closed by the terminal mark that move recorded.\n\n" +
+			"directory removed, or present but refused as unresolved) is judged, in order, by the terminal mark its last move " +
+			"(item.transitioned) recorded; else by its workflow at the seat's base commit; else by the last committed version of " +
+			"that workflow in this repository's history from HEAD, found with a read-only history query (git rev-list HEAD over " +
+			"the workflow directory's path); each committed workflow is read with read-only object reads (git ls-tree and git " +
+			"cat-file), and the terminal states come from that workflow's states. An item none of those sources can judge is " +
+			"refused by name, naming each source it tried, never called open, and a configuration that fails to load is refused " +
+			"with its load error. A person records that terminal mark on such an item with satelle <kind> set <id> --status <state> " +
+			"--reason <text>, outside any agent session.\n\n" +
 			"It needs the same seat as add: a seat at this worktree on a state whose performer may change the tree. It honours " +
 			"[gate] locked_paths for each file it writes, refuses a file that is a symlink, not a regular file or resolves outside " +
 			"the worktree, and writes nothing when a check fails.\n\n" +
 			"It never deletes the checkout on disk. It leaves the part directory .satelle/repos/<name>/, which is tracked " +
-			"substrate the story removes itself; satelle doctor reports it until then. Beyond those object reads remove runs no git " +
-			"command and writes only .satelle/repos.toml and the repo map; commit .satelle/repos.toml through this repo's workflow.",
+			"substrate the story removes itself; satelle doctor reports it until then. Beyond that history query and those object " +
+			"reads remove runs no git command and writes only .satelle/repos.toml and the repo map; commit .satelle/repos.toml through this repo's workflow.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return repoRemove(cmd, args[0])
@@ -595,10 +597,10 @@ func repoRemove(cmd *cobra.Command, name string) error {
 }
 
 func judgeTargeting(verb string, r repo, name string, items []readItem) error {
-	var targeting []readItem
+	var targeting []item.Item
 	for _, ri := range items {
 		if ri.it.Target() == name {
-			targeting = append(targeting, ri)
+			targeting = append(targeting, ri.it)
 		}
 	}
 	if len(targeting) == 0 {
@@ -610,15 +612,10 @@ func judgeTargeting(verb string, r repo, name string, items []readItem) error {
 	}
 	res := c.Resolver()
 	base, baseWhy := seatBase(items, sessionFromEnv(), r.Tree)
-	type atBase struct {
-		w   *workflow.Workflow
-		err error
-	}
-	memo := map[string]atBase{}
+	j := &unresolvedJudge{tree: r.Tree, useBase: true, base: base, baseWhy: baseWhy}
 	var open, unjudged []string
 	why := map[string]string{}
-	for _, ri := range targeting {
-		it := ri.it
+	for _, it := range targeting {
 		w, err := res.ItemWorkflow(it)
 		if err == nil {
 			if !w.IsTerminal(it.Status) {
@@ -626,29 +623,13 @@ func judgeTargeting(verb string, r repo, name string, items []readItem) error {
 			}
 			continue
 		}
-		if item.ClosedUnresolved(ri.events) {
-			continue
-		}
-		reason := fmt.Sprintf("its workflow %s does not resolve in the working tree (%v)", reporeg.Literal(it.Workflow), err)
-		if base == "" {
-			why[it.ID] = reason + " and " + baseWhy
+		terminal, judged, tried := j.judge(it)
+		if !judged {
+			why[it.ID] = fmt.Sprintf("its workflow %s does not resolve in the working tree (%v); %s", reporeg.Literal(it.Workflow), err, tried)
 			unjudged = append(unjudged, it.ID)
 			continue
 		}
-		b, ok := memo[it.Workflow]
-		if !ok {
-			b.w, b.err = kernel.CommittedWorkflow(r.Tree, base, it.Workflow)
-			memo[it.Workflow] = b
-		}
-		if b.err == nil && b.w.Part != "" && b.w.Part != it.Target() {
-			b.err = fmt.Errorf("workflow %s at that commit serves repository %s, not %s", reporeg.Literal(it.Workflow), reporeg.Literal(b.w.Part), reporeg.Literal(it.Target()))
-		}
-		if b.err != nil {
-			why[it.ID] = fmt.Sprintf("%s nor at the seat's base commit %.12s (%v)", reason, base, b.err)
-			unjudged = append(unjudged, it.ID)
-			continue
-		}
-		if !b.w.IsTerminal(it.Status) {
+		if !terminal {
 			open = append(open, it.ID)
 		}
 	}

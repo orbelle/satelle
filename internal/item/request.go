@@ -242,6 +242,7 @@ type Request struct {
 	AnsweredReasoning string         `json:"answered_reasoning,omitempty"`
 	AnswerOption      string         `json:"answer_option,omitempty"`
 	AnswerBody        string         `json:"answer_body,omitempty"`
+	AnswerComment     string         `json:"answer_comment,omitempty"`
 	AnswerVersion     *int           `json:"answer_version,omitempty"`
 
 	ActionedAt     *time.Time     `json:"actioned_at,omitempty"`

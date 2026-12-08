@@ -82,6 +82,7 @@ func unregisteredTargets(in *doctorInput) ([]doctorIssue, []string) {
 	res := in.cfg.Resolver()
 	var out []doctorIssue
 	var notes []string
+	var judge *unresolvedJudge
 	for _, ri := range items {
 		if itemTerminal(ri.it, res) {
 			continue
@@ -90,13 +91,22 @@ func unregisteredTargets(in *doctorInput) ([]doctorIssue, []string) {
 		if slices.Contains(targets, target) {
 			continue
 		}
+		_, werr := res.ItemWorkflow(ri.it)
+		if werr != nil {
+			if judge == nil {
+				judge = &unresolvedJudge{tree: in.r.Tree}
+			}
+			if terminal, judged, _ := judge.judge(ri.it); judged && terminal {
+				continue
+			}
+		}
 		id, lit := ri.it.ID, reporeg.Literal(target)
 		fix := lit + " is not a name a repository can be registered under, so it cannot be registered here: drive " + id + " from a control repository that registers it, or leave it unseated"
 		if reporeg.ValidName(target) && !reporeg.HasUnsafe(target) {
 			fix = "register it with satelle repo add " + target + " --origin <url> --path <dir>, or drive " + id + " from a control repository that registers it"
 		}
 		problem := id + " targets repo " + lit + ", which .satelle/" + kernel.ReposFile + " does not register (registered: " + registered + ")"
-		if _, werr := res.ItemWorkflow(ri.it); werr != nil && len(ri.seats) == 0 {
+		if werr != nil && len(ri.seats) == 0 {
 			if item.ClosedUnresolved(ri.events) {
 				continue
 			}

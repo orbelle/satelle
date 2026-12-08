@@ -29,6 +29,14 @@ func shortOID(oid string) string {
 	return oid
 }
 
+type WorkflowNotInHistory struct {
+	Name, Dir string
+}
+
+func (e *WorkflowNotInHistory) Error() string {
+	return fmt.Sprintf("workflow %s is defined at no commit in the history from HEAD that touches %s", reporeg.Literal(e.Name), e.Dir)
+}
+
 func committedWorkflowDir(name string) (wdir, part string) {
 	x, _, isPart := strings.Cut(name, "/")
 	if isPart && reporeg.ValidName(x) {
@@ -40,28 +48,22 @@ func committedWorkflowDir(name string) (wdir, part string) {
 func LastCommittedWorkflow(dir, name string) (*workflow.Workflow, string, error) {
 	wdir, _ := committedWorkflowDir(name)
 	g := gitfacts.Repo{Dir: dir, Env: ruleGitEnv(os.Environ())}
-	commits, err := g.PathCommits("HEAD", wdir)
+	commits, err := g.PathHistory("HEAD", wdir)
 	if err != nil {
 		return nil, "", err
 	}
 	for _, c := range commits {
-		cands := []string{c}
-		if parent, err := g.Resolve(c + "^"); err == nil {
-			cands = append(cands, parent)
+		w, err := CommittedWorkflow(dir, c, name)
+		var missing *WorkflowNotAtCommit
+		if errors.As(err, &missing) {
+			continue
 		}
-		for _, at := range cands {
-			w, err := CommittedWorkflow(dir, at, name)
-			var missing *WorkflowNotAtCommit
-			if errors.As(err, &missing) {
-				continue
-			}
-			if err != nil {
-				return nil, at, err
-			}
-			return w, at, nil
+		if err != nil {
+			return nil, "", err
 		}
+		return w, c, nil
 	}
-	return nil, "", fmt.Errorf("workflow %s is not defined at any commit on HEAD's history that touches %s", reporeg.Literal(name), wdir)
+	return nil, "", &WorkflowNotInHistory{Name: name, Dir: wdir}
 }
 
 func CommittedWorkflow(dir, commit, name string) (*workflow.Workflow, error) {

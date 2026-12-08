@@ -10,7 +10,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/gittest"
 )
 
-func TestLastCommittedWorkflowReadsTheParentOfTheRemovingCommit(t *testing.T) {
+func TestLastCommittedWorkflowReadsTheDefinitionBeforeTheRemovingCommit(t *testing.T) {
 	dir := t.TempDir()
 	gittest.Git(t, dir, "init", "-q")
 	gittest.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "init")
@@ -25,7 +25,8 @@ func TestLastCommittedWorkflowReadsTheParentOfTheRemovingCommit(t *testing.T) {
 		gittest.Git(t, dir, "add", "-A")
 		gittest.Git(t, dir, "commit", "-q", "-m", "write")
 	}
-	if _, _, err := LastCommittedWorkflow(dir, "x/delivery"); err == nil || !strings.Contains(err.Error(), "not defined at any commit") {
+	var none *WorkflowNotInHistory
+	if _, _, err := LastCommittedWorkflow(dir, "x/delivery"); !errors.As(err, &none) {
 		t.Errorf("no commit defines it, yet: %v", err)
 	}
 	write("name = \"delivery\"\n[states.intake]\nstart = true\n[states.cancelled]\nterminal = true\n[[transition]]\nfrom = [\"intake\"]\nto = \"cancelled\"\n")
@@ -43,7 +44,7 @@ func TestLastCommittedWorkflowReadsTheParentOfTheRemovingCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if at != last {
-		t.Errorf("read the definition at %s, want the parent of the removing commit %s", at, last)
+		t.Errorf("read the definition at %s, want the last commit that defined it %s", at, last)
 	}
 	if !w.IsTerminal("done") || w.IsTerminal("cancelled") || w.Part != "x" {
 		t.Errorf("read an older or wrong definition: %+v", w.States)

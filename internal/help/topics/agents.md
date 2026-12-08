@@ -555,7 +555,12 @@ filtered numbers, while the tab's own count stays the unfiltered count of open
 requests waiting on you. Selecting an option runs
 satelle request answer as the person, with --version set to the row's
 body_version, so an amendment after the tab read the row refuses the answer.
-A banner under the header shows the time
+A card that offers a select, ack, reject all or change has a comment box above
+its options: pressing any of them while the box holds text runs satelle
+request answer <id> --option <o> --comment <text> as the person, so the answer
+records why; the box clears on success and keeps its text on a refusal, and an
+empty box adds no --comment. An answered card's decision lines show the
+answer's comment. A banner under the header shows the time
 and the outcome of the last answer or note until the next one; a refusal shows
 on the card, naming the option that was refused, with the request still open.
 A request reworded after the tab first read it (its body_version rose) is

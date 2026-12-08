@@ -32,7 +32,35 @@ type State struct {
 	SnapshotReason      string    `json:"snapshot_reason,omitempty"`
 	SnapshotPasses      int       `json:"snapshot_passes,omitempty"`
 
+	FollowPID         int       `json:"follow_pid,omitempty"`
+	FollowStart       string    `json:"follow_start,omitempty"`
+	FollowConnected   bool      `json:"follow_connected,omitempty"`
+	FollowBeat        time.Time `json:"follow_beat,omitzero"`
+	FollowProvenAt    time.Time `json:"follow_proven_at,omitzero"`
+	FollowProvenMarks string    `json:"follow_proven_marks,omitempty"`
+
+	TimerPassAt  time.Time `json:"timer_pass_at,omitzero"`
+	TimerSkipped string    `json:"timer_skipped,omitempty"`
+
 	Unattended Unattended `json:"unattended,omitzero"`
+}
+
+func RecordFollow(globalDir, repoPath string, pid int, start string, connected bool, now time.Time) error {
+	return record(globalDir, repoPath, func(s *State) {
+		s.FollowPID, s.FollowStart, s.FollowConnected, s.FollowBeat = pid, start, connected, now
+	})
+}
+
+func RecordFollowProof(globalDir, repoPath, marks string, now time.Time) error {
+	return record(globalDir, repoPath, func(s *State) {
+		s.FollowProvenAt, s.FollowProvenMarks = now, marks
+	})
+}
+
+func RecordTimerPass(globalDir, repoPath, skipped string, now time.Time) error {
+	return record(globalDir, repoPath, func(s *State) {
+		s.TimerPassAt, s.TimerSkipped = now, skipped
+	})
 }
 
 const Released = "released"

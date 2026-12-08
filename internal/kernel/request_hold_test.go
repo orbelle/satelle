@@ -112,7 +112,7 @@ func TestAnswerReleasesOnlyItsHold(t *testing.T) {
 	k, id := holdKernel(t)
 	first := openHold(t, k, id, "hold", []string{"ada@example.com"}, "")
 	second := openHold(t, k, id, "hold", []string{"bob@example.com"}, "")
-	if _, err := k.AnswerRequest(first.ID, "a", "", "", nil, true, "me", nil); err != nil {
+	if _, err := k.AnswerRequest(first.ID, "a", "", "", "", nil, true, "me", nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err := k.Transition(context.Background(), id, "done", "me")
@@ -121,7 +121,7 @@ func TestAnswerReleasesOnlyItsHold(t *testing.T) {
 		t.Errorf("the refusal names the answered request %s: %v", first.ID, err)
 	}
 	k.Identity = "bob@example.com"
-	if _, err := k.AnswerRequest(second.ID, "b", "", "", nil, true, "me", nil); err != nil {
+	if _, err := k.AnswerRequest(second.ID, "b", "", "", "", nil, true, "me", nil); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := k.Transition(context.Background(), id, "done", "me"); err != nil || !res.Moved {
