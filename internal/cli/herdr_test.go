@@ -496,10 +496,15 @@ func TestHerdrHelpStatesWhenThePanelShows(t *testing.T) {
 	for _, args := range [][]string{{"herdr", "--help"}, {"herdr", "install", "--help"}, {"help", "agents"}} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
 		for _, want := range []string{"shows the focused folder's project while that folder is governed or mapped",
-			"keeps the last project it showed in the space", "in a folder nothing governs or maps",
+			"and is empty otherwise", "in a folder nothing governs or maps", "one line says the folder is not a satelle project",
 			"hides only in a space that has not shown a project yet"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q", args, want)
+			}
+		}
+		for _, stale := range []string{"keeps the last project", "kept project"} {
+			if strings.Contains(out, stale) {
+				t.Errorf("%v still says the panel keeps a project: %q", args, stale)
 			}
 		}
 		if strings.Contains(out, "shows it only while the focused folder") {

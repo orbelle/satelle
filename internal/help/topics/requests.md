@@ -17,6 +17,7 @@ declares the ones it uses, such as decision, approval or action.
     proof = "unverified"          # optional: terminal or unverified
     answer = "option"             # optional: option or text
     accept = ["person", "relayed", "independent"]  # optional: answer kinds, or [accept] per risk
+    blocks = true                 # optional: an open request holds its item
 
     [roles]                       # optional
     ops = ["ada@example.com", "bob@example.com"]
@@ -66,6 +67,31 @@ declares the ones it uses, such as decision, approval or action.
   - satelle knows nothing of the external system: the script is the class's
     declaration. Actions that need no person's identity stay with the worker,
     which reads the answer from the ledger.
+- `blocks = true` makes the class blocking: while a request of it is open,
+  its item is held where it stands. `story set --status` and `story perform`
+  on the item are refused, naming the request and its addressee, and the
+  session stop hook lets the turn end (the request is the declared wait, on
+  its addressee). Answering or withdrawing the request releases the item; a
+  note does not. `request.opened` stamps the value, so a later change to the
+  class file does not change whether an opened request holds, and a
+  `request.opened` with no stamp does not hold. With no `blocks` key a class
+  does not block.
+- A transition's request. A workflow transition may name a class and an
+  addressee, `request = { class = "<class>", role = "<role>" }` or
+  `request = { class = "<class>", to = ["<identity>"] }` (see
+  `satelle help workflows --session <session>`, A transition's request).
+  `satelle story set --status` then opens the request itself, as
+  `satelle request open` does (the class's `[review]` and `[assess]` run),
+  with a body satelle writes: a question asking whether the item may move to
+  the target state, the item's title as the summary, the item id, the
+  transition and the class in `details`, and one option, `approve` (reject
+  all is added as for every request). Its `request.opened` stamps
+  `transition` (`from`, `to`) and `blocks = true` whatever the class's
+  `blocks` key, so it holds its item until answered or withdrawn. Any answer
+  but reject all (`approve`, or text under a text class) accepts the move;
+  reject all refuses it. It cannot be amended, since satelle wrote it. The
+  presenting session marks it actioned (`request.actioned`) when the move
+  completes or is refused, so the next presentation opens a new request.
 - `accept` lists the kinds of answer the class accepts, from three:
   - `person`: the person's own answer, recorded outside an agent session with
     `satelle request answer`, its proof `terminal` or `unverified` as above
@@ -77,23 +103,33 @@ declares the ones it uses, such as decision, approval or action.
     with `satelle request independent`, naming a reasoning attachment on the
     item.
 
-  With no `accept` key a class accepts person only, so every class declared
-  before the key behaves as before. A kind outside the three, an empty list
-  or a repeated kind fails configuration loading, naming the file and the
-  kinds. `request.opened` stamps the class's accepted kinds (`person` when it
-  declares none), and every answer is judged against that stamp: a later
-  change to the class file does not change what an opened request accepts,
-  and a `request.opened` with no stamp is judged as person only. An answer of
-  a kind outside the stamp is refused, naming the class and the kinds it
-  accepts, and nothing is appended; so the herdr Approvals tab, which runs
-  `satelle request answer`, is refused on a class that does not accept
-  person.
+  With no `accept` key a class accepts person and relayed: the person's own
+  answer, or an agent session's relay of it. `independent` is never a
+  default; a class opts in by naming it. A class that declares `accept` (a
+  list or a per-risk table) is used as written. A kind outside the three, an
+  empty list or a repeated kind fails configuration loading, naming the file
+  and the kinds. `request.opened` stamps the class's accepted kinds (`person,
+  relayed` when it declares none), and every answer is judged against that
+  stamp. A `request.opened` with no stamp (opened before stamping existed)
+  is still judged as person only. An answer of a kind outside the stamp is
+  refused, naming the class and the kinds it accepts, and nothing is
+  appended; so the herdr Approvals tab, which runs `satelle request answer`,
+  is refused on a class that does not accept person.
+
+  Open requests keep their stamp: a later change to the class file, the
+  person-and-relayed default included, does not change what an opened
+  request accepts. A request opened before its class accepted a kind is
+  refused that kind, and the refusal adds that the class now accepts it and
+  that the request is withdrawn (`satelle request withdraw`) and re-opened
+  (`satelle request open`) for the class's accept to apply. When the class
+  file does not accept the kind either, the refusal is unchanged.
 
   The policy, not detection, is what keeps an agent from answering a class
   that needs the person: no record on the machine can prove the person typed
-  an answer an agent passes on, so a class that must have the person's own
-  hand leaves `accept` unset (person only), and a class that tolerates a
-  relayed or independent answer says so, and has it recorded as such.
+  an answer an agent passes on. A class that must have the person's own hand
+  declares `accept = ["person"]`. A class with no key accepts a relayed
+  answer, recorded with proof `relayed` and its `--source`; a class that
+  tolerates an independent answer says so, and has it recorded as such.
 
   `accept` may instead be a table, `[accept]`, naming the kinds per risk:
 
@@ -298,6 +334,10 @@ An act outside satelle, with a link:
   elsewhere (a chat, the MCP, Slack) is passed on with
   `satelle request relay`, and only where the request's class accepts a
   relayed answer.
+- **Resume on the answer.** `satelle <kind> wait <item> --for request:<request>
+  --since <opened_event> --session <session>` returns when the request is
+  answered, withdrawn or noted, printing `request=<request>` and the outcome
+  (`answered=<option>`, `withdrawn` or `noted`).
 
 ## Withdrawing a request
 
@@ -321,8 +361,8 @@ are refused.
 ## Answering a request
 
 Run `satelle request answer` with the request id and `--option <option id>`,
-or `--text <text>` under a text class, optionally `--version <n>`, and no
-`--session`.
+or `--text <text>` under a text class, optionally `--comment <text>` and
+`--version <n>`, and no `--session`.
 
 An answer is a person's word, given from their own terminal with no session
 named (SATELLE_SESSION unset, no `--session`), or from the herdr Approvals
@@ -346,6 +386,13 @@ appended, so a changed answer never runs an act.
   `--option reject`; the answer is stored as the option `ack`. `ack` is
   refused when the body lists options that do not include it. The herdr
   Approvals tab never offers a markdown option as an answer.
+- `--comment <text>` records why with the answer, whether an option, ack,
+  reject or text, so the agent that reads it can act on it or re-raise on the
+  corrected basis. `request.answered` records it as `comment`; `satelle
+  request get` prints it under the answer, and the row shows it as
+  `answer_comment`. It is optional and stored as given; a blank comment
+  records none. A changed answer replaces it. It is not act input, and it
+  never changes which answers are valid.
 - A class with `answer = "text"` takes `--text` (not empty); an option class
   takes `--option` only. A text class refuses `--option ack`, as it refuses
   every option but reject.
@@ -401,12 +448,12 @@ login.
 
 ## Relaying and recording an independent answer
 
-    satelle request relay <request> --option <option id> --source <label> --link <url> --session <session>
-    satelle request independent <request> --option <option id> --reasoning <attachment> --session <session>
+    satelle request relay <request> --option <option id> --source <label> --link <url> --comment <text> --session <session>
+    satelle request independent <request> --option <option id> --reasoning <attachment> --comment <text> --session <session>
 
 These are agent verbs, run from a named session; `satelle request answer`
-stays the person's verb. Each takes `--option` or `--text` and `--version` as
-`satelle request answer` does, appends `request.answered` to the chain of the
+stays the person's verb. Each takes `--option` or `--text`, `--comment` and
+`--version` as `satelle request answer` does, appends `request.answered` to the chain of the
 request's item, records `answered_by` as the identity signed in with satelle
 login and names the session on the event. As for `satelle request answer`,
 the latest answer before `request.actioned` holds, so a relayed or
@@ -428,8 +475,10 @@ declares `[act]` keeps its first answer.
   records on the person's behalf or on its own reading, and the class's
   policy, not the identity, is the safeguard.
 - Refused, appending nothing: a kind the request does not accept (naming the
-  class and its kinds), a withdrawn or actioned request, a further answer
-  under a class that declares `[act]`, a stale body version, an
+  class and its kinds, and, when the class file now accepts the kind, that
+  the request is withdrawn and re-opened for it to apply), a withdrawn or
+  actioned request, a further answer under a class that declares `[act]`, a
+  stale body version, an
   option the body does not list, no named session (no `--session` and no
   SATELLE_SESSION), no satelle login, for relay an empty `--source`, and for
   independent a `--reasoning` attachment that is not on the request's item.
@@ -496,6 +545,9 @@ An answer of a kind the request's current risk does not accept is refused,
 appending nothing: `request <id> (class <c>, risk <r>) accepts <kinds>`. The
 kinds come from the stamp of `request.opened`, so a later change to the
 class file changes neither a request's risk nor what each risk accepts.
+When the class file, read now, accepts the kind at the request's current
+risk, the refusal adds that the request is withdrawn and re-opened for the
+class's accept to apply.
 
 ## Reading a request
 
@@ -503,7 +555,10 @@ class file changes neither a request's risk nor what each risk accepts.
 
 Prints the request the id names (its item, class, addressee, status, state,
 `body version:` and body) and its notes in the order they were added: each note's time, author
-(`-` when the writer was not signed in) and text. An id that names no request
+(`-` when the writer was not signed in) and text. An answered request also
+prints `answer: <option> (<proof>)` (`text` for a free-text answer) before its
+notes, and, when the answer carries one, `comment:` with the comment's lines
+indented beneath it. An id that names no request
 is refused, naming it. `--json` writes one object: the request's row, as the
 list writes it, with `notes` as the list of notes rather than their count.
 
@@ -545,6 +600,10 @@ by other surfaces: fields are added, never renamed.
   declared.
 - `addressee`: a list of identities, or a string naming the role as given.
 - `state`: the item's state when the request was opened.
+- `blocks`: whether the request's class was blocking when it was opened, as
+  `request.opened` stamped it; an open blocking request holds its item.
+- `transition`: on a transition's request only, the move it gates, an object
+  with `from` and `to`; absent on any other request.
 - `accept`: the answer kinds the request accepts now, as `request.opened`
   stamped them from its class (`["person"]` for a request opened with no
   stamp); on a per-risk request, the effective kinds: the stamped kinds of
@@ -603,6 +662,10 @@ by other surfaces: fields are added, never renamed.
 - `answer_option`: the option id answered (`reject` for reject all, `ack`
   for a request with no options that the person performed).
 - `answer_body`: the free-text answer, under a class with `answer = "text"`.
+- `answer_comment`: the comment given with the answer (`--comment` on
+  `satelle request answer`, relay or independent, or the herdr Approvals
+  tab's comment box); present only on an answered request whose latest
+  answer carries one.
 - `answer_version`: the body version the answer chose from; present only on
   an answered request.
 - `act`: present only when the request's class declares `[act]`: `script`,
@@ -620,8 +683,8 @@ by other surfaces: fields are added, never renamed.
 - `actioned_answer`: the `request.answered` event id the agent acted on,
   equal to `answered_event`; present only on an actioned request.
 
-Each of `answered_event`, `answered_proof`, `answer_option` and `answer_body`
-is present only on an answered request that carries it.
+Each of `answered_event`, `answered_proof`, `answer_option`, `answer_body` and
+`answer_comment` is present only on an answered request that carries it.
 
 Each note in `satelle request get --json` carries:
 
@@ -635,12 +698,13 @@ Each note in `satelle request get --json` carries:
 
 `request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`,
 `class_title`, `answer`, `accept`, `accept_by_risk` under a per-risk class,
-and `role_members` on a role request),
+`blocks` under a blocking class, `role_members` on a role request, and
+`transition` (`from`, `to`) on a transition's request),
 `request.amended` (`request`, `body`, `version`, `session`),
 `request.withdrawn` (`request`, `session`), `request.noted` (`request`,
 `body`, `session`) and `request.answered` (`request`, `option`, `body`,
-`proof`, `source`, `link`, `reasoning`, `session`, `version`, and
-`act_identity` and `act_result` when a class's act ran; the origin is
+`proof`, `source`, `link`, `reasoning`, `comment` when one is given,
+`session`, `version`, and `act_identity` and `act_result` when a class's act ran; the origin is
 stamped), `request.actioned` (`request`, `answer`, `session`; the origin
 stamped) and `request.assessed` (`request`, `risk`, `reason`, `by`,
 `session`, and `binding`, `skill` and `model` by gate, and `accept`) sit on
@@ -650,7 +714,9 @@ and leave the item's status and fields untouched. Only `satelle request open`,
 `satelle request answer`, `satelle request relay`,
 `satelle request independent`, `satelle request actioned`,
 `satelle request raise` and `satelle request rate` write them
-(`request.assessed` by gate is written by `satelle request open`):
+(`request.assessed` by gate is written by `satelle request open`; on a
+transition's request, `satelle <kind> set --status` writes `request.opened`,
+its `request.assessed` by gate and its `request.actioned`):
 `satelle ledger append` refuses these kinds, `request.amended`,
 `request.answered`, `request.actioned` and `request.assessed` included. The first `request.opened` for an id holds, and a later one with that id
 is ignored; its `class_title`, `answer` and `role_members` are stamped

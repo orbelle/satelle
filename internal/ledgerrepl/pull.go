@@ -19,7 +19,25 @@ type refusal struct{ line string }
 
 func (e *refusal) Error() string { return e.line }
 
+type movedRefusal struct {
+	item string
+	to   ledger.MovedTo
+}
+
+func (e *movedRefusal) Error() string {
+	return fmt.Sprintf("%s: moved to %s", e.item, e.to.Text())
+}
+
 func (r *Replicator) absorb(res *Result, err error) error {
+	var mv *movedRefusal
+	if errors.As(err, &mv) {
+		if err := r.Ledger.MarkMoved(mv.item, mv.to); err != nil {
+			return err
+		}
+		res.Moved = append(res.Moved, Moved{Item: mv.item, To: mv.to})
+		r.printf("moved: %s moved to %s; not pushed, left untouched\n", mv.item, mv.to.Text())
+		return nil
+	}
 	var ref *refusal
 	if errors.As(err, &ref) {
 		r.refuse(res, ref.line)

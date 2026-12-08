@@ -2,12 +2,16 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -19,6 +23,8 @@ import (
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/ledgerstore"
 	"github.com/bobmcallan/satelle/internal/mirror"
+	"github.com/bobmcallan/satelle/internal/procgroup"
+	"github.com/bobmcallan/satelle/internal/syncstate"
 	"github.com/bobmcallan/satelle/internal/wire/chainpb"
 )
 
@@ -28,6 +34,14 @@ const (
 	followRetryMin = 250 * time.Millisecond
 	followRetryMax = 2 * time.Second
 )
+
+var (
+	followSteady       = 2 * time.Second
+	followBeat         = 10 * time.Second
+	followProbeTimeout = 5 * time.Second
+)
+
+func followStale() time.Duration { return 3 * followBeat }
 
 func ledgerFollowCmd() *cobra.Command {
 	return &cobra.Command{
@@ -45,8 +59,16 @@ that satelle ledger autosync runs, recorded and confirmed to satelled the same
 way. Streamed events are never applied directly. A dropped subscription is
 re-dialled with a backoff of at most 2 seconds; a server that does not serve
 Chain.Subscribe is retried every 30 seconds while local writes still push.
-Seat releases and queue wakes stay with satelle-sync.timer, which also stays
-the fallback: its pass pushes and pulls whatever this process missed.`,
+satelle ledger follow owns sync for each project it covers: while its
+subscription is open and satelle.dev answers its probe (every 10 seconds, on
+the same connection), it records the project as connected and
+satelle-sync.timer skips that project's store work. A stream the server
+rejects, or a probe it does not answer, records the project as not
+connected. Seat releases and queue wakes stay with satelle-sync.timer, which
+takes this process's last good pass as their proof and leaves them to this
+process to push on its next local-write pass. The timer is the fallback: it
+pushes and pulls a project this process is not running for, not connected
+for, or does not cover.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return followProjects(cmd.Context(), cmd.OutOrStdout())
@@ -221,7 +243,6 @@ func (f *follower) pollLocal(ctx context.Context) {
 }
 
 func (f *follower) passLoop(ctx context.Context) {
-	noSeatFix := func(*kernel.Kernel, string, func(string) bool) []string { return nil }
 	for {
 		select {
 		case <-ctx.Done():
@@ -237,11 +258,7 @@ func (f *follower) passLoop(ctx context.Context) {
 		case <-f.trigger:
 		default:
 		}
-		now := f.marks()
-		f.mu.Lock()
-		f.base = now
-		f.mu.Unlock()
-		pass, summary := syncPass(ctx, f.r, noSeatFix, nil)
+		pass, summary := f.passOnce(ctx)
 		switch {
 		case ctx.Err() != nil:
 			return
@@ -253,11 +270,43 @@ func (f *follower) passLoop(ctx context.Context) {
 	}
 }
 
+func (f *follower) passOnce(ctx context.Context) (syncstate.Pass, string) {
+	noSeatFix := func(*kernel.Kernel, string, func(string) bool) []string { return nil }
+	pre := f.marks()
+	f.mu.Lock()
+	f.base = pre
+	f.mu.Unlock()
+	pass, summary := syncPass(ctx, f.r, noSeatFix, nil)
+	if ctx.Err() != nil {
+		return pass, summary
+	}
+	if pass.Reason != "" {
+		_ = syncstate.RecordFollowProof(config.GlobalDir(), uiRepoRoot(f.r), "", time.Time{})
+		return pass, summary
+	}
+	if pass.Store == syncstate.LocalStore || pre == nil {
+		return pass, summary
+	}
+	if post := f.marks(); maps.Equal(pre, post) {
+		_ = syncstate.RecordFollowProof(config.GlobalDir(), uiRepoRoot(f.r), marksDigest(post), time.Now())
+	}
+	return pass, summary
+}
+
+func marksDigest(m map[string]ledger.Mark) string {
+	names := slices.Sorted(maps.Keys(m))
+	h := sha256.New()
+	for _, n := range names {
+		fmt.Fprintf(h, "%s|%d|%d\n", n, m[n].Size, m[n].ModTime.UnixNano())
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 func (f *follower) subscribeLoop(ctx context.Context) {
 	delay := followRetryMin
 	unimplemented := false
 	for {
-		opened, err := f.subscribeOnce(ctx)
+		steady, err := f.subscribeOnce(ctx)
 		if ctx.Err() != nil {
 			return
 		}
@@ -271,7 +320,7 @@ func (f *follower) subscribeLoop(ctx context.Context) {
 			wait = mirror.SyncPeriod
 		default:
 			unimplemented = false
-			if opened {
+			if steady {
 				delay = followRetryMin
 				wait = delay
 			}
@@ -300,18 +349,61 @@ func (f *follower) subscribeOnce(ctx context.Context) (bool, error) {
 	}
 	f.out.printf("%s: subscribed to satelle.dev project %s at %s", f.path, f.b.Project, f.b.Server)
 	f.fire()
+	var steady atomic.Bool
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); f.beat(sctx, cancel, c.Chain, &steady) }()
+	end := func(err error) (bool, error) {
+		cancel()
+		wg.Wait()
+		f.recordFollow(false)
+		return steady.Load(), err
+	}
 	for {
 		resp, err := stream.Recv()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				err = errors.New("stream closed by the server")
 			}
-			return true, err
+			return end(err)
 		}
 		if !f.holds(resp.GetEvent()) {
 			f.fire()
 		}
 	}
+}
+
+func (f *follower) beat(sctx context.Context, cancel context.CancelFunc, chain chainpb.ChainClient, steady *atomic.Bool) {
+	wait := followSteady
+	for {
+		select {
+		case <-sctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = followBeat
+		pctx, pcancel := context.WithTimeout(sctx, followProbeTimeout)
+		_, err := chain.Heads(pctx, &chainpb.HeadsRequest{Project: f.b.Project, PageSize: 1})
+		pcancel()
+		if sctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			f.recordFollow(false)
+			f.out.printf("%s: liveness probe failed: %v; re-subscribing", f.path, err)
+			cancel()
+			return
+		}
+		f.recordFollow(true)
+		if !steady.Swap(true) {
+			f.out.printf("%s: connected: satelle.dev answered (timer skips this project's store work)", f.path)
+		}
+	}
+}
+
+func (f *follower) recordFollow(connected bool) {
+	self := procgroup.Self()
+	_ = syncstate.RecordFollow(config.GlobalDir(), uiRepoRoot(f.r), self.PID, self.Start, connected, time.Now())
 }
 
 func (f *follower) holds(e *chainpb.Event) bool {

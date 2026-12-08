@@ -80,13 +80,14 @@ func serviceCmd() *cobra.Command {
 		Use:   "service",
 		Short: "Install, remove, inspect or restart the satelled background service",
 		Long: `service manages satelled, the local web UI, as a per-user systemd unit whose
-ExecStart runs satelled, satelle-sync.timer, which runs
-'satelle ledger autosync' every 30 seconds: each of this machine's projects
-whose [ledger] store is not local pushes, then pulls, by the rules of
-'satelle ledger push' and 'pull', and satelle-follow.service, which keeps
-'satelle ledger follow' running: each satelle.dev-bound project pushes a
-write as it is made and pulls other locations' changes within seconds, by
-the same pass, with the timer as the fallback. See 'satelle help ledger-store'. Port and
+ExecStart runs satelled, satelle-follow.service, which keeps
+'satelle ledger follow' running and owns sync: each satelle.dev-bound project
+pushes a write as it is made and pulls other locations' changes within
+seconds, by the rules of 'satelle ledger push' and 'pull', and
+satelle-sync.timer, the fallback, which runs 'satelle ledger autosync' every
+30 seconds: each of this machine's projects whose [ledger] store is not local
+pushes, then pulls, except a project satelle ledger follow is connected for,
+whose store work the timer skips. See 'satelle help ledger-store'. Port and
 address are machine settings in ~/.satelle/config.toml [service].
 
 Installing or updating satelle (scripts/install.sh, satelle update) installs
@@ -111,7 +112,7 @@ refresh does the same by hand. install writes every unit afresh and records
 	var addr, bin string
 	install := &cobra.Command{
 		Use:   "install",
-		Short: "Write and start the per-user units running satelled and the sync timer",
+		Short: "Write and start the per-user units running satelled, satelle ledger follow and the fallback sync timer",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return installService(cmd.OutOrStdout(), port, addr, bin)
@@ -138,8 +139,9 @@ satelled beside it, else on PATH), one naming another binary among them, and
 keeps the rest. It restarts satelled and satelle-follow.service only when its
 unit was rewritten or it does not run the installed binary; one already
 running the current build keeps running ('satelle service restart' restarts
-satelled unconditionally). It enables and starts satelle-sync.timer, then
-prints 'satelle service status'.
+satelled unconditionally). It enables and starts satelle-sync.timer, the
+fallback pass that skips the store work of a project satelle ledger follow
+(the sync owner) is connected for, then prints 'satelle service status'.
 It never changes ~/.satelle/config.toml; 'satelle service install' records
 [service]. With no systemd user manager it prints the units and the autosync
 command instead. On macOS it does the same with the dev.satelle.satelled,
@@ -290,7 +292,7 @@ func resolveCLI() string {
 
 func renderSyncService(cli string) string {
 	return fmt.Sprintf(`[Unit]
-Description=satelle ledger sync pass (push then pull each project on this machine)
+Description=satelle ledger sync fallback pass (push then pull each project satelle ledger follow is not connected for)
 After=network-online.target
 
 [Service]

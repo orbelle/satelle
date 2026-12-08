@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/gittest"
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 )
 
@@ -211,7 +212,8 @@ func TestRepoRemovedElsewhereLeavesMappingNamedFix(t *testing.T) {
 func TestRepoRemoveHelp(t *testing.T) {
 	repoControl(t, "", "s-1")
 	out := must(t, "repo", "remove", "--help")
-	for _, want := range []string{"repos.toml", "repos.local.toml", "on disk", ".satelle/repos/<name>/", "does not resolve in the working tree", "the seat's base commit", "read-only object reads", "refused by name"} {
+	for _, want := range []string{"repos.toml", "repos.local.toml", "on disk", ".satelle/repos/<name>/", "does not resolve in the working tree", "the seat's base commit", "read-only object reads", "refused by name",
+		"terminal mark", "last committed version", "git rev-list", "Beyond that history query and those object reads"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("repo remove --help lacks %q:\n%s", want, out)
 		}
@@ -219,8 +221,11 @@ func TestRepoRemoveHelp(t *testing.T) {
 	if out := must(t, "repo", "--help"); !strings.Contains(out, "remove") {
 		t.Errorf("repo --help lacks remove:\n%s", out)
 	}
-	if out := must(t, "help", "configuration", "--session", "s-1"); !strings.Contains(out, "satelle repo remove") || !strings.Contains(out, "base commit") {
-		t.Error("help configuration does not name satelle repo remove and how it judges an item at the base commit")
+	out = must(t, "help", "configuration", "--session", "s-1")
+	for _, want := range []string{"satelle repo remove", "base commit", "terminal mark", "last committed version"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help configuration lacks %q in how satelle repo remove judges an item", want)
+		}
 	}
 }
 
@@ -250,10 +255,21 @@ func cancelledOnPart(t *testing.T) []string {
 	var ids []string
 	for range 3 {
 		id := createID(t, "story", "create", "--title", "t", "--workflow", "r/delivery", "--repo", "r")
-		must(t, "story", "set", id, "--status", "cancelled")
+		moveUnmarked(t, id, "intake", "cancelled")
 		ids = append(ids, id)
 	}
 	return ids
+}
+
+func moveUnmarked(t *testing.T, id, from, to string) {
+	t.Helper()
+	k := openTestKernel(t)
+	if _, err := k.Ledger.Append(id, item.KindTransitioned, "test", item.Move{From: from, To: to}); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Cache.SyncItem(k.Ledger, id); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func seatAfterPart(t *testing.T, session string) {
@@ -318,7 +334,6 @@ func TestRepoRemoveRefusesAnItemItCannotJudge(t *testing.T) {
 	dir, _ := repoRemoveRegistered(t)
 	seatAfterPart(t, "s-2")
 	writePart(t, dir)
-	commitTree(t, dir, "onboard r")
 	ids := cancelledOnPart(t)
 	if err := os.RemoveAll(filepath.Join(dir, ".satelle", "repos", "r")); err != nil {
 		t.Fatal(err)
@@ -329,7 +344,7 @@ func TestRepoRemoveRefusesAnItemItCannotJudge(t *testing.T) {
 	if err == nil {
 		t.Fatal("remove judged items whose workflow resolves from no source")
 	}
-	for _, want := range append(ids, "cannot judge", "does not resolve in the working tree", "base commit") {
+	for _, want := range append(ids, "cannot judge", "does not resolve in the working tree", "no terminal mark", "base commit", "history from HEAD") {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal lacks %q: %v", want, err)
 		}
@@ -353,4 +368,96 @@ func TestRepoRemoveRefusesWhenTheConfigurationDoesNotLoad(t *testing.T) {
 		t.Errorf("a load error was read as open items: %v", err)
 	}
 	sameSnap(t, "broken configuration", before, snapMaps(t, dir))
+}
+
+func TestRepoRemoveCountsAnItemByItsTerminalMark(t *testing.T) {
+	dir, _ := repoRemoveRegistered(t)
+	seatAfterPart(t, "s-2")
+	writePart(t, dir)
+	for range 3 {
+		id := createID(t, "story", "create", "--title", "t", "--workflow", "r/delivery", "--repo", "r")
+		must(t, "story", "set", id, "--status", "cancelled")
+	}
+	if err := os.RemoveAll(filepath.Join(dir, ".satelle", "repos", "r")); err != nil {
+		t.Fatal(err)
+	}
+	commitTree(t, dir, "remove the part of r")
+	must(t, "repo", "remove", "r", "--session", "s-2")
+	removedCleanly(t, dir)
+}
+
+func historyPartFixture(t *testing.T, open bool) (string, []string, string) {
+	t.Helper()
+	dir, _ := repoRemoveRegistered(t)
+	seatAfterPart(t, "s-2")
+	writePart(t, dir)
+	must(t, "validate")
+	commitTree(t, dir, "onboard r")
+	ids := cancelledOnPart(t)
+	var openID string
+	if open {
+		openID = createID(t, "story", "create", "--title", "t", "--workflow", "r/delivery", "--repo", "r")
+	}
+	if err := os.RemoveAll(filepath.Join(dir, ".satelle", "repos", "r")); err != nil {
+		t.Fatal(err)
+	}
+	commitTree(t, dir, "remove the part of r")
+	return dir, ids, openID
+}
+
+func TestRepoRemoveJudgesItemsByTheLastCommittedWorkflow(t *testing.T) {
+	dir, _, _ := historyPartFixture(t, false)
+	must(t, "repo", "remove", "r", "--session", "s-2")
+	removedCleanly(t, dir)
+	status := strings.TrimSpace(gittest.Git(t, dir, "status", "--porcelain"))
+	if status != "M .satelle/repos.toml" {
+		t.Errorf("remove changed more than repos.toml in the tree:\n%s", status)
+	}
+}
+
+func TestRepoRemoveJudgesByHistoryWithNoSeatBase(t *testing.T) {
+	dir, _, _ := historyPartFixture(t, false)
+	id := createID(t, "story", "create", "--title", "remove r again", "--workflow", "planned")
+	must(t, "story", "set", id, "--status", "st-plan")
+	must(t, "story", "set", id, "--status", "st-build")
+	plantSeatAt(t, id, "s-3", dir)
+	must(t, "repo", "remove", "r", "--session", "s-3")
+	removedCleanly(t, dir)
+}
+
+func TestRepoRemoveNamesAnItemOpenByTheLastCommittedWorkflow(t *testing.T) {
+	dir, ids, openID := historyPartFixture(t, true)
+	before := snapMaps(t, dir)
+	_, err := run(t, "", "repo", "remove", "r", "--session", "s-2")
+	if err == nil || !strings.Contains(err.Error(), "is the target of open items") || !strings.Contains(err.Error(), openID) {
+		t.Fatalf("remove with an item open by the last committed workflow: %v", err)
+	}
+	if strings.Contains(err.Error(), "cannot judge") {
+		t.Errorf("an item the history judges was called cannot judge: %v", err)
+	}
+	for _, id := range ids {
+		if strings.Contains(err.Error(), id) {
+			t.Errorf("a cancelled item %s was named: %v", id, err)
+		}
+	}
+	sameSnap(t, "open by history", before, snapMaps(t, dir))
+}
+
+func TestRepoRemoveNamesAnItemOpenByTheBaseWorkflow(t *testing.T) {
+	dir, _ := repoRemoveRegistered(t)
+	writePart(t, dir)
+	must(t, "validate")
+	commitTree(t, dir, "onboard r")
+	cancelledOnPart(t)
+	id := createID(t, "story", "create", "--title", "t", "--workflow", "r/delivery", "--repo", "r")
+	moveUnmarked(t, id, "cancelled", "intake")
+	seatAfterPart(t, "s-2")
+	if err := os.RemoveAll(filepath.Join(dir, ".satelle", "repos", "r")); err != nil {
+		t.Fatal(err)
+	}
+	commitTree(t, dir, "remove the part of r")
+	_, err := run(t, "", "repo", "remove", "r", "--session", "s-2")
+	if err == nil || !strings.Contains(err.Error(), "is the target of open items "+id) || strings.Contains(err.Error(), "cannot judge") {
+		t.Errorf("remove with an item open by the base workflow: %v", err)
+	}
 }

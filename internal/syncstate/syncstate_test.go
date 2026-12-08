@@ -289,3 +289,46 @@ func TestUnattendedNames(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowProofAndTimerRecordsRoundTripAndSurviveAPass(t *testing.T) {
+	home := t.TempDir()
+	at := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	if err := RecordFollow(home, "/r", 42, "start-1", true, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordFollowProof(home, "/r", "digest", at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordTimerPass(home, "/r", "satelle ledger follow is connected", at.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordPass(home, "/r", Pass{Store: "s", Pushed: 3, Pulled: 4}, at.Add(3*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := Load(home, "/r")
+	if err != nil || !ok {
+		t.Fatalf("load: ok=%v err=%v", ok, err)
+	}
+	if got.FollowPID != 42 || got.FollowStart != "start-1" || !got.FollowConnected || !got.FollowBeat.Equal(at) {
+		t.Fatalf("follow record = %+v", got)
+	}
+	if got.FollowProvenMarks != "digest" || !got.FollowProvenAt.Equal(at.Add(time.Second)) {
+		t.Fatalf("proof = %q at %s", got.FollowProvenMarks, got.FollowProvenAt)
+	}
+	if got.TimerSkipped != "satelle ledger follow is connected" || !got.TimerPassAt.Equal(at.Add(2*time.Second)) {
+		t.Fatalf("timer = %q at %s", got.TimerSkipped, got.TimerPassAt)
+	}
+	if got.SyncPushed != 3 || got.SyncPulled != 4 {
+		t.Fatalf("pass = %+v", got)
+	}
+	if err := RecordTimerPass(home, "/r", "", at.Add(4*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordFollow(home, "/r", 42, "start-1", false, at.Add(5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ = Load(home, "/r")
+	if got.TimerSkipped != "" || got.FollowConnected || got.SyncPushed != 3 || got.FollowProvenMarks != "digest" {
+		t.Fatalf("after full pass and disconnect = %+v", got)
+	}
+}

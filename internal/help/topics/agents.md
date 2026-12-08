@@ -473,11 +473,12 @@ satelle ships a stories panel for it, with one layout, the satelle look, that
 places the panel, which lists the control repository's stories. The panel
 shows the focused folder's project while that folder is governed or mapped (a
 satelle repo, or a checkout a control repository maps, or a linked worktree of
-it); while the focused pane is in a folder nothing governs or maps, it keeps
-the last project it showed in the space, and it hides only in a space that has
-not shown a project yet. The panel runs
+it), and is empty otherwise: while the focused pane is in a folder nothing
+governs or maps, its Stories and Approvals tabs list nothing, its header names
+no project, and one line says the folder is not a satelle project. It hides
+only in a space that has not shown a project yet. The panel runs
 satelle's `story list`, `story board`, `story get`, `story route`, `ledger list`,
-`runtime path`, `version`, `request list` and `request get` commands in the focused pane's folder, or in the kept project's folder while the focused pane is in a folder nothing governs or maps, and shows the stories,
+`runtime path`, `version`, `request list` and `request get` commands in the focused pane's folder while that folder is governed or mapped, and only `runtime path` and `version` otherwise, and shows the stories,
 their criteria and description, and each workflow step with its gates'
 results and reviewers. Selecting a story opens its detail in the panel, over the
 list (title, id, repo, state, description, criteria, workflow progress,
@@ -554,7 +555,12 @@ filtered numbers, while the tab's own count stays the unfiltered count of open
 requests waiting on you. Selecting an option runs
 satelle request answer as the person, with --version set to the row's
 body_version, so an amendment after the tab read the row refuses the answer.
-A banner under the header shows the time
+A card that offers a select, ack, reject all or change has a comment box above
+its options: pressing any of them while the box holds text runs satelle
+request answer <id> --option <o> --comment <text> as the person, so the answer
+records why; the box clears on success and keeps its text on a refusal, and an
+empty box adds no --comment. An answered card's decision lines show the
+answer's comment. A banner under the header shows the time
 and the outcome of the last answer or note until the next one; a refusal shows
 on the card, naming the option that was refused, with the request still open.
 A request reworded after the tab first read it (its body_version rose) is

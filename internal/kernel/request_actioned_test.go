@@ -16,7 +16,7 @@ func answeredLoose(t *testing.T, options ...string) (*Kernel, string, string, []
 	}
 	var answers []item.Request
 	for _, o := range options {
-		got, err := k.AnswerRequest(r.ID, o, "", "", nil, false, "me", nil)
+		got, err := k.AnswerRequest(r.ID, o, "", "", "", nil, false, "me", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +104,7 @@ func TestAnswerAfterActionedIsRefused(t *testing.T) {
 			t.Errorf("%s after actioned: %v", what, err)
 		}
 	}
-	_, err = k.AnswerRequest(req, "b", "", "", nil, false, "me", nil)
+	_, err = k.AnswerRequest(req, "b", "", "", "", nil, false, "me", nil)
 	want("answer", err)
 	_, _, err = k.CheckAnswer(req, "b", "", "", nil)
 	want("CheckAnswer", err)
@@ -128,7 +128,7 @@ func TestActionRequestRacingANewerAnswerIsRefused(t *testing.T) {
 	k.requestTailHook = func(string) {
 		k.requestTailHook = nil
 		var err error
-		if newer, err = k.AnswerRequest(req, "b", "", "", nil, false, "me", nil); err != nil {
+		if newer, err = k.AnswerRequest(req, "b", "", "", "", nil, false, "me", nil); err != nil {
 			t.Fatal(err)
 		}
 	}

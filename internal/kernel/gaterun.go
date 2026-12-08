@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -147,12 +148,26 @@ func sortAttemptRuns[T any](items []T, meta func(T) (attempt string, seq int)) {
 type recorder struct {
 	k                  *Kernel
 	id, actor, key, at string
+	head               string
 	mu                 sync.Mutex
 	err                error
 }
 
 func (rc *recorder) record(kind string, seq int, payload any) bool {
-	if _, err := rc.k.append(rc.id, kind, rc.actor, payload); err == nil {
+	var err error
+	if kind == gate.KindStart && rc.head != "" {
+		head := rc.head
+		rc.head = ""
+		if _, err = rc.k.appendAfter(rc.id, kind, rc.actor, head, payload); err != nil {
+			var stale *ledger.StaleTail
+			if errors.As(err, &stale) {
+				err = fmt.Errorf("item %s changed after its gate record was read; run the transition again: %w", rc.id, err)
+			}
+		}
+	} else {
+		_, err = rc.k.append(rc.id, kind, rc.actor, payload)
+	}
+	if err == nil {
 		return true
 	} else if rc.err == nil {
 		rc.err = err

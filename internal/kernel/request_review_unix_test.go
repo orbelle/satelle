@@ -223,7 +223,7 @@ func TestReviewRefusalsComeBeforeTheJudge(t *testing.T) {
 		"amend of an answered request": {
 			act: func(t *testing.T, k *Kernel, d *fakeDispatcher, id string) error {
 				r := mustOpenGuarded(t, k, d, id, answerable)
-				if _, err := k.AnswerRequest(r.ID, "a", "", "", nil, true, "me", nil); err != nil {
+				if _, err := k.AnswerRequest(r.ID, "a", "", "", "", nil, true, "me", nil); err != nil {
 					t.Fatal(err)
 				}
 				_, err := k.AmendRequest(r.ID, "new", "s-1", "me")
@@ -296,7 +296,7 @@ func TestReviewGateAcceptOpensAsToday(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.Ran || r.ID == "" || r.Class != "guarded" || r.Body != "Ship the docs fix?" || r.Addressee.String() != item.IdentityAddressee([]string{"ada@example.com"}).String() ||
-		strings.Join(r.Accept, ",") != item.AcceptPerson {
+		strings.Join(r.Accept, ",") != item.AcceptPerson+","+item.AcceptRelayed {
 		t.Errorf("request %+v, assessment %+v", r, a)
 	}
 	if n := countKind(t, k, id, item.KindRequestOpened); n != 1 {

@@ -32,9 +32,10 @@ no item itself.
 
 The panel shows the focused folder's project while that folder is governed or
 mapped (a satelle repo, or a checkout a control repository maps, or a linked
-worktree of it); while the focused pane is in a folder nothing governs or maps,
-it keeps the last project it showed in the space, and it hides only in a space
-that has not shown a project yet.
+worktree of it), and is empty otherwise: while the focused pane is in a folder
+nothing governs or maps, its Stories and Approvals tabs list nothing, its
+header names no project, and one line says the folder is not a satelle
+project. It hides only in a space that has not shown a project yet.
 
 The Approvals tab sits beside Stories. It lists one row per request laid out
 like a story row: the question (or the story title when there is none) with a
@@ -198,9 +199,10 @@ it without the variable.
 
 The panel shows the focused folder's project while that folder is governed or
 mapped (a satelle repo, or a checkout a control repository maps, or a linked
-worktree of it); while the focused pane is in a folder nothing governs or maps,
-it keeps the last project it showed in the space, and it hides only in a space
-that has not shown a project yet.
+worktree of it), and is empty otherwise: while the focused pane is in a folder
+nothing governs or maps, its Stories and Approvals tabs list nothing, its
+header names no project, and one line says the folder is not a satelle
+project. It hides only in a space that has not shown a project yet.
 
 The panel's Approvals tab, beside Stories, lists one row per request from
 'satelle request list', laid out like a story row: the question (or the story

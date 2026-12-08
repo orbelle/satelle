@@ -130,7 +130,18 @@ The rules are the same for every store:
   extends the local one needs nothing. A store's refusal of one item (a read,
   an append or an attachment the store rejects) is named by item, that item is
   left untouched, other items continue, and push, pull or the pass exits 1;
-  only a store that cannot be reached or used ends them. A rerun is safe:
+  only a store that cannot be reached or used ends them. The one refusal that
+  is not a failure is the store's refusal of an item that moved to another
+  project (`FailedPrecondition`, `item <id> moved to project <slug>
+  (<project id>) as <item>`): push names it, `moved: <item> moved to project
+  <slug> (<project id>) as <item>; not pushed, left untouched`, leaves its
+  chain untouched, remembers the move in `<runtime>/moved/<item>.json`, and
+  does not exit 1 for it. An item whose pulled chain carries
+  `moved_to_project` and `moved_to_item` is moved the same way. Later pushes
+  and passes skip a moved item without naming it as refused again (a push
+  that names it says it was skipped), `satelle <kind> get` and `list` show it
+  as moved with its target project and item, and `satelle <kind> set` refuses
+  it and appends nothing. A rerun is safe:
   every append is conditional.
 - Pull compares the store's event at the last sequence both chains hold,
   whatever their lengths, and finds the fork point when it differs. A chain
@@ -161,9 +172,12 @@ The rules are the same for every store:
   of that request is a conflict. Beside a store `request.noted`, a local
   `request.noted`, withdrawn or answered of that request passes, and any other
   request event of that request is a conflict. A store
-  `attachment.added` of a name already on the chain up to the fork, or of a
-  name a local event past the fork also attaches, could supersede a body a
-  local gate judged, and is a conflict. Its events keep their ids and content and are re-linked onto
+  `attachment.added` of a name already on the chain up to the fork, such as a
+  per-machine sweep result re-attached on each run, could supersede a body a
+  local gate judged or is judging: it is a conflict when a local event past
+  the fork is a `gate.start` or a `gate.run`, and is re-based past every other
+  local event when no local gate ran past the fork. One of a name a local
+  event past the fork also attaches is always a conflict. Its events keep their ids and content and are re-linked onto
   the store's head, `rebased: <item>: ...`; nothing is set aside, and the next
   push (or the same automatic pass) writes them. A queue fork whose store side
   holds only setting rewrites already on the local chain is re-based too, the
@@ -220,8 +234,8 @@ The rules are the same for every store:
   workflow this repo's rules choose for that repository, or a later pull
   places it once the repository is registered.
 - Status prints one row per item, `ITEM LOCAL STORE STATE`, the event counts
-  and `in sync`, `ahead`, `behind`, `diverged at <seq>`, `local only` or
-  `store only`. It writes nothing and exits 0.
+  and `in sync`, `ahead`, `behind`, `diverged at <seq>`, `local only`,
+  `store only` or `moved to project <slug> as <item>`. It writes nothing and exits 0.
 - Adopt, `satelle ledger adopt <item>... --session <session>`, resolves a fork pull refuses or
   reports as a conflict, for the named items only. For each named item whose chain diverged it writes this
   runtime's events from the fork point on, verbatim, to
@@ -242,6 +256,11 @@ lists.
 
 ## Automatic sync
 
+`satelle ledger follow --session <session>` (`satelle-follow.service`, below)
+owns sync: it pushes and pulls each project it covers within seconds. `satelle-sync.timer` is the
+fallback pass, and makes no push, pull or other store call for a project
+follow is connected for.
+
 Installing or updating satelle (`scripts/install.sh`, `satelle update --session <session>`)
 installs and starts `satelle-sync.timer`, a systemd user timer, so syncing is
 the default; `--no-service` or `SATELLE_NO_SERVICE=1` opts out, and
@@ -249,9 +268,10 @@ the default; `--no-service` or `SATELLE_NO_SERVICE=1` opts out, and
 Every 30 seconds after its last run ended it runs one
 pass over this machine's projects (`~/.satelle/config.toml [projects]`;
 `satelle project bind` adds the repo): for each project whose store is not
-local, it pushes the items this runtime is ahead on, then pulls the items the
+local and that follow is not connected for, it pushes the items this runtime is ahead on, then pulls the items the
 store is ahead on, by the same rules as push and pull. An item in sync is not
-touched. One that diverged or was refused does not stop the pass for any
+touched. One that moved to another project is skipped and does
+not fail the pass. One that diverged or was refused does not stop the pass for any
 other item; it is left on both sides and named, never merged, except a fork whose local events past the fork point are only a
 queue file's mirror events: it is pulled, the store's chain replacing it, and its mirror event is
 pushed in the same pass. A fork past event 0 whose local events all commute with the store's newer
@@ -281,9 +301,20 @@ reconnect run the same pass, so a story created, updated or moved at one
 location reaches every other online, bound location within seconds, and a
 location coming back online catches up within seconds of reconnecting. It
 never applies a streamed event itself, and leaves seat releases and queue
-wakes to the timer. A dropped subscription is re-dialled within 2 seconds;
-`satelle-sync.timer` stays the fallback, and its next pass pushes and pulls
-whatever the follower missed.
+wakes to the timer. A dropped subscription is re-dialled within 2 seconds.
+
+Follow records a project as connected only while its subscription is open and
+satelle.dev answers its probe (one `Chain.Heads` call every 10 seconds, on the
+same connection); a stream the server rejects, a probe it does not answer, or
+a dropped subscription records it as not connected. The timer skips a
+project's store work only when follow is connected for it, its process is
+alive, its last answered probe is at most 30 seconds old, and the project is
+still satelle.dev-bound. Such a project still gets its hook refresh, mirror
+confirmation, seat fixes and wakes; its pass is recorded as skipped because
+follow is connected, and `satelle doctor --session <session>` notes it so.
+`satelle-sync.timer` stays the fallback for every other project: it pushes and
+pulls a project follow is not running for, not connected for, or does not
+cover, and so catches up whatever the follower missed.
 
 Each pass also confirms satelled's mirror of every project it visits, local
 store or not: it sends the digest of the project's full snapshot, satelled
@@ -299,7 +330,13 @@ machine or whose item is in a terminal state, recorded as
 only where the store is local or the item was proven in sync with the store
 that pass: with the store unreachable, or the item diverged or refused, it
 leaves the seat, records why, and the first pass that syncs it releases it.
-After the last project it restarts satelled once when it runs another build
+In a project follow is connected for, the timer makes no store call: it takes
+follow's last good pass as the proof when no local write followed it,
+releases as a local write and leaves the push to follow's next pass;
+otherwise it leaves the seat and records `a local write since follow's last
+good pass`. A failed follow pass drops that proof, so until follow's next good
+pass the timer leaves the seat and records `no good follow pass since its last
+failed one`. After the last project it restarts satelled once when it runs another build
 than the installed one; it never restarts a satelled that is not answering and
 never installs or updates satelle. Each fix is one line of
 `satelle logs --doctor --session <session>`. Session start then lists a seat

@@ -381,3 +381,25 @@ func grokFixture(t *testing.T, name string) []byte {
 	}
 	return raw
 }
+
+func TestStopcheckLetsAHeldItemThrough(t *testing.T) {
+	dir := stopFixture(t)
+	declareClass(t, "hold", "title = \"Hold\"\nblocks = true\n")
+	id := stopAt(t, "s-hold", "in_progress")
+	req := openRequest(t, id, "hold", "--to", "ada@example.com")
+	if out := stopcheck(t, dir, "s-hold", "claude"); out != "" {
+		t.Errorf("an item held by a blocking request blocked: %s", out)
+	}
+	if _, err := os.Stat(stopMarker("s-hold")); err == nil {
+		t.Error("a let-through stop for a held item wrote the marker")
+	}
+	cursor := func(session string) string {
+		return stopWith(t, `{"conversation_id":"`+session+`","session_id":"`+session+`","workspace_roots":[`+jsonString(dir)+`],"hook_event_name":"stop","status":"completed","loop_count":0}`, "cursor")
+	}
+	stopAt(t, "s-park", "in_progress", "blocked")
+	if held, park := cursor("s-hold"), cursor("s-park"); held != park {
+		t.Errorf("cursor answers a held item %q, a park state %q", held, park)
+	}
+	must(t, "request", "withdraw", req)
+	hasAll(t, "reason", blockReason(t, stopcheck(t, dir, "s-hold", "claude")), id+" in_progress: next is satelle story set "+id+" --status review --session s-hold")
+}

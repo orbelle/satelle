@@ -453,3 +453,42 @@ func TestTimerPassRecoversWhenFollowIsDown(t *testing.T) {
 		return strings.Contains(last, y)
 	})
 }
+
+const followConnected = "connected: satelle.dev answered"
+
+func TestTimerSkipsWhileFollowIsConnected(t *testing.T) {
+	t.Parallel()
+	srv := fakeserver.Start(t, devToken)
+	a, _ := followPair(t, srv, srv.URL)
+	fa := startFollow(t, a)
+	fa.await(t, followConnected, 15*time.Second)
+
+	r := a.s.run("ledger", "autosync")
+	if r.code != 0 {
+		t.Fatalf("ledger autosync on A: exit %d\n%s%s", r.code, r.out, r.err)
+	}
+	if !strings.Contains(r.out, "skipped sync: satelle ledger follow is connected") {
+		t.Fatalf("the timer pass did not skip A while its follow is connected:\n%s", r.out)
+	}
+	doc := a.s.run("doctor")
+	if !strings.Contains(doc.out, "last timer pass") || !strings.Contains(doc.out, "skipped: satelle ledger follow is connected") {
+		t.Errorf("satelle doctor on A lacks the skipped timer pass note:\n%s%s", doc.out, doc.err)
+	}
+}
+
+func TestTimerSyncsWhileFollowIsDisconnected(t *testing.T) {
+	t.Parallel()
+	srv := fakeserver.Start(t, devToken)
+	proxy := newCutProxy(t, strings.TrimPrefix(srv.URL, "http://"))
+	_, b := followPair(t, srv, proxy.URL())
+	fb := startFollow(t, b)
+	fb.await(t, followConnected, 15*time.Second)
+
+	proxy.Cut()
+	fb.await(t, "subscription dropped", 10*time.Second)
+
+	r := b.s.run("ledger", "autosync")
+	if strings.Contains(r.out, "skipped sync") || !strings.Contains(r.out, "sync failing") {
+		t.Fatalf("the timer pass on B with follow disconnected did not go to the store:\n%s%s", r.out, r.err)
+	}
+}

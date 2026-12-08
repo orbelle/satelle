@@ -104,12 +104,7 @@ func (c Client) Confirm(ctx context.Context, src Source) error {
 		c.report(true, err)
 		return err
 	}
-	body, err := c.encode(snap)
-	if err != nil {
-		c.report(true, err)
-		return err
-	}
-	fresh, err := c.confirm(ctx, src.RepoKey, mirror.SnapshotDigest(body))
+	fresh, err := c.confirm(ctx, src.RepoKey, mirror.StateDigest(snap))
 	if err != nil {
 		c.report(true, err)
 		return err
@@ -118,7 +113,7 @@ func (c Client) Confirm(ctx context.Context, src Source) error {
 		c.report(true, nil)
 		return nil
 	}
-	_, err = c.postBody(ctx, body)
+	_, err = c.post(ctx, snap)
 	c.report(true, err)
 	return err
 }

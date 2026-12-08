@@ -772,10 +772,14 @@ func checkSync(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 	}
 	timer, notes := timerIssues()
 	out = append(out, timer...)
-	if ok && !st.SyncLastAttempt.IsZero() {
+	switch {
+	case ok && st.TimerSkipped != "" && !st.TimerPassAt.IsZero():
+		notes = append(notes, fmt.Sprintf("sync: last timer pass %s skipped: %s (follow pushes and pulls this project)",
+			st.TimerPassAt.Local().Format("2006-01-02 15:04:05"), st.TimerSkipped))
+	case ok && !st.SyncLastAttempt.IsZero():
 		notes = append(notes, fmt.Sprintf("sync: last pass %s with %s: pushed %d item(s), pulled %d item(s), forked %d%s",
 			st.SyncLastAttempt.Local().Format("2006-01-02 15:04:05"), st.SyncStore, st.SyncPushed, st.SyncPulled, len(st.SyncForked), forkedList(st.SyncForked)))
-	} else {
+	default:
 		notes = append(notes, "sync: no automatic pass recorded for this repo yet")
 	}
 	return out, notes

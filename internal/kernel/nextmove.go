@@ -41,7 +41,7 @@ func (k *Kernel) NextMove(id, session string) (Move, error) {
 		return none, nil
 	}
 	st, ok := w.States[it.Status]
-	if !ok || waitsHere(st) {
+	if !ok || waitsHere(st) || len(holdingIn(events)) > 0 {
 		return none, nil
 	}
 	if len(st.Enqueue) > 0 {
@@ -119,6 +119,10 @@ func (k *Kernel) runMove(base Move, run item.Item, session string) (Move, bool) 
 	if !ok || waitsHere(st) {
 		return base, false
 	}
+	_, events, err := k.load(run.ID)
+	if err != nil || len(holdingIn(events)) > 0 {
+		return base, false
+	}
 	seats, err := k.Cache.Seats("", run.ID)
 	if err != nil {
 		return base, false
@@ -137,10 +141,6 @@ func (k *Kernel) runMove(base Move, run item.Item, session string) (Move, bool) 
 		mine = true
 	}
 	if !mine {
-		return base, false
-	}
-	_, events, err := k.load(run.ID)
-	if err != nil {
 		return base, false
 	}
 	next := nextTarget(w, run.Status, item.PriorStatus(events))

@@ -321,10 +321,13 @@ its `commands` key.
   `satelle repo list --session <session>`. `repo remove` refuses while an open
   item targets the name, leaves the checkout on disk, and leaves the part
   directory `.satelle/repos/<name>/` for the story to remove. An item whose
-  workflow does not resolve in the working tree is judged by that workflow at
-  the seat's base commit, read with read-only object reads; an item it cannot
-  judge is refused by name, and a configuration that fails to load is refused
-  with its error. In a repo bound to a satelle.dev
+  workflow does not resolve in the working tree is judged, in order, by the
+  terminal mark its last move recorded, by that workflow at the seat's
+  base commit, then by the last committed version of that workflow in the
+  history from HEAD (a read-only `git rev-list` over the workflow directory),
+  each workflow read with read-only object reads; an item none of them can
+  judge is refused by name with each source it tried, and a configuration that
+  fails to load is refused with its error. In a repo bound to a satelle.dev
   project, `satelle doctor --session <session>` reports each registered
   repository on github.com that the project is not bound to. satelle.dev binds
   GitHub repositories only, so the check applies to github.com origins only: a

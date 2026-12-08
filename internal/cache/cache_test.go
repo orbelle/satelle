@@ -553,6 +553,91 @@ func TestConcurrentOpenDuringMigration(t *testing.T) {
 	}
 }
 
+func TestOpenWaitsOutLongMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.db")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(v2Schema); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	locked, release := make(chan struct{}), make(chan struct{})
+	busied := make(chan struct{}, 64)
+	var once sync.Once
+	afterMigrateLock = func() {
+		first := false
+		once.Do(func() { first = true })
+		if first {
+			close(locked)
+			<-release
+		}
+	}
+	onMigrateBusy = func() {
+		select {
+		case busied <- struct{}{}:
+		default:
+		}
+	}
+	t.Cleanup(func() { afterMigrateLock, onMigrateBusy = nil, nil })
+
+	const others = 3
+	results := make(chan error, others+1)
+	open := func() {
+		c, err := Open(path)
+		if err == nil {
+			err = c.Close()
+		}
+		results <- err
+	}
+	go open()
+	select {
+	case <-locked:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the migrating opener never took the write lock")
+	}
+	held := time.Now()
+	for i := 0; i < others; i++ {
+		go open()
+	}
+	for i := 0; i < others; i++ {
+		select {
+		case <-busied:
+		case <-time.After(60 * time.Second):
+			close(release)
+			t.Fatalf("only %d of %d openers waited out the busy timeout", i, others)
+		}
+	}
+	if d := time.Since(held); d <= 5*time.Second {
+		close(release)
+		t.Fatalf("write lock held %s, want longer than 5s", d)
+	}
+	close(release)
+	for i := 0; i < others+1; i++ {
+		if err := <-results; err != nil {
+			t.Errorf("opener: %v", err)
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+
+	c, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var version int
+	if err := c.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != schemaVersion {
+		t.Fatalf("user_version %d (%v)", version, err)
+	}
+	if !masterNames(t, c.db)["events_id"] {
+		t.Fatal("events_id index missing")
+	}
+}
+
 func TestItemRepoRoundTrips(t *testing.T) {
 	dir := t.TempDir()
 	l, _ := ledger.Open(dir)

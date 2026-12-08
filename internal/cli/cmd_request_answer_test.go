@@ -549,3 +549,77 @@ func TestRequestOpenRefusesAnUndeclaredActField(t *testing.T) {
 		t.Errorf("a refused open added %v", rows)
 	}
 }
+
+func TestRequestAnswerRecordsAComment(t *testing.T) {
+	id := answerSetup(t, map[string]string{"decision": "title = \"Decision\"\n"})
+	req := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
+	out := must(t, "request", "answer", req, "--option", "a", "--comment", "labs CLI runs anywhere")
+	if want := "answered " + req + ": a (unverified)\n"; out != want {
+		t.Errorf("answer printed %q, want %q", out, want)
+	}
+	p, _ := answeredPayload(t, id)
+	if p.Option != "a" || p.Comment != "labs CLI runs anywhere" {
+		t.Errorf("request.answered payload %+v", p)
+	}
+	if r := requestRow(t, req); r.AnswerComment != "labs CLI runs anywhere" {
+		t.Errorf("row answer_comment %q", r.AnswerComment)
+	}
+	rejected := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
+	must(t, "request", "answer", rejected, "--option", item.RejectAll, "--comment", "why")
+	if p, _ := answeredPayload(t, id); p.Option != item.RejectAll || p.Comment != "why" {
+		t.Errorf("reject payload %+v", p)
+	}
+}
+
+func TestRequestGetAndListShowTheAnswerComment(t *testing.T) {
+	id := answerSetup(t, map[string]string{"decision": "title = \"Decision\"\n"})
+	req := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
+	comment := "line one\nline two"
+	must(t, "request", "answer", req, "--option", "a", "--comment", comment)
+	var d item.RequestDetail
+	if err := json.Unmarshal([]byte(must(t, "request", "get", req, "--json")), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.AnswerComment != comment {
+		t.Errorf("get --json answer_comment %q", d.AnswerComment)
+	}
+	got := must(t, "request", "get", req)
+	for _, want := range []string{"answer: a (unverified)\n", "comment:\n  line one\n  line two\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("request get lacks %q:\n%s", want, got)
+		}
+	}
+	var rows []item.Request
+	if err := json.Unmarshal([]byte(must(t, "request", "list", "--json")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].AnswerComment != comment {
+		t.Errorf("request list --json rows %+v", rows)
+	}
+}
+
+func TestRequestAnswerWithoutCommentRecordsNone(t *testing.T) {
+	id := answerSetup(t, map[string]string{"decision": "title = \"Decision\"\n"})
+	for _, extra := range [][]string{nil, {"--comment", "   "}} {
+		req := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
+		must(t, append([]string{"request", "answer", req, "--option", "a"}, extra...)...)
+		assertNoComment(t, id, req)
+	}
+}
+
+func assertNoComment(t *testing.T, id, req string) {
+	t.Helper()
+	evs := chainKinds(t, id)
+	if last := evs[len(evs)-1]; strings.Contains(string(last.Payload), `"comment"`) {
+		t.Errorf("request.answered carries a comment key: %s", last.Payload)
+	}
+	if r := requestRow(t, req); r.AnswerComment != "" {
+		t.Errorf("row answer_comment %q", r.AnswerComment)
+	}
+	if got := must(t, "request", "get", req); strings.Contains(got, "comment:") {
+		t.Errorf("request get prints a comment:\n%s", got)
+	}
+	if js := must(t, "request", "list", "--json"); strings.Contains(js, "answer_comment") {
+		t.Errorf("request list --json carries answer_comment")
+	}
+}

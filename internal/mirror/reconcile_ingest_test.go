@@ -143,11 +143,7 @@ func TestConfirmMarksFreshOnlyWhenDigestMatches(t *testing.T) {
 		Stories: []json.RawMessage{json.RawMessage(`{"id":"sty_1","status":"release"}`)},
 	}
 	postSnapshot(t, srv.URL, snap)
-	body, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := SnapshotDigest(body)
+	digest := StateDigest(snap)
 	if err := s.MarkFresh(ctx, "rk", time.Now().Add(-StaleAfter-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -200,8 +196,18 @@ func TestConfirmMarksFreshOnlyWhenDigestMatches(t *testing.T) {
 
 	postSnapshot(t, srv.URL, Snapshot{RepoKey: "rk", MergeKinds: []string{"story"},
 		Stories: []json.RawMessage{json.RawMessage(`{"id":"sty_1","status":"release"}`)}})
+	if code, got := postConfirm(t, srv.URL, ConfirmEvent{RepoKey: "rk", Digest: digest}); code != http.StatusOK || got["fresh"] != true {
+		t.Fatalf("after merging an unchanged row: code %d, %v; want fresh:true (the state kept its digest)", code, got)
+	}
+
+	done := json.RawMessage(`{"id":"sty_1","status":"done"}`)
+	postSnapshot(t, srv.URL, Snapshot{RepoKey: "rk", MergeKinds: []string{"story"}, Stories: []json.RawMessage{done}})
 	if code, got := postConfirm(t, srv.URL, ConfirmEvent{RepoKey: "rk", Digest: digest}); code != http.StatusOK || got["fresh"] != false {
-		t.Fatalf("after a partial snapshot cleared the hash: code %d, %v; want fresh:false", code, got)
+		t.Fatalf("old digest after a changing merge: code %d, %v; want fresh:false", code, got)
+	}
+	newDigest := StateDigest(Snapshot{RepoKey: "rk", Slug: "demo", Stories: []json.RawMessage{done}})
+	if code, got := postConfirm(t, srv.URL, ConfirmEvent{RepoKey: "rk", Digest: newDigest}); code != http.StatusOK || got["fresh"] != true {
+		t.Fatalf("digest of the merged state: code %d, %v; want fresh:true", code, got)
 	}
 
 	for _, ev := range []ConfirmEvent{{RepoKey: "", Digest: digest}, {RepoKey: "rk", Digest: ""}} {

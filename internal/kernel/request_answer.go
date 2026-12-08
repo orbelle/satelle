@@ -68,7 +68,7 @@ func (k *Kernel) checkAnswerable(r item.Request, kind, what string, version *int
 		return nil, err
 	}
 	if !item.AcceptsKind(r, kind) {
-		return c, acceptRefusal(r, what)
+		return c, acceptRefusal(r, c, kind, what)
 	}
 	return c, nil
 }
@@ -123,7 +123,7 @@ func actScript(r item.Request, c *workflow.RequestClass) string {
 	return ""
 }
 
-func acceptRefusal(r item.Request, what string) error {
+func acceptRefusal(r item.Request, c *workflow.RequestClass, kind, what string) error {
 	var kinds []string
 	for _, kind := range item.AcceptKinds {
 		if item.AcceptsKind(r, kind) {
@@ -134,8 +134,24 @@ func acceptRefusal(r item.Request, what string) error {
 	if r.PerRisk() {
 		class += ", risk " + r.CurrentRisk()
 	}
-	return fmt.Errorf("request %s (class %s) accepts %s; %s answer is not one of them, and nothing was appended",
+	err := fmt.Sprintf("request %s (class %s) accepts %s; %s answer is not one of them, and nothing was appended",
 		r.ID, class, strings.Join(kinds, ", "), what)
+	if classAccepts(c, r, kind) {
+		err += fmt.Sprintf("; class %s now accepts %s, but a request keeps the kinds stamped when it opened: withdraw it (satelle request withdraw %s) and re-open it for the class's accept to apply",
+			r.Class, kind, r.ID)
+	}
+	return errors.New(err)
+}
+
+func classAccepts(c *workflow.RequestClass, r item.Request, kind string) bool {
+	if c == nil {
+		return false
+	}
+	kinds := c.AcceptedKinds()
+	if c.Accept.PerRisk() && r.PerRisk() {
+		kinds = c.Accept.KindsByRisk()[r.CurrentRisk()]
+	}
+	return slices.Contains(kinds, kind)
 }
 
 func checkAnswerBody(r item.Request, c *workflow.RequestClass, option, text string) error {
@@ -171,7 +187,7 @@ func checkAnswerBody(r item.Request, c *workflow.RequestClass, option, text stri
 	return nil
 }
 
-func (k *Kernel) AnswerRequest(id, option, text, session string, version *int, retyped bool, actor string, act *item.ActOutcome) (item.Request, error) {
+func (k *Kernel) AnswerRequest(id, option, text, comment, session string, version *int, retyped bool, actor string, act *item.ActOutcome) (item.Request, error) {
 	got, err := k.requestAppend(id, item.KindRequestAnswered, actor, func(r item.Request) (any, error) {
 		c, err := k.checkAnswer(r, option, text, session, version)
 		if err != nil {
@@ -187,7 +203,7 @@ func (k *Kernel) AnswerRequest(id, option, text, session string, version *int, r
 			}
 			proof = item.AnswerProofTerminal
 		}
-		p := item.RequestAnswered{Request: id, Option: option, Body: text, Proof: proof, Session: session, Version: answerVersion(r, version)}
+		p := item.RequestAnswered{Request: id, Option: option, Body: text, Comment: answerComment(comment), Proof: proof, Session: session, Version: answerVersion(r, version)}
 		if act != nil {
 			p.ActIdentity, p.ActResult = act.Identity, act.Result
 		}
@@ -199,7 +215,7 @@ func (k *Kernel) AnswerRequest(id, option, text, session string, version *int, r
 	return got, err
 }
 
-func (k *Kernel) RelayAnswer(id, option, text, source, link, session string, version *int, actor string) (item.Request, error) {
+func (k *Kernel) RelayAnswer(id, option, text, comment, source, link, session string, version *int, actor string) (item.Request, error) {
 	if strings.TrimSpace(source) == "" {
 		return item.Request{}, errors.New("--source is required: a label naming where the person gave the answer, such as chat, mcp or slack")
 	}
@@ -207,12 +223,12 @@ func (k *Kernel) RelayAnswer(id, option, text, source, link, session string, ver
 		if _, err := k.checkAgentAnswer(r, item.AcceptRelayed, "a relayed", "relay", option, text, session, version); err != nil {
 			return nil, err
 		}
-		return item.RequestAnswered{Request: id, Option: option, Body: text, Proof: item.AnswerProofRelayed,
+		return item.RequestAnswered{Request: id, Option: option, Body: text, Comment: answerComment(comment), Proof: item.AnswerProofRelayed,
 			Source: source, Link: link, Session: session, Version: answerVersion(r, version)}, nil
 	})
 }
 
-func (k *Kernel) IndependentAnswer(id, option, text, reasoning, session string, version *int, actor string) (item.Request, error) {
+func (k *Kernel) IndependentAnswer(id, option, text, comment, reasoning, session string, version *int, actor string) (item.Request, error) {
 	if strings.TrimSpace(reasoning) == "" {
 		return item.Request{}, errors.New("--reasoning is required: the name of an attachment on the request's item that holds the reasoning")
 	}
@@ -227,7 +243,7 @@ func (k *Kernel) IndependentAnswer(id, option, text, reasoning, session string, 
 		if !ok {
 			return nil, fmt.Errorf("request %s is on %s, which has no attachment %q; attach the reasoning to the item first", id, r.Item, reasoning)
 		}
-		return item.RequestAnswered{Request: id, Option: option, Body: text, Proof: item.AnswerProofIndependent,
+		return item.RequestAnswered{Request: id, Option: option, Body: text, Comment: answerComment(comment), Proof: item.AnswerProofIndependent,
 			Reasoning: reasoning, Session: session, Version: answerVersion(r, version)}, nil
 	})
 }
@@ -238,6 +254,13 @@ func (k *Kernel) itemHasAttachment(itemID, name string) (bool, error) {
 		return false, err
 	}
 	return slices.ContainsFunc(item.FoldAttachments(events), func(a item.Attachment) bool { return a.Name == name }), nil
+}
+
+func answerComment(comment string) string {
+	if strings.TrimSpace(comment) == "" {
+		return ""
+	}
+	return comment
 }
 
 func answerVersion(r item.Request, version *int) int {
