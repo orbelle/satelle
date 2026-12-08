@@ -96,7 +96,11 @@ func lineDuration(line, key string) (time.Duration, bool) {
 func TestFailedIngestLogsAndKeepsFreshness(t *testing.T) {
 	s := openStore(t)
 	var failApply atomic.Bool
+	var applies atomic.Int32
 	srv, lines := seamServer(t, s, func(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time) error {
+		if applies.Add(1) == 1 {
+			time.Sleep(slowIngest + 100*time.Millisecond)
+		}
 		if failApply.Load() {
 			return errors.New("apply refused")
 		}
@@ -104,6 +108,13 @@ func TestFailedIngestLogsAndKeepsFreshness(t *testing.T) {
 	})
 	if code := postSnapshotStatus(t, srv.URL, seamSnap); code != http.StatusOK {
 		t.Fatalf("seed ingest status %d", code)
+	}
+	seed := lines()
+	if len(seed) != 1 || !strings.Contains(seed[0], "ingest snapshot rk-seam:") || strings.Contains(seed[0], "err=") {
+		t.Fatalf("want one slow seed line without err=, got %q", seed)
+	}
+	if apply, ok := lineDuration(seed[0], "apply="); !ok || apply < slowIngest {
+		t.Fatalf("the held seed apply must read at least %s: %s", slowIngest, seed[0])
 	}
 	before, ok := partitionOf(t, s, "rk-seam").LastIngest()
 	if !ok {
@@ -121,7 +132,7 @@ func TestFailedIngestLogsAndKeepsFreshness(t *testing.T) {
 	if !after.Equal(before) {
 		t.Errorf("LastIngest moved on a failed apply: %s -> %s", before, after)
 	}
-	got := lines()
+	got := lines()[len(seed):]
 	if len(got) != 1 || !strings.Contains(got[0], "ingest snapshot rk-seam:") || !strings.Contains(got[0], "err=apply refused") {
 		t.Fatalf("want one failure line with err=, got %q", got)
 	}

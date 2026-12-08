@@ -19,6 +19,8 @@ const (
 	KindSeatBound     = "seat.bound"
 	KindSeatReleased  = "seat.released"
 	KindAttachmentAdd = "attachment.added"
+	KindGateStart     = "gate.start"
+	KindGateRun       = "gate.run"
 )
 
 const KindPerformerRun = "performer.run"
