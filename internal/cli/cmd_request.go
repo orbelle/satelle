@@ -26,7 +26,8 @@ addressee (identities, or one role the class declares). Opened, amended,
 withdrawn and noted are events on the item's chain, and so is an answer:
 request answer, a person's word; request relay, an agent session passing on
 the person's answer; request independent, an independent agent's answer. A
-class's accept says which kinds of answer it takes (person only by default);
+class's accept says which kinds of answer it takes (person and relayed by
+default; independent only when declared);
 a class may declare them per risk, starting each request at high: its
 [assess] gate may record a lower risk at open, request raise records only a
 higher one, and request rate, the person's verb, sets any. A class's [review]

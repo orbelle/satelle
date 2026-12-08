@@ -198,7 +198,8 @@ func acceptKernel(t *testing.T) (*Kernel, string, string) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(root, RequestsDir, "agents-only.toml"), "title = \"Agents\"\naccept = [\"relayed\"]\n")
-	write(t, filepath.Join(root, RequestsDir, "person-only.toml"), "title = \"Person\"\n")
+	write(t, filepath.Join(root, RequestsDir, "person-only.toml"), "title = \"Person\"\naccept = [\"person\"]\n")
+	write(t, filepath.Join(root, RequestsDir, "default.toml"), "title = \"Default\"\n")
 	write(t, filepath.Join(root, RequestsDir, "independent-only.toml"), "title = \"Independent\"\naccept = [\"independent\"]\n")
 	k := openAcceptKernel(t, root)
 	it := mustCreate(t, k, item.Fields{Kind: ptr("story"), Title: ptr("needs an answer")})
@@ -234,6 +235,8 @@ func TestAnswerKindOutsideTheStampIsRefused(t *testing.T) {
 	}
 	if _, err := k.RelayAnswer(person, "a", "", "chat", "", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts person;") {
 		t.Errorf("relay on person-only: %v", err)
+	} else if want := "request " + person + " (class person-only) accepts person; a relayed answer is not one of them, and nothing was appended"; err.Error() != want || strings.Contains(err.Error(), "withdraw") {
+		t.Errorf("relay on person-only = %q, want today's text %q", err, want)
 	}
 	if _, err := k.IndependentAnswer(agents, "a", "", "r.md", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts relayed;") {
 		t.Errorf("independent on agents-only: %v", err)
@@ -281,12 +284,12 @@ func TestAcceptStampOutlivesTheClassFile(t *testing.T) {
 	if got := openedAccept(t, k, id, first.ID); strings.Join(got, ",") != "relayed" {
 		t.Errorf("agents-only stamped %v", got)
 	}
-	plain, err := k.OpenRequest(id, "person-only", acceptBody, []string{"ada@example.com"}, "", "", "me")
+	plain, err := k.OpenRequest(id, "default", acceptBody, []string{"ada@example.com"}, "", "", "me")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := openedAccept(t, k, id, plain.ID); strings.Join(got, ",") != "person" {
-		t.Errorf("a class with no accept stamped %v, want person", got)
+	if got := openedAccept(t, k, id, plain.ID); strings.Join(got, ",") != "person,relayed" {
+		t.Errorf("a class with no accept stamped %v, want person,relayed", got)
 	}
 
 	write(t, filepath.Join(root, RequestsDir, "agents-only.toml"), "title = \"Agents\"\n")
@@ -305,7 +308,63 @@ func TestAcceptStampOutlivesTheClassFile(t *testing.T) {
 	}
 	write(t, filepath.Join(root, RequestsDir, "agents-only.toml"), "title = \"Agents\"\naccept = [\"relayed\"]\n")
 	k = openAcceptKernel(t, root)
-	if _, err := k.RelayAnswer("req_unstamped", "a", "", "chat", "", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts person;") {
+	if _, err := k.RelayAnswer("req_unstamped", "a", "", "chat", "", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts person;") ||
+		!strings.Contains(err.Error(), "class agents-only now accepts relayed") {
 		t.Errorf("relay on an unstamped request: %v", err)
+	}
+}
+
+func TestRelayOnADefaultClass(t *testing.T) {
+	k, id, _ := acceptKernel(t)
+	open := func() string {
+		r, err := k.OpenRequest(id, "default", acceptBody, []string{"ada@example.com"}, "", "", "me")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	relayed, indep := open(), open()
+	r, err := k.RelayAnswer(relayed, "a", "", "chat", "", "s-1", nil, "me")
+	if err != nil || r.AnsweredProof != item.AnswerProofRelayed || r.AnsweredSource != "chat" {
+		t.Errorf("relay on a class with no accept: %+v %v", r, err)
+	}
+	if _, err := k.IndependentAnswer(indep, "a", "", "r.md", "s-1", nil, "me"); err == nil ||
+		!strings.Contains(err.Error(), "accepts person, relayed;") || strings.Contains(err.Error(), "withdraw") {
+		t.Errorf("independent on a class with no accept: %v", err)
+	}
+}
+
+func TestRefusalHintsReopenWhenTheClassNowAccepts(t *testing.T) {
+	k, id, root := acceptKernel(t)
+	legacy := filepath.Join(root, RequestsDir, "legacy.toml")
+	write(t, legacy, "title = \"Legacy\"\naccept = [\"person\"]\n")
+	k = openAcceptKernel(t, root)
+	r, err := k.OpenRequest(id, "legacy", acceptBody, []string{"ada@example.com"}, "", "", "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := openedAccept(t, k, id, r.ID); strings.Join(got, ",") != "person" {
+		t.Fatalf("legacy stamped %v", got)
+	}
+
+	write(t, legacy, "title = \"Legacy\"\n")
+	k = openAcceptKernel(t, root)
+	_, err = k.RelayAnswer(r.ID, "a", "", "chat", "", "s-1", nil, "me")
+	for _, want := range []string{"accepts person;", "class legacy now accepts relayed", "withdraw it (satelle request withdraw " + r.ID + ") and re-open it"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("relay on a person-stamped request of a class that now accepts relayed: %v, want %q", err, want)
+		}
+	}
+	if _, err := k.IndependentAnswer(r.ID, "a", "", "r.md", "s-1", nil, "me"); err == nil || strings.Contains(err.Error(), "withdraw") {
+		t.Errorf("independent when the class does not accept it: %v", err)
+	}
+
+	write(t, legacy, "title = \"Legacy\"\naccept = [\"person\", \"independent\"]\n")
+	k = openAcceptKernel(t, root)
+	if _, err := k.IndependentAnswer(r.ID, "a", "", "r.md", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "class legacy now accepts independent") {
+		t.Errorf("independent when the class now accepts it: %v", err)
+	}
+	if n := chainCount(t, k, id, item.KindRequestAnswered); n != 0 {
+		t.Errorf("%d request.answered appended", n)
 	}
 }

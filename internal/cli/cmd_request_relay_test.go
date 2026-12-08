@@ -23,12 +23,42 @@ func answeredCount(t *testing.T, id string) int {
 	return n
 }
 
-func TestRelayRefusedOnADefaultClass(t *testing.T) {
+func TestRelayAcceptedOnADefaultClass(t *testing.T) {
 	id := answerSetup(t, map[string]string{"decision": "title = \"Decision\"\n"})
 	req := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
+	if got := strings.Join(requestRow(t, req).Accept, ","); got != "person,relayed" {
+		t.Errorf("a class with no accept stamped %q, want person,relayed", got)
+	}
+	out := must(t, "request", "relay", req, "--option", "a", "--source", "chat", "--session", "s-1")
+	if want := "relayed " + req + ": a (relayed chat)\n"; out != want {
+		t.Errorf("relay printed %q, want %q", out, want)
+	}
+	p, _ := answeredPayload(t, id)
+	if p.Proof != item.AnswerProofRelayed || p.Source != "chat" || p.Session != "s-1" {
+		t.Errorf("request.answered payload %+v", p)
+	}
+}
+
+func TestRelayRefusedOnAPersonOnlyClass(t *testing.T) {
+	id := answerSetup(t, map[string]string{"decision": "title = \"Decision\"\naccept = [\"person\"]\n"})
+	req := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
 	_, err := run(t, "", "request", "relay", req, "--option", "a", "--source", "chat", "--session", "s-1")
-	if err == nil || !strings.Contains(err.Error(), "accepts person;") || !strings.Contains(err.Error(), "decision") {
-		t.Errorf("relay on a class with no accept: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "accepts person;") || strings.Contains(err.Error(), "withdraw") {
+		t.Errorf("relay on a person-only class: %v", err)
+	}
+	if n := answeredCount(t, id); n != 0 {
+		t.Errorf("%d request.answered appended", n)
+	}
+}
+
+func TestIndependentRefusedOnADefaultClass(t *testing.T) {
+	id := answerSetup(t, map[string]string{"decision": "title = \"Decision\"\n"})
+	req := openWithBody(t, id, "decision", optionsBody, "--to", "ada@example.com")
+	attachReasoning(t, id, "reasoning.md")
+	_, err := run(t, "", "request", "independent", req, "--option", "a", "--reasoning", "reasoning.md", "--session", "s-1")
+	if err == nil || !strings.Contains(err.Error(), "accepts person, relayed;") ||
+		!strings.Contains(err.Error(), "an independent answer is not one of them") || strings.Contains(err.Error(), "withdraw") {
+		t.Errorf("independent on a class with no accept: %v", err)
 	}
 	if n := answeredCount(t, id); n != 0 {
 		t.Errorf("%d request.answered appended", n)

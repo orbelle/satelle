@@ -1209,6 +1209,8 @@ func TestRequestsTopicDocumentsAnswerKinds(t *testing.T) {
 		"satelle request relay", "--source", "--link", "satelle request independent", "--reasoning",
 		"answered_source", "answered_link", "answered_reasoning", "The policy, not detection",
 		"does not apply", "no named session", "no satelle login",
+		"person and relayed", `accept = ["person"]`, "withdraw", "re-open",
+		"no stamp (opened before stamping existed) is still judged as person only",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("requests lacks %q", want)
@@ -1225,6 +1227,7 @@ func TestEditGateTopicDocumentsAgentAnswerVerbs(t *testing.T) {
 	for _, want := range []string{
 		"`satelle request answer` stays refused for every session",
 		"`satelle request relay`", "`satelle request independent`", "does not refuse", "stamped kinds",
+		"person and relayed",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("edit-gate lacks %q", want)

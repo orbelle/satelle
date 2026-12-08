@@ -76,7 +76,7 @@ func (a *AcceptPolicy) PerRisk() bool { return a != nil && a.perRisk }
 func (a *AcceptPolicy) AcceptedKinds() []string {
 	switch {
 	case a == nil:
-		return []string{item.AcceptPerson}
+		return []string{item.AcceptPerson, item.AcceptRelayed}
 	case a.perRisk:
 		return slices.Clone(a.ByRisk[item.RiskHigh])
 	}
