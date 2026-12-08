@@ -13,7 +13,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/hosted"
-	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/remotedef"
 	"github.com/bobmcallan/satelle/internal/reporeg"
@@ -107,9 +106,6 @@ func unregisteredTargets(in *doctorInput) ([]doctorIssue, []string) {
 		}
 		problem := id + " targets repo " + lit + ", which .satelle/" + kernel.ReposFile + " does not register (registered: " + registered + ")"
 		if werr != nil && len(ri.seats) == 0 {
-			if item.ClosedUnresolved(ri.events) {
-				continue
-			}
 			notes = append(notes, checkReposName+": "+problem+"; its workflow does not resolve and it holds no seat, so it moves only by a person's close to a terminal state of its last committed workflow (satelle "+ri.it.Kind+" set "+id+" --status <state> --reason <text>, outside any agent session); fix: "+fix)
 			continue
 		}

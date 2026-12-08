@@ -58,8 +58,8 @@ func TestCloseUnresolvedMovesToALastCommittedTerminalState(t *testing.T) {
 			t.Errorf("a gate ran: %s", e.Kind)
 		}
 	}
-	if !item.ClosedUnresolved(evs) {
-		t.Error("ClosedUnresolved does not recognise the move")
+	if it, err := item.Fold(evs); err != nil || !it.TerminalMark || it.Status != "cancelled" {
+		t.Errorf("the folded item does not carry the terminal mark of the move: %+v, %v", it, err)
 	}
 	var rows []listRow
 	if err := json.Unmarshal([]byte(must(t, "story", "list", "--json")), &rows); err != nil {
