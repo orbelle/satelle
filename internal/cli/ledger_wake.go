@@ -8,12 +8,16 @@ import (
 	"github.com/bobmcallan/satelle/internal/kernel"
 )
 
-func wakeQueues(out io.Writer, path string, k *kernel.Kernel, names []string, synced func(string) bool) []string {
+func wakeQueues(out io.Writer, path string, k *kernel.Kernel, names []string, synced func(string) bool, why string) []string {
 	var written []string
 	for _, name := range names {
 		queueID, _ := k.ResolveQueue(name)
-		if synced == nil || !synced(queueID) {
-			fmt.Fprintf(out, "%s: wake %s: not fired: not in sync with the store\n", path, name)
+		if why != "" || synced == nil || !synced(queueID) {
+			held := why
+			if held == "" {
+				held = "not in sync with the store"
+			}
+			fmt.Fprintf(out, "%s: wake %s: not fired: %s\n", path, name, held)
 			continue
 		}
 		f, err := k.Fire(name, "", "wake", syncServiceName)

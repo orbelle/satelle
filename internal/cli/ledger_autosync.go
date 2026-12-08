@@ -25,14 +25,23 @@ const autosyncRepoTimeout = 2 * time.Minute
 func ledgerAutosyncCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "autosync",
-		Short:       "Run one automatic sync pass over this machine's projects (run by satelle-sync.timer)",
+		Short:       "Run the fallback sync pass over this machine's projects (run by satelle-sync.timer)",
 		Hidden:      true,
 		Annotations: map[string]string{ownSubstrateAnnotation: "true"},
-		Long: `For each of this machine's projects (~/.satelle/config.toml [projects]) whose
-[ledger] store is not local, push the items this runtime is ahead on, then
-pull the items the store is ahead on, by the rules of satelle ledger push and
-pull. An item in sync is not touched; one that diverged or was refused is
-left on both sides and named. Each project's outcome is recorded for
+		Long: `satelle ledger follow (satelle-follow.service) owns sync: it pushes and pulls
+each project it covers within seconds. This pass is the fallback. A project
+follow is connected for gets no push, pull or other store call: connected
+means its store is satelle.dev and the project is bound, follow's
+subscription is open, and satelle.dev answered follow's probe within the last
+30 seconds. Such a project still gets the hook refresh, the mirror
+confirmation, the seat fixes and the wakes below; a release or wake there
+needs follow's last good pass with no local write after it, otherwise it is
+held with the reason, and follow pushes what it writes. That pass is recorded
+as skipped because follow is connected. For each other project
+(~/.satelle/config.toml [projects]) whose [ledger] store is not local, push
+the items this runtime is ahead on, then pull the items the store is ahead
+on, by the rules of satelle ledger push and pull. An item in sync is not
+touched; one that diverged or was refused is left on both sides and named. Each project's outcome is recorded for
 satelled's project page, and this machine's satelled's mirror of every
 project visited, local store or not, is confirmed: marked fresh when
 unchanged, otherwise sent a full snapshot. A satelled that is not answering
@@ -175,10 +184,18 @@ func autosyncProject(ctx context.Context, out io.Writer, path string, stale func
 		pf.seats = rep
 		return released
 	}
-	wake := func(k *kernel.Kernel, synced func(string) bool) []string {
-		return wakeQueues(out, path, k, wakeFor(uiRepoRoot(r)), synced)
+	wake := func(k *kernel.Kernel, synced func(string) bool, why string) []string {
+		return wakeQueues(out, path, k, wakeFor(uiRepoRoot(r)), synced, why)
+	}
+	root := uiRepoRoot(r)
+	if st, _, err := syncstate.Load(config.GlobalDir(), root); err == nil && followCovers(r, st, time.Now()) {
+		summary := syncFollowed(ctx, r, fix, wake, st)
+		_ = syncstate.RecordTimerPass(config.GlobalDir(), root, followSkipReason, time.Now())
+		fmt.Fprintf(out, "%s: %s\n", path, summary)
+		return true, pf
 	}
 	pass, summary := syncPass(ctx, r, fix, wake)
+	_ = syncstate.RecordTimerPass(config.GlobalDir(), root, "", time.Now())
 	if pass.Reason != "" {
 		fmt.Fprintf(out, "%s: sync failing: %s\n", path, pass.Reason)
 		return false, pf
@@ -187,7 +204,7 @@ func autosyncProject(ctx context.Context, out io.Writer, path string, stale func
 	return true, pf
 }
 
-type queueWake func(k *kernel.Kernel, synced func(string) bool) []string
+type queueWake func(k *kernel.Kernel, synced func(string) bool, why string) []string
 
 func syncPass(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncstate.Pass, string) {
 	ctx, cancel := context.WithTimeout(ctx, autosyncRepoTimeout)
@@ -200,7 +217,7 @@ func syncPass(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 
 func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncstate.Pass, string) {
 	if wake == nil {
-		wake = func(*kernel.Kernel, func(string) bool) []string { return nil }
+		wake = func(*kernel.Kernel, func(string) bool, string) []string { return nil }
 	}
 	k, err := r.open()
 	if err != nil {
@@ -219,7 +236,7 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 	const op = "ledger autosync"
 	local := func() (syncstate.Pass, string) {
 		fix(k, "", allSynced)
-		wake(k, allSynced)
+		wake(k, allSynced, "")
 		return syncstate.Pass{Store: syncstate.LocalStore}, "ledger store is local: nothing replicates"
 	}
 	unreached := func(store string, err error) (syncstate.Pass, string) {
@@ -252,7 +269,7 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 	pushed := res.Push
 	reasons := []string{syncReason(res)}
 	released := fix(k, "", syncedIn(res))
-	released = append(released, wake(k, passSynced(res))...)
+	released = append(released, wake(k, passSynced(res), "")...)
 	if len(released) > 0 {
 		follow, err := rp.Push(ctx, distinct(released)...)
 		pushed.Events += follow.Events

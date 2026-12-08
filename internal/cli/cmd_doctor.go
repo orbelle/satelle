@@ -112,7 +112,10 @@ Its checks:
              whose path no longer exists (satelle project remove <path>)
   sync       the sync timer is missing or not active, or the last automatic
              sync pass failed; the last pass's pushed, pulled and forked items
-             are a note (read from the recorded pass, never the store)
+             are a note (read from the recorded pass, never the store). The
+             timer is the fallback to satelle ledger follow, which owns sync:
+             for a project follow is connected for, the note says the last
+             timer pass was skipped because follow is connected
   seats      a seat whose session has ended on this machine, on an item in a
              terminal state, or at a worktree of this machine that no longer
              exists (satelle <kind> release <id> --session <session>); a note
@@ -197,7 +200,10 @@ The sync timer's pass (satelle-sync.timer) makes the fixes that need no
 answer in every project on its own, with no doctor run: it releases a seat
 whose session has ended on this machine or whose item is in a terminal state,
 only where the ledger store is local or the item was proven in sync with the
-store that pass (otherwise it leaves the seat, recording why), and restarts
+store that pass (otherwise it leaves the seat, recording why); in a project
+satelle ledger follow is connected for, the timer is the fallback that makes
+no store call, and the proof is follow's last good pass with no local write
+after it. It restarts
 satelled when it runs another build than the installed one. It never restarts
 a satelled that is not answering and never installs or updates satelle. Each
 fix it makes is one line of satelle logs --doctor; session start then lists a

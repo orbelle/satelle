@@ -192,7 +192,8 @@ every 30 seconds) reads it, with no restart; removing the entry turns it off.
 
 For each queue listed for a project, the pass, after its seat fixes, fires the
 queue as `satelle queue fire` does, with cause `wake` and actor
-`satelle-sync.service`, and pushes the fire in the same pass. The fire only
+`satelle-sync.service`, and pushes the fire in the same pass (in a project
+`satelle ledger follow --session <session>` is connected for, follow pushes it; see below). The fire only
 records `queue.fired` and creates the run at its workflow's start state; the
 wake moves, seats and dispatches nothing, and the run is operated by a session
 on this machine. Name a queue in `[[wake]]` only once the procedure that
@@ -206,7 +207,12 @@ operates its runs can take a woken run. It fires:
   project holds every wake queue until the fork is resolved, because a fire
   reads the last run and every member candidate, not only the queue. Each held
   queue prints `<path>: wake <name>: not fired: not in sync with the store`;
-  an unreached store wakes nothing.
+  an unreached store wakes nothing. In a project `satelle ledger follow --session <session>` is
+  connected for, the timer is the fallback that makes no store call: the fire
+  takes follow's last good pass as its proof when no local write followed it,
+  and follow pushes the fire on its next pass; after a later local write each
+  queue holds and prints `<path>: wake <name>: not fired: a local write since
+  follow's last good pass`.
 
 Any other refusal prints `<path>: wake <name>: not fired: <reason>`. A wake
 never fails the pass. A woken run that is cancelled or ends closes the way for

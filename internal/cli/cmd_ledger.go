@@ -30,10 +30,13 @@ from it.
 
 push, pull and status are the one replication surface: they replicate the
 ledger to and from the [ledger] store (satelle.dev, a store command, or local),
-by the same rules for every store. The automatic pass that installing or
-updating satelle starts (satelle-sync.timer, or the dev.satelle.sync launch agent on macOS, every 30 seconds) runs
-the same push, then pull, for each project on this machine whose store is not
-local. A fork whose local events all commute with the store's newer events
+by the same rules for every store. Installing or updating satelle starts
+satelle ledger follow (satelle-follow.service), which owns sync: it runs the
+same push, then pull, within seconds of a local write or a store change for
+each satelle.dev-bound project. satelle-sync.timer (or the dev.satelle.sync
+launch agent on macOS, every 30 seconds) is the fallback pass: it pushes and
+pulls each project on this machine whose store is not local, and skips the
+store work of a project follow is connected for. A fork whose local events all commute with the store's newer events
 (seat releases, queue adds and request events, and any local event beside such
 an attachment) is re-based onto the store's head (a queue add passes a fire
 only when the fire did not claim or keep its item; a request event, opened,

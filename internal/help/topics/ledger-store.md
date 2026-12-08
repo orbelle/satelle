@@ -256,6 +256,11 @@ lists.
 
 ## Automatic sync
 
+`satelle ledger follow --session <session>` (`satelle-follow.service`, below)
+owns sync: it pushes and pulls each project it covers within seconds. `satelle-sync.timer` is the
+fallback pass, and makes no push, pull or other store call for a project
+follow is connected for.
+
 Installing or updating satelle (`scripts/install.sh`, `satelle update --session <session>`)
 installs and starts `satelle-sync.timer`, a systemd user timer, so syncing is
 the default; `--no-service` or `SATELLE_NO_SERVICE=1` opts out, and
@@ -263,7 +268,7 @@ the default; `--no-service` or `SATELLE_NO_SERVICE=1` opts out, and
 Every 30 seconds after its last run ended it runs one
 pass over this machine's projects (`~/.satelle/config.toml [projects]`;
 `satelle project bind` adds the repo): for each project whose store is not
-local, it pushes the items this runtime is ahead on, then pulls the items the
+local and that follow is not connected for, it pushes the items this runtime is ahead on, then pulls the items the
 store is ahead on, by the same rules as push and pull. An item in sync is not
 touched. One that moved to another project is skipped and does
 not fail the pass. One that diverged or was refused does not stop the pass for any
@@ -296,9 +301,20 @@ reconnect run the same pass, so a story created, updated or moved at one
 location reaches every other online, bound location within seconds, and a
 location coming back online catches up within seconds of reconnecting. It
 never applies a streamed event itself, and leaves seat releases and queue
-wakes to the timer. A dropped subscription is re-dialled within 2 seconds;
-`satelle-sync.timer` stays the fallback, and its next pass pushes and pulls
-whatever the follower missed.
+wakes to the timer. A dropped subscription is re-dialled within 2 seconds.
+
+Follow records a project as connected only while its subscription is open and
+satelle.dev answers its probe (one `Chain.Heads` call every 10 seconds, on the
+same connection); a stream the server rejects, a probe it does not answer, or
+a dropped subscription records it as not connected. The timer skips a
+project's store work only when follow is connected for it, its process is
+alive, its last answered probe is at most 30 seconds old, and the project is
+still satelle.dev-bound. Such a project still gets its hook refresh, mirror
+confirmation, seat fixes and wakes; its pass is recorded as skipped because
+follow is connected, and `satelle doctor --session <session>` notes it so.
+`satelle-sync.timer` stays the fallback for every other project: it pushes and
+pulls a project follow is not running for, not connected for, or does not
+cover, and so catches up whatever the follower missed.
 
 Each pass also confirms satelled's mirror of every project it visits, local
 store or not: it sends the digest of the project's full snapshot, satelled
@@ -314,7 +330,11 @@ machine or whose item is in a terminal state, recorded as
 only where the store is local or the item was proven in sync with the store
 that pass: with the store unreachable, or the item diverged or refused, it
 leaves the seat, records why, and the first pass that syncs it releases it.
-After the last project it restarts satelled once when it runs another build
+In a project follow is connected for, the timer makes no store call: it takes
+follow's last good pass as the proof when no local write followed it,
+releases as a local write and leaves the push to follow's next pass;
+otherwise it leaves the seat and records `a local write since follow's last
+good pass`. After the last project it restarts satelled once when it runs another build
 than the installed one; it never restarts a satelled that is not answering and
 never installs or updates satelle. Each fix is one line of
 `satelle logs --doctor --session <session>`. Session start then lists a seat

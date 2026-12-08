@@ -16,7 +16,7 @@ import (
 
 const (
 	goldenSVC      = "[Unit]\nDescription=satelled (satelle local web UI)\nAfter=network.target\n\n[Service]\nExecStart=%BIN% --addr %ADDR% --port %PORT%\nRestart=always\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n"
-	goldenSYNC     = "[Unit]\nDescription=satelle ledger sync pass (push then pull each project on this machine)\nAfter=network-online.target\n\n[Service]\nType=oneshot\nExecStart=%CLI% ledger autosync\nTimeoutStartSec=300\n"
+	goldenSYNC     = "[Unit]\nDescription=satelle ledger sync fallback pass (push then pull each project satelle ledger follow is not connected for)\nAfter=network-online.target\n\n[Service]\nType=oneshot\nExecStart=%CLI% ledger autosync\nTimeoutStartSec=300\n"
 	goldenTIMER    = "[Unit]\nDescription=satelle ledger sync every 30 s\n\n[Timer]\nOnBootSec=30s\nOnUnitInactiveSec=30s\nAccuracySec=1s\nUnit=satelle-sync.service\n\n[Install]\nWantedBy=timers.target\n"
 	goldenENABLED  = "satelle.service enabled and (re)started\n"
 	goldenTIMERON  = "satelle-sync.timer enabled and started: each project on this machine syncs every 30s\n"
