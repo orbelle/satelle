@@ -51,6 +51,10 @@ func DoctorLogPath(globalDir string) string {
 }
 
 func (s *Store) migrate() error {
+	var hadKindDigests int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'kind_digests'`).Scan(&hadKindDigests); err != nil {
+		return err
+	}
 	if err := s.createTables(); err != nil {
 		return err
 	}
@@ -62,6 +66,11 @@ func (s *Store) migrate() error {
 			if !strings.Contains(err.Error(), "duplicate column name") {
 				return err
 			}
+		}
+	}
+	if hadKindDigests == 0 {
+		if _, err := s.db.Exec(`UPDATE partitions SET snap_hash = ''`); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -91,6 +100,12 @@ CREATE TABLE IF NOT EXISTS docs (
   payload  TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (repo_key, kind, name)
+);
+CREATE TABLE IF NOT EXISTS kind_digests (
+  repo_key TEXT NOT NULL,
+  kind     TEXT NOT NULL,
+  sum      TEXT NOT NULL,
+  PRIMARY KEY (repo_key, kind)
 );
 `)
 	return err
@@ -152,11 +167,6 @@ func (s *Store) PartitionSeeded(ctx context.Context, repoKey string) (bool, erro
 
 func (s *Store) MarkSeeded(ctx context.Context, repoKey string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE partitions SET seeded = 1 WHERE repo_key = ?`, repoKey)
-	return err
-}
-
-func (s *Store) SetSnapshotHash(ctx context.Context, repoKey, hash string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE partitions SET snap_hash = ? WHERE repo_key = ?`, hash, repoKey)
 	return err
 }
 
@@ -229,6 +239,11 @@ func (s *Store) ApplySnapshot(ctx context.Context, repoKey string, replace, merg
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var prev string
+	if err := tx.QueryRowContext(ctx, `SELECT snap_hash FROM partitions WHERE repo_key = ?`, repoKey).Scan(&prev); err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	valid := prev != ""
 	at := now.UTC().Format(time.RFC3339Nano)
 	for _, kr := range replace {
 		if id, dup := duplicateItemID(kr.Items); dup {
@@ -247,6 +262,11 @@ INSERT INTO items (repo_key, kind, id, payload, updated_at) VALUES (?, ?, ?, ?, 
 				return err
 			}
 		}
+		var sum digestSum
+		sum.addRows(kr.Kind, kr.Items)
+		if err := storeKindSum(ctx, tx, repoKey, kr.Kind, sum); err != nil {
+			return err
+		}
 		if kr.Kind == "story" {
 			if _, err := tx.ExecContext(ctx, `UPDATE partitions SET seeded = 1 WHERE repo_key = ?`, repoKey); err != nil {
 				return err
@@ -254,14 +274,44 @@ INSERT INTO items (repo_key, kind, id, payload, updated_at) VALUES (?, ?, ?, ?, 
 		}
 	}
 	for _, kr := range merge {
+		sum, known, err := loadKindSum(ctx, tx, repoKey, kr.Kind)
+		if err != nil {
+			return err
+		}
+		track := known || valid
 		for _, it := range kr.Items {
+			if track {
+				var old string
+				err := tx.QueryRowContext(ctx, `SELECT payload FROM items WHERE repo_key = ? AND kind = ? AND id = ?`, repoKey, kr.Kind, it.ID).Scan(&old)
+				switch {
+				case err == nil:
+					sum.sub(rowHash(kr.Kind, it.ID, old))
+				case err != sql.ErrNoRows:
+					return err
+				}
+			}
 			if _, err := tx.ExecContext(ctx, `
 INSERT INTO items (repo_key, kind, id, payload, updated_at) VALUES (?, ?, ?, ?, ?)
 ON CONFLICT(repo_key, kind, id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
 `, repoKey, kr.Kind, it.ID, it.Payload, at); err != nil {
 				return err
 			}
+			if track {
+				sum.add(rowHash(kr.Kind, it.ID, it.Payload))
+			}
 		}
+		if track {
+			if err := storeKindSum(ctx, tx, repoKey, kr.Kind, sum); err != nil {
+				return err
+			}
+		}
+	}
+	hash, err := partitionDigest(ctx, tx, repoKey, valid)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE partitions SET snap_hash = ? WHERE repo_key = ?`, hash, repoKey); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -369,6 +419,9 @@ func (s *Store) DeletePartition(ctx context.Context, repoKey string) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM docs WHERE repo_key = ?`, repoKey); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM kind_digests WHERE repo_key = ?`, repoKey); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM partitions WHERE repo_key = ?`, repoKey); err != nil {

@@ -163,7 +163,7 @@ func TestSnapshotApplyOutlivesClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest := SnapshotDigest(body)
+	digest := StateDigest(seamSnap)
 	reqCtx, cancelReq := context.WithCancel(ctx)
 	defer cancelReq()
 	go func() {
