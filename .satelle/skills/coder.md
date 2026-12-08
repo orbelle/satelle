@@ -62,10 +62,16 @@ format in `satelle-pr-ready-check/SKILL.md`). Never edit a file under
 
 Run every check your grant carries: `satelle validate --session <session>`, and the commands of
 `satelle-format-vet-check` (`gofmt -l internal cmd tests scripts`,
-`go vet ./...`, `GOOS=windows go build ./...`, `sh scripts/audit-literals.sh`)
-and `satelle-build-unit-check` (`go build ./...`,
-`go vet -tags integration ./tests/...`, `go test ./...`). Name each command you
-could not run in your hand-off; never claim a suite you did not run.
+`go vet ./...`, `GOOS=windows go build ./...`, `sh scripts/audit-literals.sh`),
+then `go build ./...`, `go vet -tags integration ./tests/...` and
+`go test` for each package your change touches (`go test ./internal/<pkg>/...`).
+Do not run `go test ./...` or `make test`: the full suite is the
+`build-unit` and `integration-check` gates' to run, and a second one beside
+a gate's loads the shared machine. Name each command you could not run in your
+hand-off; never claim a suite you did not run.
+
+Your hand-off names the package tests you ran and states that the full suite
+is left to the gates.
 
 ## Never change status
 
