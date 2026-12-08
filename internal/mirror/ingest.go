@@ -270,8 +270,7 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), applySnapshotTimeout)
-	defer cancel()
+	ctx := r.Context()
 	partial := len(snap.Kinds) > 0 || len(snap.MergeKinds) > 0
 	digest := SnapshotDigest(body)
 	if !partial {
@@ -324,7 +323,9 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	replace, merge := snapshotKindRows(snap)
-	if err := h.applySnapshot(ctx, snap.RepoKey, replace, merge, now); err != nil {
+	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applySnapshotTimeout)
+	defer cancel()
+	if err := h.applySnapshot(applyCtx, snap.RepoKey, replace, merge, now); err != nil {
 		lap(&tm.apply)
 		fail(err.Error(), http.StatusInternalServerError)
 		return
