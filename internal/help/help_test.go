@@ -1364,6 +1364,24 @@ func TestStopRuleNamesBlockingRequests(t *testing.T) {
 	}
 }
 
+func TestTransitionRequestDocumented(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"workflows": {"### A transition's request", "request = { class = \"approval\", role = \"ops\" }", "None of these counts as a rejected round"},
+		"requests":  {"A transition's request.", "- `transition`:", "`transition` (`from`, `to`) on a transition's request"},
+	} {
+		top, ok := Get(name)
+		if !ok {
+			t.Fatalf("no %s topic", name)
+		}
+		body := strings.Join(strings.Fields(top.Body), " ")
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("topic %s lacks %q", name, want)
+			}
+		}
+	}
+}
+
 func TestLedgerStoreDescribesMovedItems(t *testing.T) {
 	top, _ := Get("ledger-store")
 	body := strings.Join(strings.Fields(top.Body), " ")

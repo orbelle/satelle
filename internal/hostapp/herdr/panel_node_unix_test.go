@@ -161,6 +161,7 @@ const snap = (view, label) => {
     asked: find(root, (n) => typeof n.id === "string" && n.id.startsWith("asked-") && n.bg).map((n) => n.id).join(","),
     reqScope: find(root, (n) => typeof n.id === "string" && n.id.startsWith("reqscope-") && n.bg).map((n) => n.id).join(","),
     approvals: approvals.length ? text(approvals[0]) : null,
+    project: find(root, (n) => n.id === "satelle-project").map(text).join(""),
     requests: named(root, (id) => id.startsWith("request-")),
     nodes: approvals.length ? named(approvals[0], () => true) : [],
     cardCols: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("cardcol-")).map((n) => [n.id, outline(n)])),
@@ -479,6 +480,7 @@ type panelSnap struct {
 	Asked          string                  `json:"asked"`
 	ReqScope       string                  `json:"reqScope"`
 	Approvals      *string                 `json:"approvals"`
+	Project        string                  `json:"project"`
 	Requests       []panelText             `json:"requests"`
 	Nodes          []panelText             `json:"nodes"`
 	CardCols       map[string]panelOutline `json:"cardCols"`
@@ -765,7 +767,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 	}
 	cmd := exec.Command(node, "driver.mjs")
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + path, "HOME=" + dir, "PANEL_FOLDER=" + folder, "PANEL_ELSEWHERE=" + elsewhere,
+	cmd.Env = []string{"PATH=" + path, "HOME=" + dir, "PANEL_FOLDER=" + folder, "PANEL_REPO=" + filepath.Join(dir, "repo"), "PANEL_ELSEWHERE=" + elsewhere,
 		"FAKE_VERSION_FILE=" + versionFile, "FAKE_VERSION_CODE=" + code, "FAKE_STORIES=" + storiesFile, "NEXT_VERSION=" + c.next,
 		"SCENARIO=" + c.scenario, "STORE_FILE=" + c.storeFile, "STORE_SEED=" + c.seed,
 		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile, "FAKE_CHILDREN=" + childrenFile,
@@ -1298,19 +1300,38 @@ func TestPanelWatcherShowsForMappedTarget(t *testing.T) {
 	})
 }
 
-func TestPanelKeepsTheLastProjectInAnUngovernedFolder(t *testing.T) {
-	t.Run("panel keeps listing the project", func(t *testing.T) {
+func TestPanelIsEmptyInAnUngovernedFolder(t *testing.T) {
+	t.Run("stories and approvals are empty", func(t *testing.T) {
+		x := waitingReq("req_x", nil)
+		r := runPanel(t, panelCase{scenario: "steps", stories: controlStories, reqMine: reqJSON(t, x), requests: reqJSON(t, x),
+			steps: steps(t, []any{"snap", "governed"}, openTab, []any{"snap", "governed-approvals"}, []any{"click", "tab-stories"},
+				[]any{"cd", "PANEL_ELSEWHERE"}, []any{"snap", "elsewhere"}, openTab, []any{"snap", "elsewhere-approvals"})})
+		governed, governedApprovals, elsewhere, elsewhereApprovals := r.Snaps[1], r.Snaps[2], r.Snaps[3], r.Snaps[4]
+		if got := storyIDs(governed); got != "sto_ctl" || governed.Project != "repo" {
+			t.Fatalf("governed: stories = %q, project = %q; want sto_ctl in repo", got, governed.Project)
+		}
+		if got := requestIDs(governedApprovals); got != "req_x" {
+			t.Fatalf("governed approvals: requests = %q, want req_x", got)
+		}
+		if len(elsewhere.Stories) != 0 || !strings.Contains(elsewhere.List, panelNotProject) || strings.Contains(elsewhere.List, "no satelle repository") {
+			t.Errorf("elsewhere: stories = %+v, list = %q; want no stories, the not-a-project line and no story command run", elsewhere.Stories, elsewhere.List)
+		}
+		if elsewhere.Project != "" {
+			t.Errorf("elsewhere: project = %q, want none named", elsewhere.Project)
+		}
+		if got := requestIDs(elsewhereApprovals); got != "" || elsewhereApprovals.Approvals == nil || !strings.Contains(*elsewhereApprovals.Approvals, panelNotProject) {
+			t.Errorf("elsewhere approvals: requests = %q, approvals = %v; want none and the not-a-project line", got, elsewhereApprovals.Approvals)
+		}
+		if elsewhereApprovals.ApprovalsCount != nil {
+			t.Errorf("elsewhere approvals: count chip %v, want none", *elsewhereApprovals.ApprovalsCount)
+		}
+	})
+	t.Run("back in a governed folder shows its project", func(t *testing.T) {
 		r := runPanel(t, panelCase{scenario: "steps", stories: controlStories,
-			steps: steps(t, []any{"snap", "governed"}, []any{"cd", "PANEL_ELSEWHERE"}, []any{"snap", "elsewhere"})})
-		governed, elsewhere := r.Snaps[1], r.Snaps[2]
-		if got := storyIDs(governed); got != "sto_ctl" {
-			t.Fatalf("governed: stories = %q, want sto_ctl", got)
-		}
-		if got := storyIDs(elsewhere); got != "sto_ctl" || strings.Contains(elsewhere.List, "no satelle repository") {
-			t.Errorf("elsewhere: stories = %q, list = %q; want the kept project's sto_ctl and no refusal", got, elsewhere.List)
-		}
-		if n := strings.Count(strings.Join(r.Calls, "\n"), "story list --json --open"); n < 2 {
-			t.Errorf("calls = %v, want story list --json --open re-run after the focus moved", r.Calls)
+			steps: steps(t, []any{"snap"}, []any{"cd", "PANEL_ELSEWHERE"}, []any{"snap"}, []any{"cd", "PANEL_REPO"}, []any{"snap", "back"})})
+		back := r.Snaps[3]
+		if got := storyIDs(back); got != "sto_ctl" || back.Project != "repo" || strings.Contains(back.List, panelNotProject) {
+			t.Errorf("back: stories = %q, project = %q, list = %q; want sto_ctl in repo and no not-a-project line", got, back.Project, back.List)
 		}
 	})
 	t.Run("watcher keeps the panel shown", func(t *testing.T) {
@@ -1322,6 +1343,8 @@ func TestPanelKeepsTheLastProjectInAnUngovernedFolder(t *testing.T) {
 	})
 }
 
+const panelNotProject = "This folder is not a satelle project"
+
 func TestPanelHidesInASpaceThatShowedNoProject(t *testing.T) {
 	t.Run("watcher hides in a fresh space", func(t *testing.T) {
 		r := runPanel(t, panelCase{watch: "w1", scenario: "steps", elsewhere: true})
@@ -1330,7 +1353,7 @@ func TestPanelHidesInASpaceThatShowedNoProject(t *testing.T) {
 			t.Errorf("watcher runs = %+v, want %+v", r.Runs, want)
 		}
 	})
-	t.Run("kept project is per space", func(t *testing.T) {
+	t.Run("shown is per space", func(t *testing.T) {
 		r := runPanel(t, panelCase{watch: "w1", scenario: "steps",
 			steps: steps(t, []any{"cd", "PANEL_ELSEWHERE"}, []any{"enter", "s2"}, []any{"enter", "s1"})})
 		want := []panelCall{{Cmd: "layout.show", ID: "w1"}, {Cmd: "layout.hide", ID: "w1"}, {Cmd: "layout.show", ID: "w1"}}
@@ -1338,11 +1361,26 @@ func TestPanelHidesInASpaceThatShowedNoProject(t *testing.T) {
 			t.Errorf("watcher runs = %+v, want %+v", r.Runs, want)
 		}
 	})
-	t.Run("panel shows the refusal", func(t *testing.T) {
+	t.Run("another space shows nothing of the project", func(t *testing.T) {
+		x := waitingReq("req_x", nil)
+		r := runPanel(t, panelCase{scenario: "steps", stories: controlStories, requests: reqJSON(t, x), reqMine: reqJSON(t, x),
+			steps: steps(t, []any{"snap", "s1"}, []any{"cd", "PANEL_ELSEWHERE"}, []any{"enter", "s2"}, []any{"snap", "s2"}, openTab, []any{"snap", "s2-approvals"})})
+		if got := storyIDs(r.Snaps[1]); got != "sto_ctl" {
+			t.Fatalf("s1: stories = %q, want sto_ctl", got)
+		}
+		s2, approvals := r.Snaps[2], r.Snaps[3]
+		if len(s2.Stories) != 0 || strings.Contains(s2.List, "sto_ctl") || !strings.Contains(s2.List, panelNotProject) || s2.Project != "" {
+			t.Errorf("s2: stories = %+v, list = %q, project = %q; want nothing from s1 and the not-a-project line", s2.Stories, s2.List, s2.Project)
+		}
+		if got := requestIDs(approvals); got != "" || approvals.Approvals == nil || !strings.Contains(*approvals.Approvals, panelNotProject) {
+			t.Errorf("s2 approvals: requests = %q, approvals = %v; want none and the not-a-project line", got, approvals.Approvals)
+		}
+	})
+	t.Run("panel says the folder is not a satelle project", func(t *testing.T) {
 		r := runPanel(t, panelCase{scenario: "steps", stories: controlStories, elsewhere: true})
 		s := r.Snaps[0]
-		if len(s.Stories) != 0 || !strings.Contains(s.List, "no satelle repository here") {
-			t.Errorf("stories = %+v, list = %q; want no stories and the refusal shown", s.Stories, s.List)
+		if len(s.Stories) != 0 || !strings.Contains(s.List, panelNotProject) || strings.Contains(s.List, "no satelle repository here") {
+			t.Errorf("stories = %+v, list = %q; want no stories and the not-a-project line", s.Stories, s.List)
 		}
 	})
 }
