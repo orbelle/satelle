@@ -160,14 +160,6 @@ func (r Repo) Dirty() (bool, error) {
 	return strings.TrimSpace(out) != "", err
 }
 
-func (r Repo) PathCommits(rev, path string) ([]string, error) {
-	out, err := r.git("rev-list", rev, "--", path)
-	if err != nil {
-		return nil, err
-	}
-	return strings.Fields(out), nil
-}
-
 func (r Repo) Unpushed() (bool, error) {
 	out, err := r.git("rev-list", "--max-count=1", "HEAD", "--branches", "--not", "--remotes")
 	return strings.TrimSpace(out) != "", err

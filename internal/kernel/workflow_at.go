@@ -1,15 +1,12 @@
 package kernel
 
 import (
-	"errors"
 	"fmt"
-	"os"
 	"path"
 	"sort"
 	"strings"
 
 	"github.com/bobmcallan/satelle/internal/config"
-	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
@@ -29,44 +26,13 @@ func shortOID(oid string) string {
 	return oid
 }
 
-func committedWorkflowDir(name string) (wdir, part string) {
-	x, _, isPart := strings.Cut(name, "/")
-	if isPart && reporeg.ValidName(x) {
-		return path.Join(config.DefaultDataDir, PartsDir, x, WorkflowsDir), x
-	}
-	return path.Join(config.DefaultDataDir, WorkflowsDir), ""
-}
-
-func LastCommittedWorkflow(dir, name string) (*workflow.Workflow, string, error) {
-	wdir, _ := committedWorkflowDir(name)
-	g := gitfacts.Repo{Dir: dir, Env: ruleGitEnv(os.Environ())}
-	commits, err := g.PathCommits("HEAD", wdir)
-	if err != nil {
-		return nil, "", err
-	}
-	for _, c := range commits {
-		cands := []string{c}
-		if parent, err := g.Resolve(c + "^"); err == nil {
-			cands = append(cands, parent)
-		}
-		for _, at := range cands {
-			w, err := CommittedWorkflow(dir, at, name)
-			var missing *WorkflowNotAtCommit
-			if errors.As(err, &missing) {
-				continue
-			}
-			if err != nil {
-				return nil, at, err
-			}
-			return w, at, nil
-		}
-	}
-	return nil, "", fmt.Errorf("workflow %s is not defined at any commit on HEAD's history that touches %s", reporeg.Literal(name), wdir)
-}
-
 func CommittedWorkflow(dir, commit, name string) (*workflow.Workflow, error) {
-	wdir, x := committedWorkflowDir(name)
-	isPart := x != ""
+	x, _, isPart := strings.Cut(name, "/")
+	isPart = isPart && reporeg.ValidName(x)
+	wdir := path.Join(config.DefaultDataDir, WorkflowsDir)
+	if isPart {
+		wdir = path.Join(config.DefaultDataDir, PartsDir, x, WorkflowsDir)
+	}
 	t, err := OpenCommitTree(dir, commit, wdir)
 	if err != nil {
 		return nil, err

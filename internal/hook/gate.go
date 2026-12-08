@@ -64,10 +64,6 @@ const RequestRateDenied = "satelle: rating a request's risk is a person's word; 
 	"Ask the person to rate it from their own terminal, outside any agent session. " +
 	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
 
-const UnresolvedCloseDenied = "satelle: a person moves an item whose workflow does not resolve; an agent session may not run " +
-	"`satelle <kind> set <id> --status <state> --reason <text>`. Ask the person to run it from their own terminal, outside any agent session. " +
-	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
-
 const CdWriteDenied = "satelle: refused under the edit gate's cd rule: this line holds cd, pushd or popd together with a write " +
 	"(a redirect, a path a command writes, a -C directory, an inline program, or a git command that is not read-only), " +
 	"and the gate does not follow a change of directory for writes. Use an absolute path or git -C <dir> instead. " +
@@ -148,9 +144,6 @@ func (g Gate) Bash(command, cwd string) Verdict {
 	}
 	if t.RequestRate {
 		return Verdict{Reason: RequestRateDenied}
-	}
-	if t.UnresolvedClose {
-		return Verdict{Reason: UnresolvedCloseDenied}
 	}
 	if t.Unreadable != "" {
 		return Verdict{Reason: unreadReason(t.Unreadable)}
