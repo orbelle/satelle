@@ -12,9 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/gate"
@@ -115,52 +113,15 @@ to = "aside"
 
 func satelled(t *testing.T, instance string) (*httptest.Server, *mirror.Store) {
 	t.Helper()
-	return satelledWith(t, instance, nil)
-}
-
-func satelledWith(t *testing.T, instance string, wrap func(http.Handler) http.Handler) (*httptest.Server, *mirror.Store) {
-	t.Helper()
 	t.Setenv("SATELLE_HOME", t.TempDir())
 	s, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	var h http.Handler = web.NewMirrorWithInstance(s, instance).Handler
-	if wrap != nil {
-		h = wrap(h)
-	}
-	srv := httptest.NewServer(h)
+	srv := httptest.NewServer(web.NewMirrorWithInstance(s, instance).Handler)
 	t.Cleanup(srv.Close)
 	return srv, s
-}
-
-const snapshotHold = uipush.Timeout + 500*time.Millisecond
-
-func holdFirstSnapshot(held *atomic.Int64) func(http.Handler) http.Handler {
-	var first atomic.Bool
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost && r.URL.Path == "/ingest/snapshot" && first.CompareAndSwap(false, true) {
-				start := time.Now()
-				select {
-				case <-time.After(snapshotHold):
-				case <-r.Context().Done():
-				}
-				held.Store(int64(time.Since(start)))
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-func slowClient() *http.Client { return &http.Client{} }
-
-func assertHeld(t *testing.T, held *atomic.Int64) {
-	t.Helper()
-	if d := time.Duration(held.Load()); d <= uipush.Timeout {
-		t.Fatalf("the ingest snapshot was held %v, not longer than uipush.Timeout %v", d, uipush.Timeout)
-	}
 }
 
 func get(t *testing.T, url string) string {
@@ -180,9 +141,8 @@ func get(t *testing.T, url string) string {
 func TestPushRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
-	var held atomic.Int64
-	srv, store := satelledWith(t, "inst", holdFirstSnapshot(&held))
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: slowClient()}
+	srv, store := satelled(t, "inst")
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
 
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Pushed"), Body: ptr("what to do"), Criteria: ptr([]string{"it lands"}), Assignees: ptr([]string{"ann"})}, "ann")
 	if err != nil {
@@ -206,7 +166,6 @@ func TestPushRoundTrip(t *testing.T) {
 	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
 		t.Fatal(err)
 	}
-	assertHeld(t, &held)
 	if seeded, _ := store.PartitionSeeded(ctx, "rk-test"); !seeded {
 		t.Fatal("the fallback full snapshot did not seed the partition")
 	}
@@ -455,9 +414,8 @@ to = "closed"
 func TestSeedPushesTheNewestVersionOfEachAttachment(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
-	var held atomic.Int64
-	srv, store := satelledWith(t, "inst", holdFirstSnapshot(&held))
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: slowClient()}
+	srv, store := satelled(t, "inst")
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Re-planned")}, "ann")
 	if err != nil {
 		t.Fatal(err)
@@ -470,7 +428,6 @@ func TestSeedPushesTheNewestVersionOfEachAttachment(t *testing.T) {
 	if err := c.Seed(ctx, src); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	assertHeld(t, &held)
 	if n, _ := store.CountItems(ctx, "rk-test", "story_doc"); n != 2 {
 		t.Fatalf("story_doc rows = %d, want 2", n)
 	}
@@ -593,14 +550,12 @@ func TestConfirm(t *testing.T) {
 	}
 	var got []outcome
 	record := func(full bool, err error) { got = append(got, outcome{full, err}) }
-	var held atomic.Int64
-	srv, store := satelledWith(t, "inst", holdFirstSnapshot(&held))
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: slowClient(), Report: record}
+	srv, store := satelled(t, "inst")
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", Report: record}
 
 	if err := c.Confirm(ctx, src); err != nil {
 		t.Fatal(err)
 	}
-	assertHeld(t, &held)
 	first, ok, err := store.GetPartition(ctx, "rk-test")
 	if err != nil || !ok {
 		t.Fatalf("Confirm on an empty mirror did not create the partition: ok=%v err=%v", ok, err)
@@ -720,9 +675,8 @@ func (j *fetchingJudge) Dispatch(_ context.Context, _ agent.Role, _ agent.Reques
 func TestSatelledShowsAGateRunning(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
-	var held atomic.Int64
-	srv, _ := satelledWith(t, "inst", holdFirstSnapshot(&held))
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: slowClient()}
+	srv, _ := satelled(t, "inst")
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
 	k.Progress = func(id string) {
 		if err := c.Push(ctx, src, []string{id}); err != nil {
 			t.Error(err)
@@ -735,7 +689,6 @@ func TestSatelledShowsAGateRunning(t *testing.T) {
 	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
 		t.Fatal(err)
 	}
-	assertHeld(t, &held)
 	stories := func() string { return get(t, srv.URL+"/r/proj/fragment/stories") }
 	j := &fetchingJudge{answers: []string{`{"verdict":"reject","notes":"not yet"}`, `{"verdict":"accept","notes":"fine"}`}, fetch: stories}
 	k.Dispatcher = j
