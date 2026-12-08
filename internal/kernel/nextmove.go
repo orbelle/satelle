@@ -116,7 +116,11 @@ func (k *Kernel) runMove(base Move, run item.Item, session string) (Move, bool) 
 		return base, false
 	}
 	st, ok := w.States[run.Status]
-	if !ok || waitsHere(st) || k.held(run.ID) {
+	if !ok || waitsHere(st) {
+		return base, false
+	}
+	_, events, err := k.load(run.ID)
+	if err != nil || len(holdingIn(events)) > 0 {
 		return base, false
 	}
 	seats, err := k.Cache.Seats("", run.ID)
@@ -137,10 +141,6 @@ func (k *Kernel) runMove(base Move, run item.Item, session string) (Move, bool) 
 		mine = true
 	}
 	if !mine {
-		return base, false
-	}
-	_, events, err := k.load(run.ID)
-	if err != nil {
 		return base, false
 	}
 	next := nextTarget(w, run.Status, item.PriorStatus(events))

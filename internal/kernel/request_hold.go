@@ -23,20 +23,8 @@ func (e *RequestHoldError) Error() string {
 	for _, r := range e.Requests {
 		parts = append(parts, fmt.Sprintf("open request %s (class %s) waits on %s", r.ID, r.Class, r.Addressee.String()))
 	}
-	verb := e.Verb
-	if verb == "" {
-		verb = HoldTransition
-	}
 	return fmt.Sprintf("%s: %s; no %s until it is answered or withdrawn (satelle %s wait %s --for request:%s)",
-		e.Item, strings.Join(parts, "; "), verb, e.Kind, e.Item, e.Requests[0].ID)
-}
-
-func (k *Kernel) HoldingRequests(itemID string) ([]item.Request, error) {
-	events, err := k.Ledger.Read(itemID)
-	if err != nil {
-		return nil, err
-	}
-	return holdingIn(events), nil
+		e.Item, strings.Join(parts, "; "), e.Verb, e.Kind, e.Item, e.Requests[0].ID)
 }
 
 func holdingIn(chain []ledger.Event) []item.Request {
@@ -55,9 +43,4 @@ func holdError(it item.Item, verb string, chain []ledger.Event) error {
 		return nil
 	}
 	return &RequestHoldError{Item: it.ID, Kind: it.Kind, Verb: verb, Requests: held}
-}
-
-func (k *Kernel) held(id string) bool {
-	rows, err := k.HoldingRequests(id)
-	return err == nil && len(rows) > 0
 }
