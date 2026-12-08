@@ -39,6 +39,7 @@ func storeAttachmentCommutes(shared []ledger.Event, local, store ledger.Event) (
 	if err := store.Decode(&s); err != nil {
 		return false, err
 	}
+	onPrefix := false
 	for _, e := range shared {
 		if e.Kind != KindAttachmentAdd {
 			continue
@@ -48,17 +49,22 @@ func storeAttachmentCommutes(shared []ledger.Event, local, store ledger.Event) (
 			return false, err
 		}
 		if a.Name == s.Name {
+			onPrefix = true
+		}
+	}
+	if local.Kind == KindAttachmentAdd {
+		var l Attachment
+		if err := local.Decode(&l); err != nil {
+			return false, err
+		}
+		if l.Name == s.Name {
 			return false, nil
 		}
 	}
-	if local.Kind != KindAttachmentAdd {
-		return true, nil
+	if onPrefix {
+		return local.Kind != KindGateStart && local.Kind != KindGateRun, nil
 	}
-	var l Attachment
-	if err := local.Decode(&l); err != nil {
-		return false, err
-	}
-	return l.Name != s.Name, nil
+	return true, nil
 }
 
 func isRequestKind(kind string) bool {

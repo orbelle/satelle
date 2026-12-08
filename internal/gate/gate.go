@@ -18,9 +18,9 @@ import (
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
-const KindRun = "gate.run"
+const KindRun = item.KindGateRun
 
-const KindStart = "gate.start"
+const KindStart = item.KindGateStart
 
 type Start struct {
 	Transition string `json:"transition"`

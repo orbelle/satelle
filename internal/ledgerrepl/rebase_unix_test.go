@@ -308,7 +308,7 @@ func TestSyncReportsEveryNonAllowlistedTailAsAConflict(t *testing.T) {
 		{"update past a gate", sharedQueue, gate("accept"), app(item.KindUpdated, item.Fields{Workflow: &workflow}), "item.updated", "gate.run"},
 		{"operator attachment past a transition", sharedQueue, moveStep("plan", "in_progress"), attachStep(true), "attachment.added", "transition plan → in_progress"},
 		{"matching transition past an update", sharedQueue, app(item.KindUpdated, item.Fields{Workflow: &workflow}), moveStep("plan", "in_progress"), "transition plan → in_progress", "item.updated"},
-		{"matching transition past an attachment of a name on the prefix", slices.Concat(sharedQueue, []step{attachStep(false)}), attachStep(false), moveStep("plan", "in_progress"), "transition plan → in_progress", "attachment.added"},
+		{"gate run past an attachment of a name on the prefix", slices.Concat(sharedQueue, []step{attachStep(false)}), attachStep(false), gate("accept"), "gate.run", "attachment.added"},
 		{"matching transition past a collect", sharedQueue, app("branch.collected", map[string]string{}), moveStep("plan", "in_progress"), "transition plan → in_progress", "branch.collected"},
 		{"matching transition past a gate", sharedQueue, gate("accept"), moveStep("plan", "in_progress"), "transition plan → in_progress", "gate.run"},
 		{"release past a bind of the session", sharedQueue, bindStep("x"), releaseStep("x"), "seat.released", "seat.bound"},
@@ -461,10 +461,14 @@ func TestRewriteForkWithOtherStoreKindsKeepsTheExistingRules(t *testing.T) {
 	})
 }
 
-func storyCreated(status string) step {
-	kind, title := "story", "s"
+func createdKind(kind, status string) step {
+	title := "s"
 	return app(item.KindCreated, item.Fields{Kind: &kind, Title: &title, Status: &status})
 }
+
+func storyCreated(status string) step { return createdKind("story", status) }
+
+func taskCreated(status string) step { return createdKind("task", status) }
 
 type recorded struct {
 	Kind    string          `json:"kind"`
@@ -509,6 +513,10 @@ func requestsOf(events []ledger.Event) []item.Request {
 
 func gateStep(verdict string) step {
 	return app("gate.run", map[string]string{"gate": "g", "verdict": verdict})
+}
+
+func gateStartStep() step {
+	return app("gate.start", map[string]any{"gate": "g", "attempt": "att_1", "seq": 1})
 }
 
 var storeWork = []step{moveStep("plan", "in_progress"), gateStep("accept"), moveStep("in_progress", "blocked"), moveStep("blocked", "in_progress")}
@@ -694,7 +702,7 @@ func attachmentFork(t *testing.T) (a, b *ledger.Store, o Objects, tail []ledger.
 	return a, b, o, slices.Clone(chain(t, b, "it")[len(attachPrefix):])
 }
 
-func keptWorkerRun(t *testing.T, a, b *ledger.Store, tail []ledger.Event, out string) {
+func rebasedOntoStore(t *testing.T, a, b *ledger.Store, tail []ledger.Event, out string) []ledger.Event {
 	t.Helper()
 	if !strings.Contains(out, "rebased: it:") {
 		t.Errorf("output lacks the rebase:\n%s", out)
@@ -710,16 +718,26 @@ func keptWorkerRun(t *testing.T, a, b *ledger.Store, tail []ledger.Event, out st
 	if err := ledger.VerifyChain("it", mine); err != nil {
 		t.Fatal(err)
 	}
-	if it, err := item.Fold(mine); err != nil || it.Status != "in_progress" {
-		t.Errorf("item folds to %q (%v), want in_progress", it.Status, err)
-	}
-	latest, _ := item.LatestAttachments(item.FoldAttachments(mine))
+	return mine
+}
+
+func attachmentNames(events []ledger.Event) []string {
+	latest, _ := item.LatestAttachments(item.FoldAttachments(events))
 	var names []string
 	for _, a := range latest {
 		names = append(names, a.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"block-resolution", "plan-doc", "review"}; !slices.Equal(names, want) {
+	return names
+}
+
+func keptWorkerRun(t *testing.T, a, b *ledger.Store, tail []ledger.Event, out string) {
+	t.Helper()
+	mine := rebasedOntoStore(t, a, b, tail, out)
+	if it, err := item.Fold(mine); err != nil || it.Status != "in_progress" {
+		t.Errorf("item folds to %q (%v), want in_progress", it.Status, err)
+	}
+	if names, want := attachmentNames(mine), []string{"block-resolution", "plan-doc", "review"}; !slices.Equal(names, want) {
 		t.Errorf("attachments %v, want %v", names, want)
 	}
 }
@@ -761,7 +779,10 @@ func TestPullKeepsAConflictPastStoreAttachments(t *testing.T) {
 		{"store transition", []step{resolution, moveStep("plan", "blocked")}, []step{toWork}, at, at + 1, "transition plan → in_progress", "transition plan → blocked"},
 		{"store bind", []step{resolution, bindStep("y")}, []step{toWork}, at, at + 1, "transition plan → in_progress", item.KindSeatBound},
 		{"store gate run", []step{resolution, gateStep("reject")}, []step{toWork}, at, at + 1, "transition plan → in_progress", "gate.run"},
-		{"name on the prefix", []step{attachNamed("plan-doc", false)}, []step{toWork, gateStep("accept")}, at, at, "transition plan → in_progress", item.KindAttachmentAdd},
+		{"name on the prefix", []step{attachNamed("plan-doc", false)}, []step{toWork, gateStep("accept")}, at + 1, at, "gate.run", item.KindAttachmentAdd},
+		{"name on the prefix past a gate run first", []step{attachNamed("plan-doc", false)}, []step{gateStep("accept"), toWork}, at, at, "gate.run", item.KindAttachmentAdd},
+		{"name on the prefix past an in-flight gate", []step{attachNamed("plan-doc", false)}, []step{toWork, gateStartStep()}, at + 1, at, "gate.start", item.KindAttachmentAdd},
+		{"name on the prefix and the local tail", []step{attachNamed("plan-doc", false)}, []step{toWork, attachNamed("plan-doc", false)}, at + 1, at, item.KindAttachmentAdd, item.KindAttachmentAdd},
 		{"name on the local tail", []step{attachNamed("review", false)}, []step{toWork, attachNamed("review", false)}, at + 1, at, item.KindAttachmentAdd, item.KindAttachmentAdd},
 		{"operator name on the local tail", []step{attachNamed("review", true)}, []step{toWork, attachNamed("review", false)}, at + 1, at, item.KindAttachmentAdd, item.KindAttachmentAdd},
 	} {
@@ -789,6 +810,41 @@ func TestPullKeepsAConflictPastStoreAttachments(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPullRebasesPastAStoreReattachWithoutALocalGate(t *testing.T) {
+	a, b, o := forkWith(t, attachPrefix, []step{attachNamed("plan-doc", false)}, []step{moveStep("plan", "in_progress"), attachNamed("review", false)})
+	tail := slices.Clone(chain(t, b, "it")[len(attachPrefix):])
+	res, out := pull(t, b, o)
+	if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+		t.Fatalf("pull %+v\n%s", res, out)
+	}
+	mine := rebasedOntoStore(t, a, b, tail, out)
+	if it, err := item.Fold(mine); err != nil || it.Status != "in_progress" {
+		t.Errorf("item folds to %q (%v), want in_progress", it.Status, err)
+	}
+}
+
+func TestPullRebasesTwoMachinesSweepReattaches(t *testing.T) {
+	const work, home = "sweep-omarchy-bobmcallan-work", "sweep-omarchy-bobmcallan-home"
+	prefix := []step{taskCreated("in_progress"), bindStep("x"), attachNamed(work, false), attachNamed(home, false)}
+	a, b, o := forkWith(t, prefix, []step{attachNamed(work, false)}, []step{attachNamed(home, false)})
+	if la, lb := len(chain(t, a, "it")), len(chain(t, b, "it")); la != len(prefix)+1 || lb != la {
+		t.Fatalf("store holds %d events and B %d, want both at %d", la, lb, len(prefix)+1)
+	}
+	tail := slices.Clone(chain(t, b, "it")[len(prefix):])
+	res, out := pull(t, b, o)
+	if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+		t.Fatalf("pull %+v\n%s", res, out)
+	}
+	mine := rebasedOntoStore(t, a, b, tail, out)
+	if names, want := attachmentNames(mine), []string{home, work}; !slices.Equal(names, want) {
+		t.Errorf("attachments %v, want %v", names, want)
+	}
+	if res, out := push(t, b, o); res.Failed() || res.Events != 1 {
+		t.Fatalf("push %+v\n%s", res, out)
+	}
+	sameAsStore(t, "B", b, o)
 }
 
 func forkLocalFirst(t *testing.T, prefix, store, local []step) (a, b *ledger.Store, o Objects) {
