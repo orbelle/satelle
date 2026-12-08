@@ -588,6 +588,42 @@ func storyPrefix(t *testing.T, more ...ledger.Event) []ledger.Event {
 	return cat(one(ev(t, KindCreated, Fields{Kind: &kind, Title: new(string), Status: &status}), bound(t, "S")), more)
 }
 
+func commutesPastStoreAttachmentBothWays(t *testing.T, where string, prefix, queuePrefix []ledger.Event, locals, queueLocals map[string]ledger.Event) {
+	t.Helper()
+	fork := len(prefix)
+	for sname, s := range map[string]ledger.Event{"attachment": attached(t, "n", false), "operator attachment": attached(t, "n", true)} {
+		for lname, l := range locals {
+			ok, err := Commutes(prefix, fork, l, s)
+			if err != nil || !ok {
+				t.Errorf("%s beside a store %s n %s: %v %v", lname, sname, where, ok, err)
+				continue
+			}
+			ab, ba := cat(prefix, one(l, s)), cat(prefix, one(s, l))
+			x, errA := Fold(ab)
+			y, errB := Fold(ba)
+			if errA != nil || errB != nil || !reflect.DeepEqual(x, y) {
+				t.Errorf("%s beside a store %s n %s folds %+v (%v) one way and %+v (%v) the other", lname, sname, where, x, errA, y, errB)
+			}
+			if a, b := FoldSeats(ab), FoldSeats(ba); !slices.Equal(a, b) {
+				t.Errorf("%s beside a store %s n %s folds the seats %v one way and %v the other", lname, sname, where, a, b)
+			}
+			if a, b := latestByName(ab), latestByName(ba); !maps.Equal(a, b) {
+				t.Errorf("%s beside a store %s n %s holds %v one way and %v the other", lname, sname, where, a, b)
+			}
+		}
+		for lname, l := range queueLocals {
+			ok, err := Commutes(queuePrefix, len(queuePrefix), l, s)
+			if err != nil || !ok {
+				t.Errorf("%s beside a store %s n %s: %v %v", lname, sname, where, ok, err)
+				continue
+			}
+			if a, b := FoldQueue(cat(queuePrefix, one(l, s))), FoldQueue(cat(queuePrefix, one(s, l))); !sameQueue(a, b) {
+				t.Errorf("%s beside a store %s n %s folds %+v one way and %+v the other", lname, sname, where, a, b)
+			}
+		}
+	}
+}
+
 func TestCommutesPastANewStoreAttachment(t *testing.T) {
 	prefix := storyPrefix(t, attached(t, "old", false))
 	fork := len(prefix)
@@ -607,37 +643,7 @@ func TestCommutesPastANewStoreAttachment(t *testing.T) {
 	}
 	queueLocals := map[string]ledger.Event{"queue add": added(t, "id", "c"), "fire": fired(t), "queue remove": removed(t, "x")}
 	queuePrefix := one(queueCreated(t, nil), added(t, "x", "c0"), attached(t, "old", false))
-	for sname, s := range map[string]ledger.Event{"attachment": attached(t, "n", false), "operator attachment": attached(t, "n", true)} {
-		for lname, l := range locals {
-			ok, err := Commutes(prefix, fork, l, s)
-			if err != nil || !ok {
-				t.Errorf("%s beside a store %s n: %v %v", lname, sname, ok, err)
-				continue
-			}
-			ab, ba := cat(prefix, one(l, s)), cat(prefix, one(s, l))
-			x, errA := Fold(ab)
-			y, errB := Fold(ba)
-			if errA != nil || errB != nil || !reflect.DeepEqual(x, y) {
-				t.Errorf("%s beside a store %s n folds %+v (%v) one way and %+v (%v) the other", lname, sname, x, errA, y, errB)
-			}
-			if a, b := FoldSeats(ab), FoldSeats(ba); !slices.Equal(a, b) {
-				t.Errorf("%s beside a store %s n folds the seats %v one way and %v the other", lname, sname, a, b)
-			}
-			if a, b := latestByName(ab), latestByName(ba); !maps.Equal(a, b) {
-				t.Errorf("%s beside a store %s n holds %v one way and %v the other", lname, sname, a, b)
-			}
-		}
-		for lname, l := range queueLocals {
-			ok, err := Commutes(queuePrefix, len(queuePrefix), l, s)
-			if err != nil || !ok {
-				t.Errorf("%s beside a store %s n: %v %v", lname, sname, ok, err)
-				continue
-			}
-			if a, b := FoldQueue(cat(queuePrefix, one(l, s))), FoldQueue(cat(queuePrefix, one(s, l))); !sameQueue(a, b) {
-				t.Errorf("%s beside a store %s n folds %+v one way and %+v the other", lname, sname, a, b)
-			}
-		}
-	}
+	commutesPastStoreAttachmentBothWays(t, "new to the chain", prefix, queuePrefix, locals, queueLocals)
 
 	t.Run("two store attachments of one new name", func(t *testing.T) {
 		before := cat(prefix, one(attached(t, "n", false)))
@@ -647,16 +653,27 @@ func TestCommutesPastANewStoreAttachment(t *testing.T) {
 	})
 }
 
+func TestCommutesPastARepeatedStoreAttachmentWithoutAGate(t *testing.T) {
+	prefix := storyPrefix(t, attached(t, "n", false))
+	locals := map[string]ledger.Event{
+		"transition":          moved(t, "plan", "in_progress"),
+		"update":              ev(t, KindUpdated, Fields{Title: new(string)}),
+		"bind":                bound(t, "T"),
+		"collect":             ev(t, "branch.collected", map[string]string{}),
+		"unknown kind":        ev(t, "mystery", map[string]string{}),
+		"attachment":          attached(t, "m", false),
+		"operator attachment": attached(t, "m", true),
+	}
+	queuePrefix := one(queueCreated(t, nil), added(t, "x", "c0"), attached(t, "n", false))
+	queueLocals := map[string]ledger.Event{"queue add": added(t, "id", "c")}
+	commutesPastStoreAttachmentBothWays(t, "already on the prefix", prefix, queuePrefix, locals, queueLocals)
+}
+
 func TestCommutesRefusesBesideAStoreAttachment(t *testing.T) {
 	onPrefix := storyPrefix(t, attached(t, "n", false))
 	locals := map[string]ledger.Event{
-		"transition":   moved(t, "plan", "in_progress"),
-		"gate":         ev(t, "gate.run", map[string]string{"gate": "g", "verdict": "accept"}),
-		"update":       ev(t, KindUpdated, Fields{Title: new(string)}),
-		"bind":         bound(t, "T"),
-		"queue add":    added(t, "id", "c"),
-		"attachment":   attached(t, "m", false),
-		"unknown kind": ev(t, "mystery", map[string]string{}),
+		"gate":       ev(t, "gate.run", map[string]string{"gate": "g", "verdict": "accept"}),
+		"gate.start": ev(t, "gate.start", map[string]string{"gate": "g"}),
 	}
 	for _, op := range []bool{false, true} {
 		s := attached(t, "n", op)
@@ -671,6 +688,13 @@ func TestCommutesRefusesBesideAStoreAttachment(t *testing.T) {
 		for lk, l := range requestEvents(t, "r1") {
 			if ok, err := Commutes(onPrefix, len(onPrefix), l, s); !ok || err != nil {
 				t.Errorf("%s beside a store attachment of a name on the prefix: %v %v", lk, ok, err)
+			}
+		}
+	}
+	for _, lop := range []bool{false, true} {
+		for _, sop := range []bool{false, true} {
+			if ok, err := Commutes(onPrefix, len(onPrefix), attached(t, "n", lop), attached(t, "n", sop)); ok || err != nil {
+				t.Errorf("local attachment n (operator %v) beside the store's (operator %v) of a name on the prefix: %v %v", lop, sop, ok, err)
 			}
 		}
 	}
