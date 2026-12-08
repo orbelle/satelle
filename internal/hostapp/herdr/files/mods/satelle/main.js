@@ -35,20 +35,13 @@ function location() {
 const key = () => JSON.stringify({ ...location(), space: spaceId() });
 
 async function projectOf(loc) {
-  const slot = "project:" + spaceId();
-  if (loc.cwd) {
-    try {
-      if ((await exec("satelle", ["runtime", "path"], { cwd: loc.cwd, on: loc.on })).code === 0) {
-        const place = { cwd: loc.cwd, on: loc.on ?? null }, value = JSON.stringify(place);
-        if (shared(slot) !== value) setShared(slot, value);
-        return place;
-      }
-    } catch {}
-  }
-  try {
-    const kept = JSON.parse(shared(slot) ?? "null");
-    return kept && typeof kept === "object" && typeof kept.cwd === "string" ? { cwd: kept.cwd, on: kept.on ?? null } : null;
-  } catch { return null; }
+  if (!loc.cwd) return null;
+  const r = await exec("satelle", ["runtime", "path"], { cwd: loc.cwd, on: loc.on });
+  if (r.code === 127) throw new Error(refusalOf(r));
+  if (r.code !== 0) return null;
+  const slot = "shown:" + spaceId();
+  if (shared(slot) !== "on") setShared(slot, "on");
+  return { cwd: loc.cwd, on: loc.on ?? null };
 }
 const repoOf = (s) => s.repo || "self";
 const took = (ms) => !ms ? null : ms < 1000 ? ms + "ms" : ms < 60000 ? Math.round(ms / 1000) + "s" : Math.floor(ms / 60000) + "m " + Math.round((ms % 60000) / 1000) + "s";
@@ -127,11 +120,12 @@ const SAMPLE_ROUTE = {
 const SAMPLE_VERSION = "satelle 0.0.0 (sample)";
 
 const REQ_LIST = ["request", "list", "--json"];
-const REQ_ANSWER = ["request", "answer"], ANSWER_OPTION_FLAG = "--option", ANSWER_VERSION_FLAG = "--version";
+const REQ_ANSWER = ["request", "answer"], ANSWER_OPTION_FLAG = "--option", ANSWER_VERSION_FLAG = "--version", ANSWER_COMMENT_FLAG = "--comment";
 const REQ_NOTE = ["request", "note"], NOTE_TEXT_FLAG = "--body";
 const REQ_GET = ["request", "get"], REQ_GET_JSON = "--json";
 const REJECT_ALL = "reject", REJECT_ALL_LABEL = "Reject all", ACK = "ack", ACK_LABEL = "Ack";
 const NO_SESSION = ["-u", "SATELLE_SESSION"];
+const NOT_PROJECT = "This folder is not a satelle project";
 const ROW_LINK = "link", ROW_SHOWN = "shown";
 const STALE_MS = 30 * 60 * 1000, REQUESTS_EVERY = 60000;
 const ANSWERED = "answered", WITHDRAWN = "withdrawn", ACTIONED = "actioned";
@@ -155,6 +149,14 @@ function withRejectAll(options) {
     .map((o) => ({ ...o, id: String(o.id) }));
   const own = list.find((o) => o.id === REJECT_ALL);
   return [...list.filter((o) => o.id !== REJECT_ALL), { label: REJECT_ALL_LABEL, ...(own ?? {}), id: REJECT_ALL }];
+}
+
+function literalMarkdown(text) {
+  return String(text ?? "").replace(/[!-\/:-@\[-\x60{-~]/g, "\\$&").replace(/\r?\n/g, "  \n");
+}
+
+function selectableText(id, text) {
+  return TextView.markdown(id, literalMarkdown(text)).selectable(true);
 }
 
 function optionBlocks(card) {
@@ -290,7 +292,7 @@ export default class Satelle extends View {
     this.open = null; this.details = {}; this.events = {};
     this.sections = {}; this.routes = {}; this.ledgers = {}; this.children = {}; this.step = {}; this.gateOpen = {};
     this.mineRows = []; this.everyoneRows = []; this.waitingCount = null; this.itemState = {}; this.requestNotes = {};
-    this.refusals = {}; this.noteRefusals = {}; this.noteInputs = {}; this.answering = {}; this.banner = null;
+    this.refusals = {}; this.noteRefusals = {}; this.noteInputs = {}; this.commentInputs = {}; this.answering = {}; this.banner = null;
     this.loadedVersion = {}; this.reworded = {};
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Filter: id, title, status, tag" });
@@ -328,6 +330,7 @@ export default class Satelle extends View {
     cx.spawn(async (cx) => {
       let found = false;
       try { found = Boolean(await projectOf({ cwd, on })); } catch {}
+      found = found || shared("shown:" + spaceId()) === "on";
       this.detecting = false; this.context = context;
       if (found !== this.found) { this.found = found; for (const id of this.watcher) run(found ? "layout.show" : "layout.hide", { id }); }
       if (key() !== context) this.detect(cx);
@@ -342,8 +345,15 @@ export default class Satelle extends View {
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const { cwd, on } = (await projectOf(focus)) ?? focus;
-        if (!cwd) { if (key() === context) { this.error = "No folder"; this.stories = []; this.phases = []; this.phaseOf = {}; } return; }
+        const where = await projectOf(focus);
+        if (!where) {
+          if (key() === context) {
+            this.error = focus.cwd ? NOT_PROJECT : "No folder"; this.stories = []; this.phases = []; this.phaseOf = {};
+            this.cwd = null; this.on = null; this.watching = null; this.watchedFor = null;
+          }
+          return;
+        }
+        const { cwd, on } = where;
         const r = await exec("satelle", ["story", board() ? "board" : "list", "--json", ...(onlyOpen ? ["--open"] : []), ...(mine ? ["--mine"] : [])], { cwd, on });
         if (r.code !== 0) throw new Error(refusalOf(r));
         const out = JSON.parse(r.stdout || "[]") ?? [];
@@ -420,9 +430,10 @@ export default class Satelle extends View {
     this.loadingRequests = true;
     cx.spawn(async (cx) => {
       try {
-        const where = (await projectOf(focus)) ?? focus, { cwd, on } = where;
-        if (key() === context) this.where = cwd ? where : null;
-        if (!cwd) { if (key() === context) { this.mineRows = []; this.everyoneRows = []; this.keepNoteInputs([]); this.waitingCount = null; this.mineError = this.everyoneError = "No folder"; } return; }
+        const where = await projectOf(focus);
+        if (key() === context) this.where = where;
+        if (!where) { if (key() === context) { this.mineRows = []; this.everyoneRows = []; this.keepNoteInputs([]); this.waitingCount = null; this.mineError = this.everyoneError = focus.cwd ? NOT_PROJECT : "No folder"; } return; }
+        const { cwd, on } = where;
         const m = await exec("satelle", [...REQ_LIST, "--mine"], { cwd, on });
         const r = await exec("satelle", REQ_LIST, { cwd, on });
         if (key() !== context) return;
@@ -487,14 +498,14 @@ export default class Satelle extends View {
   }
 
   loadNotes(id, cx) {
-    const { cwd, on } = this.where ?? location();
-    if (!cwd) return;
+    if (!this.where) return;
+    const { cwd, on } = this.where;
     cx.spawn(async (cx) => { await this.readNotes(id, cwd, on); cx.notify(); });
   }
 
   asPerson(args, cx, done) {
-    const { cwd, on } = this.where ?? location();
-    if (!cwd) return false;
+    if (!this.where) return false;
+    const { cwd, on } = this.where;
     cx.spawn(async (cx) => {
       let r;
       try { r = await exec("env", [...NO_SESSION, "satelle", ...args], { cwd, on }); }
@@ -510,9 +521,11 @@ export default class Satelle extends View {
     const id = row.id;
     if (this.answering[id]) return;
     const seen = typeof row.body_version === "number" ? [ANSWER_VERSION_FLAG, String(row.body_version)] : [];
-    this.answering[id] = this.asPerson([...REQ_ANSWER, id, ANSWER_OPTION_FLAG, option, ...seen], cx, (r) => {
+    const box = this.commentInputs[id], comment = box ? box.value().trim() : "";
+    const why = comment ? [ANSWER_COMMENT_FLAG, comment] : [];
+    this.answering[id] = this.asPerson([...REQ_ANSWER, id, ANSWER_OPTION_FLAG, option, ...seen, ...why], cx, (r) => {
       this.answering[id] = false;
-      if (r.code === 0) { this.setBanner(firstLine(r.stdout) || "answered " + id + ": " + option); delete this.refusals[id]; }
+      if (r.code === 0) { box?.set_value(""); this.setBanner(firstLine(r.stdout) || "answered " + id + ": " + option); delete this.refusals[id]; }
       else this.refusals[id] = { option, text: refusalOf(r), version: typeof row.body_version === "number" ? row.body_version : null };
     });
     cx.notify();
@@ -520,8 +533,10 @@ export default class Satelle extends View {
 
   keepNoteInputs(rows) {
     const ids = new Set(rows.map((row) => row.id));
-    for (const id of ids) if (!this.noteInputs[id]) { this.noteInputs[id] = InputState.new({ placeholder: "Add a note" }); this.typed(this.noteInputs[id]); }
-    for (const id of Object.keys(this.noteInputs)) if (!ids.has(id)) delete this.noteInputs[id];
+    for (const [boxes, placeholder] of [[this.noteInputs, "Add a note"], [this.commentInputs, "Comment on your answer (optional)"]]) {
+      for (const id of ids) if (!boxes[id]) { boxes[id] = InputState.new({ placeholder }); this.typed(boxes[id]); }
+      for (const id of Object.keys(boxes)) if (!ids.has(id)) delete boxes[id];
+    }
   }
 
   noteVersions(rows) {
@@ -971,11 +986,11 @@ export default class Satelle extends View {
     return v_flex().id("cardcol-" + id).gap(6)
       .when(Boolean(reworded), (e) => e.child(div().id("reworded-" + id).text_size(11).text_color(t.ansi3)
         .child("Reworded since this tab loaded it (version " + reworded?.from + " → " + reworded?.to + "): read it again before choosing.")))
-      .when(Boolean(card?.question), (e) => e.child(div().id("cardq-" + id).font_semibold().child(card.question)))
-      .when(Boolean(card?.summary), (e) => e.child(div().id("reason-" + id).child(card.summary)))
+      .when(Boolean(card?.question), (e) => e.child(selectableText("cardq-" + id, card.question).font_semibold()))
+      .when(Boolean(card?.summary), (e) => e.child(selectableText("reason-" + id, card.summary)))
       .when(settled, (e) => e.child(this.decisionBlock(row, card, t)))
       .when(!card && Boolean(row.body), (e) => e.child(v_flex().id("reqbody-" + id).gap(1).text_color(t.muted)
-        .children(String(row.body).split(/\r?\n/).map((line, i) => div().id("reqline-" + id + "-" + i).child(line)))))
+        .children(String(row.body).split(/\r?\n/).map((line, i) => selectableText("reqline-" + id + "-" + i, line)))))
       .when(fields.length > 0, (e) => e.child(v_flex().id("shown-" + id).gap(1).text_size(11).text_color(t.muted)
         .children(fields.map(([k, v]) => div().child(k + ": " + (typeof v === "string" ? v : JSON.stringify(v)))))))
       .when(Boolean(rowLink), (e) => e.child(rowLink))
@@ -988,12 +1003,13 @@ export default class Satelle extends View {
       .when(Boolean(act), (e) => e.child(div().id("actparams-" + id).text_size(11).text_color(t.muted)
         .child(actParams.length ? "with " + actParams.map(([k, v]) => k + "=" + (typeof v === "string" ? v : JSON.stringify(v))).join(" · ") + " and the option you press"
           : "with no parameters and the option you press")))
+      .when(mode !== "none" && Boolean(this.commentInputs[id]) && blocks.some((b) => !b.display), (e) => e.child(h_flex().id("commentrow-" + id).child(this.inputBox("comment-" + id, this.commentInputs[id], t))))
       .when(blocks.length > 0, (e) => e.child(v_flex().id("options-" + id).gap(6).children(blocks.flatMap((b, i) => {
         const block = this.optionBlock(row, b, busy, t, mode, b.id === chosen);
         return i ? [div().id("optdiv-" + id + "-" + b.id).h(1).bg(t.border), block] : [block];
       }))))
       .when(Boolean(card?.details), (e) => e.child(div().id("details-" + id)
-        .child(this.section(row, "details", "Details", false, t, () => div().text_size(11).text_color(t.muted).child(card.details)))))
+        .child(this.section(row, "details", "Details", false, t, () => selectableText("detailstext-" + id, card.details).text_size(11).text_color(t.muted)))))
       .when(staleRefusal, (e) => e.child(div().id("reworded-refusal-" + id).text_size(11).text_color(t.blocked)
         .child("answer " + refusal?.option + " was refused because the request was reworded to version " + row.body_version
           + " after you read version " + refusal?.version + "; its new wording is above — choose again.")))
@@ -1018,12 +1034,13 @@ export default class Satelle extends View {
     const b = optionBlocks(card).find((o) => o.id === row.answer_option);
     const line = (lid, parts, color) => {
       const text = parts.filter(Boolean).join(" · ");
-      return text ? div().id(lid).text_color(color).child(text) : null;
+      return text ? selectableText(lid, text).text_color(color) : null;
     };
     const lines = withdrawn
       ? [line("decisionopt-" + id, ["withdrawn"], t.foreground),
         line("decisionby-" + id, [row.withdrawn_by ? "by " + row.withdrawn_by : null, row.withdrawn_at ? when(row.withdrawn_at) : null], t.muted)]
       : [line("decisionopt-" + id, ["answered " + (b ? b.name : row.answer_option ?? ""), b?.label], t.foreground),
+        line("decisioncomment-" + id, [row.answer_comment ? "comment: " + row.answer_comment : null], t.foreground),
         line("decisionby-" + id, [row.answered_by ? "by " + row.answered_by : null, row.answered_at ? when(row.answered_at) : null], t.muted),
         line("decisionhow-" + id, [row.answered_proof ? "proof " + row.answered_proof : null, row.answered_source ? "via " + row.answered_source : null,
           row.answered_origin?.harness || null], t.muted),
@@ -1044,9 +1061,9 @@ export default class Satelle extends View {
         .child(div().flex_1())
         .when(mode === "select" && !b.display, (e) => e.child(this.control("select-" + k, t, tone).on_click(press).child(busy ? "…" : b.button)))
         .when(mode === "change" && !b.display, (e) => e.child(this.control("change-" + k, t, tone).on_click(press).child(busy ? "…" : "Change"))))
-      .when(Boolean(b.label), (e) => e.child(div().id("optlabel-" + k).child(b.label)))
-      .when(Boolean(b.cost), (e) => e.child(div().id("optcost-" + k).text_size(11).text_color(t.muted).child("Cost " + b.cost)))
-      .when(Boolean(b.description), (e) => e.child(div().id("optdesc-" + k).text_size(11).text_color(t.dim).child(b.description)));
+      .when(Boolean(b.label), (e) => e.child(selectableText("optlabel-" + k, b.label)))
+      .when(Boolean(b.cost), (e) => e.child(selectableText("optcost-" + k, "Cost " + b.cost).text_size(11).text_color(t.muted)))
+      .when(Boolean(b.description), (e) => e.child(selectableText("optdesc-" + k, b.description).text_size(11).text_color(t.dim)));
   }
 
   settledRow(row, t, now, mineIds) {
@@ -1065,6 +1082,12 @@ export default class Satelle extends View {
         .child(this.requestCard(row, t, changeable(row, mineIds) ? "change" : "none"))));
   }
 
+  inputBox(nid, box, t) {
+    return div().id(nid).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t.border).cursor_text()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(Input.new(box).h_full().text_size(12).text_color(t.foreground));
+  }
+
   notesSection(row, t) {
     const id = row.id, n = typeof row.notes === "number" ? row.notes : 0, got = this.requestNotes[id], box = this.noteInput(id);
     const body = () => !got ? div().text_color(t.dim).child("Loading notes…")
@@ -1078,16 +1101,13 @@ export default class Satelle extends View {
         .child([n + (n === 1 ? " note" : " notes"), row.last_note_by ? "last " + row.last_note_by : null, row.last_note_at ? when(row.last_note_at) : null].filter(Boolean).join(" · "))))
       .child(this.section(row, "notes", "Notes", false, t, body, (cx) => this.loadNotes(id, cx)))
       .child(h_flex().gap(6).items_center()
-        .child(div().id("note-" + id).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t.border).cursor_text()
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .child(Input.new(box).h_full().text_size(12).text_color(t.foreground)))
+        .child(this.inputBox("note-" + id, box, t))
         .child(this.control("note-send-" + id, t).on_click((_e, cx) => { cx.stop_propagation(); this.note(row, cx); }).child("Note")))
       .when(Boolean(this.noteRefusals[id]), (e) => e.child(div().id("note-refusal-" + id).text_size(11).text_color(t.blocked).child(this.noteRefusals[id])));
   }
 
   approvalsView(t) {
     const { open, settled } = this.requestModel(), now = Date.now(), shown = [...open, ...settled], mineIds = new Set(this.mineRows.map((row) => row.id));
-    const titles = [...new Set(shown.map((row) => row.class_title).filter((x) => typeof x === "string" && x))];
     const counts = { [ASKED_MINE]: this.mineError || typeof this.waitingCount !== "number" ? null : this.requestModel(ASKED_MINE).open.length,
       [ASKED_EVERYONE]: this.everyoneError ? null : this.requestModel(ASKED_EVERYONE).open.length };
     const error = this.asked === ASKED_MINE ? this.mineError : this.everyoneError;
@@ -1099,8 +1119,7 @@ export default class Satelle extends View {
         .child(v_flex().flex_1().min_w(0)
           .child(h_flex().gap(6).items_center()
             .child(div().id("approvals-title").flex_none().font_semibold().child("Approvals"))
-            .child(div().id("approvals-badge").flex_none().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(shown.length))))
-          .when(titles.length > 0, (e) => e.child(div().id("approvals-subtitle").min_w(0).truncate().text_size(11).text_color(t.dim).child(titles.join(" · ")))))
+            .child(div().id("approvals-badge").flex_none().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(shown.length)))))
         .child(this.askedSwitch(t, counts))
         .child(this.reqScopeSwitch(t))
         .when(Boolean(this.requestsAt), (e) => e.child(div().id("approvals-refreshed").flex_none().text_size(10).text_color(t.dim)
@@ -1201,12 +1220,12 @@ export default class Satelle extends View {
       ? this.repoNames(rows).map((r) => this.repoGroup(r, rows.filter((s) => repoOf(s) === r), t, body))
       : body(rows);
     const listed = rows.filter((s) => !(this.byRepo && this.folded.has("repo:" + repoOf(s))) && !(grouped && this.folded.has(this.phaseOf[s.id]))).length;
-    const repo = (this.cwd ?? location().cwd ?? "").split("/").filter(Boolean).pop() ?? "";
+    const repo = (this.cwd ?? "").split("/").filter(Boolean).pop() ?? "";
     const empty = this.error || (this.loading ? "Loading stories…" : this.filter ? "No stories match" : "No " + (this.mode === "all" ? "" : this.mode + " ") + "stories");
     return this.frame("satelle", t).relative()
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(this.tabs(t))
-        .child(div().min_w(0).truncate().text_color(t.dim).child(repo))
+        .child(div().id("satelle-project").min_w(0).truncate().text_color(t.dim).child(repo))
         .when(!approvals, (e) => e.child(div().px(5).py(1).flex_none().rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(rows.length))))
         .child(div().flex_1())
         .child(div().id("satelle-refresh").px(6).py(2).flex_none().rounded(5).text_size(11).text_color(t.dim).cursor_pointer()

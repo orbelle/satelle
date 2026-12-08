@@ -32,9 +32,10 @@ no item itself.
 
 The panel shows the focused folder's project while that folder is governed or
 mapped (a satelle repo, or a checkout a control repository maps, or a linked
-worktree of it); while the focused pane is in a folder nothing governs or maps,
-it keeps the last project it showed in the space, and it hides only in a space
-that has not shown a project yet.
+worktree of it), and is empty otherwise: while the focused pane is in a folder
+nothing governs or maps, its Stories and Approvals tabs list nothing, its
+header names no project, and one line says the folder is not a satelle
+project. It hides only in a space that has not shown a project yet.
 
 The Approvals tab sits beside Stories. It lists one row per request laid out
 like a story row: the question (or the story title when there is none) with a
@@ -66,10 +67,10 @@ display-only option blocks, its question, or else its first line, as the row's
 question; any other non-JSON body shows as plain muted text; an open non-JSON
 request keeps ack and reject all, and a settled one shows neither.
 
-The header shows the title, a subtitle of the class_title of the classes shown,
-a count badge, two toggles kept per space, waiting on you (N) and everyone (M)
-with their counts, an active or all switch beside them, active by default and
-kept per space, and refreshed HH:MM:SS with how long the read took. Waiting on
+The header shows the title Approvals, a count badge, two toggles kept per
+space, waiting on you (N) and everyone (M) with their counts, an active or all
+switch beside them, active by default and kept per space, and refreshed
+HH:MM:SS with how long the read took. Waiting on
 you (the default) reads the requests addressed to you ('satelle request list
 --mine') and everyone reads every request ('satelle request list'); under
 active each lists open requests only, and under all each adds its answered,
@@ -198,9 +199,10 @@ it without the variable.
 
 The panel shows the focused folder's project while that folder is governed or
 mapped (a satelle repo, or a checkout a control repository maps, or a linked
-worktree of it); while the focused pane is in a folder nothing governs or maps,
-it keeps the last project it showed in the space, and it hides only in a space
-that has not shown a project yet.
+worktree of it), and is empty otherwise: while the focused pane is in a folder
+nothing governs or maps, its Stories and Approvals tabs list nothing, its
+header names no project, and one line says the folder is not a satelle
+project. It hides only in a space that has not shown a project yet.
 
 The panel's Approvals tab, beside Stories, lists one row per request from
 'satelle request list', laid out like a story row: the question (or the story

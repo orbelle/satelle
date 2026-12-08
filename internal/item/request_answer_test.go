@@ -178,3 +178,20 @@ func TestFoldAnswersWithoutVersionFoldsToZero(t *testing.T) {
 		t.Errorf("an answer with no version: answer_version %v, want 0", r.AnswerVersion)
 	}
 }
+
+func TestFoldAnswerLatestCommentHolds(t *testing.T) {
+	first := answerEvent(t, "evt_2", "sto_a", answerT0.Add(time.Minute), map[string]any{"request": "req_1", "option": "reject", "comment": "labs runs anywhere"})
+	rows := FoldAnswers(answerRows(t), []ledger.Event{first})
+	if got := rows[0].AnswerComment; got != "labs runs anywhere" {
+		t.Errorf("answer_comment %q, want the answer's comment", got)
+	}
+	rows = FoldAnswers(answerRows(t), []ledger.Event{first,
+		answerEvent(t, "evt_3", "sto_a", answerT0.Add(2*time.Minute), map[string]any{"request": "req_1", "option": "a"}),
+	})
+	if r := rows[0]; r.AnswerOption != "a" || r.AnswerComment != "" {
+		t.Errorf("a later answer without a comment keeps the earlier one: %+v", r)
+	}
+	if p, _, ok := decodeAnswered(first); !ok || p.Comment != "labs runs anywhere" {
+		t.Errorf("the first event lost its comment: %+v", p)
+	}
+}

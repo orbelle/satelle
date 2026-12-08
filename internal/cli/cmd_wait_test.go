@@ -126,7 +126,7 @@ func TestWaitRefusesBadFor(t *testing.T) {
 	must(t, "init")
 	id := createID(t, "story", "create", "--title", "parked", "--criteria", "answered")
 	for _, args := range [][]string{
-		{"--for", "nonsense"}, {"--for", "attachment:"}, {"--for", "status:"}, {},
+		{"--for", "nonsense"}, {"--for", "attachment:"}, {"--for", "status:"}, {"--for", "request:"}, {},
 	} {
 		_, err := run(t, "", append([]string{"story", "wait", id, "--timeout", "1s"}, args...)...)
 		if err == nil || ExitCodeOf(err) != ExitError || !strings.Contains(err.Error(), waitForms) {
@@ -135,6 +135,9 @@ func TestWaitRefusesBadFor(t *testing.T) {
 	}
 	if _, err := run(t, "", "story", "wait", id, "--for", "event", "--since", "evt_nope", "--timeout", "1s"); err == nil || !strings.Contains(err.Error(), "--since") {
 		t.Errorf("an unknown --since: %v", err)
+	}
+	if _, err := run(t, "", "story", "wait", id, "--for", "request:req_nope", "--timeout", "1s"); ExitCodeOf(err) != ExitError || !strings.Contains(err.Error(), "request req_nope is not on "+id+"'s chain") {
+		t.Errorf("an unknown request: %v", err)
 	}
 	if _, err := run(t, "", "story", "wait", "sto_missing", "--for", "event", "--timeout", "1s"); err == nil || !strings.Contains(err.Error(), "not in the local runtime ledger") {
 		t.Errorf("an unknown item: %v", err)
@@ -282,5 +285,55 @@ func TestWaitHelpDescribesBackgroundWait(t *testing.T) {
 				t.Errorf("help lacks %q:\n%s", want, out)
 			}
 		}
+	}
+}
+
+func TestWaitRequestOutcomes(t *testing.T) {
+	id := answerSetup(t, map[string]string{"hold": "title = \"Hold\"\nblocks = true\n", "relayed": relayClass})
+	noted := openWithBody(t, id, "hold", optionsBody, "--to", "ada@example.com")
+	withdrawn := openWithBody(t, id, "hold", optionsBody, "--to", "ada@example.com")
+	answered := openWithBody(t, id, "relayed", optionsBody, "--to", "ada@example.com")
+	since := requestRow(t, noted).OpenedEvent
+	must(t, "request", "withdraw", withdrawn)
+	if _, err := run(t, "", "story", "wait", id, "--for", "request:"+noted, "--since", since, "--timeout", "200ms"); ExitCodeOf(err) != ExitTimeout {
+		t.Fatalf("another request's outcome satisfied the wait: exit %d, want 3: %v", ExitCodeOf(err), err)
+	}
+	must(t, "request", "note", noted, "--body", "still thinking")
+	must(t, "request", "relay", answered, "--option", "a", "--source", "chat", "--session", "s-1")
+	for req, want := range map[string]string{
+		noted:     item.KindRequestNoted + " request=" + noted + " noted",
+		withdrawn: item.KindRequestWithdrawn + " request=" + withdrawn + " withdrawn",
+		answered:  item.KindRequestAnswered + " request=" + answered + " answered=a",
+	} {
+		out := must(t, "story", "wait", id, "--for", "request:"+req, "--since", since, "--timeout", "5s")
+		if !strings.HasSuffix(strings.TrimSpace(out), " "+id+" "+want) {
+			t.Errorf("wait for %s printed %q, want the line to end %q", req, out, id+" "+want)
+		}
+	}
+}
+
+func TestWaitRequestLandsLater(t *testing.T) {
+	s, head := testChain(t)
+	target, err := parseWaitFor("request:req_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		s.Append("sto_w", item.KindRequestWithdrawn, "me", item.RequestWithdrawn{Request: "req_2"})
+		time.Sleep(50 * time.Millisecond)
+		s.Append("sto_w", item.KindRequestAnswered, "me", item.RequestAnswered{Request: "req_1", Option: "b"})
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	e, err := waitForEvent(ctx, s, "sto_w", target.match, waitCursor{ID: head.ID, At: head.At}, 10*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := target.detail(e); e.Kind != item.KindRequestAnswered || got != "request=req_1 answered=b" {
+		t.Fatalf("returned %s %q", e.Kind, got)
+	}
+	if got := target.detail(ledger.Event{Kind: item.KindRequestAnswered, Payload: []byte(`{"request":"req_1","body":"free text"}`)}); got != "request=req_1 answered" {
+		t.Errorf("a text answer's detail %q, want request=req_1 answered", got)
 	}
 }

@@ -81,6 +81,7 @@ func unregisteredTargets(in *doctorInput) ([]doctorIssue, []string) {
 	res := in.cfg.Resolver()
 	var out []doctorIssue
 	var notes []string
+	var judge *unresolvedJudge
 	for _, ri := range items {
 		if itemTerminal(ri.it, res) {
 			continue
@@ -89,13 +90,22 @@ func unregisteredTargets(in *doctorInput) ([]doctorIssue, []string) {
 		if slices.Contains(targets, target) {
 			continue
 		}
+		_, werr := res.ItemWorkflow(ri.it)
+		if werr != nil {
+			if judge == nil {
+				judge = &unresolvedJudge{tree: in.r.Tree}
+			}
+			if terminal, judged, _ := judge.judge(ri.it); judged && terminal {
+				continue
+			}
+		}
 		id, lit := ri.it.ID, reporeg.Literal(target)
 		fix := lit + " is not a name a repository can be registered under, so it cannot be registered here: drive " + id + " from a control repository that registers it, or leave it unseated"
 		if reporeg.ValidName(target) && !reporeg.HasUnsafe(target) {
 			fix = "register it with satelle repo add " + target + " --origin <url> --path <dir>, or drive " + id + " from a control repository that registers it"
 		}
 		problem := id + " targets repo " + lit + ", which .satelle/" + kernel.ReposFile + " does not register (registered: " + registered + ")"
-		if _, werr := res.ItemWorkflow(ri.it); werr != nil && len(ri.seats) == 0 {
+		if werr != nil && len(ri.seats) == 0 {
 			notes = append(notes, checkReposName+": "+problem+"; its workflow does not resolve and it holds no seat, so it cannot move; fix: "+fix)
 			continue
 		}
@@ -188,6 +198,7 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 	undeclared := undeclaredRepoNotes(in.r.DataDir, reg)
 	out = append(out, machineFileIssues(in, checkReposName, kernel.ReposLocalFile, "a machine's checkout paths")...)
 	remap := func(name string) string { return "satelle repo add " + name + " --path <dir>" }
+	provision := func(name string) string { return "satelle repo provision " + name + " --session <session>" }
 	for _, name := range declaredNames(reg) {
 		co := checkoutOf(reg, name, in.r.gitEnv)
 		tracked := showOrigin(reg.Tracked[name].URL)
@@ -198,10 +209,20 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 			out = append(out, doctorIssue{Check: checkReposName,
 				Problem: prefix + checkoutProblem(reg, name, co),
 				Fix:     "clone " + tracked + " on this machine, then " + remap(name)})
+		case repoOK:
+			for _, e := range reporeg.HeldExcluded(co.path, in.cfg.Settings.Repo.ProvisionExclude) {
+				out = append(out, doctorIssue{Check: checkReposName,
+					Problem: prefix + "checkout " + show(co.path) + " holds " + show(e) + ", which .satelle/" + config.ConfigName + " [repo] provision_exclude leaves out of a target checkout",
+					Fix:     provision(name) + " (on an idle checkout it re-applies the sparse pattern that leaves " + show(e) + " out)"})
+			}
 		case repoMissing:
+			fix := provision(name) + " (it clones " + tracked + " to " + show(co.path) + "), or " + remap(name) + " to map another checkout"
+			if !reporeg.CloneTarget(reporeg.Checkout{State: reporeg.CheckoutMissing, Path: co.path}) {
+				fix = "remove what lies at " + show(co.path) + ", then " + provision(name) + " (it clones " + tracked + " there), or " + remap(name) + " to map another checkout"
+			}
 			out = append(out, doctorIssue{Check: checkReposName,
 				Problem: prefix + checkoutProblem(reg, name, co),
-				Fix:     "clone " + tracked + " to " + show(co.path) + " with your own git credentials, or " + remap(name) + " to map another checkout"})
+				Fix:     fix})
 		case repoUnreadable, repoMismatch:
 			out = append(out, doctorIssue{Check: checkReposName, Problem: prefix + checkoutProblem(reg, name, co), Fix: repointFix})
 		case repoUnsafe:

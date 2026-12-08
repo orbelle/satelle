@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -165,7 +166,7 @@ func (d *Dev) Offer(ctx context.Context, item string, seq int, events []ledger.E
 		return len(events), "", nil
 	}
 	if !staleHead(err) {
-		return 0, "", itemRefusal("Chain.Append", item, err, fmt.Sprintf("not pushed past event %d", seq))
+		return 0, "", writeRefusal("Chain.Append", item, err, fmt.Sprintf("not pushed past event %d", seq))
 	}
 	remote, err := d.read(ctx, item)
 	if err != nil {
@@ -187,6 +188,17 @@ func itemRefusal(op, item string, err error, tail string) error {
 		return &refusal{fmt.Sprintf("%s: %s refused by the store: %s (%s); %s", item, op, st.Message(), st.Code(), tail)}
 	}
 	return hosted.Describe(op+" "+item, err)
+}
+
+var movedText = regexp.MustCompile(`item (\S+) moved to project (\S+) \(([^)]+)\) as (\S+)`)
+
+func writeRefusal(op, item string, err error, tail string) error {
+	if st, ok := status.FromError(err); ok && st.Code() == codes.FailedPrecondition {
+		if m := movedText.FindStringSubmatch(st.Message()); m != nil && m[1] == item {
+			return &movedRefusal{item: item, to: ledger.MovedTo{Project: m[2], ProjectID: m[3], Item: m[4]}}
+		}
+	}
+	return itemRefusal(op, item, err, tail)
 }
 
 func staleHead(err error) bool {
@@ -239,7 +251,7 @@ func (d *Dev) PutBlob(ctx context.Context, item string, ref ledger.BlobRef, body
 		Project: d.Project, ItemId: item, Name: name, Sha256: ref.SHA256, Size: int64(len(body)), MediaType: media, Body: body,
 	}})
 	if err != nil {
-		return false, itemRefusal("AttachmentService.PutAttachment", item, err, name+" not pushed")
+		return false, writeRefusal("AttachmentService.PutAttachment", item, err, name+" not pushed")
 	}
 	if d.atts != nil {
 		d.atts[attKey(item, name, ref.SHA256)] = true

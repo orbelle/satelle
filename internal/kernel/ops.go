@@ -239,6 +239,9 @@ func (k *Kernel) Reselect(id, want, actor string) (item.Item, []string, error) {
 	if err != nil {
 		return it, nil, err
 	}
+	if err := k.refuseMoved(id, events); err != nil {
+		return it, nil, err
+	}
 	w, ok := k.Workflows[want]
 	if !ok {
 		return it, nil, fmt.Errorf("workflow %s does not exist", want)
@@ -281,6 +284,9 @@ func (k *Kernel) Reselect(id, want, actor string) (item.Item, []string, error) {
 func (k *Kernel) Update(id string, f item.Fields, actor string) (item.Item, error) {
 	it, events, err := k.load(id)
 	if err != nil {
+		return it, err
+	}
+	if err := k.refuseMoved(id, events); err != nil {
 		return it, err
 	}
 	if f.Status != nil {
@@ -361,6 +367,7 @@ type TransitionResult struct {
 	Queued   []QueueOutcome `json:",omitempty"`
 	Released []string       `json:",omitempty"`
 	Held     *item.Hold     `json:",omitempty"`
+	Request  *item.Request  `json:",omitempty"`
 }
 
 func (r TransitionResult) Rejects() []gate.Result {
@@ -384,15 +391,31 @@ func (r TransitionResult) Errors() []gate.Result {
 }
 
 func (k *Kernel) Transition(ctx context.Context, id, to, actor string) (TransitionResult, error) {
-	return k.transition(ctx, id, to, actor, nil)
+	return k.transitionAs(ctx, id, to, actor, "", nil)
+}
+
+func (k *Kernel) TransitionAs(ctx context.Context, id, to, actor, session string) (TransitionResult, error) {
+	return k.transitionAs(ctx, id, to, actor, session, nil)
 }
 
 func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *item.Hold) (TransitionResult, error) {
+	return k.transitionAs(ctx, id, to, actor, "", hold)
+}
+
+func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string, hold *item.Hold) (TransitionResult, error) {
 	it, events, err := k.load(id)
 	if err != nil {
 		return TransitionResult{}, err
 	}
+	if err := k.refuseMoved(id, events); err != nil {
+		return TransitionResult{Item: it, From: it.Status, To: to}, err
+	}
 	res := TransitionResult{Item: it, From: it.Status, To: to}
+	if hold == nil {
+		if err := holdError(it, HoldTransition, events); err != nil {
+			return res, err
+		}
+	}
 	w, err := k.workflowOf(it)
 	if err != nil {
 		return res, err
@@ -403,6 +426,18 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 	}
 	if typ, ok := w.States[it.Status].Operated(); ok && !operatorRecorded(item.SinceEntered(events), typ) {
 		return res, &OperatorRecordError{Item: id, Kind: it.Kind, State: it.Status, Type: typ}
+	}
+	var accepted *item.Request
+	if hold == nil && tr.Request != nil {
+		opened, acc, err := k.gateRequest(ctx, it, events, tr, to, session, actor)
+		if err != nil {
+			return res, err
+		}
+		if opened != nil {
+			res.Request = opened
+			return res, nil
+		}
+		accepted = acc
 	}
 	var queues []string
 	for _, name := range w.States[to].Enqueue {
@@ -417,7 +452,7 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 		return res, err
 	}
 	defer done()
-	rec := &recorder{k: k, id: id, actor: actor, key: gate.TransitionKey(it.Status, to), at: item.NewID("att")}
+	rec := &recorder{k: k, id: id, actor: actor, key: gate.TransitionKey(it.Status, to), at: item.NewID("att"), head: events[len(events)-1].Hash}
 	run.Started, run.Finished = rec.start, rec.finish
 	run.Tags = func() ([]string, error) {
 		cur, err := k.Get(id)
@@ -443,6 +478,20 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 	if perfRun := k.sessionPerformerRun(it, events, w, to, actor, hold); perfRun != nil {
 		if _, err := k.append(id, KindPerformerRun, actor, *perfRun); err != nil {
 			return res, err
+		}
+	}
+	if hold == nil {
+		chain, err := k.Ledger.Read(id)
+		if err != nil {
+			return res, err
+		}
+		if err := holdError(it, HoldTransition, chain); err != nil {
+			return res, err
+		}
+		if accepted != nil {
+			if err := k.confirmAccepted(it, to, *accepted, chain, session, actor); err != nil {
+				return res, err
+			}
 		}
 	}
 	if _, err := k.append(id, item.KindTransitioned, actor, item.Move{From: it.Status, To: to, Terminal: w.States[to].Terminal, Hold: hold, Change: frozen}); err != nil {
@@ -579,6 +628,54 @@ func (k *Kernel) Seat(id, session, location, baseRef, actor string) (item.Seat, 
 	return k.bindSeat(id, s, actor)
 }
 
+func (k *Kernel) RecordProvisionedBase(target, ref, actor string) ([]item.Seat, error) {
+	if target == "" || target == reporeg.Self {
+		return nil, errors.New("only a registered target's seats take a provisioned base")
+	}
+	wt, err := k.worktreeNamed(target)
+	if err != nil {
+		return nil, err
+	}
+	commit, err := k.seatBase(wt, ref)
+	if err != nil {
+		return nil, err
+	}
+	all, err := k.Cache.Seats("", "")
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, s := range all {
+		if s.Base == "" && s.Machine == k.Machine && !slices.Contains(ids, s.Item) {
+			ids = append(ids, s.Item)
+		}
+	}
+	var out []item.Seat
+	for _, id := range ids {
+		it, events, err := k.load(id)
+		if err != nil {
+			return out, err
+		}
+		if it.Target() != target {
+			continue
+		}
+		if prior, _ := k.base(it, events); prior != "" {
+			continue
+		}
+		for _, s := range item.FoldSeats(events) {
+			if s.Base != "" || s.Checkout != wt.dir || s.Machine != k.Machine {
+				continue
+			}
+			bound, err := k.bindSeat(id, item.Seat{Session: s.Session, Location: s.Location, Checkout: s.Checkout, Base: commit, BaseRef: ref}, actor)
+			if err != nil {
+				return out, err
+			}
+			out = append(out, bound)
+		}
+	}
+	return out, nil
+}
+
 func (k *Kernel) bindSeat(id string, s item.Seat, actor string) (item.Seat, error) {
 	session, location := s.Session, s.Location
 	it, err := k.Get(id)
@@ -696,6 +793,9 @@ func (k *Kernel) sessionPerformerRun(it item.Item, events []ledger.Event, w *wor
 func (k *Kernel) Perform(ctx context.Context, id, actor string) (agent.Result, error) {
 	it, events, err := k.load(id)
 	if err != nil {
+		return agent.Result{}, err
+	}
+	if err := holdError(it, HoldPerform, events); err != nil {
 		return agent.Result{}, err
 	}
 	if err := k.CheckTarget(it); err != nil {

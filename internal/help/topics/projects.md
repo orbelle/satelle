@@ -7,9 +7,11 @@ project is bound to at most one satelle.dev project
 (`satelle project bind|create|show --session <session>`), recorded on this machine only.
 
 `satelle project bind` (and `satelle project create --bind`) records the binding
-and adds the repo to this machine's projects; it makes no sync of its own. The
-sync timer (`satelle-sync.timer`, see `satelle help ledger-store --session <session>`)
-syncs the repo on its next pass.
+and adds the repo to this machine's projects; it makes no sync of its own.
+`satelle ledger follow --session <session>` (`satelle-follow.service`) owns sync and syncs the bound
+repo within seconds; the sync timer (`satelle-sync.timer`, see
+`satelle help ledger-store --session <session>`) is the fallback, and skips the
+store work of a project follow is connected for.
 
 A **workspace** is a collection of projects on satelle.dev, personal or team.
 `satelle workspace list --session <session>` lists yours; `satelle project create --workspace <id> --session <session>`

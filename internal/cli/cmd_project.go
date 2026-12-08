@@ -112,8 +112,10 @@ on satelle.dev (satelle workspace list). See satelle help projects.`,
 		Short: "Bind this repo to a project (id or slug); recorded on this machine only",
 		Long: `Bind this repo to a satelle.dev project (id or slug): bind records the binding
 on this machine and adds the repo to this machine's projects, then returns. It
-contacts no ledger store itself: satelle-sync.timer's pass syncs the repo (see
-satelle help ledger-store). With [ledger] store = "local" nothing replicates.`,
+contacts no ledger store itself: satelle ledger follow (satelle-follow.service)
+syncs the bound repo within seconds, and satelle-sync.timer's pass is the
+fallback that skips a project follow is connected for (see satelle help
+ledger-store). With [ledger] store = "local" nothing replicates.`,
 		Args: cobra.ExactArgs(1),
 		RunE: withClient(func(cmd *cobra.Command, args []string, srv string, c *hosted.Client) error {
 			p, err := c.Projects.GetProject(cmd.Context(), &satellepb.GetProjectRequest{Project: args[0]})

@@ -21,8 +21,17 @@ func Commutes(before []ledger.Event, fork int, local, store ledger.Event) (bool,
 		return storeAttachmentCommutes(before[:fork], local, store)
 	case local.Kind == KindQueueAdded:
 		return queueAddCommutes(before, local, store)
+	case store.Kind == KindRequestAnswered || store.Kind == KindRequestNoted:
+		return storeAnswerCommutes(store)
 	}
 	return false, nil
+}
+
+func storeAnswerCommutes(store ledger.Event) (bool, error) {
+	if _, err := requestOf(store); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func storeAttachmentCommutes(shared []ledger.Event, local, store ledger.Event) (bool, error) {
@@ -30,6 +39,7 @@ func storeAttachmentCommutes(shared []ledger.Event, local, store ledger.Event) (
 	if err := store.Decode(&s); err != nil {
 		return false, err
 	}
+	onPrefix := false
 	for _, e := range shared {
 		if e.Kind != KindAttachmentAdd {
 			continue
@@ -39,17 +49,22 @@ func storeAttachmentCommutes(shared []ledger.Event, local, store ledger.Event) (
 			return false, err
 		}
 		if a.Name == s.Name {
+			onPrefix = true
+		}
+	}
+	if local.Kind == KindAttachmentAdd {
+		var l Attachment
+		if err := local.Decode(&l); err != nil {
+			return false, err
+		}
+		if l.Name == s.Name {
 			return false, nil
 		}
 	}
-	if local.Kind != KindAttachmentAdd {
-		return true, nil
+	if onPrefix {
+		return local.Kind != KindGateStart && local.Kind != KindGateRun, nil
 	}
-	var l Attachment
-	if err := local.Decode(&l); err != nil {
-		return false, err
-	}
-	return l.Name != s.Name, nil
+	return true, nil
 }
 
 func isRequestKind(kind string) bool {
@@ -85,7 +100,37 @@ func requestCommutes(local, store ledger.Event) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return s != l, nil
+	if s != l {
+		return true, nil
+	}
+	return sameRequestCommutes(local, store)
+}
+
+func sameRequestCommutes(local, store ledger.Event) (bool, error) {
+	switch store.Kind {
+	case KindRequestNoted:
+		switch local.Kind {
+		case KindRequestNoted, KindRequestWithdrawn, KindRequestAnswered:
+			return true, nil
+		}
+	case KindRequestAnswered:
+		switch local.Kind {
+		case KindRequestNoted:
+			return true, nil
+		case KindRequestWithdrawn:
+			return local.At.After(store.At), nil
+		case KindRequestAnswered:
+			var l, s RequestAnswered
+			if err := local.Decode(&l); err != nil {
+				return false, err
+			}
+			if err := store.Decode(&s); err != nil {
+				return false, err
+			}
+			return l.Option != "" && l.Option == s.Option && l.Proof == AnswerProofTerminal, nil
+		}
+	}
+	return false, nil
 }
 
 func releaseCommutes(local, store ledger.Event) (bool, error) {

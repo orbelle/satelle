@@ -546,3 +546,132 @@ func TestSummaryCarriesRepo(t *testing.T) {
 		}
 	}
 }
+
+const movedMsg = "item moved moved to project dest (prj_1) as sto_new"
+
+var movedTarget = ledger.MovedTo{Project: "dest", ProjectID: "prj_1", Item: "sto_new"}
+
+func TestPushMovedRefusalIsNotAFailure(t *testing.T) {
+	for _, method := range []string{"Chain/Append", "AttachmentService/PutAttachment"} {
+		t.Run(method, func(t *testing.T) {
+			w := newWorld(t)
+			s := newStore(t)
+			add(t, s, "moved", "m", 2)
+			attach(t, s, "moved", "doc.md", "# doc\n")
+			add(t, s, "other", "o", 2)
+			before := chainFile(t, s, "moved")
+			w.srv.RefuseItem(method, "moved", status.Error(codes.FailedPrecondition, movedMsg))
+			res, out := pushOn(t, s, w.dev())
+			if res.Failed() || len(res.Refused) != 0 {
+				t.Fatalf("a moved refusal failed the push: %+v\n%s", res, out)
+			}
+			if len(res.Moved) != 1 || res.Moved[0].Item != "moved" || res.Moved[0].To != movedTarget {
+				t.Fatalf("moved %+v", res.Moved)
+			}
+			if !strings.Contains(out, "moved: moved moved to project dest (prj_1) as sto_new") {
+				t.Errorf("push output does not report the move:\n%s", out)
+			}
+			if got, want := w.serverHashes("other"), hashesOf(chain(t, s, "other")); strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Errorf("other was not pushed: %v", got)
+			}
+			if !bytes.Equal(before, chainFile(t, s, "moved")) {
+				t.Error("the moved item's chain changed")
+			}
+			if to, ok, err := s.MovedRecord("moved"); err != nil || !ok || to != movedTarget {
+				t.Errorf("moved record %+v, %v, %v", to, ok, err)
+			}
+		})
+	}
+}
+
+func TestMovedItemSkippedByLaterPasses(t *testing.T) {
+	t.Run("record", func(t *testing.T) {
+		w := newWorld(t)
+		s := newStore(t)
+		add(t, s, "moved", "m", 2)
+		add(t, s, "other", "o", 1)
+		w.srv.RefuseItem("Chain/Append", "moved", status.Error(codes.FailedPrecondition, movedMsg))
+		pushOn(t, s, w.dev())
+		appends := func() int {
+			n := 0
+			for _, c := range w.srv.Calls() {
+				if strings.Contains(c.Method, "Chain/Append") {
+					n++
+				}
+			}
+			return n
+		}
+		add(t, s, "moved", "late", 1)
+		was := appends()
+		res, out := pushOn(t, s, w.dev())
+		if res.Failed() || len(res.Refused) != 0 || len(res.Moved) != 0 || strings.Contains(out, "moved") || strings.Contains(out, "refused") {
+			t.Fatalf("a later push reported the moved item: %+v\n%s", res, out)
+		}
+		if appends() != was {
+			t.Errorf("a later push offered the moved item: %d append call(s), want %d", appends(), was)
+		}
+		sres, err := replOn(s, w.dev(), nil).Sync(ctx)
+		if err != nil || sres.Failed() || len(sres.Unsynced) != 0 {
+			t.Fatalf("sync %+v, %v", sres, err)
+		}
+		sts, err := replOn(s, w.dev(), nil).Status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range sts {
+			if st.Item == "moved" && st.State != MovedPrefix+movedTarget.Text() {
+				t.Errorf("status of moved = %q", st.State)
+			}
+		}
+		res, out = pushOn(t, s, w.dev(), "moved")
+		if res.Failed() || !strings.Contains(out, "moved: moved moved to project dest (prj_1) as sto_new; skipped") {
+			t.Errorf("a named push of the moved item: %+v\n%s", res, out)
+		}
+	})
+	t.Run("chain", func(t *testing.T) {
+		w := newWorld(t)
+		s := newStore(t)
+		add(t, s, "moved", "m", 1)
+		if _, err := s.Append("moved", item.KindUpdated, "satelle-server", map[string]any{"moved_to_project": "dest", "moved_to_item": "sto_new"}); err != nil {
+			t.Fatal(err)
+		}
+		add(t, s, "moved", "late", 1)
+		res, out := pushOn(t, s, w.dev())
+		if res.Failed() || len(res.Moved) != 0 || len(w.serverHashes("moved")) != 0 {
+			t.Fatalf("an item moved on its chain was pushed: %+v, %v\n%s", res, w.serverHashes("moved"), out)
+		}
+		sres, err := replOn(s, w.dev(), nil).Sync(ctx)
+		if err != nil || sres.Failed() {
+			t.Fatalf("sync %+v, %v", sres, err)
+		}
+	})
+}
+
+func TestOtherRefusalsStillFail(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		err  error
+	}{
+		{"other text", status.Error(codes.FailedPrecondition, "no")},
+		{"another item", status.Error(codes.FailedPrecondition, "item someone moved to project dest (prj_1) as sto_new")},
+		{"another code", status.Error(codes.InvalidArgument, movedMsg)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			s := newStore(t)
+			add(t, s, "moved", "m", 2)
+			before := chainFile(t, s, "moved")
+			w.srv.RefuseItem("Chain/Append", "moved", c.err)
+			res, out := pushOn(t, s, w.dev())
+			if !res.Failed() || len(res.Refused) != 1 || len(res.Moved) != 0 {
+				t.Fatalf("refused %v moved %v\n%s", res.Refused, res.Moved, out)
+			}
+			if !bytes.Equal(before, chainFile(t, s, "moved")) {
+				t.Error("the refused item's chain changed")
+			}
+			if _, ok, _ := s.MovedRecord("moved"); ok {
+				t.Error("a refusal that is not a move was recorded as one")
+			}
+		})
+	}
+}

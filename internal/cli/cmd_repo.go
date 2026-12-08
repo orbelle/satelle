@@ -19,7 +19,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/shq"
-	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func reposCmd() *cobra.Command {
@@ -45,7 +44,8 @@ func repoProvisionCmd() *cobra.Command {
 			"the sparse pattern.\n\n" +
 			"A clone needs a seat at this worktree on an item that targets the repository, either in a state whose performer may " +
 			"change the tree or at the start state of the item's workflow, while the registered, mapped checkout does not exist yet " +
-			"(such an item is seated without --base); the start-state seat opens no path of the checkout to edits. A refresh of an " +
+			"(such an item is seated without --base); the start-state seat opens no path of the checkout to edits. When it clones, " +
+			"each such baseless seat on this machine is re-bound with the cloned commit as its base (origin/<base>). A refresh of an " +
 			"existing checkout needs a tree-edit seat: a seat in a state whose performer may change the tree. Either is " +
 			"refused while any of the session's seats has another registry problem, as every edit is: the edit gate judges the " +
 			"checkout path before any clone or fetch runs. The checkout must belong to one registered name, lie outside the " +
@@ -102,6 +102,19 @@ func repoProvision(cmd *cobra.Command, name string) error {
 	out := cmd.OutOrStdout()
 	if res.Action == reporeg.ActionCloned {
 		fmt.Fprintf(out, "cloned %s to %s at %s (%s)\n", name, show(res.Path), res.Base, head)
+		ref := "origin/" + res.Base
+		seats, err := k.RecordProvisionedBase(name, ref, actor())
+		for _, s := range seats {
+			base := s.Base
+			if len(base) > 12 {
+				base = base[:12]
+			}
+			fmt.Fprintf(out, "seat of session %s on %s based at %s (%s)\n", s.Session, s.Item, ref, base)
+		}
+		if err != nil {
+			return fmt.Errorf("repo provision: cloned %s to %s, but the base of its seats was not recorded: %w; re-seat each item with satelle <kind> seat <id> --base %s",
+				name, show(res.Path), err, ref)
+		}
 	} else {
 		fmt.Fprintf(out, "refreshed %s at %s to %s (%s)\n", name, show(res.Path), res.Base, head)
 	}
@@ -455,16 +468,19 @@ func repoRemoveCmd() *cobra.Command {
 			"working tree's map, shared by every worktree). A name only in the map, which this checkout's repos.toml does not " +
 			"declare, has just that mapping removed. It refuses self, a name in neither file, and a name any open item (one not " +
 			"in a terminal state) targets, naming those items. An item whose workflow does not resolve in the working tree (its part " +
-			"directory removed, or present but refused as unresolved) is judged by the workflow at the seat's base commit, read with " +
-			"read-only object reads (git ls-tree and git cat-file); the terminal mark comes from that workflow's states. An item it " +
-			"cannot judge that way is refused by name, never called open, and a configuration that fails to load is refused with " +
-			"its load error.\n\n" +
+			"directory removed, or present but refused as unresolved) is judged, in order, by the terminal mark its last move " +
+			"(item.transitioned) recorded; else by its workflow at the seat's base commit; else by the last committed version of " +
+			"that workflow in this repository's history from HEAD, found with a read-only history query (git rev-list HEAD over " +
+			"the workflow directory's path); each committed workflow is read with read-only object reads (git ls-tree and git " +
+			"cat-file), and the terminal states come from that workflow's states. An item none of those sources can judge is " +
+			"refused by name, naming each source it tried, never called open, and a configuration that fails to load is refused " +
+			"with its load error.\n\n" +
 			"It needs the same seat as add: a seat at this worktree on a state whose performer may change the tree. It honours " +
 			"[gate] locked_paths for each file it writes, refuses a file that is a symlink, not a regular file or resolves outside " +
 			"the worktree, and writes nothing when a check fails.\n\n" +
 			"It never deletes the checkout on disk. It leaves the part directory .satelle/repos/<name>/, which is tracked " +
-			"substrate the story removes itself; satelle doctor reports it until then. Beyond those object reads remove runs no git " +
-			"command and writes only .satelle/repos.toml and the repo map; commit .satelle/repos.toml through this repo's workflow.",
+			"substrate the story removes itself; satelle doctor reports it until then. Beyond that history query and those object " +
+			"reads remove runs no git command and writes only .satelle/repos.toml and the repo map; commit .satelle/repos.toml through this repo's workflow.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return repoRemove(cmd, args[0])
@@ -597,11 +613,7 @@ func judgeTargeting(verb string, r repo, name string, items []readItem) error {
 	}
 	res := c.Resolver()
 	base, baseWhy := seatBase(items, sessionFromEnv(), r.Tree)
-	type atBase struct {
-		w   *workflow.Workflow
-		err error
-	}
-	memo := map[string]atBase{}
+	j := &unresolvedJudge{tree: r.Tree, useBase: true, base: base, baseWhy: baseWhy}
 	var open, unjudged []string
 	why := map[string]string{}
 	for _, it := range targeting {
@@ -612,26 +624,13 @@ func judgeTargeting(verb string, r repo, name string, items []readItem) error {
 			}
 			continue
 		}
-		reason := fmt.Sprintf("its workflow %s does not resolve in the working tree (%v)", reporeg.Literal(it.Workflow), err)
-		if base == "" {
-			why[it.ID] = reason + " and " + baseWhy
+		terminal, judged, tried := j.judge(it)
+		if !judged {
+			why[it.ID] = fmt.Sprintf("its workflow %s does not resolve in the working tree (%v); %s", reporeg.Literal(it.Workflow), err, tried)
 			unjudged = append(unjudged, it.ID)
 			continue
 		}
-		b, ok := memo[it.Workflow]
-		if !ok {
-			b.w, b.err = kernel.CommittedWorkflow(r.Tree, base, it.Workflow)
-			memo[it.Workflow] = b
-		}
-		if b.err == nil && b.w.Part != "" && b.w.Part != it.Target() {
-			b.err = fmt.Errorf("workflow %s at that commit serves repository %s, not %s", reporeg.Literal(it.Workflow), reporeg.Literal(b.w.Part), reporeg.Literal(it.Target()))
-		}
-		if b.err != nil {
-			why[it.ID] = fmt.Sprintf("%s nor at the seat's base commit %.12s (%v)", reason, base, b.err)
-			unjudged = append(unjudged, it.ID)
-			continue
-		}
-		if !b.w.IsTerminal(it.Status) {
+		if !terminal {
 			open = append(open, it.ID)
 		}
 	}

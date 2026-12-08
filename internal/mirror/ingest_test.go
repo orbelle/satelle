@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -354,9 +355,154 @@ func TestIngestPartialSnapshotLeavesOtherKinds(t *testing.T) {
 		t.Fatalf("merge ledger: %v", led)
 	}
 	hashAfter, _ := s.SnapshotHash(t.Context(), "rk-partial")
-	if hashAfter != "" {
-		t.Fatalf("partial apply must clear snap_hash, got %q", hashAfter)
+	if hashAfter == "" || hashAfter == hash {
+		t.Fatalf("partial apply must move snap_hash to the new state, got %q (was %q)", hashAfter, hash)
 	}
+	want := mirror.StateDigest(mirror.Snapshot{
+		RepoKey:      "rk-partial",
+		Slug:         "partial",
+		Stories:      light.Stories,
+		Docs:         full.Docs,
+		LedgerEvents: light.LedgerEvents,
+		Identity:     full.Identity,
+	})
+	if hashAfter != want {
+		t.Fatalf("snap_hash after partial apply = %q, want the state digest of the merged state %q", hashAfter, want)
+	}
+}
+
+func confirmFresh(t *testing.T, base, repoKey, digest string) bool {
+	t.Helper()
+	body, _ := json.Marshal(mirror.ConfirmEvent{RepoKey: repoKey, Digest: digest})
+	resp, err := http.Post(base+"/ingest/confirm", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("confirm: %s", resp.Status)
+	}
+	var out struct {
+		Fresh bool `json:"fresh"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out.Fresh
+}
+
+func ingestServer(t *testing.T) (*mirror.Store, string) {
+	t.Helper()
+	s, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	mux := http.NewServeMux()
+	(&mirror.IngestHandler{Store: s}).Mount(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return s, srv.URL
+}
+
+func postSnap(t *testing.T, base string, snap mirror.Snapshot) {
+	t.Helper()
+	body, _ := json.Marshal(snap)
+	resp, err := http.Post(base+"/ingest/snapshot", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("snapshot: %s", resp.Status)
+	}
+}
+
+var deltaKinds = []string{"seat", "identity", "doc"}
+var deltaMergeKinds = []string{"story", "task", "execution", "queue", "ledger_event", "story_doc"}
+
+func TestDeltaKeepsDigestMatchingState(t *testing.T) {
+	s, base := ingestServer(t)
+	ident := json.RawMessage(`{"project_name":"p","repo_root":"/tmp/p"}`)
+	docs := []json.RawMessage{[]byte(`{"name":"wf","kind":"workflows","body":"b"}`)}
+	seats := []json.RawMessage{[]byte(`{"id":"sty_a/s1","item":"sty_a"}`)}
+	settings := json.RawMessage(`{"repo_root":"/tmp/p","rows":[]}`)
+	a := json.RawMessage(`{"id":"sty_a","title":"A"}`)
+	b := json.RawMessage(`{"id":"sty_b","title":"B"}`)
+	e1 := json.RawMessage(`{"id":"evt_1","item":"sty_a"}`)
+	before := mirror.Snapshot{
+		RepoKey: "rk", Slug: "p", Stories: []json.RawMessage{a, b}, LedgerEvents: []json.RawMessage{e1},
+		Docs: docs, Seats: seats, Settings: settings, Identity: ident,
+	}
+	postSnap(t, base, before)
+	old := mirror.StateDigest(before)
+	if h, _ := s.SnapshotHash(t.Context(), "rk"); h != old {
+		t.Fatalf("full apply recorded %q, want %q", h, old)
+	}
+
+	a2 := json.RawMessage(`{"id":"sty_a","title":"A edited"}`)
+	e2 := json.RawMessage(`{"id":"evt_2","item":"sty_a"}`)
+	postSnap(t, base, mirror.Snapshot{
+		RepoKey: "rk", Slug: "p", Kinds: deltaKinds, MergeKinds: deltaMergeKinds,
+		Stories: []json.RawMessage{a2}, LedgerEvents: []json.RawMessage{e1, e2},
+		Docs: docs, Seats: seats, Identity: ident,
+	})
+
+	after := mirror.StateDigest(mirror.Snapshot{
+		RepoKey: "rk", Slug: "p", Stories: []json.RawMessage{a2, b}, LedgerEvents: []json.RawMessage{e1, e2},
+		Docs: docs, Seats: seats, Settings: settings, Identity: ident,
+	})
+	if h, _ := s.SnapshotHash(t.Context(), "rk"); h != after {
+		t.Fatalf("delta left snap_hash %q, want the digest of the new full state %q", h, after)
+	}
+	if !confirmFresh(t, base, "rk", after) {
+		t.Error("a confirm with the new state's digest must answer fresh")
+	}
+	if confirmFresh(t, base, "rk", old) {
+		t.Error("the pre-delta digest must no longer answer fresh")
+	}
+}
+
+func TestFailedDeltaKeepsOldDigest(t *testing.T) {
+	s, base := ingestServer(t)
+	a := json.RawMessage(`{"id":"sty_a","title":"A"}`)
+	full := mirror.Snapshot{RepoKey: "rk", Slug: "p", Stories: []json.RawMessage{a}}
+	postSnap(t, base, full)
+	h0, _ := s.SnapshotHash(t.Context(), "rk")
+	if h0 == "" {
+		t.Fatal("full seed recorded no hash")
+	}
+	a2 := `{"id":"sty_a","title":"A edited"}`
+	newState := mirror.StateDigest(mirror.Snapshot{RepoKey: "rk", Slug: "p", Stories: []json.RawMessage{json.RawMessage(a2)}})
+	merge := []mirror.KindRows{{Kind: "story", Items: []mirror.ItemRow{{ID: "sty_a", Payload: a2}}}}
+
+	check := func(label string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s: the apply was meant to fail", label)
+		}
+		if h, _ := s.SnapshotHash(t.Context(), "rk"); h != h0 {
+			t.Errorf("%s: snap_hash %q, want the pre-delta %q", label, h, h0)
+		}
+		if p, _ := s.GetItem(t.Context(), "rk", "story", "sty_a"); p != string(a) {
+			t.Errorf("%s: story row %s, want it unchanged", label, p)
+		}
+		if confirmFresh(t, base, "rk", newState) {
+			t.Errorf("%s: the new state's digest must not answer fresh", label)
+		}
+	}
+
+	dupSeats := []mirror.KindRows{{Kind: "seat", Items: []mirror.ItemRow{{ID: "x", Payload: "{}"}, {ID: "x", Payload: "{}"}}}}
+	err := s.ApplySnapshot(t.Context(), "rk", dupSeats, merge, time.Now())
+	var coll *mirror.CollisionError
+	if !errors.As(err, &coll) {
+		t.Fatalf("duplicate seat: got %v, want a CollisionError", err)
+	}
+	check("collision", err)
+
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	check("cancelled", s.ApplySnapshot(cancelled, "rk", nil, merge, time.Now()))
 }
 
 func TestApplySnapshotCancelledLeavesPriorState(t *testing.T) {

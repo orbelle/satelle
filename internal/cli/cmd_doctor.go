@@ -65,19 +65,30 @@ Its checks:
              covered by an ignore rule, or tracked by git, is an issue (add agents.local.toml to .satelle/.gitignore, or
              git rm --cached it, through the repo's workflow)
   repos      with a .satelle/repos.toml or .satelle/repos.local.toml present
-             (none: no finding and no git call): each registered repository
+             (none: no finding on registered repositories and no git call
+             for them): each registered repository
              with no checkout mapped here, a mapped checkout that does not
-             exist, has no origin remote, or whose origin names another
+             exist (fix: satelle repo provision <name> --session <session>),
+             has no origin remote, or whose origin names another
              repository than repos.toml (both URLs named, never with
-             credentials, query or fragment); a checkout that another control
+             credentials, query or fragment); a checkout that holds a path
+             .satelle/satelle.toml [repo] provision_exclude lists (fix:
+             satelle repo provision <name> --session <session>); a checkout that another control
              repository of this machine ([projects] paths) also maps, or that
              is either one's own root, naming both; more repositories than
              .satelle/doctor.toml [repos] max_count; and repos.local.toml not
-             covered by an ignore rule or tracked by git. Its only git command
-             is a read of each existing checkout's origin URL; it never runs
-             a repository's fetch command (satelle repo add, satelle repo list).
+             covered by an ignore rule or tracked by git. Its git commands
+             are a read of each existing checkout's origin URL and, for an
+             item below whose workflow does not resolve and whose last move
+             carries no terminal mark, a read-only history query and object
+             reads (git rev-list, git ls-tree and git cat-file) for the last
+             committed version of its workflow; it never runs a repository's
+             fetch command (satelle repo add, satelle repo list).
              Whether or not either file is present, an item not in a terminal
-             state that targets a repository .satelle/repos.toml does not
+             state (one whose workflow does not resolve counts as terminal
+             when its last move carries a terminal mark, or its status is
+             terminal in the last committed version of its workflow) that
+             targets a repository .satelle/repos.toml does not
              register (satelle repo add <name> --origin <url> --path <dir>, or
              drive it from a control repository that registers it) is an
              issue when it holds a seat or its workflow resolves, and a note
@@ -109,7 +120,10 @@ Its checks:
              whose path no longer exists (satelle project remove <path>)
   sync       the sync timer is missing or not active, or the last automatic
              sync pass failed; the last pass's pushed, pulled and forked items
-             are a note (read from the recorded pass, never the store)
+             are a note (read from the recorded pass, never the store). The
+             timer is the fallback to satelle ledger follow, which owns sync:
+             for a project follow is connected for, the note says the last
+             timer pass was skipped because follow is connected
   seats      a seat whose session has ended on this machine, on an item in a
              terminal state, or at a worktree of this machine that no longer
              exists (satelle <kind> release <id> --session <session>); a note
@@ -183,7 +197,8 @@ when it finds nothing and 1 when it finds an issue.
 It never edits or commits files, and the only git commands doctor runs, with
 or without --resolve, are read-only queries: the repo's top level, and
 git check-ignore for the harness and agents checks, and git ls-files for the
-agents check. Everything else is listed with its
+agents check, and, for an item whose workflow does not resolve, git rev-list,
+git ls-tree and git cat-file. Everything else is listed with its
 fix, and each issue left with a why: line saying why it was left. Plain
 doctor's "acts on N" line counts what --resolve would act on from this
 terminal: the seats it would ask about only when a terminal is attached, and
@@ -194,7 +209,10 @@ The sync timer's pass (satelle-sync.timer) makes the fixes that need no
 answer in every project on its own, with no doctor run: it releases a seat
 whose session has ended on this machine or whose item is in a terminal state,
 only where the ledger store is local or the item was proven in sync with the
-store that pass (otherwise it leaves the seat, recording why), and restarts
+store that pass (otherwise it leaves the seat, recording why); in a project
+satelle ledger follow is connected for, the timer is the fallback that makes
+no store call, and the proof is follow's last good pass with no local write
+after it. It restarts
 satelled when it runs another build than the installed one. It never restarts
 a satelled that is not answering and never installs or updates satelle. Each
 fix it makes is one line of satelle logs --doctor; session start then lists a

@@ -12,7 +12,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/gate"
@@ -119,10 +121,35 @@ func satelled(t *testing.T, instance string) (*httptest.Server, *mirror.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	srv := httptest.NewServer(web.NewMirrorWithInstance(s, instance).Handler)
+	var first atomic.Bool
+	var held atomic.Int64
+	next := web.NewMirrorWithInstance(s, instance).Handler
+	t.Cleanup(func() {
+		if t.Failed() {
+			return
+		}
+		if d := time.Duration(held.Load()); d <= uipush.Timeout {
+			t.Errorf("the satelled's first /ingest/snapshot was held %v, not longer than uipush.Timeout %v", d, uipush.Timeout)
+		}
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/ingest/snapshot" && first.CompareAndSwap(false, true) {
+			start := time.Now()
+			select {
+			case <-time.After(snapshotHold):
+			case <-r.Context().Done():
+			}
+			held.Store(int64(time.Since(start)))
+		}
+		next.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	return srv, s
 }
+
+const snapshotHold = uipush.Timeout + 500*time.Millisecond
+
+var noDeadline = &http.Client{}
 
 func get(t *testing.T, url string) string {
 	t.Helper()
@@ -142,7 +169,7 @@ func TestPushRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, store := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Pushed"), Body: ptr("what to do"), Criteria: ptr([]string{"it lands"}), Assignees: ptr([]string{"ann"})}, "ann")
 	if err != nil {
@@ -224,10 +251,10 @@ func TestSeedInstanceAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv, store := satelled(t, "inst")
-	if err := (uipush.Client{Endpoint: srv.URL, InstanceID: "elsewhere"}).Seed(ctx, src); !errors.Is(err, uipush.ErrOtherInstance) {
+	if err := (uipush.Client{Endpoint: srv.URL, InstanceID: "elsewhere", HTTP: noDeadline}).Seed(ctx, src); !errors.Is(err, uipush.ErrOtherInstance) {
 		t.Fatalf("seed into another home's satelled: %v", err)
 	}
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +277,7 @@ func TestPushCarriesTheSignedInUser(t *testing.T) {
 	_, src := fixture(t)
 	srv, store := satelled(t, "inst")
 	src.User = &mirror.User{Name: "Ada", Email: "ada@example.com"}
-	if err := (uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}).Push(ctx, src, nil); err != nil {
+	if err := (uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}).Push(ctx, src, nil); err != nil {
 		t.Fatal(err)
 	}
 	if u := store.SignedIn(ctx); u == nil || *u != *src.User {
@@ -265,7 +292,7 @@ func TestDeltaPushCarriesTheSignedInUser(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, store := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 	if err := c.Push(ctx, src, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +382,7 @@ func TestDeltaPushCarriesAnAddedOrChangedWorkflow(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, store := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +442,7 @@ func TestSeedPushesTheNewestVersionOfEachAttachment(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, store := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Re-planned")}, "ann")
 	if err != nil {
 		t.Fatal(err)
@@ -485,7 +512,7 @@ func TestReportSeesRefusedSnapshot(t *testing.T) {
 
 	got = nil
 	srv, _ := satelled(t, "inst")
-	c = uipush.Client{Endpoint: srv.URL, InstanceID: "inst", Report: record}
+	c = uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline, Report: record}
 	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +578,7 @@ func TestConfirm(t *testing.T) {
 	var got []outcome
 	record := func(full bool, err error) { got = append(got, outcome{full, err}) }
 	srv, store := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", Report: record}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline, Report: record}
 
 	if err := c.Confirm(ctx, src); err != nil {
 		t.Fatal(err)
@@ -579,6 +606,9 @@ func TestConfirm(t *testing.T) {
 		t.Error("an unchanged Confirm touched the story row")
 	}
 
+	if _, err := k.Update(it.ID, item.Fields{Title: ptr("Changed")}, "ann"); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -587,8 +617,11 @@ func TestConfirm(t *testing.T) {
 		t.Fatal(err)
 	}
 	third, _, _ := store.GetPartition(ctx, "rk-test")
-	if third.Seq == afterDelta.Seq {
-		t.Error("Confirm after a delta (which clears the hash) must apply a full body")
+	if third.Seq != afterDelta.Seq {
+		t.Errorf("Confirm after a delta applied a full body: seq %d → %d; the delta must keep the digest matching", afterDelta.Seq, third.Seq)
+	}
+	if row, _ := store.GetItem(ctx, "rk-test", "story", it.ID); !strings.Contains(row, "Changed") {
+		t.Errorf("the delta did not carry the edit: %q", row)
 	}
 	var confirms []outcome
 	for _, o := range got {
@@ -676,7 +709,7 @@ func TestSatelledShowsAGateRunning(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, _ := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 	k.Progress = func(id string) {
 		if err := c.Push(ctx, src, []string{id}); err != nil {
 			t.Error(err)
@@ -734,7 +767,7 @@ func TestPushShowsGateModelsOnItemPage(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, _ := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Models pushed")}, "ann")
 	if err != nil {
@@ -829,5 +862,170 @@ func TestPushShowsGateModelsOnItemPage(t *testing.T) {
 			break
 		}
 		at += i + len(want)
+	}
+}
+
+func countingSatelled(t *testing.T, refuse func(body []byte) bool) (uipush.Client, *mirror.Store, *atomic.Int32) {
+	t.Helper()
+	t.Setenv("SATELLE_HOME", t.TempDir())
+	store, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	snapshots := &atomic.Int32{}
+	inner := web.NewMirrorWithInstance(store, "inst").Handler
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/ingest/snapshot" {
+			snapshots.Add(1)
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if refuse != nil && refuse(body) {
+				http.Error(w, "refused", http.StatusInternalServerError)
+				return
+			}
+			r.Body = io.NopCloser(strings.NewReader(string(body)))
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: &http.Client{Timeout: 30 * time.Second}}, store, snapshots
+}
+
+func TestConfirmPostsNoSnapshotWhenHashMatches(t *testing.T) {
+	ctx := context.Background()
+	k, src := fixture(t)
+	if _, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Steady")}, "ann"); err != nil {
+		t.Fatal(err)
+	}
+	c, store, snapshots := countingSatelled(t, nil)
+
+	if err := c.Confirm(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	if n := snapshots.Load(); n != 1 {
+		t.Fatalf("seeding Confirm posted %d snapshots, want 1", n)
+	}
+	if hash, err := store.SnapshotHash(ctx, "rk-test"); err != nil || hash == "" {
+		t.Fatalf("the applied snapshot recorded no hash: %q %v", hash, err)
+	}
+	seeded, _, _ := store.GetPartition(ctx, "rk-test")
+
+	for i := range 10 {
+		if err := c.Confirm(ctx, src); err != nil {
+			t.Fatalf("idle confirm %d: %v", i, err)
+		}
+	}
+	if n := snapshots.Load(); n != 1 {
+		t.Errorf("idle confirms with a matching hash posted %d snapshots", n-1)
+	}
+	if p, _, _ := store.GetPartition(ctx, "rk-test"); p.Seq != seeded.Seq {
+		t.Errorf("idle confirms applied a snapshot: seq %d -> %d", seeded.Seq, p.Seq)
+	}
+}
+
+func TestConfirmAfterDeltaPostsNoSnapshot(t *testing.T) {
+	ctx := context.Background()
+	k, src := fixture(t)
+	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Busy")}, "ann")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, store, snapshots := countingSatelled(t, nil)
+	if err := c.Confirm(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	if n := snapshots.Load(); n != 1 {
+		t.Fatalf("seeding Confirm posted %d snapshots, want 1", n)
+	}
+
+	if _, err := k.Update(it.ID, item.Fields{Title: ptr("Busy, edited")}, "ann"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Attach(it.ID, "notes.md", []byte("# Notes"), "text/markdown", "ann"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if n := snapshots.Load(); n != 2 {
+		t.Fatalf("the delta push posted %d snapshots in all, want 2", n)
+	}
+	afterDelta, _, _ := store.GetPartition(ctx, "rk-test")
+
+	for i := range 5 {
+		if err := c.Confirm(ctx, src); err != nil {
+			t.Fatalf("confirm %d after the delta: %v", i, err)
+		}
+	}
+	if n := snapshots.Load(); n != 2 {
+		t.Errorf("confirms after a delta posted %d snapshots, want none", n-2)
+	}
+	if p, _, _ := store.GetPartition(ctx, "rk-test"); p.Seq != afterDelta.Seq {
+		t.Errorf("confirms after a delta applied a snapshot: seq %d -> %d", afterDelta.Seq, p.Seq)
+	}
+}
+
+func TestConfirmAfterFailedDeltaPostsSnapshot(t *testing.T) {
+	ctx := context.Background()
+	k, src := fixture(t)
+	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Fragile")}, "ann")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refused atomic.Bool
+	c, store, snapshots := countingSatelled(t, func(body []byte) bool {
+		return strings.Contains(string(body), `"merge_kinds"`) && refused.CompareAndSwap(false, true)
+	})
+	if err := c.Confirm(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.Update(it.ID, item.Fields{Title: ptr("Fragile, edited")}, "ann"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Push(ctx, src, []string{it.ID}); err == nil {
+		t.Fatal("the refused delta push reported success")
+	}
+	before := snapshots.Load()
+	if err := c.Confirm(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	if n := snapshots.Load() - before; n != 1 {
+		t.Fatalf("Confirm after a failed delta posted %d snapshots, want 1 full body", n)
+	}
+	full, err := uipush.Full(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := store.SnapshotHash(ctx, "rk-test"); h != mirror.StateDigest(full) {
+		t.Errorf("snap_hash %q after the full post, want %q", h, mirror.StateDigest(full))
+	}
+	if row, _ := store.GetItem(ctx, "rk-test", "story", it.ID); !strings.Contains(row, "Fragile, edited") {
+		t.Errorf("the full post did not carry the edit: %q", row)
+	}
+}
+
+func TestStateDigestSurvivesWire(t *testing.T) {
+	k, src := fixture(t)
+	if _, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr(`<&> "quoted" — café 日本`)}, "ann"); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := uipush.Full(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back mirror.Snapshot
+	if err := json.Unmarshal(body, &back); err != nil {
+		t.Fatal(err)
+	}
+	if mirror.StateDigest(snap) != mirror.StateDigest(back) {
+		t.Fatal("the state digest changed across the wire; client and satelled would never match")
 	}
 }

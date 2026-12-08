@@ -651,6 +651,30 @@ func (r Repo) Tree(rev string, paths ...string) ([]TreeEntry, error) {
 	return entries, nil
 }
 
+func (r Repo) PathHistory(rev, path string) ([]string, error) {
+	if rev != "HEAD" && !objectID.MatchString(rev) {
+		return nil, fmt.Errorf("git rev-list: %q is neither HEAD nor an object id", rev)
+	}
+	if path == "" || strings.HasPrefix(path, "-") {
+		return nil, fmt.Errorf("git rev-list: %q is not a path", path)
+	}
+	out, err := r.git("rev-list", rev, "--", path)
+	if err != nil {
+		return nil, err
+	}
+	var commits []string
+	for _, line := range strings.Split(out, "\n") {
+		if line == "" {
+			continue
+		}
+		if !objectID.MatchString(line) {
+			return nil, fmt.Errorf("git rev-list: unreadable commit %q", line)
+		}
+		commits = append(commits, line)
+	}
+	return commits, nil
+}
+
 func (r Repo) Blobs(oids ...string) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	if len(oids) == 0 {

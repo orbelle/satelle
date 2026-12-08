@@ -1,0 +1,615 @@
+[
+  {
+    "name": "fork-at-50",
+    "request": "req_4b1e9a20",
+    "prefix": [
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "plan",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_progress → in_review",
+          "gate": "review",
+          "attempt": "att_0001",
+          "seq": 1
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "request.opened",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_4b1e9a20",
+          "class": "decision",
+          "body": "{\"question\": \"Approve the pull request for merge?\", \"summary\": \"The branch passed review and its checks are green.\", \"options\": [{\"id\": \"ack\", \"label\": \"Approve the merge.\"}, {\"id\": \"reject\", \"label\": \"Hold the merge.\"}], \"recommended\": \"ack\"}",
+          "addressee": "operator",
+          "session": "ses_orchestrator",
+          "accept": [
+            "person"
+          ]
+        }
+      }
+    ],
+    "store": [
+      {
+        "kind": "request.answered",
+        "actor": "operator",
+        "payload": {
+          "request": "req_4b1e9a20",
+          "option": "ack",
+          "proof": "unverified",
+          "session": "usr_00000000",
+          "version": 0
+        }
+      }
+    ],
+    "local": [
+      {
+        "kind": "request.noted",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_4b1e9a20",
+          "body": "Answered ack on the operator's Approvals page (machine-home).",
+          "session": "ses_orchestrator"
+        }
+      },
+      {
+        "kind": "request.withdrawn",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_4b1e9a20",
+          "session": "ses_orchestrator"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_review → in_progress",
+          "gate": "review",
+          "attempt": "att_0002",
+          "seq": 2
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_review",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "request.opened",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_7d2c0e51",
+          "class": "action",
+          "body": "{\"action\": \"Press executed once the merge lands.\"}",
+          "addressee": "operator",
+          "session": "ses_orchestrator",
+          "accept": [
+            "person"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "fork-at-76",
+    "request": "req_9c3f5d12",
+    "prefix": [
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "plan",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_progress → in_review",
+          "gate": "review",
+          "attempt": "att_0003",
+          "seq": 3
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "request.opened",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_9c3f5d12",
+          "class": "decision",
+          "body": "{\"question\": \"Approve the pull request for merge?\", \"summary\": \"The branch passed review and its checks are green.\", \"options\": [{\"id\": \"ack\", \"label\": \"Approve the merge.\"}, {\"id\": \"reject\", \"label\": \"Hold the merge.\"}], \"recommended\": \"ack\"}",
+          "addressee": "operator",
+          "session": "ses_orchestrator",
+          "accept": [
+            "person"
+          ]
+        }
+      }
+    ],
+    "store": [
+      {
+        "kind": "request.answered",
+        "actor": "operator",
+        "payload": {
+          "request": "req_9c3f5d12",
+          "option": "ack",
+          "proof": "unverified",
+          "session": "usr_00000000",
+          "version": 0
+        }
+      }
+    ],
+    "local": [
+      {
+        "kind": "request.noted",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_9c3f5d12",
+          "body": "Answered ack on the operator's Approvals page (machine-home).",
+          "session": "ses_orchestrator"
+        }
+      },
+      {
+        "kind": "request.withdrawn",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_9c3f5d12",
+          "session": "ses_orchestrator"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_review → in_progress",
+          "gate": "review",
+          "attempt": "att_0004",
+          "seq": 4
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_review",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_review → in_progress",
+          "gate": "review",
+          "attempt": "att_0005",
+          "seq": 5
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_review",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "request.opened",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_0a6e4b93",
+          "class": "action",
+          "body": "{\"action\": \"Press executed once the merge lands.\"}",
+          "addressee": "operator",
+          "session": "ses_orchestrator",
+          "accept": [
+            "person"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "fork-at-85",
+    "request": "req_e07b2c64",
+    "prefix": [
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "plan",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_progress → in_review",
+          "gate": "review",
+          "attempt": "att_0012",
+          "seq": 12
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "request.opened",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_e07b2c64",
+          "class": "decision",
+          "body": "{\"question\": \"Approve the pull request for merge?\", \"summary\": \"The branch passed review and its checks are green.\", \"options\": [{\"id\": \"ack\", \"label\": \"Approve the merge.\"}, {\"id\": \"reject\", \"label\": \"Hold the merge.\"}], \"recommended\": \"ack\"}",
+          "addressee": "operator",
+          "session": "ses_orchestrator",
+          "accept": [
+            "person"
+          ]
+        }
+      }
+    ],
+    "store": [
+      {
+        "kind": "request.answered",
+        "actor": "operator",
+        "payload": {
+          "request": "req_e07b2c64",
+          "option": "ack",
+          "proof": "unverified",
+          "session": "usr_00000000",
+          "version": 0
+        }
+      }
+    ],
+    "local": [
+      {
+        "kind": "request.noted",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_e07b2c64",
+          "body": "Answered ack on the operator's Approvals page (machine-home).",
+          "session": "ses_orchestrator"
+        }
+      },
+      {
+        "kind": "request.withdrawn",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_e07b2c64",
+          "session": "ses_orchestrator"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_review → in_progress",
+          "gate": "review",
+          "attempt": "att_0006",
+          "seq": 6
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_review",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_review → in_progress",
+          "gate": "review",
+          "attempt": "att_0007",
+          "seq": 7
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_review",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_review → in_progress",
+          "gate": "review",
+          "attempt": "att_0008",
+          "seq": 8
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_review",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_review → in_progress",
+          "gate": "review",
+          "attempt": "att_0009",
+          "seq": 9
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_review",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_review → in_progress",
+          "gate": "review",
+          "attempt": "att_0010",
+          "seq": 10
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_review",
+          "to": "in_progress"
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      },
+      {
+        "kind": "item.transitioned",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "from": "in_progress",
+          "to": "in_review"
+        }
+      },
+      {
+        "kind": "request.opened",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_18012ad8",
+          "class": "action",
+          "body": "{\"action\": \"Press executed once the merge lands.\"}",
+          "addressee": "operator",
+          "session": "ses_orchestrator",
+          "accept": [
+            "person"
+          ]
+        }
+      },
+      {
+        "kind": "request.opened",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_3c0d6347",
+          "class": "action",
+          "body": "{\"action\": \"Press executed once the release is tagged.\"}",
+          "addressee": "operator",
+          "session": "ses_orchestrator",
+          "accept": [
+            "person"
+          ]
+        }
+      },
+      {
+        "kind": "request.noted",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "request": "req_18012ad8",
+          "body": "Waiting on the merge.",
+          "session": "ses_orchestrator"
+        }
+      },
+      {
+        "kind": "gate.start",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "transition": "in_review → in_progress",
+          "gate": "review",
+          "attempt": "att_0011",
+          "seq": 11
+        }
+      },
+      {
+        "kind": "gate.run",
+        "actor": "ses_orchestrator",
+        "payload": {
+          "gate": "review",
+          "verdict": "accept"
+        }
+      }
+    ]
+  }
+]

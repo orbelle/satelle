@@ -69,3 +69,50 @@ func TestCommittedWorkflow(t *testing.T) {
 		t.Errorf("status changed: %q -> %q", statusBefore, after)
 	}
 }
+
+func TestLastCommittedWorkflow(t *testing.T) {
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q")
+	put := func(rel, body string) {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(msg string) string {
+		gittest.Git(t, dir, "add", "-A")
+		gittest.Git(t, dir, "commit", "-q", "--allow-empty", "-m", msg)
+		return strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD"))
+	}
+	const v1 = "name = \"delivery\"\n[states.intake]\nstart = true\n[states.cancelled]\nterminal = true\n[[transition]]\nfrom = [\"intake\"]\nto = \"cancelled\"\n"
+	const v2 = "name = \"delivery\"\n[states.intake]\nstart = true\n[states.cancelled]\nterminal = true\n[states.shipped]\nterminal = true\n[[transition]]\nfrom = [\"intake\"]\nto = \"cancelled\"\n[[transition]]\nfrom = [\"intake\"]\nto = \"shipped\"\n"
+	put(".satelle/repos/r/workflows/delivery.toml", v1)
+	commit("v1")
+	put(".satelle/repos/r/workflows/delivery.toml", v2)
+	second := commit("v2")
+	put("other.txt", "x\n")
+	commit("elsewhere")
+	if err := os.RemoveAll(filepath.Join(dir, ".satelle", "repos", "r")); err != nil {
+		t.Fatal(err)
+	}
+	commit("part moved")
+	statusBefore := gittest.Git(t, dir, "status", "--porcelain")
+
+	w, at, err := LastCommittedWorkflow(dir, "r/delivery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at != second || w.Name != "r/delivery" || w.Part != "r" || !w.IsTerminal("shipped") || w.IsTerminal("intake") {
+		t.Errorf("last committed r/delivery: at %s (want %s), name %q part %q", at, second, w.Name, w.Part)
+	}
+	var none *WorkflowNotInHistory
+	if _, _, err := LastCommittedWorkflow(dir, "q/delivery"); !errors.As(err, &none) || !strings.Contains(err.Error(), "history from HEAD") {
+		t.Errorf("a workflow never committed: %v", err)
+	}
+	if after := gittest.Git(t, dir, "status", "--porcelain"); after != statusBefore {
+		t.Errorf("status changed: %q -> %q", statusBefore, after)
+	}
+}

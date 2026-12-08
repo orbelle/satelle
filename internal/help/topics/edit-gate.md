@@ -122,7 +122,10 @@ Always and never:
   seat on an item whose registered, mapped checkout does not exist yet is
   accepted for this, without `--base`; the gate still reports that seat as a
   problem (no tree) until `satelle repo provision` creates the checkout, and
-  gated moves on the item still need the checkout.
+  gated moves on the item still need the checkout. The clone records the
+  cloned commit (`origin/<base>`) as the base of every baseless seat on that
+  checkout on this machine, so `satelle story diff` and the gates judge the
+  item's later changes.
 - While the configuration is invalid, only `.satelle/` itself may be edited.
 - Pushes. A `git push` whose destination is an item's branch (its id, bare or
   under `refs/heads/`) is refused unless the session holds a seat on that item
@@ -323,8 +326,9 @@ under the person's login.
 The scan matches the verb words `answer` and `rate` only: `satelle request
 relay` and `satelle request independent` are agent verbs the gate does not
 refuse. What keeps an agent from answering a class that needs the person is
-the request's stamped kinds, which accept person only unless the class's
-`accept` says otherwise; `satelle request answer` stays refused for every
+the request's stamped kinds, which accept person and relayed unless the
+class's `accept` says otherwise (a class declaring `accept = ["person"]`
+keeps the person alone); `satelle request answer` stays refused for every
 session. `satelle request raise` is not refused either: a raise records only
 a higher risk, and a higher risk accepts no more kinds, so a raise only
 narrows what may answer; `satelle request rate`, which may lower a risk,
@@ -338,7 +342,9 @@ context, states this rule, in the wording of the repo's `.satelle/session.md`
 (see `satelle help configuration --session <session>`). A turn may end with a seated item short of a
 terminal state only at a park state, at a state that declares what it waits
 on (`waits = "<on what>"`, see `satelle help workflows --session <session>`),
-or at the operator's state. Otherwise `satelle hook stopcheck` blocks the
+at the operator's state, or while the item holds an open request of a blocking
+class (the request is the declared wait, on its addressee; see
+`satelle help requests --session <session>`). Otherwise `satelle hook stopcheck` blocks the
 turn's end once, with one line per seated item naming the session's next move
 as a command: the item's next transition, a queue fire
 (`satelle queue fire <queue> --session <session>`) when the state enqueues
@@ -351,6 +357,8 @@ records the block. The block's reason is the session line, the move lines
 and the repo's `.satelle/session.md`; when that file is missing, a line
 names it in its place. A dispatched run (its session comes from
 `SATELLE_SESSION`) is never blocked, and every failure lets the stop through.
+A stop let through for such a request gets the same answer as any other
+let-through stop.
 
 Each harness receives the block in its own envelope: claude, pi (its
 extension sends the reason as a user message) and grok read

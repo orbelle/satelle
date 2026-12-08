@@ -30,20 +30,37 @@ from it.
 
 push, pull and status are the one replication surface: they replicate the
 ledger to and from the [ledger] store (satelle.dev, a store command, or local),
-by the same rules for every store. The automatic pass that installing or
-updating satelle starts (satelle-sync.timer, or the dev.satelle.sync launch agent on macOS, every 30 seconds) runs
-the same push, then pull, for each project on this machine whose store is not
-local. A fork whose local events all commute with the store's newer events
+by the same rules for every store. Installing or updating satelle starts
+satelle ledger follow (satelle-follow.service), which owns sync: it runs the
+same push, then pull, within seconds of a local write or a store change for
+each satelle.dev-bound project. satelle-sync.timer (or the dev.satelle.sync
+launch agent on macOS, every 30 seconds) is the fallback pass: it pushes and
+pulls each project on this machine whose store is not local, and skips the
+store work of a project follow is connected for. A fork whose local events all commute with the store's newer events
 (seat releases, queue adds and request events, and any local event beside such
 an attachment) is re-based onto the store's head (a queue add passes a fire
 only when the fire did not claim or keep its item; a request event, opened,
 amended, noted, withdrawn, answered, actioned or assessed, passes
 every store event but a request event of the same request, which is a
-conflict; a store attachment.added by another session whose name is neither
+conflict save the store answer and note cases below; a store attachment.added by another session whose name is neither
 on the shared chain up to the fork nor attached by a local event past it
-passes every local event, a status transition included, and one of a name
-already on the chain or attached by a local event past the fork is a
-conflict); a queue
+passes every local event, a status transition included; one of a name
+already on the chain up to the fork, such as a per-machine sweep result
+re-attached on each run, passes every local event but a gate.start or a
+gate.run, so it re-bases when no local gate ran past the fork and is a conflict
+beside one; and one of a name a local event past the fork also attaches is
+always a conflict). A store request.answered or request.noted moves no status, seat or gate
+outcome, so every local event but a queue add passes it, a status transition
+and a gate run included, except a request event of the same request. Beside a
+store request.answered, a local request.noted, a request.withdrawn timestamped
+after the store's answer (the earlier act holds, so the request folds as
+answered), and a request.answered with the same option and terminal proof (a
+person's own act) pass. A request.answered whose proof is relayed, independent
+or unverified, an answer with a different option, a withdrawal timestamped
+before the store's answer, or a request.opened, amended, actioned or assessed
+of that request is a conflict. Beside a store request.noted, a local
+request.noted, withdrawn or answered of that request passes, and any other
+request event of that request is a conflict. A queue
 fork whose store side holds only setting rewrites already on the local chain
 (the queue file's item.updated events) is re-based too, a status transition
 excepted; any other fork is a conflict, which adopt resolves for the items
@@ -149,7 +166,11 @@ hash at a sequence is a divergence: that item's push stops there, naming the
 item and sequence, other items continue, and push exits 1. A blob neither this
 runtime nor the store holds is a gap: named, never fatal. A store's refusal of
 one item (a read, an append or an attachment the store rejects) is named by
-item, that item is left untouched, other items continue, and push exits 1. A
+item, that item is left untouched, other items continue, and push exits 1. The
+one refusal that is not a failure is the store's refusal of an item that moved
+to another project (FailedPrecondition, "item <id> moved to project <slug>
+(<project id>) as <item>"): push names it as moved with its target, leaves its
+chain untouched, and does not exit 1 for it; later pushes skip it. A
 store that cannot be reached or used ends the push with its cause and exit 1;
 a rerun is safe.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -184,18 +205,33 @@ answered, actioned or assessed), beside every store event but a request event of
 and every local event, a status transition included, beside a store
 attachment.added by another session (as every store event past the fork is)
 whose name is neither on the shared chain up to the fork nor attached by a
-local event past it; a transition re-based past such attachments keeps a from
-that matches the store's fold, since an attachment moves no status. A store
-attachment.added of a name already on the chain up to the fork, or of a name a
-local event past the fork also attaches, could supersede a body a local gate
-judged, and is a conflict.
+local event past it; a transition re-based past such attachments, answers or
+notes keeps a from that matches the store's fold, since none of them moves a
+status. A store request.answered or request.noted moves no status, seat or gate
+outcome, so every local event but a queue add passes it, a status transition
+and a gate run included, except a request event of the same request. Beside a
+store request.answered, a local request.noted, a request.withdrawn timestamped
+after the store's answer (the earlier act holds, so the request folds as
+answered), and a request.answered with the same option and terminal proof (a
+person's own act) pass. A request.answered whose proof is relayed, independent
+or unverified, an answer with a different option, a withdrawal timestamped
+before the store's answer, or a request.opened, amended, actioned or assessed
+of that request is a conflict. Beside a store request.noted, a local
+request.noted, withdrawn or answered of that request passes, and any other
+request event of that request is a conflict. A store
+attachment.added of a name already on the chain up to the fork, such as a
+per-machine sweep result re-attached on each run, could supersede a body a
+local gate judged or is judging: it is a conflict when a local event past the
+fork is a gate.start or a gate.run, and is re-based past every other local
+event when no local gate ran past the fork. One of a name a local event past
+the fork also attaches is always a conflict.
 A queue fork whose store side holds only setting rewrites
 already on the local chain (the queue file's mirror item.updated events, each
 setting a title, inputs and trigger this runtime's chain already held) is
 re-based too, whatever this runtime's events past the fork, a status
 transition excepted. Its events keep their ids, are re-linked onto the store's
 head, and the next push writes them. Any other fork, a status transition past any other store
-event and every store request event of the same request included, is a conflict: pull names the item and both sides, re-bases nothing,
+event and every other store request event of the same request included, is a conflict: pull names the item and both sides, re-bases nothing,
 keeps this runtime's events for 'satelle ledger adopt', and exits 1. A fork at
 event 0, or a chain that does not fold as an item, is refused with nothing
 appended. A store chain that is a prefix of the local one is not a conflict: pull imports

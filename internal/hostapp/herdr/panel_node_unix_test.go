@@ -36,6 +36,7 @@ export function el() {
       if (k === "on_click") return (f) => { node.click = f; return p; };
       if (k === "on_key_down") return (f) => { node.key = f; return p; };
       if (k === "cursor_pointer") return () => { node.pointer = true; return p; };
+      if (k === "selectable") return (v) => { node.selectable = v; return p; };
       if (k === "hover") return (f) => {
         if (typeof f === "function") {
           const st = new Proxy(function () {}, { get(_, m) {
@@ -75,7 +76,12 @@ export const InputState = {
 };
 export const Input = { new: () => el() };
 export const Scrollbar = { vertical: () => el() };
-export const TextView = { markdown: (_id, md) => el().child(md) };
+export const TextView = { markdown: (id, md) => {
+  const p = el().id(id);
+  p.__node.textView = true;
+  p.__node.md = md;
+  return p.child(String(md).replace(/  \n/g, "\n").replace(/\\([!-\/:-@\[-\x60{-~])/g, "$1"));
+} };
 `
 
 const panelHerdr = `import { execFile } from "node:child_process";
@@ -155,10 +161,12 @@ const snap = (view, label) => {
     asked: find(root, (n) => typeof n.id === "string" && n.id.startsWith("asked-") && n.bg).map((n) => n.id).join(","),
     reqScope: find(root, (n) => typeof n.id === "string" && n.id.startsWith("reqscope-") && n.bg).map((n) => n.id).join(","),
     approvals: approvals.length ? text(approvals[0]) : null,
+    project: find(root, (n) => n.id === "satelle-project").map(text).join(""),
     requests: named(root, (id) => id.startsWith("request-")),
     nodes: approvals.length ? named(approvals[0], () => true) : [],
     cardCols: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("cardcol-")).map((n) => [n.id, outline(n)])),
     noteBoxes: Object.fromEntries(Object.entries(view.noteInputs ?? {}).map(([k, v]) => [k, v.value()])),
+    commentBoxes: Object.fromEntries(Object.entries(view.commentInputs ?? {}).map(([k, v]) => [k, v.value()])),
     selected: view.selected ?? null,
     expanded: view.expanded ?? null,
     typing: Boolean(view.typing),
@@ -218,6 +226,7 @@ const snap = (view, label) => {
       ...find(root, (n) => n.kids.some((k) => k === "copy")).map((n) => "<" + text(n) + ">")],
     steps: counted(root, "step-"),
     gates: counted(root, "gate-"),
+    textViews: find(root, (n) => n.textView).map((n) => ({ id: n.id, md: n.md, selectable: n.selectable === true })),
     store: { ...store },
     local: JSON.parse(JSON.stringify(local)),
   };
@@ -366,6 +375,7 @@ const scenarios = {
       else if (verb === "tick") await tick(arg);
       else if (verb === "fire") await fire();
       else if (verb === "type") { view.render(cx); view.noteInputs[arg].__type(more, cx); }
+      else if (verb === "typecomment") { view.render(cx); view.commentInputs[arg].__type(more, cx); }
       else if (verb === "focus") { view.render(cx); view.noteInputs[arg].__focus(cx); }
       else if (verb === "filter") { view.render(cx); view.reqInput.__type(arg, cx); }
       else if (verb === "write") fs.writeFileSync(process.env[arg], more);
@@ -460,16 +470,24 @@ runtime)
 esac
 `
 
+type panelTextView struct {
+	ID         string `json:"id"`
+	MD         string `json:"md"`
+	Selectable bool   `json:"selectable"`
+}
+
 type panelSnap struct {
 	Tabs           string                  `json:"tabs"`
 	ApprovalsCount *string                 `json:"approvalsCount"`
 	Asked          string                  `json:"asked"`
 	ReqScope       string                  `json:"reqScope"`
 	Approvals      *string                 `json:"approvals"`
+	Project        string                  `json:"project"`
 	Requests       []panelText             `json:"requests"`
 	Nodes          []panelText             `json:"nodes"`
 	CardCols       map[string]panelOutline `json:"cardCols"`
 	NoteBoxes      map[string]string       `json:"noteBoxes"`
+	CommentBoxes   map[string]string       `json:"commentBoxes"`
 	Selected       *string                 `json:"selected"`
 	Expanded       *string                 `json:"expanded"`
 	Typing         bool                    `json:"typing"`
@@ -514,6 +532,7 @@ type panelSnap struct {
 	Local          map[string]map[string]string `json:"local"`
 	Steps          []panelStep                  `json:"steps"`
 	Gates          []panelStep                  `json:"gates"`
+	TextViews      []panelTextView              `json:"textViews"`
 	Detail         *string                      `json:"detail"`
 	Details        int                          `json:"details"`
 	State          string                       `json:"state"`
@@ -751,7 +770,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 	}
 	cmd := exec.Command(node, "driver.mjs")
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + path, "HOME=" + dir, "PANEL_FOLDER=" + folder, "PANEL_ELSEWHERE=" + elsewhere,
+	cmd.Env = []string{"PATH=" + path, "HOME=" + dir, "PANEL_FOLDER=" + folder, "PANEL_REPO=" + filepath.Join(dir, "repo"), "PANEL_ELSEWHERE=" + elsewhere,
 		"FAKE_VERSION_FILE=" + versionFile, "FAKE_VERSION_CODE=" + code, "FAKE_STORIES=" + storiesFile, "NEXT_VERSION=" + c.next,
 		"SCENARIO=" + c.scenario, "STORE_FILE=" + c.storeFile, "STORE_SEED=" + c.seed,
 		"PANEL_STORY=" + c.story, "FAKE_ROUTE=" + routeFile, "FAKE_LEDGER=" + ledgerFile, "FAKE_CHILDREN=" + childrenFile,
@@ -1284,19 +1303,38 @@ func TestPanelWatcherShowsForMappedTarget(t *testing.T) {
 	})
 }
 
-func TestPanelKeepsTheLastProjectInAnUngovernedFolder(t *testing.T) {
-	t.Run("panel keeps listing the project", func(t *testing.T) {
+func TestPanelIsEmptyInAnUngovernedFolder(t *testing.T) {
+	t.Run("stories and approvals are empty", func(t *testing.T) {
+		x := waitingReq("req_x", nil)
+		r := runPanel(t, panelCase{scenario: "steps", stories: controlStories, reqMine: reqJSON(t, x), requests: reqJSON(t, x),
+			steps: steps(t, []any{"snap", "governed"}, openTab, []any{"snap", "governed-approvals"}, []any{"click", "tab-stories"},
+				[]any{"cd", "PANEL_ELSEWHERE"}, []any{"snap", "elsewhere"}, openTab, []any{"snap", "elsewhere-approvals"})})
+		governed, governedApprovals, elsewhere, elsewhereApprovals := r.Snaps[1], r.Snaps[2], r.Snaps[3], r.Snaps[4]
+		if got := storyIDs(governed); got != "sto_ctl" || governed.Project != "repo" {
+			t.Fatalf("governed: stories = %q, project = %q; want sto_ctl in repo", got, governed.Project)
+		}
+		if got := requestIDs(governedApprovals); got != "req_x" {
+			t.Fatalf("governed approvals: requests = %q, want req_x", got)
+		}
+		if len(elsewhere.Stories) != 0 || !strings.Contains(elsewhere.List, panelNotProject) || strings.Contains(elsewhere.List, "no satelle repository") {
+			t.Errorf("elsewhere: stories = %+v, list = %q; want no stories, the not-a-project line and no story command run", elsewhere.Stories, elsewhere.List)
+		}
+		if elsewhere.Project != "" {
+			t.Errorf("elsewhere: project = %q, want none named", elsewhere.Project)
+		}
+		if got := requestIDs(elsewhereApprovals); got != "" || elsewhereApprovals.Approvals == nil || !strings.Contains(*elsewhereApprovals.Approvals, panelNotProject) {
+			t.Errorf("elsewhere approvals: requests = %q, approvals = %v; want none and the not-a-project line", got, elsewhereApprovals.Approvals)
+		}
+		if elsewhereApprovals.ApprovalsCount != nil {
+			t.Errorf("elsewhere approvals: count chip %v, want none", *elsewhereApprovals.ApprovalsCount)
+		}
+	})
+	t.Run("back in a governed folder shows its project", func(t *testing.T) {
 		r := runPanel(t, panelCase{scenario: "steps", stories: controlStories,
-			steps: steps(t, []any{"snap", "governed"}, []any{"cd", "PANEL_ELSEWHERE"}, []any{"snap", "elsewhere"})})
-		governed, elsewhere := r.Snaps[1], r.Snaps[2]
-		if got := storyIDs(governed); got != "sto_ctl" {
-			t.Fatalf("governed: stories = %q, want sto_ctl", got)
-		}
-		if got := storyIDs(elsewhere); got != "sto_ctl" || strings.Contains(elsewhere.List, "no satelle repository") {
-			t.Errorf("elsewhere: stories = %q, list = %q; want the kept project's sto_ctl and no refusal", got, elsewhere.List)
-		}
-		if n := strings.Count(strings.Join(r.Calls, "\n"), "story list --json --open"); n < 2 {
-			t.Errorf("calls = %v, want story list --json --open re-run after the focus moved", r.Calls)
+			steps: steps(t, []any{"snap"}, []any{"cd", "PANEL_ELSEWHERE"}, []any{"snap"}, []any{"cd", "PANEL_REPO"}, []any{"snap", "back"})})
+		back := r.Snaps[3]
+		if got := storyIDs(back); got != "sto_ctl" || back.Project != "repo" || strings.Contains(back.List, panelNotProject) {
+			t.Errorf("back: stories = %q, project = %q, list = %q; want sto_ctl in repo and no not-a-project line", got, back.Project, back.List)
 		}
 	})
 	t.Run("watcher keeps the panel shown", func(t *testing.T) {
@@ -1308,6 +1346,8 @@ func TestPanelKeepsTheLastProjectInAnUngovernedFolder(t *testing.T) {
 	})
 }
 
+const panelNotProject = "This folder is not a satelle project"
+
 func TestPanelHidesInASpaceThatShowedNoProject(t *testing.T) {
 	t.Run("watcher hides in a fresh space", func(t *testing.T) {
 		r := runPanel(t, panelCase{watch: "w1", scenario: "steps", elsewhere: true})
@@ -1316,7 +1356,7 @@ func TestPanelHidesInASpaceThatShowedNoProject(t *testing.T) {
 			t.Errorf("watcher runs = %+v, want %+v", r.Runs, want)
 		}
 	})
-	t.Run("kept project is per space", func(t *testing.T) {
+	t.Run("shown is per space", func(t *testing.T) {
 		r := runPanel(t, panelCase{watch: "w1", scenario: "steps",
 			steps: steps(t, []any{"cd", "PANEL_ELSEWHERE"}, []any{"enter", "s2"}, []any{"enter", "s1"})})
 		want := []panelCall{{Cmd: "layout.show", ID: "w1"}, {Cmd: "layout.hide", ID: "w1"}, {Cmd: "layout.show", ID: "w1"}}
@@ -1324,11 +1364,26 @@ func TestPanelHidesInASpaceThatShowedNoProject(t *testing.T) {
 			t.Errorf("watcher runs = %+v, want %+v", r.Runs, want)
 		}
 	})
-	t.Run("panel shows the refusal", func(t *testing.T) {
+	t.Run("another space shows nothing of the project", func(t *testing.T) {
+		x := waitingReq("req_x", nil)
+		r := runPanel(t, panelCase{scenario: "steps", stories: controlStories, requests: reqJSON(t, x), reqMine: reqJSON(t, x),
+			steps: steps(t, []any{"snap", "s1"}, []any{"cd", "PANEL_ELSEWHERE"}, []any{"enter", "s2"}, []any{"snap", "s2"}, openTab, []any{"snap", "s2-approvals"})})
+		if got := storyIDs(r.Snaps[1]); got != "sto_ctl" {
+			t.Fatalf("s1: stories = %q, want sto_ctl", got)
+		}
+		s2, approvals := r.Snaps[2], r.Snaps[3]
+		if len(s2.Stories) != 0 || strings.Contains(s2.List, "sto_ctl") || !strings.Contains(s2.List, panelNotProject) || s2.Project != "" {
+			t.Errorf("s2: stories = %+v, list = %q, project = %q; want nothing from s1 and the not-a-project line", s2.Stories, s2.List, s2.Project)
+		}
+		if got := requestIDs(approvals); got != "" || approvals.Approvals == nil || !strings.Contains(*approvals.Approvals, panelNotProject) {
+			t.Errorf("s2 approvals: requests = %q, approvals = %v; want none and the not-a-project line", got, approvals.Approvals)
+		}
+	})
+	t.Run("panel says the folder is not a satelle project", func(t *testing.T) {
 		r := runPanel(t, panelCase{scenario: "steps", stories: controlStories, elsewhere: true})
 		s := r.Snaps[0]
-		if len(s.Stories) != 0 || !strings.Contains(s.List, "no satelle repository here") {
-			t.Errorf("stories = %+v, list = %q; want no stories and the refusal shown", s.Stories, s.List)
+		if len(s.Stories) != 0 || !strings.Contains(s.List, panelNotProject) || strings.Contains(s.List, "no satelle repository here") {
+			t.Errorf("stories = %+v, list = %q; want no stories and the not-a-project line", s.Stories, s.List)
 		}
 	})
 }
@@ -2396,6 +2451,15 @@ func nodeOf(s panelSnap, id string) (string, bool) {
 	return "", false
 }
 
+func textViewOf(s panelSnap, id string) (panelTextView, bool) {
+	for _, v := range s.TextViews {
+		if v.ID == id {
+			return v, true
+		}
+	}
+	return panelTextView{}, false
+}
+
 func nodeColor(s panelSnap, id string) (string, bool) {
 	for _, n := range s.Nodes {
 		if n.ID == id {
@@ -2959,12 +3023,22 @@ func TestPanelApprovalsHeaderCounts(t *testing.T) {
 		if got, _ := nodeOf(s, "approvals-refreshed"); !regexp.MustCompile(`^refreshed \d\d:\d\d:\d\d \(.+\)$`).MatchString(got) {
 			t.Errorf("%s: refreshed = %q, want refreshed HH:MM:SS (duration)", label, got)
 		}
+		if _, ok := nodeOf(s, "approvals-badge"); !ok {
+			t.Errorf("%s: no approvals-badge in the header", label)
+		}
+		_, active := nodeOf(s, "reqscope-active")
+		_, all := nodeOf(s, "reqscope-all")
+		if !active || !all {
+			t.Errorf("%s: scope switch reqscope-active %v, reqscope-all %v, want both", label, active, all)
+		}
+		if got, ok := nodeOf(s, "approvals-subtitle"); ok {
+			t.Errorf("%s: approvals-subtitle present (%q), want no class_title subtitle in the header", label, got)
+		}
 	}
-	if got, _ := nodeOf(mine, "approvals-subtitle"); got != "Decision: a choice" {
-		t.Errorf("mine subtitle = %q, want the one class title shown", got)
-	}
-	if got, _ := nodeOf(everyone, "approvals-subtitle"); got != "Decision: a choice · Approval" {
-		t.Errorf("everyone subtitle = %q, want both class titles", got)
+	for id, want := range map[string]string{"classpill-req_x": "class:decision", "classpill-req_y": "class:approval"} {
+		if got, _ := nodeOf(everyone, id); got != want {
+			t.Errorf("everyone %s = %q, want %q, each row keeps its class chip", id, got, want)
+		}
 	}
 	if got, _ := nodeOf(mine, "approvals-badge"); got != "1" {
 		t.Errorf("mine badge = %q, want 1", got)
@@ -2977,11 +3051,6 @@ func TestPanelApprovalsHeaderCounts(t *testing.T) {
 	}
 	if callCount(r, mineCall) == 0 || callCount(r, everyoneCall) == 0 {
 		t.Errorf("calls = %v, want %q and %q", r.Calls, mineCall, everyoneCall)
-	}
-
-	r = runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, waitingReq("req_n", nil)), steps: steps(t, openTab, []any{"snap"})})
-	if _, ok := nodeOf(r.Snaps[1], "approvals-subtitle"); ok {
-		t.Error("a subtitle shows with no class_title on the records")
 	}
 }
 
@@ -3089,6 +3158,87 @@ func TestPanelApprovalsSettledCardShowsDecision(t *testing.T) {
 	}
 }
 
+func wantSelectable(t *testing.T, s panelSnap, want map[string]string) {
+	t.Helper()
+	for id, text := range want {
+		v, ok := textViewOf(s, id)
+		if !ok || !v.Selectable {
+			t.Errorf("%s: TextView %v, selectable %v; want a selectable TextView", id, ok, v.Selectable)
+		}
+		if text == "" {
+			continue
+		}
+		if got, _ := nodeOf(s, id); got != text {
+			t.Errorf("%s shows %q, want %q", id, got, text)
+		}
+	}
+}
+
+func TestPanelApprovalsCardTextIsSelectable(t *testing.T) {
+	body := `{"question":"Which store?","summary":"Redis is cheaper to run here.",` +
+		`"options":[{"id":"a","label":"Redis","cost":"$5/mo","description":"One more service to run."},{"id":"b","label":"Postgres"}]}`
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, waitingReq("req_s", map[string]any{"body": body})),
+		steps: steps(t, openTab, expand("req_s"), []any{"snap"})})
+	wantSelectable(t, r.Snaps[len(r.Snaps)-1], map[string]string{
+		"cardq-req_s": "Which store?", "reason-req_s": "Redis is cheaper to run here.", "optlabel-req_s-a": "Redis",
+		"optcost-req_s-a": "Cost $5/mo", "optdesc-req_s-a": "One more service to run.",
+	})
+}
+
+func TestPanelApprovalsPlainBodyAndDetailsAreSelectable(t *testing.T) {
+	x, y := waitingReq("req_x", nil), waitingReq("req_y", map[string]any{"body": "Ship it **plain**?\nmore"})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+		steps: steps(t, openTab, expand("req_y"), []any{"snap"}, expand("req_x"), []any{"click", "sec-req_x:details"}, []any{"snap"})})
+	plain, details := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	wantSelectable(t, plain, map[string]string{"reqline-req_y-0": "Ship it **plain**?", "reqline-req_y-1": "more"})
+	wantSelectable(t, details, map[string]string{"detailstext-req_x": "tech: TTL eviction"})
+}
+
+func TestPanelApprovalsDecisionLinesAreSelectable(t *testing.T) {
+	a := answeredReq("req_a")
+	maps.Copy(a, map[string]any{"answered_proof": "terminal", "answered_source": "cli", "act_identity": "ada", "act_result": "merged"})
+	c := answeredReq("req_c")
+	maps.Copy(c, map[string]any{"status": "actioned", "actioned_by": "bo@example.com", "actioned_at": "2026-12-04T04:00:00Z"})
+	r := runPanel(t, panelCase{scenario: "steps", requests: reqJSON(t, a, c),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, []any{"click", "asked-everyone"},
+			settledRowClick("req_a"), []any{"snap"}, settledRowClick("req_c"), []any{"snap"})})
+	s, sc := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	wantSelectable(t, s, map[string]string{"decisionopt-req_a": "", "decisionby-req_a": "", "decisionhow-req_a": "", "decisionact-req_a": ""})
+	wantSelectable(t, sc, map[string]string{"actioned-req_c": ""})
+	if got, _ := nodeColor(sc, "actioned-req_c"); got != "done" {
+		t.Errorf("actioned-req_c colour = %q, want done", got)
+	}
+}
+
+func TestPanelApprovalsSelectableTextIsLiteral(t *testing.T) {
+	const punct = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+	question := "Use *a* _b_ # `c`"
+	body, err := json.Marshal(map[string]any{"question": question, "summary": punct, "details": "one\ntwo",
+		"options": []map[string]any{{"id": "a", "label": "x"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, waitingReq("req_l", map[string]any{"body": string(body)})),
+		steps: steps(t, openTab, expand("req_l"), []any{"click", "sec-req_l:details"}, []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	var escaped strings.Builder
+	for _, ch := range punct {
+		escaped.WriteString("\\" + string(ch))
+	}
+	for id, want := range map[string][2]string{
+		"cardq-req_l":       {"Use \\*a\\* \\_b\\_ \\# \\`c\\`", question},
+		"reason-req_l":      {escaped.String(), punct},
+		"detailstext-req_l": {"one  \ntwo", "one\ntwo"},
+	} {
+		v, ok := textViewOf(s, id)
+		if !ok || v.MD != want[0] {
+			t.Errorf("%s markdown = %q (built %v), want %q", id, v.MD, ok, want[0])
+		}
+		if got, _ := nodeOf(s, id); got != want[1] {
+			t.Errorf("%s shows %q, want the source text %q", id, got, want[1])
+		}
+	}
+}
 func TestPanelApprovalsChangeAnswer(t *testing.T) {
 	a := answeredReq("req_a")
 	a["body_version"] = 2
@@ -4213,5 +4363,89 @@ func TestPanelApprovalsShowsTheActBeforeAnswering(t *testing.T) {
 	}
 	if got, _ := nodeOf(all, "settled-req_a"); !strings.Contains(got, "acted as ada@contoso.com") || !strings.Contains(got, "voted approve on 3392") {
 		t.Errorf("settled-req_a = %q, want the acted-as identity and the result", got)
+	}
+}
+
+func TestPanelApprovalsAnswerCarriesAComment(t *testing.T) {
+	for _, option := range []string{"b", "reject"} {
+		x := waitingReq("req_x", map[string]any{"body_version": 2})
+		r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x),
+			steps: steps(t, openTab, expand("req_x"), []any{"typecomment", "req_x", "labs runs anywhere"}, []any{"click", "select-req_x-" + option}, []any{"snap"})})
+		want := "request answer req_x --option " + option + " --version 2 --comment labs runs anywhere"
+		at := slices.Index(r.Calls, want)
+		if at < 0 || at+1 >= len(r.Calls) || r.Calls[at+1] != "as-person argc=9 SATELLE_SESSION=unset" {
+			t.Fatalf("calls = %v, want %q with the comment as one argument", r.Calls, want)
+		}
+		if got := r.Snaps[len(r.Snaps)-1].CommentBoxes["req_x"]; got != "" {
+			t.Errorf("%s: comment box = %q, want it cleared after the answer", option, got)
+		}
+	}
+}
+
+func TestPanelApprovalsAnswerWithBlankCommentAddsNoFlag(t *testing.T) {
+	x := waitingReq("req_x", map[string]any{"body_version": 2})
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x),
+		steps: steps(t, openTab, expand("req_x"), []any{"typecomment", "req_x", "   "}, []any{"click", "select-req_x-b"}, []any{"snap"})})
+	at := slices.Index(r.Calls, "request answer req_x --option b --version 2")
+	if at < 0 || at+1 >= len(r.Calls) || r.Calls[at+1] != "as-person argc=7 SATELLE_SESSION=unset" {
+		t.Fatalf("calls = %v, want request answer req_x --option b --version 2 with no --comment", r.Calls)
+	}
+}
+
+func TestPanelApprovalsCommentKeptOnRefusal(t *testing.T) {
+	const reason = "req_x is addressed to bob@example.com, not you"
+	x := waitingReq("req_x", nil)
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x), env: []string{"FAKE_ANSWER_REFUSE=" + reason},
+		steps: steps(t, openTab, expand("req_x"), []any{"typecomment", "req_x", "why"}, []any{"click", "select-req_x-a"}, []any{"snap"})})
+	s := r.Snaps[len(r.Snaps)-1]
+	if s.CommentBoxes["req_x"] != "why" {
+		t.Errorf("comment box = %q, want its text kept on a refusal", s.CommentBoxes["req_x"])
+	}
+	if got, _ := nodeOf(s, "refusal-req_x"); got != reason {
+		t.Errorf("refusal = %q, want %q", got, reason)
+	}
+}
+
+func TestPanelApprovalsDecisionShowsTheComment(t *testing.T) {
+	a, b := answeredReq("req_a"), answeredReq("req_b")
+	a["answer_comment"] = "labs runs anywhere"
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, a, b), requests: reqJSON(t, a, b),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, settledRowClick("req_a"), []any{"snap"}, settledRowClick("req_b"), []any{"snap"})})
+	sa, sb := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	if got, _ := nodeOf(sa, "decisioncomment-req_a"); got != "comment: labs runs anywhere" {
+		t.Errorf("decisioncomment-req_a = %q, want the comment", got)
+	}
+	if _, ok := nodeOf(sb, "decisioncomment-req_b"); ok {
+		t.Error("an answer with no comment shows a comment line")
+	}
+}
+
+func TestPanelApprovalsCommentBoxOnlyWhereAnswerable(t *testing.T) {
+	x := waitingReq("req_x", nil)
+	open := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x), steps: steps(t, openTab, expand("req_x"), []any{"snap"})})
+	if _, ok := nodeOf(open.Snaps[len(open.Snaps)-1], "comment-req_x"); !ok {
+		t.Error("an open card has no comment box")
+	}
+	a := answeredReq("req_a")
+	change := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, a), requests: reqJSON(t, a),
+		steps: steps(t, openTab, []any{"click", "reqscope-all"}, settledRowClick("req_a"), []any{"snap"})})
+	if _, ok := nodeOf(change.Snaps[len(change.Snaps)-1], "comment-req_a"); !ok {
+		t.Error("a change-mode card has no comment box")
+	}
+	c := answeredReq("req_c")
+	maps.Copy(c, map[string]any{"status": "actioned", "actioned_by": "worker@example.com", "actioned_at": "2026-12-04T04:00:00Z"})
+	m := waitingReq("req_m", map[string]any{"body": markdownDecisionBody, "status": "answered", "answer_option": "ack",
+		"answered_by": "ada@example.com", "answered_at": "2026-12-04T03:45:00Z"})
+	for _, row := range []map[string]any{c, m} {
+		id := row["id"].(string)
+		r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, row), requests: reqJSON(t, row),
+			steps: steps(t, openTab, []any{"click", "reqscope-all"}, settledRowClick(id), []any{"snap"})})
+		s := r.Snaps[len(r.Snaps)-1]
+		if _, ok := nodeOf(s, "reqcard-"+id); !ok {
+			t.Fatalf("no card for %s", id)
+		}
+		if _, ok := nodeOf(s, "comment-"+id); ok {
+			t.Errorf("%s offers a comment box with nothing to press", id)
+		}
 	}
 }

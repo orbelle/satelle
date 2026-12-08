@@ -84,8 +84,12 @@ score). It is free text, shown by `satelle story route <id> --session
 <session>`, and refused on a terminal or park state and when blank. It is the
 one place a wait is declared: a session drives each seated item to a terminal
 state, and its turn may end with one short of that only at a park state, a
-`waits` state or the operator's state; otherwise the stop is blocked once,
-naming the next move (`satelle help edit-gate --session <session>`). A queue
+`waits` state, the operator's state, or while the item holds an open request
+of a blocking class (`blocks = true`, see `satelle help requests --session
+<session>`), which waits on its addressee; otherwise the stop is blocked once,
+naming the next move (`satelle help edit-gate --session <session>`). Such an
+item also refuses `story set --status` and `story perform`, naming the request
+and its addressee, until the request is answered or withdrawn. A queue
 an outside party fires is declared by `waits` on the state that enqueues into
 it.
 
@@ -526,6 +530,57 @@ The move out of the hold is the operator's, never the driving session's: the
 session reports the hold and stops. Once the operator has decided, they run
 `satelle <kind> set <id> --status <state> --session <session>` (for a resuming park, the state it
 was held from), which starts the count again.
+
+### A transition's request
+
+A transition may ask a person before it moves, through the requests register
+(`satelle help requests --session <session>`), instead of an operator's state:
+
+    [[transition]]
+    from = ["review"]
+    to = "release"
+    groups = [{ gates = ["checks"] }]
+    request = { class = "approval", role = "ops" }
+
+`request` names a class the repository declares in
+`.satelle/requests/<class>.toml`, and exactly one of `to` (a list of
+identities) or `role` (a role the class declares), as `satelle request open`
+takes `--to` or `--role`. `satelle validate --session <session>` refuses a
+transition whose request names an undeclared class, a role its class does not
+declare, or both or neither of `to` and `role`, naming the workflow and the
+transition.
+
+Presenting it is decided by the latest request that transition opened on the
+item since the item last entered its state; a request from an earlier visit
+does not count, as for an operator's record:
+
+- None, or the latest was withdrawn or actioned: `satelle <kind> set --status`
+  opens one, as `satelle request open` does (the class's `[review]` and
+  `[assess]` gates run there, and a `[review]` reject refuses the
+  presentation with its notes, opening nothing). No gate runs, the item stays,
+  and `set` exits 2 naming the request, its addressee and
+  `satelle <kind> wait <id> --for request:<request> --session <session>`. The request is stamped
+  blocking whatever the class's `blocks` key, so the item is held on it: a
+  turn may end there (the request is the declared wait, on its addressee).
+- The request is open: the hold refuses the presentation, naming the request
+  and its addressee, with that refusal's exit (1).
+- The request is answered with anything but reject all (`approve`, or text
+  under a text class): the transition's gates run as usual and the move
+  completes when none rejects. Before the move, satelle checks that the answer
+  is still the one it read and marks it actioned, so an answer changed while
+  the gates ran refuses the move.
+- The request is answered reject all: the move is refused, `set` exits 2 with
+  the request, who answered and reject as the reason, and the answer is marked
+  actioned, so the next presentation opens a new request.
+
+None of these counts as a rejected round toward a state's hold: only a gate's
+reject does. The presenting session must be named (`--session` or
+`SATELLE_SESSION`) and signed in to satelle. The body is satelle's
+own: a question asking whether the item may move to the target state, the
+item's title as the summary, the technical detail in `details`, and one
+option, `approve`; it cannot be amended. The answer's proof and accepted
+kinds are the class's, as for any request. The operator's states, below, are
+unchanged.
 
 ## The base
 

@@ -274,6 +274,24 @@ func TestConfigurationNamesSharedRepoMap(t *testing.T) {
 	}
 }
 
+func TestConfigurationProvisionExcludeNamesDoctor(t *testing.T) {
+	c, ok := Get("configuration")
+	if !ok {
+		t.Fatal("no configuration topic")
+	}
+	body := strings.Join(strings.Fields(c.Body), " ")
+	_, after, ok := strings.Cut(body, "`[repo] provision_exclude` lists")
+	if !ok {
+		t.Fatal("no [repo] provision_exclude paragraph")
+	}
+	para, _, _ := strings.Cut(after, "`[repo] branch_prefixes`")
+	for _, want := range []string{"satelle doctor", "missing", "holds a path", "satelle repo provision <name> --session <session>"} {
+		if !strings.Contains(para, want) {
+			t.Errorf("[repo] provision_exclude paragraph lacks %q", want)
+		}
+	}
+}
+
 func TestConfigurationDocumentsSubstrateBudgets(t *testing.T) {
 	sec := helpSection(t, "configuration", "## Substrate budgets")
 	for _, want := range []string{"skill_bytes", "principle_bytes", "gate_bytes", "session_start_bytes", "[[substrate.exception]]", "context_limit_bytes", "satelle substrate report", "removable", "substrate-budget"} {
@@ -951,7 +969,8 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 		"satelle request amend", "request.amended", "--version",
 		"[act]", "params", "act_identity", "act_result",
 		"satelle request actioned", "request.actioned", "`actioned`", "actioned_at", "actioned_by", "actioned_answer",
-		"latest answer", "keeps its first answer", "does not refuse `satelle request actioned`"} {
+		"latest answer", "keeps its first answer", "does not refuse `satelle request actioned`",
+		"--comment", "answer_comment"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}
@@ -1191,6 +1210,8 @@ func TestRequestsTopicDocumentsAnswerKinds(t *testing.T) {
 		"satelle request relay", "--source", "--link", "satelle request independent", "--reasoning",
 		"answered_source", "answered_link", "answered_reasoning", "The policy, not detection",
 		"does not apply", "no named session", "no satelle login",
+		"person and relayed", `accept = ["person"]`, "withdraw", "re-open",
+		"no stamp (opened before stamping existed) is still judged as person only",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("requests lacks %q", want)
@@ -1207,6 +1228,7 @@ func TestEditGateTopicDocumentsAgentAnswerVerbs(t *testing.T) {
 	for _, want := range []string{
 		"`satelle request answer` stays refused for every session",
 		"`satelle request relay`", "`satelle request independent`", "does not refuse", "stamped kinds",
+		"person and relayed",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("edit-gate lacks %q", want)
@@ -1337,6 +1359,73 @@ func TestEditGateTopicDocumentsStartStateProvision(t *testing.T) {
 	for _, want := range []string{"start state", "does not exist yet", "refresh", "tree-edit seat"} {
 		if !strings.Contains(bullet, want) {
 			t.Errorf("the repo provision bullet lacks %q", want)
+		}
+	}
+}
+
+func TestStopRuleNamesBlockingRequests(t *testing.T) {
+	const phrase = "an open request of a blocking class"
+	for _, name := range []string{"workflows", "edit-gate"} {
+		top, ok := Get(name)
+		if !ok {
+			t.Fatalf("no %s topic", name)
+		}
+		if body := strings.Join(strings.Fields(top.Body), " "); !strings.Contains(body, phrase) {
+			t.Errorf("topic %s does not state %q as a case where a turn may end short of terminal", name, phrase)
+		}
+	}
+	top, ok := Get("requests")
+	if !ok {
+		t.Fatal("no requests topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{"blocks = true", "- `blocks`:", "--for request:<request>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("topic requests lacks %q", want)
+		}
+	}
+}
+
+func TestTransitionRequestDocumented(t *testing.T) {
+	for name, wants := range map[string][]string{
+		"workflows": {"### A transition's request", "request = { class = \"approval\", role = \"ops\" }", "None of these counts as a rejected round"},
+		"requests":  {"A transition's request.", "- `transition`:", "`transition` (`from`, `to`) on a transition's request"},
+	} {
+		top, ok := Get(name)
+		if !ok {
+			t.Fatalf("no %s topic", name)
+		}
+		body := strings.Join(strings.Fields(top.Body), " ")
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("topic %s lacks %q", name, want)
+			}
+		}
+	}
+}
+
+func TestLedgerStoreDescribesMovedItems(t *testing.T) {
+	top, _ := Get("ledger-store")
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{
+		"moved to project", "The one refusal that is not a failure", "moved_to_project", "moved_to_item",
+		"skip a moved item", "left untouched", "<runtime>/moved/<item>.json", "refuses it and appends nothing",
+		"One that moved to another project is skipped and does not fail the pass",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the ledger-store topic lacks %q", want)
+		}
+	}
+}
+
+func TestHelpAgentsApprovalsNamesTheComment(t *testing.T) {
+	top, ok := Get("agents")
+	if !ok {
+		t.Fatal("no agents topic")
+	}
+	for _, want := range []string{"--comment", "comment box"} {
+		if !strings.Contains(top.Body, want) {
+			t.Errorf("the agents topic lacks %q", want)
 		}
 	}
 }

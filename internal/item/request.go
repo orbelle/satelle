@@ -137,8 +137,15 @@ type RequestOpened struct {
 	ClassTitle  string    `json:"class_title"`
 	Answer      string    `json:"answer"`
 	Accept      []string  `json:"accept,omitempty"`
+	Blocks      bool      `json:"blocks,omitempty"`
 
 	AcceptByRisk map[string][]string `json:"accept_by_risk,omitempty"`
+	Transition   *RequestTransition  `json:"transition,omitempty"`
+}
+
+type RequestTransition struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 type RequestAssessed struct {
@@ -196,32 +203,34 @@ type RequestSeat struct {
 }
 
 type Request struct {
-	ID           string        `json:"id"`
-	Item         string        `json:"item"`
-	ItemTitle    string        `json:"item_title"`
-	Class        string        `json:"class"`
-	ClassTitle   string        `json:"class_title"`
-	Addressee    Addressee     `json:"addressee"`
-	State        string        `json:"state"`
-	Accept       []string      `json:"accept"`
-	Risk         string        `json:"risk,omitempty"`
-	RiskReason   string        `json:"risk_reason,omitempty"`
-	RiskBy       string        `json:"risk_by,omitempty"`
-	Status       string        `json:"status"`
-	Body         string        `json:"body"`
-	AmendedAt    *time.Time    `json:"amended_at,omitempty"`
-	Amendments   int           `json:"amendments"`
-	BodyVersion  int           `json:"body_version"`
-	OpenedAt     time.Time     `json:"opened_at"`
-	OpenedBy     string        `json:"opened_by"`
-	OpenedOrigin RequestOrigin `json:"opened_origin"`
-	OpenedEvent  string        `json:"opened_event"`
-	WithdrawnAt  *time.Time    `json:"withdrawn_at,omitempty"`
-	WithdrawnBy  *string       `json:"withdrawn_by,omitempty"`
-	Seat         *RequestSeat  `json:"seat"`
-	Notes        int           `json:"notes"`
-	LastNoteBy   *string       `json:"last_note_by,omitempty"`
-	LastNoteAt   *time.Time    `json:"last_note_at,omitempty"`
+	ID           string             `json:"id"`
+	Item         string             `json:"item"`
+	ItemTitle    string             `json:"item_title"`
+	Class        string             `json:"class"`
+	ClassTitle   string             `json:"class_title"`
+	Addressee    Addressee          `json:"addressee"`
+	State        string             `json:"state"`
+	Accept       []string           `json:"accept"`
+	Blocks       bool               `json:"blocks"`
+	Transition   *RequestTransition `json:"transition,omitempty"`
+	Risk         string             `json:"risk,omitempty"`
+	RiskReason   string             `json:"risk_reason,omitempty"`
+	RiskBy       string             `json:"risk_by,omitempty"`
+	Status       string             `json:"status"`
+	Body         string             `json:"body"`
+	AmendedAt    *time.Time         `json:"amended_at,omitempty"`
+	Amendments   int                `json:"amendments"`
+	BodyVersion  int                `json:"body_version"`
+	OpenedAt     time.Time          `json:"opened_at"`
+	OpenedBy     string             `json:"opened_by"`
+	OpenedOrigin RequestOrigin      `json:"opened_origin"`
+	OpenedEvent  string             `json:"opened_event"`
+	WithdrawnAt  *time.Time         `json:"withdrawn_at,omitempty"`
+	WithdrawnBy  *string            `json:"withdrawn_by,omitempty"`
+	Seat         *RequestSeat       `json:"seat"`
+	Notes        int                `json:"notes"`
+	LastNoteBy   *string            `json:"last_note_by,omitempty"`
+	LastNoteAt   *time.Time         `json:"last_note_at,omitempty"`
 
 	AnsweredAt        *time.Time     `json:"answered_at,omitempty"`
 	AnsweredBy        *string        `json:"answered_by,omitempty"`
@@ -233,6 +242,7 @@ type Request struct {
 	AnsweredReasoning string         `json:"answered_reasoning,omitempty"`
 	AnswerOption      string         `json:"answer_option,omitempty"`
 	AnswerBody        string         `json:"answer_body,omitempty"`
+	AnswerComment     string         `json:"answer_comment,omitempty"`
 	AnswerVersion     *int           `json:"answer_version,omitempty"`
 
 	ActionedAt     *time.Time     `json:"actioned_at,omitempty"`
@@ -250,6 +260,8 @@ type Request struct {
 }
 
 func (r Request) Open() bool { return r.Status == RequestStatusOpen }
+
+func (r Request) Holds() bool { return r.Open() && r.Blocks }
 
 func (r Request) PerRisk() bool {
 	for _, risk := range Risks {
@@ -356,6 +368,8 @@ func FoldRequests(opened, withdrawn, noted []ledger.Event) []Request {
 		}
 		r.OpenedBy = r.OpenedOrigin.Identity
 		r.Accept = p.Accept
+		r.Blocks = p.Blocks
+		r.Transition = p.Transition
 		r.acceptByRisk = p.AcceptByRisk
 		if high, ok := r.KindsForRisk(RiskHigh); ok {
 			r.Accept = high

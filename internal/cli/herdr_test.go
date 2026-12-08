@@ -496,10 +496,15 @@ func TestHerdrHelpStatesWhenThePanelShows(t *testing.T) {
 	for _, args := range [][]string{{"herdr", "--help"}, {"herdr", "install", "--help"}, {"help", "agents"}} {
 		out := strings.Join(strings.Fields(must(t, args...)), " ")
 		for _, want := range []string{"shows the focused folder's project while that folder is governed or mapped",
-			"keeps the last project it showed in the space", "in a folder nothing governs or maps",
+			"and is empty otherwise", "in a folder nothing governs or maps", "one line says the folder is not a satelle project",
 			"hides only in a space that has not shown a project yet"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v lacks %q", args, want)
+			}
+		}
+		for _, stale := range []string{"keeps the last project", "kept project"} {
+			if strings.Contains(out, stale) {
+				t.Errorf("%v still says the panel keeps a project: %q", args, stale)
 			}
 		}
 		if strings.Contains(out, "shows it only while the focused folder") {
@@ -570,7 +575,7 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 		"satelle request list", "satelle request answer", "satelle request note", "SATELLE_SESSION", "as the signed-in person",
 		"Open in browser", "req_<hex>", "stale", "30 minutes",
 		"laid out like a story row", "status badge and the request id", "the state the story was in", "or the story title",
-		"waiting on you (N)", "everyone (M)", "class_title", "settled lines", "banner",
+		"waiting on you (N)", "everyone (M)", "The header shows the title Approvals, a count badge", "settled lines", "banner",
 		"j/k", "e toggle", "one row is open at a time", "satelle request list --mine",
 		"active or all switch beside them", "settled lines only under all",
 		"expands it to its card", "the option chosen with its label", "how (its proof)", "change button", "not yet actioned", "offers no change",
@@ -595,6 +600,20 @@ func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 	}
 	if strings.Contains(out, "--open --mine") {
 		t.Error("herdr --help still says waiting on you reads --open --mine")
+	}
+	for _, bad := range []string{"subtitle", "class_title"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("herdr --help still mentions %q in the Approvals header", bad)
+		}
+	}
+	agents := strings.Join(strings.Fields(must(t, "help", "agents")), " ")
+	for _, want := range []string{"The header shows the title Approvals, a count badge", "waiting on you (N)", "an active or all switch beside them"} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("help agents lacks %q", want)
+		}
+	}
+	if strings.Contains(agents, "subtitle of the class_title") {
+		t.Error("help agents still describes a class_title subtitle in the Approvals header")
 	}
 }
 
