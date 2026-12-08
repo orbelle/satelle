@@ -10,10 +10,10 @@ import (
 )
 
 func requestAnswerCmd() *cobra.Command {
-	var option, text string
+	var option, text, comment string
 	var version int
 	cmd := &cobra.Command{
-		Use:   "answer <request> (--option <option id> | --text <text>) [--version <n>]",
+		Use:   "answer <request> (--option <option id> | --text <text>) [--comment <text>] [--version <n>]",
 		Short: "Answer a request, or change your answer before it is actioned, as the person it is addressed to",
 		Long: `Append request.answered to the chain of the request's item, naming the
 request, the answer and the proof of who answered. The latest answer before
@@ -26,6 +26,12 @@ herdr Approvals tab shows; reject all is --option reject and is valid for every
 request. A request whose body lists no options (an action or approval
 performed outside satelle) takes --option ack, the person performed it, or
 --option reject. A class with answer = "text" takes --text instead.
+
+--comment records why with the answer (an option, ack, reject or text), so
+the agent that reads it can act on it or re-raise on the corrected basis.
+request.answered records it as comment; request get and request list --json
+show it as answer_comment. It is optional and stored as given; an empty
+comment records none. A changed answer replaces it. It is not act input.
 
 --version names the body version the person saw (body_version on the
 request's row, or the body version line of request get). An older version
@@ -91,7 +97,7 @@ satelle story record. See satelle help requests.`,
 			if err != nil {
 				return err
 			}
-			r, err = k.AnswerRequest(r.ID, option, text, sessionFromEnv(), seen, retyped, actor(), act)
+			r, err = k.AnswerRequest(r.ID, option, text, comment, sessionFromEnv(), seen, retyped, actor(), act)
 			if err != nil {
 				return err
 			}
@@ -108,6 +114,7 @@ satelle story record. See satelle help requests.`,
 	}
 	cmd.Flags().StringVar(&option, "option", "", "an option id from the request's options; "+item.Acknowledge+" acknowledges a request with no options; "+item.RejectAll+" rejects all")
 	cmd.Flags().StringVar(&text, "text", "", "a free-text answer, for a class with answer = \"text\"")
+	commentFlag(cmd, &comment)
 	cmd.Flags().IntVar(&version, "version", 0, "the body version the person saw, as body_version on the request's row; omitted, the answer is recorded with the current version")
 	return cmd
 }

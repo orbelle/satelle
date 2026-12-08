@@ -73,7 +73,7 @@ func answerWithAct(k *Kernel, id, option, text string) (item.Request, error) {
 	if err != nil {
 		return r, err
 	}
-	return k.AnswerRequest(id, option, text, "", nil, false, "me", act)
+	return k.AnswerRequest(id, option, text, "", "", nil, false, "me", act)
 }
 
 func ranCount(t *testing.T, dir string) int {
@@ -168,14 +168,14 @@ func TestAnswerRequestRefusesAnActClassWithoutTheAct(t *testing.T) {
 	k, id, _ := actKernel(t, prVoteClass)
 	req := openAct(t, k, id, "pr-vote", actBody)
 	before := chainLen(t, k, id)
-	if _, err := k.AnswerRequest(req.ID, "approve", "", "", nil, false, "me", nil); err == nil || !strings.Contains(err.Error(), "declares act") {
+	if _, err := k.AnswerRequest(req.ID, "approve", "", "", "", nil, false, "me", nil); err == nil || !strings.Contains(err.Error(), "declares act") {
 		t.Errorf("an answer without the act: %v", err)
 	}
 	if chainLen(t, k, id) != before {
 		t.Error("the refused answer appended")
 	}
 	loose := openAct(t, k, id, "loose", actBody)
-	if _, err := k.AnswerRequest(loose.ID, "approve", "", "", nil, false, "me", &item.ActOutcome{Identity: "x", Result: "y"}); err == nil {
+	if _, err := k.AnswerRequest(loose.ID, "approve", "", "", "", nil, false, "me", &item.ActOutcome{Identity: "x", Result: "y"}); err == nil {
 		t.Error("an act outcome on a class without act was recorded")
 	}
 }
@@ -194,7 +194,7 @@ func TestAnswerRequestRefusesAnActAgainstAnAmendedBody(t *testing.T) {
 	if _, err := k.AmendRequest(req.ID, `{"question":"Approve PR 3393?","options":["approve"],"act":{"pr":3393}}`, "", "me"); err != nil {
 		t.Fatal(err)
 	}
-	_, err = k.AnswerRequest(req.ID, "approve", "", "", nil, false, "me", act)
+	_, err = k.AnswerRequest(req.ID, "approve", "", "", "", nil, false, "me", act)
 	if err == nil || !strings.Contains(err.Error(), "amended since") || !strings.Contains(err.Error(), "the act ran as ada@contoso.com") {
 		t.Errorf("an act against an amended body: %v", err)
 	}
@@ -538,11 +538,11 @@ func TestActClassKeepsItsFirstAnswer(t *testing.T) {
 			wantActRefusal(t, "CheckAnswer", err, first.AnsweredEvent)
 			_, err = answerWithAct(k, req.ID, "approve", "")
 			wantActRefusal(t, "a further answer", err, first.AnsweredEvent)
-			_, err = k.AnswerRequest(req.ID, other, "", "", nil, false, "me", nil)
+			_, err = k.AnswerRequest(req.ID, other, "", "", "", nil, false, "me", nil)
 			wantActRefusal(t, "AnswerRequest", err, first.AnsweredEvent)
-			_, err = k.RelayAnswer(req.ID, "approve", "", "chat", "", "s-1", nil, "me")
+			_, err = k.RelayAnswer(req.ID, "approve", "", "", "chat", "", "s-1", nil, "me")
 			wantActRefusal(t, "relay", err, first.AnsweredEvent)
-			_, err = k.IndependentAnswer(req.ID, "approve", "", "r.md", "s-1", nil, "me")
+			_, err = k.IndependentAnswer(req.ID, "approve", "", "", "r.md", "s-1", nil, "me")
 			wantActRefusal(t, "independent", err, first.AnsweredEvent)
 			if n := ranCount(t, dir); n != tc.ran {
 				t.Errorf("the act ran %d times, want %d", n, tc.ran)

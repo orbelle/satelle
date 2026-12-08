@@ -969,7 +969,8 @@ func TestRequestsTopicDocumentsClassesAndVerbs(t *testing.T) {
 		"satelle request amend", "request.amended", "--version",
 		"[act]", "params", "act_identity", "act_result",
 		"satelle request actioned", "request.actioned", "`actioned`", "actioned_at", "actioned_by", "actioned_answer",
-		"latest answer", "keeps its first answer", "does not refuse `satelle request actioned`"} {
+		"latest answer", "keeps its first answer", "does not refuse `satelle request actioned`",
+		"--comment", "answer_comment"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}
@@ -1392,6 +1393,18 @@ func TestLedgerStoreDescribesMovedItems(t *testing.T) {
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the ledger-store topic lacks %q", want)
+		}
+	}
+}
+
+func TestHelpAgentsApprovalsNamesTheComment(t *testing.T) {
+	top, ok := Get("agents")
+	if !ok {
+		t.Fatal("no agents topic")
+	}
+	for _, want := range []string{"--comment", "comment box"} {
+		if !strings.Contains(top.Body, want) {
+			t.Errorf("the agents topic lacks %q", want)
 		}
 	}
 }

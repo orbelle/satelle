@@ -11,6 +11,7 @@ type RequestAnswered struct {
 	Request   string `json:"request"`
 	Option    string `json:"option,omitempty"`
 	Body      string `json:"body,omitempty"`
+	Comment   string `json:"comment,omitempty"`
 	Proof     string `json:"proof"`
 	Source    string `json:"source,omitempty"`
 	Link      string `json:"link,omitempty"`
@@ -69,7 +70,7 @@ func foldAnswer(rows []Request, index map[string]int, e ledger.Event) {
 		r.AnsweredProof = AnswerProofUnverified
 	}
 	r.AnsweredSource, r.AnsweredLink, r.AnsweredReasoning = p.Source, p.Link, p.Reasoning
-	r.AnswerOption, r.AnswerBody = p.Option, p.Body
+	r.AnswerOption, r.AnswerBody, r.AnswerComment = p.Option, p.Body, p.Comment
 	r.ActIdentity, r.ActResult = p.ActIdentity, p.ActResult
 	v := p.Version
 	r.AnswerVersion = &v

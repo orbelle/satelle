@@ -244,8 +244,9 @@ func requestGetCmd() *cobra.Command {
 		Use:   "get <request> [--json]",
 		Short: "Print a request and its notes",
 		Long: `Print the request the id names (its item, class, addressee, status, state,
-body version and body) and its notes in the order they were added. An id that
-names no request is refused. --json writes the request's row with notes as a
+body version and body) and its notes in the order they were added. An
+answered request also prints its answer and proof, and its answer comment when
+it has one. An id that names no request is refused. --json writes the request's row with notes as a
 list, and class_title, the title its class declares, documented in satelle
 help requests.`,
 		Args: cobra.ExactArgs(1),
@@ -272,22 +273,33 @@ help requests.`,
 			if !strings.HasSuffix(d.Body, "\n") {
 				fmt.Fprintln(out)
 			}
+			if d.AnsweredEvent != "" {
+				fmt.Fprintf(out, "answer: %s (%s)\n", answerLabel(d.Request), d.AnsweredProof)
+				if d.AnswerComment != "" {
+					fmt.Fprintln(out, "comment:")
+					writeIndented(out, d.AnswerComment)
+				}
+			}
 			fmt.Fprintf(out, "notes: %d\n", len(d.Notes))
 			for _, n := range d.Notes {
 				by := cmp.Or(n.By, "-")
 				fmt.Fprintf(out, "- %s %s\n", n.At.UTC().Format(time.RFC3339), by)
-				for line := range strings.Lines(n.Body) {
-					fmt.Fprintf(out, "  %s", line)
-				}
-				if !strings.HasSuffix(n.Body, "\n") {
-					fmt.Fprintln(out)
-				}
+				writeIndented(out, n.Body)
 			}
 			return nil
 		},
 	}
 	asJSON = jsonFlag(cmd)
 	return cmd
+}
+
+func writeIndented(out io.Writer, body string) {
+	for line := range strings.Lines(body) {
+		fmt.Fprintf(out, "  %s", line)
+	}
+	if !strings.HasSuffix(body, "\n") {
+		fmt.Fprintln(out)
+	}
 }
 
 func requestListCmd() *cobra.Command {

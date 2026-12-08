@@ -230,3 +230,32 @@ func TestRequestIndependentNeedsALogin(t *testing.T) {
 		t.Errorf("%d request.answered appended", n)
 	}
 }
+
+func TestRequestRelayRecordsAComment(t *testing.T) {
+	id := answerSetup(t, map[string]string{"relayed": relayClass})
+	req := openWithBody(t, id, "relayed", optionsBody, "--to", "bob@example.com")
+	must(t, "request", "relay", req, "--option", item.RejectAll, "--source", "chat", "--comment", "x", "--session", "s-1")
+	if p, _ := answeredPayload(t, id); p.Option != item.RejectAll || p.Comment != "x" {
+		t.Errorf("request.answered payload %+v", p)
+	}
+	if r := requestRow(t, req); r.AnswerComment != "x" {
+		t.Errorf("row answer_comment %q", r.AnswerComment)
+	}
+}
+
+func TestRequestRelayWithoutCommentRecordsNone(t *testing.T) {
+	id := answerSetup(t, map[string]string{"relayed": relayClass})
+	req := openWithBody(t, id, "relayed", optionsBody, "--to", "bob@example.com")
+	must(t, "request", "relay", req, "--option", "a", "--source", "chat", "--session", "s-1")
+	assertNoComment(t, id, req)
+}
+
+func TestRequestIndependentRecordsAComment(t *testing.T) {
+	id := answerSetup(t, map[string]string{"indep": independentClass})
+	req := openWithBody(t, id, "indep", optionsBody, "--to", "bob@example.com")
+	attachReasoning(t, id, "reasoning.md")
+	must(t, "request", "independent", req, "--option", "a", "--reasoning", "reasoning.md", "--comment", "y", "--session", "s-1")
+	if p, _ := answeredPayload(t, id); p.Option != "a" || p.Comment != "y" {
+		t.Errorf("request.answered payload %+v", p)
+	}
+}
