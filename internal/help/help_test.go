@@ -1395,3 +1395,23 @@ func TestLedgerStoreDescribesMovedItems(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkflowsAndEditGateStateTheUnresolvedClose(t *testing.T) {
+	for _, name := range []string{"workflows", "edit-gate"} {
+		top, ok := Get(name)
+		if !ok {
+			t.Fatalf("no %s topic", name)
+		}
+		body := strings.Join(strings.Fields(top.Body), " ")
+		for _, want := range []string{
+			"last committed workflow definition",
+			"a person moves an item whose workflow does not resolve",
+			"outside any agent session",
+			"--status <state> --reason <text>",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s topic lacks %q", name, want)
+			}
+		}
+	}
+}

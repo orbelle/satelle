@@ -112,11 +112,28 @@ func Placement(workflow, from, start string, terminal bool) (Fields, Move) {
 }
 
 type Move struct {
-	From     string `json:"from"`
-	To       string `json:"to"`
-	Terminal bool   `json:"terminal,omitempty"`
-	Hold     *Hold  `json:"hold,omitempty"`
-	Change   *Span  `json:"change,omitempty"`
+	From       string `json:"from"`
+	To         string `json:"to"`
+	Terminal   bool   `json:"terminal,omitempty"`
+	Hold       *Hold  `json:"hold,omitempty"`
+	Change     *Span  `json:"change,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Definition string `json:"definition,omitempty"`
+}
+
+func ClosedUnresolved(events []ledger.Event) bool {
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind != KindTransitioned {
+			continue
+		}
+		var m Move
+		if events[i].Decode(&m) != nil || m.Definition == "" || !m.Terminal {
+			return false
+		}
+		it, err := Fold(events)
+		return err == nil && it.Status == m.To
+	}
+	return false
 }
 
 type Span struct {
