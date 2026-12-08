@@ -472,7 +472,8 @@ func repoRemoveCmd() *cobra.Command {
 			"the workflow directory's path); each committed workflow is read with read-only object reads (git ls-tree and git " +
 			"cat-file), and the terminal states come from that workflow's states. An item none of those sources can judge is " +
 			"refused by name, naming each source it tried, never called open, and a configuration that fails to load is refused " +
-			"with its load error.\n\n" +
+			"with its load error. A person records that terminal mark on such an item with satelle <kind> set <id> --status <state> " +
+			"--reason <text>, outside any agent session.\n\n" +
 			"It needs the same seat as add: a seat at this worktree on a state whose performer may change the tree. It honours " +
 			"[gate] locked_paths for each file it writes, refuses a file that is a symlink, not a regular file or resolves outside " +
 			"the worktree, and writes nothing when a check fails.\n\n" +
