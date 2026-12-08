@@ -733,8 +733,18 @@ func TestDoctorUnregisteredTargetNoteOrIssue(t *testing.T) {
 		}
 	}
 
+	checkClosed := func(t *testing.T, rep doctorReport, id string) {
+		t.Helper()
+		if is := reposIssue(rep, id); is != nil {
+			t.Errorf("%s, closed by its terminal mark, is a repos issue: %+v", id, *is)
+		}
+		if n := notesNaming(rep, id); len(n) != 0 {
+			t.Errorf("%s, closed by its terminal mark, is noted: %q", id, n)
+		}
+	}
+
 	_, rep, _, _ := doctorRepos(t)
-	checkNoted(t, rep, a)
+	checkClosed(t, rep, a)
 	checkNoted(t, rep, b)
 	for id, lit := range map[string]string{s: "x", g: "ghost"} {
 		is := reposIssue(rep, id)
@@ -751,13 +761,59 @@ func TestDoctorUnregisteredTargetNoteOrIssue(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, rep, _, _ := doctorRepos(t)
-		checkNoted(t, rep, a)
+		checkClosed(t, rep, a)
 		checkNoted(t, rep, b)
 	})
 
 	help := strings.Join(strings.Fields(must(t, "doctor", "--help")), " ")
 	if !strings.Contains(help, "is an issue when it holds a seat or its workflow resolves, and a note otherwise") {
 		t.Errorf("doctor --help does not name the unregistered-target finding:\n%s", help)
+	}
+}
+
+func TestDoctorSkipsUnregisteredItemsJudgedClosed(t *testing.T) {
+	dir := partFixture(t)
+	commitTree(t, dir, "onboard x")
+	m := createID(t, "story", "create", "--title", "m", "--repo", "x", "--category", "c")
+	must(t, "story", "set", m, "--status", "build")
+	must(t, "story", "set", m, "--status", "shipped")
+	u := createID(t, "story", "create", "--title", "u", "--repo", "x", "--category", "c")
+	moveUnmarked(t, u, "build", "shipped")
+	o := createID(t, "story", "create", "--title", "o", "--repo", "x", "--category", "c")
+	writeRepos(t, dir, "y")
+	if err := os.RemoveAll(filepath.Join(dir, ".satelle", "repos", "x")); err != nil {
+		t.Fatal(err)
+	}
+	commitTree(t, dir, "x moved to another factory")
+
+	_, rep, _, _ := doctorRepos(t)
+	for _, id := range []string{m, u} {
+		for _, is := range rep.Issues {
+			if is.Check == checkReposName && strings.Contains(is.Problem, id) {
+				t.Errorf("%s, judged closed, is a repos issue: %+v", id, is)
+			}
+		}
+		for _, n := range rep.Notes {
+			if strings.HasPrefix(n, checkReposName+": ") && strings.Contains(n, id) {
+				t.Errorf("%s, judged closed, is noted: %q", id, n)
+			}
+		}
+	}
+	var openNotes []string
+	for _, n := range rep.Notes {
+		if strings.HasPrefix(n, checkReposName+": ") && strings.Contains(n, o) {
+			openNotes = append(openNotes, n)
+		}
+	}
+	if len(openNotes) != 1 || !strings.Contains(openNotes[0], "does not resolve and it holds no seat") {
+		t.Errorf("notes naming the open item %s = %q, want one", o, openNotes)
+	}
+
+	help := strings.Join(strings.Fields(must(t, "doctor", "--help")), " ")
+	for _, want := range []string{"git rev-list", "last committed version", "terminal mark"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("doctor --help lacks %q", want)
+		}
 	}
 }
 

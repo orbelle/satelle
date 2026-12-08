@@ -883,3 +883,37 @@ func TestRemoteHead(t *testing.T) {
 		t.Fatalf("RemoteHead of an unreachable remote = %q, want an error", got)
 	}
 }
+
+func TestPathHistory(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q")
+	commit := func(rel, body, msg string) string {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o755)
+		os.WriteFile(filepath.Join(dir, rel), []byte(body), 0o644)
+		gittest.Git(t, dir, "add", "--", rel)
+		gittest.Git(t, dir, "commit", "-qm", msg)
+		return strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD"))
+	}
+	first := commit("d/a.txt", "1\n", "add d")
+	commit("e.txt", "x\n", "elsewhere")
+	third := commit("d/a.txt", "2\n", "change d")
+	r := Repo{Dir: dir}
+	got, err := r.PathHistory("HEAD", "d")
+	if err != nil || !reflect.DeepEqual(got, []string{third, first}) {
+		t.Fatalf("history %v %v; want the two commits touching d, newest first", got, err)
+	}
+	if got, err := r.PathHistory(first, "d"); err != nil || !reflect.DeepEqual(got, []string{first}) {
+		t.Fatalf("history from the first commit %v %v", got, err)
+	}
+	if got, err := r.PathHistory("HEAD", "none"); err != nil || len(got) != 0 {
+		t.Fatalf("history of an untouched path %v %v; want none", got, err)
+	}
+	for _, c := range [][2]string{{"-x", "d"}, {"main~1", "d"}, {"HEAD", ""}, {"HEAD", "-d"}} {
+		if _, err := r.PathHistory(c[0], c[1]); err == nil || !strings.Contains(err.Error(), "git rev-list:") || strings.Contains(err.Error(), "exit status") {
+			t.Fatalf("PathHistory(%q, %q) = %v; want a refusal before git runs", c[0], c[1], err)
+		}
+	}
+}
