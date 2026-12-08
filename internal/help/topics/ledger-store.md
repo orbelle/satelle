@@ -334,7 +334,9 @@ In a project follow is connected for, the timer makes no store call: it takes
 follow's last good pass as the proof when no local write followed it,
 releases as a local write and leaves the push to follow's next pass;
 otherwise it leaves the seat and records `a local write since follow's last
-good pass`. After the last project it restarts satelled once when it runs another build
+good pass`. A failed follow pass drops that proof, so until follow's next good
+pass the timer leaves the seat and records `no good follow pass since its last
+failed one`. After the last project it restarts satelled once when it runs another build
 than the installed one; it never restarts a satelled that is not answering and
 never installs or updates satelle. Each fix is one line of
 `satelle logs --doctor --session <session>`. Session start then lists a seat

@@ -13,6 +13,7 @@ import (
 const (
 	followSkipReason = "satelle ledger follow is connected"
 	followUnproven   = "a local write since follow's last good pass"
+	followNoProof    = "no good follow pass since its last failed one"
 )
 
 func followCovers(r repo, st syncstate.State, now time.Time) bool {
@@ -51,10 +52,13 @@ func syncFollowed(ctx context.Context, r repo, fix seatFix, wake queueWake, st s
 	}
 	defer unlock()
 	marks, err := k.Ledger.Marks()
-	if err == nil && !st.FollowProvenAt.IsZero() && marksDigest(marks) == st.FollowProvenMarks {
+	switch {
+	case st.FollowProvenAt.IsZero() || st.FollowProvenMarks == "":
+		held(followNoProof)
+	case err == nil && marksDigest(marks) == st.FollowProvenMarks:
 		fix(k, "", allSynced)
 		wake(k, allSynced, "")
-	} else {
+	default:
 		held(followUnproven)
 	}
 	return "skipped sync: " + followSkipReason

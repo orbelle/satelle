@@ -114,6 +114,39 @@ func TestFollowedTimerHoldsAfterALocalWrite(t *testing.T) {
 	}
 }
 
+func TestFollowedTimerHoldsAfterAFailedFollowPass(t *testing.T) {
+	fx := provenFollowedProject(t)
+	fx.srv.SetDown(true)
+	if pass, _ := fx.f.passOnce(context.Background()); pass.Reason == "" {
+		t.Fatal("follow's pass against a down store did not fail")
+	}
+	fx.srv.SetDown(false)
+	if st := syncStateOf(t); st.FollowProvenMarks != "" || !st.FollowProvenAt.IsZero() {
+		t.Fatalf("a failed follow pass kept its proof: %q at %s", st.FollowProvenMarks, st.FollowProvenAt)
+	}
+	seedFollow(t, procgroup.Self(), true, time.Now())
+
+	calls := len(fx.srv.Calls())
+	out := autosync(t, fx.a)
+
+	if n := len(fx.srv.Calls()); n != calls {
+		t.Errorf("the followed pass made %d store call(s)", n-calls)
+	}
+	if s := seatsOn(t, fx.story); len(s) != 1 || s[0].Session != "s-a" {
+		t.Errorf("%s: seats %+v, want s-a still bound", fx.story, s)
+	}
+	l, ok := leftSeat(syncStateOf(t).Unattended, fx.story, "s-a")
+	if !ok || !strings.Contains(l.Why, followNoProof) {
+		t.Errorf("record left %+v, want %s s-a with %q", syncStateOf(t).Unattended.Left, fx.story, followNoProof)
+	}
+	if !strings.Contains(out, "wake release: not fired: "+followNoProof) {
+		t.Errorf("the held wake does not say why:\n%s", out)
+	}
+	if n := len(wakeFires(t)); n != 0 {
+		t.Errorf("%d queue.fired after a failed follow pass, want 0", n)
+	}
+}
+
 func TestTimerSyncsWhenFollowDoesNotCover(t *testing.T) {
 	cases := []struct {
 		name  string

@@ -277,7 +277,14 @@ func (f *follower) passOnce(ctx context.Context) (syncstate.Pass, string) {
 	f.base = pre
 	f.mu.Unlock()
 	pass, summary := syncPass(ctx, f.r, noSeatFix, nil)
-	if ctx.Err() != nil || pass.Reason != "" || pass.Store == syncstate.LocalStore || pre == nil {
+	if ctx.Err() != nil {
+		return pass, summary
+	}
+	if pass.Reason != "" {
+		_ = syncstate.RecordFollowProof(config.GlobalDir(), uiRepoRoot(f.r), "", time.Time{})
+		return pass, summary
+	}
+	if pass.Store == syncstate.LocalStore || pre == nil {
 		return pass, summary
 	}
 	if post := f.marks(); maps.Equal(pre, post) {

@@ -212,7 +212,9 @@ operates its runs can take a woken run. It fires:
   takes follow's last good pass as its proof when no local write followed it,
   and follow pushes the fire on its next pass; after a later local write each
   queue holds and prints `<path>: wake <name>: not fired: a local write since
-  follow's last good pass`.
+  follow's last good pass`; after a failed follow pass, until its next good
+  one, it prints `<path>: wake <name>: not fired: no good follow pass since its
+  last failed one`.
 
 Any other refusal prints `<path>: wake <name>: not fired: <reason>`. A wake
 never fails the pass. A woken run that is cancelled or ends closes the way for

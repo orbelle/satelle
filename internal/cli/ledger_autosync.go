@@ -35,8 +35,8 @@ means its store is satelle.dev and the project is bound, follow's
 subscription is open, and satelle.dev answered follow's probe within the last
 30 seconds. Such a project still gets the hook refresh, the mirror
 confirmation, the seat fixes and the wakes below; a release or wake there
-needs follow's last good pass with no local write after it, otherwise it is
-held with the reason, and follow pushes what it writes. That pass is recorded
+needs follow's last good pass with no local write after it (a failed follow
+pass drops that proof), otherwise it is held with the reason, and follow pushes what it writes. That pass is recorded
 as skipped because follow is connected. For each other project
 (~/.satelle/config.toml [projects]) whose [ledger] store is not local, push
 the items this runtime is ahead on, then pull the items the store is ahead
