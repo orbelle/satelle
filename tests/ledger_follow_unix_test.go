@@ -3,11 +3,15 @@
 package tests
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os/exec"
 	"strings"
 	"sync"
@@ -15,6 +19,7 @@ import (
 	"time"
 
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/uipush"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
 )
 
@@ -244,6 +249,102 @@ func (p *cutProxy) Restore() {
 	p.serve(ln)
 }
 
+type holdProxy struct {
+	srv       *httptest.Server
+	target    string
+	held      chan struct{}
+	release   chan struct{}
+	forwarded chan struct{}
+	once      sync.Once
+	mu        sync.Mutex
+	first     bool
+	at        time.Time
+	status    int
+	err       error
+}
+
+func newHoldProxy(t *testing.T, target string) *holdProxy {
+	t.Helper()
+	u, err := url.Parse(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &holdProxy{
+		target:    strings.TrimRight(target, "/"),
+		held:      make(chan struct{}, 1),
+		release:   make(chan struct{}),
+		forwarded: make(chan struct{}),
+	}
+	rp := httputil.NewSingleHostReverseProxy(u)
+	p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/ingest/snapshot" {
+			rp.ServeHTTP(w, r)
+			return
+		}
+		p.hold(w, r)
+	}))
+	t.Cleanup(func() {
+		p.Release()
+		p.srv.Close()
+	})
+	return p
+}
+
+func (p *holdProxy) hold(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	p.mu.Lock()
+	first := !p.first
+	if first {
+		p.first, p.at = true, time.Now()
+	}
+	p.mu.Unlock()
+	if first {
+		select {
+		case p.held <- struct{}{}:
+		default:
+		}
+	}
+	<-p.release
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, p.target+"/ingest/snapshot", bytes.NewReader(body))
+	status := 0
+	if err == nil {
+		req.Header.Set("Content-Type", r.Header.Get("Content-Type"))
+		var resp *http.Response
+		if resp, err = http.DefaultClient.Do(req); err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			status = resp.StatusCode
+		}
+	}
+	if first {
+		p.mu.Lock()
+		p.status, p.err = status, err
+		p.mu.Unlock()
+		close(p.forwarded)
+	}
+	if status != 0 {
+		w.WriteHeader(status)
+	} else {
+		w.WriteHeader(http.StatusBadGateway)
+	}
+}
+
+func (p *holdProxy) URL() string { return p.srv.URL }
+
+func (p *holdProxy) Release() { p.once.Do(func() { close(p.release) }) }
+
+func (p *holdProxy) heldAt() time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.at
+}
+
+func (p *holdProxy) forwardResult() (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.status, p.err
+}
+
 func TestFollowCatchesUpAfterOutage(t *testing.T) {
 	t.Parallel()
 	srv := fakeserver.Start(t, devToken)
@@ -304,9 +405,30 @@ func TestTimerPassRecoversWhenFollowIsDown(t *testing.T) {
 		t.Fatalf("B holds %s though its follow is down", y)
 	}
 
+	hp := newHoldProxy(t, b.ui)
+	b.s.env["SATELLE_SERVER_ENDPOINT"] = hp.URL()
 	r := b.s.run("ledger", "autosync")
+	b.s.env["SATELLE_SERVER_ENDPOINT"] = b.ui
 	if r.code != 0 {
 		t.Fatalf("ledger autosync on B: exit %d\n%s%s", r.code, r.out, r.err)
+	}
+	select {
+	case <-hp.held:
+	default:
+		t.Fatalf("the timer pass sent no snapshot to B's satelled")
+	}
+	if d := uipush.Timeout - time.Since(hp.heldAt()); d > 0 {
+		time.Sleep(d)
+	}
+	t.Logf("the timer pass returned; its snapshot to B's satelled was held %s (uipush.Timeout %s)", time.Since(hp.heldAt()).Round(time.Millisecond), uipush.Timeout)
+	hp.Release()
+	select {
+	case <-hp.forwarded:
+	case <-time.After(time.Minute):
+		t.Fatalf("the held snapshot was not forwarded to B's satelled within %s", time.Minute)
+	}
+	if status, err := hp.forwardResult(); err != nil || status != http.StatusOK {
+		t.Fatalf("the held snapshot to B's satelled: status %d, err %v", status, err)
 	}
 	var list []item.Item
 	b.s.mustJSON(&list, "story", "list")
@@ -320,7 +442,14 @@ func TestTimerPassRecoversWhenFollowIsDown(t *testing.T) {
 	if len(srv.Events("shared", z)) == 0 {
 		t.Errorf("satelle.dev lacks %s after the timer pass", z)
 	}
-	if frag := b.stories(t); !strings.Contains(frag, y) {
-		t.Errorf("B's satelled lacks %s after the timer pass:\n%s", y, frag)
-	}
+	var last string
+	defer func() {
+		if t.Failed() {
+			t.Logf("B's satelled stories fragment:\n%s", last)
+		}
+	}()
+	within(t, "B's satelled shows "+y+" after the timer pass", followBound, func() bool {
+		last = b.stories(t)
+		return strings.Contains(last, y)
+	})
 }
