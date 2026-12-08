@@ -470,7 +470,8 @@ func repoRemoveCmd() *cobra.Command {
 			"directory removed, or present but refused as unresolved) is judged by the workflow at the seat's base commit, read with " +
 			"read-only object reads (git ls-tree and git cat-file); the terminal mark comes from that workflow's states. An item it " +
 			"cannot judge that way is refused by name, never called open, and a configuration that fails to load is refused with " +
-			"its load error.\n\n" +
+			"its load error. An item a person closed with satelle <kind> set <id> --status <state> --reason <text> counts as " +
+			"closed by the terminal mark that move recorded.\n\n" +
 			"It needs the same seat as add: a seat at this worktree on a state whose performer may change the tree. It honours " +
 			"[gate] locked_paths for each file it writes, refuses a file that is a symlink, not a regular file or resolves outside " +
 			"the worktree, and writes nothing when a check fails.\n\n" +
@@ -594,10 +595,10 @@ func repoRemove(cmd *cobra.Command, name string) error {
 }
 
 func judgeTargeting(verb string, r repo, name string, items []readItem) error {
-	var targeting []item.Item
+	var targeting []readItem
 	for _, ri := range items {
 		if ri.it.Target() == name {
-			targeting = append(targeting, ri.it)
+			targeting = append(targeting, ri)
 		}
 	}
 	if len(targeting) == 0 {
@@ -616,12 +617,16 @@ func judgeTargeting(verb string, r repo, name string, items []readItem) error {
 	memo := map[string]atBase{}
 	var open, unjudged []string
 	why := map[string]string{}
-	for _, it := range targeting {
+	for _, ri := range targeting {
+		it := ri.it
 		w, err := res.ItemWorkflow(it)
 		if err == nil {
 			if !w.IsTerminal(it.Status) {
 				open = append(open, it.ID)
 			}
+			continue
+		}
+		if item.ClosedUnresolved(ri.events) {
 			continue
 		}
 		reason := fmt.Sprintf("its workflow %s does not resolve in the working tree (%v)", reporeg.Literal(it.Workflow), err)
