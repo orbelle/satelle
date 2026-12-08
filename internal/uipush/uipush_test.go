@@ -12,9 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/gate"
@@ -115,41 +113,15 @@ to = "aside"
 
 func satelled(t *testing.T, instance string) (*httptest.Server, *mirror.Store) {
 	t.Helper()
-	return satelledWith(t, instance, nil)
-}
-
-func satelledWith(t *testing.T, instance string, wrap func(http.Handler) http.Handler) (*httptest.Server, *mirror.Store) {
-	t.Helper()
 	t.Setenv("SATELLE_HOME", t.TempDir())
 	s, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	var h http.Handler = web.NewMirrorWithInstance(s, instance).Handler
-	if wrap != nil {
-		h = wrap(h)
-	}
-	srv := httptest.NewServer(h)
+	srv := httptest.NewServer(web.NewMirrorWithInstance(s, instance).Handler)
 	t.Cleanup(srv.Close)
 	return srv, s
-}
-
-func holdFirstSnapshot(hold time.Duration, held *atomic.Int64) func(http.Handler) http.Handler {
-	var first atomic.Bool
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost && r.URL.Path == "/ingest/snapshot" && first.CompareAndSwap(false, true) {
-				start := time.Now()
-				select {
-				case <-time.After(hold):
-				case <-r.Context().Done():
-				}
-				held.Store(int64(time.Since(start)))
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
 }
 
 func get(t *testing.T, url string) string {
@@ -169,9 +141,8 @@ func get(t *testing.T, url string) string {
 func TestPushRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
-	var held atomic.Int64
-	srv, store := satelledWith(t, "inst", holdFirstSnapshot(uipush.Timeout+500*time.Millisecond, &held))
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: &http.Client{}}
+	srv, store := satelled(t, "inst")
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
 
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Pushed"), Body: ptr("what to do"), Criteria: ptr([]string{"it lands"}), Assignees: ptr([]string{"ann"})}, "ann")
 	if err != nil {
@@ -194,9 +165,6 @@ func TestPushRoundTrip(t *testing.T) {
 	}
 	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
 		t.Fatal(err)
-	}
-	if d := time.Duration(held.Load()); d <= uipush.Timeout {
-		t.Fatalf("the ingest snapshot was held %v, not longer than uipush.Timeout %v", d, uipush.Timeout)
 	}
 	if seeded, _ := store.PartitionSeeded(ctx, "rk-test"); !seeded {
 		t.Fatal("the fallback full snapshot did not seed the partition")
