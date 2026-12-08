@@ -338,7 +338,9 @@ narrows what may answer; `satelle request rate`, which may lower a risk,
 stays refused for every session.
 
 The scan matches `satelle <kind> set` only when `--reason` (or
-`--reason=<text>`) follows it: `--reason` exists only for the move of an item
+`--reason=<text>`) stands anywhere after `satelle` on the same command,
+before or after `set`, since a flag before the subcommand still reaches it:
+`--reason` exists only for the move of an item
 whose workflow does not resolve, so an ordinary `satelle <kind> set <id>
 --status <state> --session <session>` is not refused, and its transition's
 gates run as before.

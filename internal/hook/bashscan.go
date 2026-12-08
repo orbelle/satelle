@@ -1671,8 +1671,9 @@ const (
 	unresolvedCloseFlag = "--reason"
 )
 
-var unresolvedCloseText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + unresolvedCloseVerb +
-	`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + unresolvedCloseFlag + `(?:$|[\s'",\])=])`)
+var unresolvedCloseText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(](?:` + unresolvedCloseVerb +
+	`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + unresolvedCloseFlag + `|` + unresolvedCloseFlag + `(?:[\s'",\])=][^\n]*?)?[\s'",\[(]` + unresolvedCloseVerb +
+	`)(?:$|[\s'",\])=])`)
 
 type operatorVerb struct {
 	words func([]bashTok) bool
@@ -2093,16 +2094,15 @@ func unresolvedCloseIn(words []string) bool {
 		if !globMatches(path.Base(commandName(w)), "satelle") {
 			continue
 		}
-		for j := i + 1; j < len(words); j++ {
-			if !globMatches(verbWord(words[j]), unresolvedCloseVerb) {
-				continue
-			}
-			for k := j + 1; k < len(words); k++ {
-				flag, _, _ := strings.Cut(verbWord(words[k]), "=")
-				if globMatches(flag, unresolvedCloseFlag) {
-					return true
-				}
-			}
+		verb, flag := false, false
+		for _, x := range words[i+1:] {
+			v := verbWord(x)
+			name, _, _ := strings.Cut(v, "=")
+			verb = verb || globMatches(v, unresolvedCloseVerb)
+			flag = flag || globMatches(name, unresolvedCloseFlag)
+		}
+		if verb && flag {
+			return true
 		}
 	}
 	return false
