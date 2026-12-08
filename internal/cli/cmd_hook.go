@@ -834,8 +834,12 @@ func sessionGuidance(r repo) string {
 	return line
 }
 
+var sessionDoctorContext = func() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), doctorHookBudget)
+}
+
 func sessionDoctor(dir, harness string) (block, notice string) {
-	ctx, cancel := context.WithTimeout(context.Background(), doctorHookBudget)
+	ctx, cancel := sessionDoctorContext()
 	defer cancel()
 	in, _ := doctorInputFor(findOwnRepo(dir))
 	in.harness = harness

@@ -121,10 +121,35 @@ func satelled(t *testing.T, instance string) (*httptest.Server, *mirror.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	srv := httptest.NewServer(web.NewMirrorWithInstance(s, instance).Handler)
+	var first atomic.Bool
+	var held atomic.Int64
+	next := web.NewMirrorWithInstance(s, instance).Handler
+	t.Cleanup(func() {
+		if t.Failed() {
+			return
+		}
+		if d := time.Duration(held.Load()); d <= uipush.Timeout {
+			t.Errorf("the satelled's first /ingest/snapshot was held %v, not longer than uipush.Timeout %v", d, uipush.Timeout)
+		}
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/ingest/snapshot" && first.CompareAndSwap(false, true) {
+			start := time.Now()
+			select {
+			case <-time.After(snapshotHold):
+			case <-r.Context().Done():
+			}
+			held.Store(int64(time.Since(start)))
+		}
+		next.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
 	return srv, s
 }
+
+const snapshotHold = uipush.Timeout + 500*time.Millisecond
+
+var noDeadline = &http.Client{}
 
 func get(t *testing.T, url string) string {
 	t.Helper()
@@ -144,7 +169,7 @@ func TestPushRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, store := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Pushed"), Body: ptr("what to do"), Criteria: ptr([]string{"it lands"}), Assignees: ptr([]string{"ann"})}, "ann")
 	if err != nil {
@@ -226,10 +251,10 @@ func TestSeedInstanceAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv, store := satelled(t, "inst")
-	if err := (uipush.Client{Endpoint: srv.URL, InstanceID: "elsewhere"}).Seed(ctx, src); !errors.Is(err, uipush.ErrOtherInstance) {
+	if err := (uipush.Client{Endpoint: srv.URL, InstanceID: "elsewhere", HTTP: noDeadline}).Seed(ctx, src); !errors.Is(err, uipush.ErrOtherInstance) {
 		t.Fatalf("seed into another home's satelled: %v", err)
 	}
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +277,7 @@ func TestPushCarriesTheSignedInUser(t *testing.T) {
 	_, src := fixture(t)
 	srv, store := satelled(t, "inst")
 	src.User = &mirror.User{Name: "Ada", Email: "ada@example.com"}
-	if err := (uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}).Push(ctx, src, nil); err != nil {
+	if err := (uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}).Push(ctx, src, nil); err != nil {
 		t.Fatal(err)
 	}
 	if u := store.SignedIn(ctx); u == nil || *u != *src.User {
@@ -267,7 +292,7 @@ func TestDeltaPushCarriesTheSignedInUser(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, store := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 	if err := c.Push(ctx, src, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +382,7 @@ func TestDeltaPushCarriesAnAddedOrChangedWorkflow(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, store := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +442,7 @@ func TestSeedPushesTheNewestVersionOfEachAttachment(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, store := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Re-planned")}, "ann")
 	if err != nil {
 		t.Fatal(err)
@@ -487,7 +512,7 @@ func TestReportSeesRefusedSnapshot(t *testing.T) {
 
 	got = nil
 	srv, _ := satelled(t, "inst")
-	c = uipush.Client{Endpoint: srv.URL, InstanceID: "inst", Report: record}
+	c = uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline, Report: record}
 	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -553,7 +578,7 @@ func TestConfirm(t *testing.T) {
 	var got []outcome
 	record := func(full bool, err error) { got = append(got, outcome{full, err}) }
 	srv, store := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", Report: record}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline, Report: record}
 
 	if err := c.Confirm(ctx, src); err != nil {
 		t.Fatal(err)
@@ -678,7 +703,7 @@ func TestSatelledShowsAGateRunning(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, _ := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 	k.Progress = func(id string) {
 		if err := c.Push(ctx, src, []string{id}); err != nil {
 			t.Error(err)
@@ -736,7 +761,7 @@ func TestPushShowsGateModelsOnItemPage(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, _ := satelled(t, "inst")
-	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
 
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Models pushed")}, "ann")
 	if err != nil {
