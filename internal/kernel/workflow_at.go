@@ -10,6 +10,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/gitfacts"
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
@@ -20,6 +21,13 @@ type WorkflowNotAtCommit struct {
 
 func (e *WorkflowNotAtCommit) Error() string {
 	return fmt.Sprintf("workflow %s is not defined at commit %s", reporeg.Literal(e.Name), shortOID(e.Commit))
+}
+
+func CommittedServes(w *workflow.Workflow, commit string, it item.Item) error {
+	if w.Part == "" || w.Part == it.Target() {
+		return nil
+	}
+	return fmt.Errorf("workflow %s at commit %.12s serves repository %s, not %s", reporeg.Literal(it.Workflow), commit, reporeg.Literal(w.Part), reporeg.Literal(it.Target()))
 }
 
 func shortOID(oid string) string {

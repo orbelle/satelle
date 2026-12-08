@@ -6,7 +6,6 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
-	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -62,8 +61,8 @@ func (j *unresolvedJudge) read(memo *map[string]judgedWorkflow, it item.Item, lo
 		r.w, r.commit, r.err = load()
 		(*memo)[it.Workflow] = r
 	}
-	if r.err == nil && r.w.Part != "" && r.w.Part != it.Target() {
-		r.err = fmt.Errorf("workflow %s at commit %.12s serves repository %s, not %s", reporeg.Literal(it.Workflow), r.commit, reporeg.Literal(r.w.Part), reporeg.Literal(it.Target()))
+	if r.err == nil {
+		r.err = kernel.CommittedServes(r.w, r.commit, it)
 	}
 	return r
 }

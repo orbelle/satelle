@@ -56,8 +56,8 @@ func (k *Kernel) CloseUnresolved(id, to, reason, actor, session string) (ClosedU
 		return res, fmt.Errorf("no committed definition of workflow %s can be read on HEAD's history (%v): no terminal state found; nothing moved", reporeg.Literal(it.Workflow), err)
 	}
 	at := shortOID(commit)
-	if w.Part != "" && w.Part != it.Target() {
-		return res, fmt.Errorf("workflow %s as last committed at %s serves repository %s, not %s; nothing moved", reporeg.Literal(it.Workflow), at, reporeg.Literal(w.Part), reporeg.Literal(it.Target()))
+	if err := CommittedServes(w, commit, it); err != nil {
+		return res, fmt.Errorf("%w; nothing moved", err)
 	}
 	var terminals []string
 	for name, st := range w.States {

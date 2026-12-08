@@ -242,8 +242,8 @@ Always and never:
   and in the same run text, as a best-effort guard whose known limits are
   listed under *The operator-verb scan's limits*. So is the move of an item
   whose workflow does not resolve to a terminal state of its last committed
-  workflow definition, `satelle <kind> set <id> --status <state> --reason
-  <text>` (see `satelle help workflows --session <session>`): a person moves
+  workflow definition, `satelle <kind> set` with `--status <state>` and
+  `--reason <text>` (see `satelle help workflows --session <session>`): a person moves
   an item whose workflow does not resolve, from their own terminal outside
   any agent session, and every agent session is refused, by this scan and by
   the kernel, which refuses the move whenever a session is named.

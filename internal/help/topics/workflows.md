@@ -150,8 +150,8 @@ and the active and open switches leave the story out whatever the mark; on the
 board the story sits in the unresolved column.
 An open item whose workflow does not resolve has no transition and no gate to
 run, so a person moves an item whose workflow does not resolve: `satelle
-<kind> set <id> --status <state> --reason <text>` moves it to a terminal state of its last committed workflow
-definition, the newest commit on HEAD's history of the checkout that defines
+<kind> set` with `--status <state>` and `--reason <text>` moves it to a
+terminal state of its last committed workflow definition, the newest commit on HEAD's history of the checkout that defines
 the workflow. No gate runs; the move records the terminal mark, the reason
 and that commit on its `item.transitioned` event, and `satelle repo remove`
 then counts the item closed. The person runs it from their own terminal

@@ -1408,7 +1408,7 @@ func TestWorkflowsAndEditGateStateTheUnresolvedClose(t *testing.T) {
 			"last committed workflow definition",
 			"a person moves an item whose workflow does not resolve",
 			"outside any agent session",
-			"--status <state> --reason <text>",
+			"`satelle <kind> set` with `--status <state>` and `--reason <text>`",
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s topic lacks %q", name, want)
