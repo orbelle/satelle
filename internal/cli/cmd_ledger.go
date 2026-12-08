@@ -160,7 +160,11 @@ hash at a sequence is a divergence: that item's push stops there, naming the
 item and sequence, other items continue, and push exits 1. A blob neither this
 runtime nor the store holds is a gap: named, never fatal. A store's refusal of
 one item (a read, an append or an attachment the store rejects) is named by
-item, that item is left untouched, other items continue, and push exits 1. A
+item, that item is left untouched, other items continue, and push exits 1. The
+one refusal that is not a failure is the store's refusal of an item that moved
+to another project (FailedPrecondition, "item <id> moved to project <slug>
+(<project id>) as <item>"): push names it as moved with its target, leaves its
+chain untouched, and does not exit 1 for it; later pushes skip it. A
 store that cannot be reached or used ends the push with its cause and exit 1;
 a rerun is safe.`,
 		RunE: func(cmd *cobra.Command, args []string) error {

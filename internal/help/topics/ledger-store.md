@@ -130,7 +130,18 @@ The rules are the same for every store:
   extends the local one needs nothing. A store's refusal of one item (a read,
   an append or an attachment the store rejects) is named by item, that item is
   left untouched, other items continue, and push, pull or the pass exits 1;
-  only a store that cannot be reached or used ends them. A rerun is safe:
+  only a store that cannot be reached or used ends them. The one refusal that
+  is not a failure is the store's refusal of an item that moved to another
+  project (`FailedPrecondition`, `item <id> moved to project <slug>
+  (<project id>) as <item>`): push names it, `moved: <item> moved to project
+  <slug> (<project id>) as <item>; not pushed, left untouched`, leaves its
+  chain untouched, remembers the move in `<runtime>/moved/<item>.json`, and
+  does not exit 1 for it. An item whose pulled chain carries
+  `moved_to_project` and `moved_to_item` is moved the same way. Later pushes
+  and passes skip a moved item without naming it as refused again (a push
+  that names it says it was skipped), `satelle <kind> get` and `list` show it
+  as moved with its target project and item, and `satelle <kind> set` refuses
+  it and appends nothing. A rerun is safe:
   every append is conditional.
 - Pull compares the store's event at the last sequence both chains hold,
   whatever their lengths, and finds the fork point when it differs. A chain
@@ -220,8 +231,8 @@ The rules are the same for every store:
   workflow this repo's rules choose for that repository, or a later pull
   places it once the repository is registered.
 - Status prints one row per item, `ITEM LOCAL STORE STATE`, the event counts
-  and `in sync`, `ahead`, `behind`, `diverged at <seq>`, `local only` or
-  `store only`. It writes nothing and exits 0.
+  and `in sync`, `ahead`, `behind`, `diverged at <seq>`, `local only`,
+  `store only` or `moved to project <slug> as <item>`. It writes nothing and exits 0.
 - Adopt, `satelle ledger adopt <item>... --session <session>`, resolves a fork pull refuses or
   reports as a conflict, for the named items only. For each named item whose chain diverged it writes this
   runtime's events from the fork point on, verbatim, to
@@ -251,7 +262,8 @@ pass over this machine's projects (`~/.satelle/config.toml [projects]`;
 `satelle project bind` adds the repo): for each project whose store is not
 local, it pushes the items this runtime is ahead on, then pulls the items the
 store is ahead on, by the same rules as push and pull. An item in sync is not
-touched. One that diverged or was refused does not stop the pass for any
+touched. One that moved to another project is skipped and does
+not fail the pass. One that diverged or was refused does not stop the pass for any
 other item; it is left on both sides and named, never merged, except a fork whose local events past the fork point are only a
 queue file's mirror events: it is pulled, the store's chain replacing it, and its mirror event is
 pushed in the same pass. A fork past event 0 whose local events all commute with the store's newer
