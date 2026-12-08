@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/agent"
@@ -829,5 +830,52 @@ func TestPushShowsGateModelsOnItemPage(t *testing.T) {
 			break
 		}
 		at += i + len(want)
+	}
+}
+
+func TestConfirmPostsNoSnapshotWhenHashMatches(t *testing.T) {
+	ctx := context.Background()
+	k, src := fixture(t)
+	if _, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Steady")}, "ann"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SATELLE_HOME", t.TempDir())
+	store, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	var snapshots atomic.Int32
+	inner := web.NewMirrorWithInstance(store, "inst").Handler
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/ingest/snapshot" {
+			snapshots.Add(1)
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst"}
+
+	if err := c.Confirm(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	if n := snapshots.Load(); n != 1 {
+		t.Fatalf("seeding Confirm posted %d snapshots, want 1", n)
+	}
+	if hash, err := store.SnapshotHash(ctx, "rk-test"); err != nil || hash == "" {
+		t.Fatalf("the applied snapshot recorded no hash: %q %v", hash, err)
+	}
+	seeded, _, _ := store.GetPartition(ctx, "rk-test")
+
+	for i := range 10 {
+		if err := c.Confirm(ctx, src); err != nil {
+			t.Fatalf("idle confirm %d: %v", i, err)
+		}
+	}
+	if n := snapshots.Load(); n != 1 {
+		t.Errorf("idle confirms with a matching hash posted %d snapshots", n-1)
+	}
+	if p, _, _ := store.GetPartition(ctx, "rk-test"); p.Seq != seeded.Seq {
+		t.Errorf("idle confirms applied a snapshot: seq %d -> %d", seeded.Seq, p.Seq)
 	}
 }
