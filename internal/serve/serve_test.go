@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,17 +29,102 @@ func freePort(t *testing.T) int {
 	return port
 }
 
-func waitHealthz(t *testing.T, port int) {
+var (
+	errNoAnswer       = errors.New("healthz never answered before the test deadline")
+	errRunExitedEarly = errors.New("serve.Run returned nil before healthz answered")
+)
+
+func runEnded(err error) error {
+	if err == nil {
+		return errRunExitedEarly
+	}
+	return fmt.Errorf("serve.Run returned before healthz answered: %w", err)
+}
+
+func waitServing(t *testing.T, port int, errc <-chan error, refused func()) error {
 	t.Helper()
 	url := fmt.Sprintf("http://127.0.0.1:%d/healthz", port)
-	eventually(t, waitBudget, func() bool {
-		resp, err := http.Get(url)
-		if err != nil {
-			return false
+	client := &http.Client{Timeout: 2 * time.Second}
+	var deadline <-chan time.Time
+	if d, ok := t.Deadline(); ok {
+		timer := time.NewTimer(time.Until(d) - 5*time.Second)
+		defer timer.Stop()
+		deadline = timer.C
+	}
+	noAnswer := fmt.Errorf("healthz on :%d: %w", port, errNoAnswer)
+	for {
+		ctx, cancel := context.WithCancel(context.Background())
+		answered := make(chan bool, 1)
+		go func() { answered <- probeHealthz(ctx, client, url) }()
+		select {
+		case err := <-errc:
+			cancel()
+			return runEnded(err)
+		case <-deadline:
+			cancel()
+			return noAnswer
+		case ok := <-answered:
+			cancel()
+			if ok {
+				return nil
+			}
 		}
-		resp.Body.Close()
-		return resp.StatusCode == http.StatusOK
-	}, fmt.Sprintf("healthz on :%d never answered", port))
+		if refused != nil {
+			refused()
+		}
+		select {
+		case err := <-errc:
+			return runEnded(err)
+		case <-deadline:
+			return noAnswer
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+func probeHealthz(ctx context.Context, client *http.Client, url string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+func startHeld(t *testing.T, opts Options) (errc <-chan error, release func(), stop func() error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	hold := make(chan struct{})
+	ch := make(chan error, 1)
+	go func() {
+		<-hold
+		ch <- Run(ctx, opts)
+	}()
+	release = sync.OnceFunc(func() { close(hold) })
+	stop = func() error {
+		cancel()
+		return <-ch
+	}
+	return ch, release, stop
+}
+
+func serveHeld(t *testing.T, port int, opts Options) func() {
+	t.Helper()
+	errc, release, stop := startHeld(t, opts)
+	if err := waitServing(t, port, errc, release); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := stop(); err != nil {
+			t.Fatalf("Run after cancel: %v", err)
+		}
+	}
 }
 
 func TestServePortIgnoresRepoConfig(t *testing.T) {
@@ -55,34 +141,18 @@ func TestServePortIgnoresRepoConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dataDir, config.ConfigName), []byte("web_port = 9000\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	errc := make(chan error, 1)
-	go func() { errc <- Run(ctx, Options{}) }()
-	waitHealthz(t, port)
+	stop := serveHeld(t, port, Options{})
 	if ln, err := net.Listen("tcp", "127.0.0.1:9000"); err == nil {
 		_ = ln.Close()
 	}
-	cancel()
-	select {
-	case <-errc:
-	case <-time.After(waitBudget):
-	}
+	stop()
 }
 
 func TestZeroConfigRepoServes(t *testing.T) {
 	isolateHome(t)
 	port := freePort(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	errc := make(chan error, 1)
-	go func() { errc <- Run(ctx, Options{Addr: "127.0.0.1", Port: port}) }()
-	waitHealthz(t, port)
-	cancel()
-	select {
-	case <-errc:
-	case <-time.After(waitBudget):
-	}
+	stop := serveHeld(t, port, Options{Addr: "127.0.0.1", Port: port})
+	stop()
 }
 
 func TestServeAddrUsesGlobalWhenEmpty(t *testing.T) {
@@ -91,15 +161,30 @@ func TestServeAddrUsesGlobalWhenEmpty(t *testing.T) {
 	if err := config.SaveGlobal(config.GlobalConfig{Service: config.ServiceConfig{Port: port, Addr: "127.0.0.1"}}); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	errc := make(chan error, 1)
-	go func() { errc <- Run(ctx, Options{}) }()
-	waitHealthz(t, port)
-	cancel()
-	select {
-	case <-errc:
-	case <-time.After(waitBudget):
+	stop := serveHeld(t, port, Options{})
+	stop()
+}
+
+func TestWaitServingReturnsRunError(t *testing.T) {
+	isolateHome(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	port := ln.Addr().(*net.TCPAddr).Port
+	errc, release, _ := startHeld(t, Options{Addr: "127.0.0.1", Port: port})
+	release()
+	err = waitServing(t, port, errc, nil)
+	if err == nil {
+		t.Fatal("waitServing = nil on a held port, want Run's listen error")
+	}
+	if errors.Is(err, errNoAnswer) || errors.Is(err, errRunExitedEarly) {
+		t.Fatalf("waitServing = %v, want Run's error", err)
+	}
+	var opErr *net.OpError
+	if !errors.As(err, &opErr) || opErr.Op != "listen" {
+		t.Fatalf("waitServing = %v, want a wrapped listen *net.OpError", err)
 	}
 }
 

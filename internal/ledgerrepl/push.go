@@ -52,6 +52,16 @@ func (r *Replicator) Push(ctx context.Context, items ...string) (Result, error) 
 		if len(local) == 0 {
 			continue
 		}
+		to, moved, err := r.movedTo(item, local)
+		if err != nil {
+			return res, err
+		}
+		if moved {
+			if len(items) > 0 {
+				r.printf("moved: %s moved to %s; skipped\n", item, to.Text())
+			}
+			continue
+		}
 		if line, ok := lst.Refused[item]; ok {
 			r.refuse(&res, line)
 			continue

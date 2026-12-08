@@ -24,6 +24,9 @@ func (r *Replicator) Sync(ctx context.Context) (SyncResult, error) {
 	var push, pull []string
 	var forked []ItemStatus
 	for _, st := range sts {
+		if strings.HasPrefix(st.State, MovedPrefix) {
+			continue
+		}
 		switch st.State {
 		case InSync:
 		case Ahead, LocalOnly:

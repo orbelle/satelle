@@ -16,7 +16,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/ledger"
 )
 
-const waitForms = "attachment:<name>, status:<state> or event"
+const waitForms = "attachment:<name>, status:<state>, request:<request-id> or event"
 
 type waitTarget struct {
 	kind, value string
@@ -29,7 +29,7 @@ func parseWaitFor(spec string) (waitTarget, error) {
 	}
 	kind, value, ok := strings.Cut(spec, ":")
 	value = strings.TrimSpace(value)
-	if ok && value != "" && (kind == "attachment" || kind == "status") {
+	if ok && value != "" && (kind == "attachment" || kind == "status" || kind == "request") {
 		return waitTarget{kind: kind, value: value}, nil
 	}
 	if spec == "" {
@@ -48,6 +48,33 @@ func (w waitTarget) match(e ledger.Event) bool {
 	case "status":
 		var m item.Move
 		return e.Kind == item.KindTransitioned && e.Decode(&m) == nil && m.To == w.value
+	case "request":
+		p, ok := requestOutcome(e)
+		return ok && p.Request == w.value
+	}
+	return false
+}
+
+type requestEvent struct {
+	Request string `json:"request"`
+	Option  string `json:"option"`
+}
+
+func requestOutcome(e ledger.Event) (requestEvent, bool) {
+	var p requestEvent
+	switch e.Kind {
+	case item.KindRequestAnswered, item.KindRequestWithdrawn, item.KindRequestNoted:
+		return p, e.Decode(&p) == nil && p.Request != ""
+	}
+	return p, false
+}
+
+func requestOpenedOn(events []ledger.Event, id string) bool {
+	for _, e := range events {
+		var p requestEvent
+		if e.Kind == item.KindRequestOpened && e.Decode(&p) == nil && p.Request == id {
+			return true
+		}
 	}
 	return false
 }
@@ -56,6 +83,18 @@ func (w waitTarget) detail(e ledger.Event) string {
 	switch {
 	case w.kind == "attachment":
 		return "attachment=" + w.value
+	case w.kind == "request":
+		p, _ := requestOutcome(e)
+		switch e.Kind {
+		case item.KindRequestAnswered:
+			if p.Option != "" {
+				return "request=" + p.Request + " answered=" + p.Option
+			}
+			return "request=" + p.Request + " answered"
+		case item.KindRequestWithdrawn:
+			return "request=" + p.Request + " withdrawn"
+		}
+		return "request=" + p.Request + " noted"
 	case w.kind == "status" || e.Kind == item.KindTransitioned:
 		var m item.Move
 		if e.Decode(&m) == nil && m.To != "" {
@@ -161,12 +200,17 @@ func waitCmd(kind string) *cobra.Command {
 		Long: fmt.Sprintf(`Block until the %[1]s's chain in this machine's runtime ledger holds an event
 after --since that --for names, print it and exit 0:
 
-  --for attachment:<name>  an attachment of that name is added
-  --for status:<state>     the %[1]s moves to that state
-  --for event              any event lands
+  --for attachment:<name>     an attachment of that name is added
+  --for status:<state>        the %[1]s moves to that state
+  --for request:<request-id>  that request is answered, withdrawn or noted
+  --for event                 any event lands
 
 --since is an event id on the chain or an RFC3339 time; by default it is the
-chain head when the wait begins, so only what lands from then on counts.
+chain head when the wait begins, so only what lands from then on counts. For
+--for request:<request-id>, the request's opened_event (satelle request list
+--json) is the --since anchor that counts every outcome since it opened. The
+line names the request and its outcome: request=<id> answered=<option>,
+request=<id> withdrawn or request=<id> noted.
 
 satelle %[1]s wait reads only the local runtime ledger: it polls the item's
 mark at the ledger-follow cadence (about 500ms), with no folder watch and no
@@ -181,7 +225,7 @@ A session parked on a person runs it as a background command its harness holds
 (a Claude Code background command, for example), so the session resumes when
 it returns. satelle sends no message to any agent or session: the answer is on
 the ledger, and the wait only reads it.`, kind),
-		Example: fmt.Sprintf("  satelle %[1]s wait <id> --for attachment:decision-answer --session <session>\n  satelle %[1]s wait <id> --for status:done --timeout 30m --session <session>", kind),
+		Example: fmt.Sprintf("  satelle %[1]s wait <id> --for attachment:decision-answer --session <session>\n  satelle %[1]s wait <id> --for status:done --timeout 30m --session <session>\n  satelle %[1]s wait <id> --for request:<request-id> --session <session>", kind),
 		Args:    cobra.ExactArgs(1),
 	}
 	asJSON := jsonFlag(cmd)
@@ -219,6 +263,9 @@ the ledger, and the wait only reads it.`, kind),
 		cur, err := resolveSince(events, since)
 		if err != nil {
 			return &exitError{code: ExitError, msg: kind + " wait: " + err.Error()}
+		}
+		if target.kind == "request" && !requestOpenedOn(events, target.value) {
+			return &exitError{code: ExitError, msg: fmt.Sprintf("%s wait: request %s is not on %s's chain", kind, target.value, id)}
 		}
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()

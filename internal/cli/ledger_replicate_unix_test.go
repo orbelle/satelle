@@ -12,6 +12,9 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func storeOn(t *testing.T, m machine, root string) {
@@ -277,4 +280,36 @@ func TestLedgerAdoptResolvesARefusedFork(t *testing.T) {
 		t.Fatalf("status reads %s not in sync:\n%s", id1, status)
 	}
 	must(t, "ledger", "verify")
+}
+
+func TestLedgerPushExitsZeroOnMovedRefusal(t *testing.T) {
+	srv := fakeserver.Start(t, testToken)
+	newMachine(t)
+	must(t, "project", "create", "shared", "--bind", "--server", srv.URL)
+	moved := createID(t, "story", "create", "--title", "moving", "--criteria", "c")
+	other := createID(t, "story", "create", "--title", "staying", "--criteria", "c")
+	before := chainBytes(t, moved)
+	srv.RefuseItem("Chain/Append", moved, status.Error(codes.FailedPrecondition, "item "+moved+" moved to project dest (prj_1) as sto_new"))
+	out, err := run(t, "", "ledger", "push")
+	if err != nil {
+		t.Fatalf("push exited non-zero on a moved refusal: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "moved: "+moved+" moved to project dest (prj_1) as sto_new") {
+		t.Errorf("push did not report the move:\n%s", out)
+	}
+	if !bytes.Equal(before, chainBytes(t, moved)) {
+		t.Error("the moved item's chain changed")
+	}
+	status := must(t, "ledger", "status")
+	if !strings.Contains(status, "moved to project dest (prj_1) as sto_new") {
+		t.Errorf("ledger status does not show the move:\n%s", status)
+	}
+	for _, l := range strings.Split(status, "\n") {
+		if strings.HasPrefix(l, other) && !strings.Contains(l, "in sync") {
+			t.Errorf("the other item was not pushed: %s", l)
+		}
+	}
+	if out, err := run(t, "", "ledger", "push"); err != nil || strings.Contains(out, "moved:") || strings.Contains(out, "refused") {
+		t.Errorf("a second push = %v\n%s", err, out)
+	}
 }
