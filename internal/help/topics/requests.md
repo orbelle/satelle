@@ -703,8 +703,8 @@ Each note in `satelle request get --json` carries:
 `request.amended` (`request`, `body`, `version`, `session`),
 `request.withdrawn` (`request`, `session`), `request.noted` (`request`,
 `body`, `session`) and `request.answered` (`request`, `option`, `body`,
-`proof`, `source`, `link`, `reasoning`, `session`, `version`, and
-`act_identity` and `act_result` when a class's act ran; the origin is
+`proof`, `source`, `link`, `reasoning`, `comment` when one is given,
+`session`, `version`, and `act_identity` and `act_result` when a class's act ran; the origin is
 stamped), `request.actioned` (`request`, `answer`, `session`; the origin
 stamped) and `request.assessed` (`request`, `risk`, `reason`, `by`,
 `session`, and `binding`, `skill` and `model` by gate, and `accept`) sit on

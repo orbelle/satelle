@@ -589,8 +589,12 @@ func TestRequestGetAndListShowTheAnswerComment(t *testing.T) {
 			t.Errorf("request get lacks %q:\n%s", want, got)
 		}
 	}
-	if js := must(t, "request", "list", "--json"); !strings.Contains(js, `"answer_comment": "line one\nline two"`) {
-		t.Errorf("request list --json lacks the answer_comment:\n%s", js)
+	var rows []item.Request
+	if err := json.Unmarshal([]byte(must(t, "request", "list", "--json")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].AnswerComment != comment {
+		t.Errorf("request list --json rows %+v", rows)
 	}
 }
 
