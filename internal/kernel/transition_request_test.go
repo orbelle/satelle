@@ -83,7 +83,7 @@ func presentAB(t *testing.T, k *Kernel, id string) item.Request {
 
 func answerAs(t *testing.T, k *Kernel, req, option, text string) {
 	t.Helper()
-	if _, err := k.AnswerRequest(req, option, text, "", nil, true, "ada", nil); err != nil {
+	if _, err := k.AnswerRequest(req, option, text, "", "", nil, true, "ada", nil); err != nil {
 		t.Fatal(err)
 	}
 }

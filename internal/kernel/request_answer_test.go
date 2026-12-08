@@ -33,7 +33,7 @@ func TestAnswerRequestMarksTheProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := k.AnswerRequest(loose.ID, "a", "", "", nil, true, "me", nil)
+	r, err := k.AnswerRequest(loose.ID, "a", "", "", "", nil, true, "me", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,13 +44,13 @@ func TestAnswerRequestMarksTheProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.AnswerRequest(strict.ID, "a", "", "", nil, false, "me", nil); err == nil || !strings.Contains(err.Error(), "terminal proof") {
+	if _, err := k.AnswerRequest(strict.ID, "a", "", "", "", nil, false, "me", nil); err == nil || !strings.Contains(err.Error(), "terminal proof") {
 		t.Errorf("a terminal class without a retype: %v", err)
 	}
 	if r, _ := k.Request(strict.ID); !r.Open() {
 		t.Errorf("the refused answer changed the request: %+v", r)
 	}
-	if r, err := k.AnswerRequest(strict.ID, "b", "", "", nil, true, "me", nil); err != nil || r.AnsweredProof != item.AnswerProofTerminal {
+	if r, err := k.AnswerRequest(strict.ID, "b", "", "", "", nil, true, "me", nil); err != nil || r.AnsweredProof != item.AnswerProofTerminal {
 		t.Errorf("a terminal class retyped: %+v %v", r, err)
 	}
 }
@@ -83,7 +83,7 @@ func TestAnswerRacingAnAmendmentIsRefused(t *testing.T) {
 		}
 	}
 	zero := 0
-	_, err = k.AnswerRequest(r.ID, "a", "", "", &zero, false, "me", nil)
+	_, err = k.AnswerRequest(r.ID, "a", "", "", "", &zero, false, "me", nil)
 	if err == nil || !strings.Contains(err.Error(), "body version 1") || !strings.Contains(err.Error(), "amended at") {
 		t.Fatalf("an answer to version 0 after an amendment landed: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestAnswerAfterAnUnrelatedEventIsRecorded(t *testing.T) {
 		}
 	}
 	zero := 0
-	got, err := k.AnswerRequest(r.ID, "a", "", "", &zero, false, "me", nil)
+	got, err := k.AnswerRequest(r.ID, "a", "", "", "", &zero, false, "me", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestRequestAppendStopsWhenTheChainKeepsMoving(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err = k.AnswerRequest(r.ID, "a", "", "", nil, false, "me", nil)
+	_, err = k.AnswerRequest(r.ID, "a", "", "", "", nil, false, "me", nil)
 	if err == nil || !strings.Contains(err.Error(), "kept moving") {
 		t.Fatalf("a chain moving on every attempt: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestAmendRacingAnAnswerIsRefused(t *testing.T) {
 	}
 	k.requestTailHook = func(string) {
 		k.requestTailHook = nil
-		if _, err := k.AnswerRequest(r.ID, "a", "", "", nil, false, "me", nil); err != nil {
+		if _, err := k.AnswerRequest(r.ID, "a", "", "", "", nil, false, "me", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -183,10 +183,10 @@ func TestCheckAnswerAckOnARequestWithNoOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.AnswerRequest(strict.ID, item.Acknowledge, "", "", nil, false, "me", nil); err == nil || !strings.Contains(err.Error(), "terminal proof") {
+	if _, err := k.AnswerRequest(strict.ID, item.Acknowledge, "", "", "", nil, false, "me", nil); err == nil || !strings.Contains(err.Error(), "terminal proof") {
 		t.Errorf("ack under the terminal proof without a retype: %v", err)
 	}
-	if r, err := k.AnswerRequest(strict.ID, item.Acknowledge, "", "", nil, true, "me", nil); err != nil || r.AnswerOption != item.Acknowledge || r.AnsweredProof != item.AnswerProofTerminal {
+	if r, err := k.AnswerRequest(strict.ID, item.Acknowledge, "", "", "", nil, true, "me", nil); err != nil || r.AnswerOption != item.Acknowledge || r.AnsweredProof != item.AnswerProofTerminal {
 		t.Errorf("ack under the terminal proof retyped: %+v %v", r, err)
 	}
 }
@@ -229,19 +229,19 @@ func TestAnswerKindOutsideTheStampIsRefused(t *testing.T) {
 		return r.ID
 	}
 	agents, person, indep := open("agents-only"), open("person-only"), open("independent-only")
-	if _, err := k.AnswerRequest(agents, "a", "", "", nil, false, "me", nil); err == nil ||
+	if _, err := k.AnswerRequest(agents, "a", "", "", "", nil, false, "me", nil); err == nil ||
 		!strings.Contains(err.Error(), "agents-only") || !strings.Contains(err.Error(), "accepts relayed;") {
 		t.Errorf("a person's answer on agents-only: %v", err)
 	}
-	if _, err := k.RelayAnswer(person, "a", "", "chat", "", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts person;") {
+	if _, err := k.RelayAnswer(person, "a", "", "", "chat", "", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts person;") {
 		t.Errorf("relay on person-only: %v", err)
 	} else if want := "request " + person + " (class person-only) accepts person; a relayed answer is not one of them, and nothing was appended"; err.Error() != want || strings.Contains(err.Error(), "withdraw") {
 		t.Errorf("relay on person-only = %q, want today's text %q", err, want)
 	}
-	if _, err := k.IndependentAnswer(agents, "a", "", "r.md", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts relayed;") {
+	if _, err := k.IndependentAnswer(agents, "a", "", "", "r.md", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts relayed;") {
 		t.Errorf("independent on agents-only: %v", err)
 	}
-	if _, err := k.RelayAnswer(indep, "a", "", "chat", "", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts independent;") {
+	if _, err := k.RelayAnswer(indep, "a", "", "", "chat", "", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts independent;") {
 		t.Errorf("relay on independent-only: %v", err)
 	}
 	if n := chainCount(t, k, id, item.KindRequestAnswered); n != 0 {
@@ -294,10 +294,10 @@ func TestAcceptStampOutlivesTheClassFile(t *testing.T) {
 
 	write(t, filepath.Join(root, RequestsDir, "agents-only.toml"), "title = \"Agents\"\n")
 	k = openAcceptKernel(t, root)
-	if r, err := k.RelayAnswer(first.ID, "a", "", "chat", "", "s-1", nil, "me"); err != nil || r.AnsweredProof != item.AnswerProofRelayed {
+	if r, err := k.RelayAnswer(first.ID, "a", "", "", "chat", "", "s-1", nil, "me"); err != nil || r.AnsweredProof != item.AnswerProofRelayed {
 		t.Errorf("relay after the class dropped accept: %+v %v", r, err)
 	}
-	if _, err := k.AnswerRequest(second.ID, "a", "", "", nil, false, "me", nil); err == nil || !strings.Contains(err.Error(), "accepts relayed;") {
+	if _, err := k.AnswerRequest(second.ID, "a", "", "", "", nil, false, "me", nil); err == nil || !strings.Contains(err.Error(), "accepts relayed;") {
 		t.Errorf("a person's answer after the class dropped accept: %v", err)
 	}
 
@@ -308,7 +308,7 @@ func TestAcceptStampOutlivesTheClassFile(t *testing.T) {
 	}
 	write(t, filepath.Join(root, RequestsDir, "agents-only.toml"), "title = \"Agents\"\naccept = [\"relayed\"]\n")
 	k = openAcceptKernel(t, root)
-	if _, err := k.RelayAnswer("req_unstamped", "a", "", "chat", "", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts person;") ||
+	if _, err := k.RelayAnswer("req_unstamped", "a", "", "", "chat", "", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "accepts person;") ||
 		!strings.Contains(err.Error(), "class agents-only now accepts relayed") {
 		t.Errorf("relay on an unstamped request: %v", err)
 	}
@@ -324,11 +324,11 @@ func TestRelayOnADefaultClass(t *testing.T) {
 		return r.ID
 	}
 	relayed, indep := open(), open()
-	r, err := k.RelayAnswer(relayed, "a", "", "chat", "", "s-1", nil, "me")
+	r, err := k.RelayAnswer(relayed, "a", "", "", "chat", "", "s-1", nil, "me")
 	if err != nil || r.AnsweredProof != item.AnswerProofRelayed || r.AnsweredSource != "chat" {
 		t.Errorf("relay on a class with no accept: %+v %v", r, err)
 	}
-	if _, err := k.IndependentAnswer(indep, "a", "", "r.md", "s-1", nil, "me"); err == nil ||
+	if _, err := k.IndependentAnswer(indep, "a", "", "", "r.md", "s-1", nil, "me"); err == nil ||
 		!strings.Contains(err.Error(), "accepts person, relayed;") || strings.Contains(err.Error(), "withdraw") {
 		t.Errorf("independent on a class with no accept: %v", err)
 	}
@@ -349,19 +349,19 @@ func TestRefusalHintsReopenWhenTheClassNowAccepts(t *testing.T) {
 
 	write(t, legacy, "title = \"Legacy\"\n")
 	k = openAcceptKernel(t, root)
-	_, err = k.RelayAnswer(r.ID, "a", "", "chat", "", "s-1", nil, "me")
+	_, err = k.RelayAnswer(r.ID, "a", "", "", "chat", "", "s-1", nil, "me")
 	for _, want := range []string{"accepts person;", "class legacy now accepts relayed", "withdraw it (satelle request withdraw " + r.ID + ") and re-open it"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("relay on a person-stamped request of a class that now accepts relayed: %v, want %q", err, want)
 		}
 	}
-	if _, err := k.IndependentAnswer(r.ID, "a", "", "r.md", "s-1", nil, "me"); err == nil || strings.Contains(err.Error(), "withdraw") {
+	if _, err := k.IndependentAnswer(r.ID, "a", "", "", "r.md", "s-1", nil, "me"); err == nil || strings.Contains(err.Error(), "withdraw") {
 		t.Errorf("independent when the class does not accept it: %v", err)
 	}
 
 	write(t, legacy, "title = \"Legacy\"\naccept = [\"person\", \"independent\"]\n")
 	k = openAcceptKernel(t, root)
-	if _, err := k.IndependentAnswer(r.ID, "a", "", "r.md", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "class legacy now accepts independent") {
+	if _, err := k.IndependentAnswer(r.ID, "a", "", "", "r.md", "s-1", nil, "me"); err == nil || !strings.Contains(err.Error(), "class legacy now accepts independent") {
 		t.Errorf("independent when the class now accepts it: %v", err)
 	}
 	if n := chainCount(t, k, id, item.KindRequestAnswered); n != 0 {

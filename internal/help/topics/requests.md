@@ -361,8 +361,8 @@ are refused.
 ## Answering a request
 
 Run `satelle request answer` with the request id and `--option <option id>`,
-or `--text <text>` under a text class, optionally `--version <n>`, and no
-`--session`.
+or `--text <text>` under a text class, optionally `--comment <text>` and
+`--version <n>`, and no `--session`.
 
 An answer is a person's word, given from their own terminal with no session
 named (SATELLE_SESSION unset, no `--session`), or from the herdr Approvals
@@ -386,6 +386,13 @@ appended, so a changed answer never runs an act.
   `--option reject`; the answer is stored as the option `ack`. `ack` is
   refused when the body lists options that do not include it. The herdr
   Approvals tab never offers a markdown option as an answer.
+- `--comment <text>` records why with the answer, whether an option, ack,
+  reject or text, so the agent that reads it can act on it or re-raise on the
+  corrected basis. `request.answered` records it as `comment`; `satelle
+  request get` prints it under the answer, and the row shows it as
+  `answer_comment`. It is optional and stored as given; a blank comment
+  records none. A changed answer replaces it. It is not act input, and it
+  never changes which answers are valid.
 - A class with `answer = "text"` takes `--text` (not empty); an option class
   takes `--option` only. A text class refuses `--option ack`, as it refuses
   every option but reject.
@@ -441,12 +448,12 @@ login.
 
 ## Relaying and recording an independent answer
 
-    satelle request relay <request> --option <option id> --source <label> --link <url> --session <session>
-    satelle request independent <request> --option <option id> --reasoning <attachment> --session <session>
+    satelle request relay <request> --option <option id> --source <label> --link <url> --comment <text> --session <session>
+    satelle request independent <request> --option <option id> --reasoning <attachment> --comment <text> --session <session>
 
 These are agent verbs, run from a named session; `satelle request answer`
-stays the person's verb. Each takes `--option` or `--text` and `--version` as
-`satelle request answer` does, appends `request.answered` to the chain of the
+stays the person's verb. Each takes `--option` or `--text`, `--comment` and
+`--version` as `satelle request answer` does, appends `request.answered` to the chain of the
 request's item, records `answered_by` as the identity signed in with satelle
 login and names the session on the event. As for `satelle request answer`,
 the latest answer before `request.actioned` holds, so a relayed or
@@ -548,7 +555,10 @@ class's accept to apply.
 
 Prints the request the id names (its item, class, addressee, status, state,
 `body version:` and body) and its notes in the order they were added: each note's time, author
-(`-` when the writer was not signed in) and text. An id that names no request
+(`-` when the writer was not signed in) and text. An answered request also
+prints `answer: <option> (<proof>)` (`text` for a free-text answer) before its
+notes, and, when the answer carries one, `comment:` with the comment's lines
+indented beneath it. An id that names no request
 is refused, naming it. `--json` writes one object: the request's row, as the
 list writes it, with `notes` as the list of notes rather than their count.
 
@@ -652,6 +662,10 @@ by other surfaces: fields are added, never renamed.
 - `answer_option`: the option id answered (`reject` for reject all, `ack`
   for a request with no options that the person performed).
 - `answer_body`: the free-text answer, under a class with `answer = "text"`.
+- `answer_comment`: the comment given with the answer (`--comment` on
+  `satelle request answer`, relay or independent, or the herdr Approvals
+  tab's comment box); present only on an answered request whose latest
+  answer carries one.
 - `answer_version`: the body version the answer chose from; present only on
   an answered request.
 - `act`: present only when the request's class declares `[act]`: `script`,
@@ -669,8 +683,8 @@ by other surfaces: fields are added, never renamed.
 - `actioned_answer`: the `request.answered` event id the agent acted on,
   equal to `answered_event`; present only on an actioned request.
 
-Each of `answered_event`, `answered_proof`, `answer_option` and `answer_body`
-is present only on an answered request that carries it.
+Each of `answered_event`, `answered_proof`, `answer_option`, `answer_body` and
+`answer_comment` is present only on an answered request that carries it.
 
 Each note in `satelle request get --json` carries:
 

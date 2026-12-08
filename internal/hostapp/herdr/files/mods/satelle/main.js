@@ -120,7 +120,7 @@ const SAMPLE_ROUTE = {
 const SAMPLE_VERSION = "satelle 0.0.0 (sample)";
 
 const REQ_LIST = ["request", "list", "--json"];
-const REQ_ANSWER = ["request", "answer"], ANSWER_OPTION_FLAG = "--option", ANSWER_VERSION_FLAG = "--version";
+const REQ_ANSWER = ["request", "answer"], ANSWER_OPTION_FLAG = "--option", ANSWER_VERSION_FLAG = "--version", ANSWER_COMMENT_FLAG = "--comment";
 const REQ_NOTE = ["request", "note"], NOTE_TEXT_FLAG = "--body";
 const REQ_GET = ["request", "get"], REQ_GET_JSON = "--json";
 const REJECT_ALL = "reject", REJECT_ALL_LABEL = "Reject all", ACK = "ack", ACK_LABEL = "Ack";
@@ -292,7 +292,7 @@ export default class Satelle extends View {
     this.open = null; this.details = {}; this.events = {};
     this.sections = {}; this.routes = {}; this.ledgers = {}; this.children = {}; this.step = {}; this.gateOpen = {};
     this.mineRows = []; this.everyoneRows = []; this.waitingCount = null; this.itemState = {}; this.requestNotes = {};
-    this.refusals = {}; this.noteRefusals = {}; this.noteInputs = {}; this.answering = {}; this.banner = null;
+    this.refusals = {}; this.noteRefusals = {}; this.noteInputs = {}; this.commentInputs = {}; this.answering = {}; this.banner = null;
     this.loadedVersion = {}; this.reworded = {};
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Filter: id, title, status, tag" });
@@ -521,9 +521,11 @@ export default class Satelle extends View {
     const id = row.id;
     if (this.answering[id]) return;
     const seen = typeof row.body_version === "number" ? [ANSWER_VERSION_FLAG, String(row.body_version)] : [];
-    this.answering[id] = this.asPerson([...REQ_ANSWER, id, ANSWER_OPTION_FLAG, option, ...seen], cx, (r) => {
+    const box = this.commentInputs[id], comment = box ? box.value().trim() : "";
+    const why = comment ? [ANSWER_COMMENT_FLAG, comment] : [];
+    this.answering[id] = this.asPerson([...REQ_ANSWER, id, ANSWER_OPTION_FLAG, option, ...seen, ...why], cx, (r) => {
       this.answering[id] = false;
-      if (r.code === 0) { this.setBanner(firstLine(r.stdout) || "answered " + id + ": " + option); delete this.refusals[id]; }
+      if (r.code === 0) { box?.set_value(""); this.setBanner(firstLine(r.stdout) || "answered " + id + ": " + option); delete this.refusals[id]; }
       else this.refusals[id] = { option, text: refusalOf(r), version: typeof row.body_version === "number" ? row.body_version : null };
     });
     cx.notify();
@@ -531,8 +533,10 @@ export default class Satelle extends View {
 
   keepNoteInputs(rows) {
     const ids = new Set(rows.map((row) => row.id));
-    for (const id of ids) if (!this.noteInputs[id]) { this.noteInputs[id] = InputState.new({ placeholder: "Add a note" }); this.typed(this.noteInputs[id]); }
-    for (const id of Object.keys(this.noteInputs)) if (!ids.has(id)) delete this.noteInputs[id];
+    for (const [boxes, placeholder] of [[this.noteInputs, "Add a note"], [this.commentInputs, "Comment on your answer (optional)"]]) {
+      for (const id of ids) if (!boxes[id]) { boxes[id] = InputState.new({ placeholder }); this.typed(boxes[id]); }
+      for (const id of Object.keys(boxes)) if (!ids.has(id)) delete boxes[id];
+    }
   }
 
   noteVersions(rows) {
@@ -999,6 +1003,7 @@ export default class Satelle extends View {
       .when(Boolean(act), (e) => e.child(div().id("actparams-" + id).text_size(11).text_color(t.muted)
         .child(actParams.length ? "with " + actParams.map(([k, v]) => k + "=" + (typeof v === "string" ? v : JSON.stringify(v))).join(" · ") + " and the option you press"
           : "with no parameters and the option you press")))
+      .when(mode !== "none" && Boolean(this.commentInputs[id]) && blocks.some((b) => !b.display), (e) => e.child(h_flex().id("commentrow-" + id).child(this.inputBox("comment-" + id, this.commentInputs[id], t))))
       .when(blocks.length > 0, (e) => e.child(v_flex().id("options-" + id).gap(6).children(blocks.flatMap((b, i) => {
         const block = this.optionBlock(row, b, busy, t, mode, b.id === chosen);
         return i ? [div().id("optdiv-" + id + "-" + b.id).h(1).bg(t.border), block] : [block];
@@ -1035,6 +1040,7 @@ export default class Satelle extends View {
       ? [line("decisionopt-" + id, ["withdrawn"], t.foreground),
         line("decisionby-" + id, [row.withdrawn_by ? "by " + row.withdrawn_by : null, row.withdrawn_at ? when(row.withdrawn_at) : null], t.muted)]
       : [line("decisionopt-" + id, ["answered " + (b ? b.name : row.answer_option ?? ""), b?.label], t.foreground),
+        line("decisioncomment-" + id, [row.answer_comment ? "comment: " + row.answer_comment : null], t.foreground),
         line("decisionby-" + id, [row.answered_by ? "by " + row.answered_by : null, row.answered_at ? when(row.answered_at) : null], t.muted),
         line("decisionhow-" + id, [row.answered_proof ? "proof " + row.answered_proof : null, row.answered_source ? "via " + row.answered_source : null,
           row.answered_origin?.harness || null], t.muted),
@@ -1076,6 +1082,12 @@ export default class Satelle extends View {
         .child(this.requestCard(row, t, changeable(row, mineIds) ? "change" : "none"))));
   }
 
+  inputBox(nid, box, t) {
+    return div().id(nid).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t.border).cursor_text()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(Input.new(box).h_full().text_size(12).text_color(t.foreground));
+  }
+
   notesSection(row, t) {
     const id = row.id, n = typeof row.notes === "number" ? row.notes : 0, got = this.requestNotes[id], box = this.noteInput(id);
     const body = () => !got ? div().text_color(t.dim).child("Loading notes…")
@@ -1089,9 +1101,7 @@ export default class Satelle extends View {
         .child([n + (n === 1 ? " note" : " notes"), row.last_note_by ? "last " + row.last_note_by : null, row.last_note_at ? when(row.last_note_at) : null].filter(Boolean).join(" · "))))
       .child(this.section(row, "notes", "Notes", false, t, body, (cx) => this.loadNotes(id, cx)))
       .child(h_flex().gap(6).items_center()
-        .child(div().id("note-" + id).flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t.border).cursor_text()
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .child(Input.new(box).h_full().text_size(12).text_color(t.foreground)))
+        .child(this.inputBox("note-" + id, box, t))
         .child(this.control("note-send-" + id, t).on_click((_e, cx) => { cx.stop_propagation(); this.note(row, cx); }).child("Note")))
       .when(Boolean(this.noteRefusals[id]), (e) => e.child(div().id("note-refusal-" + id).text_size(11).text_color(t.blocked).child(this.noteRefusals[id])));
   }
