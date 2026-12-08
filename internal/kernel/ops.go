@@ -367,6 +367,7 @@ type TransitionResult struct {
 	Queued   []QueueOutcome `json:",omitempty"`
 	Released []string       `json:",omitempty"`
 	Held     *item.Hold     `json:",omitempty"`
+	Request  *item.Request  `json:",omitempty"`
 }
 
 func (r TransitionResult) Rejects() []gate.Result {
@@ -390,10 +391,18 @@ func (r TransitionResult) Errors() []gate.Result {
 }
 
 func (k *Kernel) Transition(ctx context.Context, id, to, actor string) (TransitionResult, error) {
-	return k.transition(ctx, id, to, actor, nil)
+	return k.transitionAs(ctx, id, to, actor, "", nil)
+}
+
+func (k *Kernel) TransitionAs(ctx context.Context, id, to, actor, session string) (TransitionResult, error) {
+	return k.transitionAs(ctx, id, to, actor, session, nil)
 }
 
 func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *item.Hold) (TransitionResult, error) {
+	return k.transitionAs(ctx, id, to, actor, "", hold)
+}
+
+func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string, hold *item.Hold) (TransitionResult, error) {
 	it, events, err := k.load(id)
 	if err != nil {
 		return TransitionResult{}, err
@@ -417,6 +426,18 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 	}
 	if typ, ok := w.States[it.Status].Operated(); ok && !operatorRecorded(item.SinceEntered(events), typ) {
 		return res, &OperatorRecordError{Item: id, Kind: it.Kind, State: it.Status, Type: typ}
+	}
+	var accepted *item.Request
+	if hold == nil && tr.Request != nil {
+		opened, acc, err := k.gateRequest(ctx, it, events, tr, to, session, actor)
+		if err != nil {
+			return res, err
+		}
+		if opened != nil {
+			res.Request = opened
+			return res, nil
+		}
+		accepted = acc
 	}
 	var queues []string
 	for _, name := range w.States[to].Enqueue {
@@ -466,6 +487,11 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 		}
 		if err := holdError(it, HoldTransition, chain); err != nil {
 			return res, err
+		}
+		if accepted != nil {
+			if err := k.confirmAccepted(it, to, *accepted, chain, session, actor); err != nil {
+				return res, err
+			}
 		}
 	}
 	if _, err := k.append(id, item.KindTransitioned, actor, item.Move{From: it.Status, To: to, Terminal: w.States[to].Terminal, Hold: hold, Change: frozen}); err != nil {

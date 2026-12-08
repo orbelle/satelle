@@ -3,6 +3,7 @@ package cache
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
 
-	_ "modernc.org/sqlite"
+	sqlite "modernc.org/sqlite"
 )
 
 const schema = `
@@ -62,6 +63,18 @@ func tooNew(path string, version int) error {
 
 type Cache struct{ db *sql.DB }
 
+var migrateWait = 2 * time.Minute
+
+var (
+	afterMigrateLock func()
+	onMigrateBusy    func()
+)
+
+func isBusy(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code()&0xff == 5
+}
+
 func Open(path string) (*Cache, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("cache: %w", err)
@@ -72,11 +85,25 @@ func Open(path string) (*Cache, error) {
 		return nil, fmt.Errorf("cache: open %s: %w", path, err)
 	}
 	db.SetMaxOpenConns(1)
-	if err := migrate(db, path); err != nil {
-		db.Close()
-		return nil, err
+	start := time.Now()
+	for {
+		err := migrate(db, path)
+		if err == nil {
+			return &Cache{db: db}, nil
+		}
+		if !isBusy(err) {
+			db.Close()
+			return nil, err
+		}
+		if time.Since(start) >= migrateWait {
+			db.Close()
+			return nil, fmt.Errorf("cache: %s still locked after waiting %s for another opener's migration: %w", path, migrateWait, err)
+		}
+		if onMigrateBusy != nil {
+			onMigrateBusy()
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	return &Cache{db: db}, nil
 }
 
 func migrate(db *sql.DB, path string) error {
@@ -95,6 +122,9 @@ func migrate(db *sql.DB, path string) error {
 		return fmt.Errorf("cache: %w", err)
 	}
 	defer tx.Rollback()
+	if afterMigrateLock != nil {
+		afterMigrateLock()
+	}
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return fmt.Errorf("cache: %w", err)
 	}
