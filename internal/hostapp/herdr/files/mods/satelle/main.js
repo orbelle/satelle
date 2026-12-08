@@ -35,20 +35,13 @@ function location() {
 const key = () => JSON.stringify({ ...location(), space: spaceId() });
 
 async function projectOf(loc) {
-  const slot = "project:" + spaceId();
-  if (loc.cwd) {
-    try {
-      if ((await exec("satelle", ["runtime", "path"], { cwd: loc.cwd, on: loc.on })).code === 0) {
-        const place = { cwd: loc.cwd, on: loc.on ?? null }, value = JSON.stringify(place);
-        if (shared(slot) !== value) setShared(slot, value);
-        return place;
-      }
-    } catch {}
-  }
-  try {
-    const kept = JSON.parse(shared(slot) ?? "null");
-    return kept && typeof kept === "object" && typeof kept.cwd === "string" ? { cwd: kept.cwd, on: kept.on ?? null } : null;
-  } catch { return null; }
+  if (!loc.cwd) return null;
+  const r = await exec("satelle", ["runtime", "path"], { cwd: loc.cwd, on: loc.on });
+  if (r.code === 127) throw new Error(refusalOf(r));
+  if (r.code !== 0) return null;
+  const slot = "shown:" + spaceId();
+  if (shared(slot) !== "on") setShared(slot, "on");
+  return { cwd: loc.cwd, on: loc.on ?? null };
 }
 const repoOf = (s) => s.repo || "self";
 const took = (ms) => !ms ? null : ms < 1000 ? ms + "ms" : ms < 60000 ? Math.round(ms / 1000) + "s" : Math.floor(ms / 60000) + "m " + Math.round((ms % 60000) / 1000) + "s";
@@ -132,6 +125,7 @@ const REQ_NOTE = ["request", "note"], NOTE_TEXT_FLAG = "--body";
 const REQ_GET = ["request", "get"], REQ_GET_JSON = "--json";
 const REJECT_ALL = "reject", REJECT_ALL_LABEL = "Reject all", ACK = "ack", ACK_LABEL = "Ack";
 const NO_SESSION = ["-u", "SATELLE_SESSION"];
+const NOT_PROJECT = "This folder is not a satelle project";
 const ROW_LINK = "link", ROW_SHOWN = "shown";
 const STALE_MS = 30 * 60 * 1000, REQUESTS_EVERY = 60000;
 const ANSWERED = "answered", WITHDRAWN = "withdrawn", ACTIONED = "actioned";
@@ -336,6 +330,7 @@ export default class Satelle extends View {
     cx.spawn(async (cx) => {
       let found = false;
       try { found = Boolean(await projectOf({ cwd, on })); } catch {}
+      found = found || shared("shown:" + spaceId()) === "on";
       this.detecting = false; this.context = context;
       if (found !== this.found) { this.found = found; for (const id of this.watcher) run(found ? "layout.show" : "layout.hide", { id }); }
       if (key() !== context) this.detect(cx);
@@ -350,8 +345,15 @@ export default class Satelle extends View {
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const { cwd, on } = (await projectOf(focus)) ?? focus;
-        if (!cwd) { if (key() === context) { this.error = "No folder"; this.stories = []; this.phases = []; this.phaseOf = {}; } return; }
+        const where = await projectOf(focus);
+        if (!where) {
+          if (key() === context) {
+            this.error = focus.cwd ? NOT_PROJECT : "No folder"; this.stories = []; this.phases = []; this.phaseOf = {};
+            this.cwd = null; this.on = null; this.watching = null; this.watchedFor = null;
+          }
+          return;
+        }
+        const { cwd, on } = where;
         const r = await exec("satelle", ["story", board() ? "board" : "list", "--json", ...(onlyOpen ? ["--open"] : []), ...(mine ? ["--mine"] : [])], { cwd, on });
         if (r.code !== 0) throw new Error(refusalOf(r));
         const out = JSON.parse(r.stdout || "[]") ?? [];
@@ -428,9 +430,10 @@ export default class Satelle extends View {
     this.loadingRequests = true;
     cx.spawn(async (cx) => {
       try {
-        const where = (await projectOf(focus)) ?? focus, { cwd, on } = where;
-        if (key() === context) this.where = cwd ? where : null;
-        if (!cwd) { if (key() === context) { this.mineRows = []; this.everyoneRows = []; this.keepNoteInputs([]); this.waitingCount = null; this.mineError = this.everyoneError = "No folder"; } return; }
+        const where = await projectOf(focus);
+        if (key() === context) this.where = where;
+        if (!where) { if (key() === context) { this.mineRows = []; this.everyoneRows = []; this.keepNoteInputs([]); this.waitingCount = null; this.mineError = this.everyoneError = focus.cwd ? NOT_PROJECT : "No folder"; } return; }
+        const { cwd, on } = where;
         const m = await exec("satelle", [...REQ_LIST, "--mine"], { cwd, on });
         const r = await exec("satelle", REQ_LIST, { cwd, on });
         if (key() !== context) return;
@@ -495,14 +498,14 @@ export default class Satelle extends View {
   }
 
   loadNotes(id, cx) {
-    const { cwd, on } = this.where ?? location();
-    if (!cwd) return;
+    if (!this.where) return;
+    const { cwd, on } = this.where;
     cx.spawn(async (cx) => { await this.readNotes(id, cwd, on); cx.notify(); });
   }
 
   asPerson(args, cx, done) {
-    const { cwd, on } = this.where ?? location();
-    if (!cwd) return false;
+    if (!this.where) return false;
+    const { cwd, on } = this.where;
     cx.spawn(async (cx) => {
       let r;
       try { r = await exec("env", [...NO_SESSION, "satelle", ...args], { cwd, on }); }
@@ -1207,12 +1210,12 @@ export default class Satelle extends View {
       ? this.repoNames(rows).map((r) => this.repoGroup(r, rows.filter((s) => repoOf(s) === r), t, body))
       : body(rows);
     const listed = rows.filter((s) => !(this.byRepo && this.folded.has("repo:" + repoOf(s))) && !(grouped && this.folded.has(this.phaseOf[s.id]))).length;
-    const repo = (this.cwd ?? location().cwd ?? "").split("/").filter(Boolean).pop() ?? "";
+    const repo = (this.cwd ?? "").split("/").filter(Boolean).pop() ?? "";
     const empty = this.error || (this.loading ? "Loading stories…" : this.filter ? "No stories match" : "No " + (this.mode === "all" ? "" : this.mode + " ") + "stories");
     return this.frame("satelle", t).relative()
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(this.tabs(t))
-        .child(div().min_w(0).truncate().text_color(t.dim).child(repo))
+        .child(div().id("satelle-project").min_w(0).truncate().text_color(t.dim).child(repo))
         .when(!approvals, (e) => e.child(div().px(5).py(1).flex_none().rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(rows.length))))
         .child(div().flex_1())
         .child(div().id("satelle-refresh").px(6).py(2).flex_none().rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
