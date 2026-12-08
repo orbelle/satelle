@@ -1341,6 +1341,29 @@ func TestWorkflowsDocumentsPanelStoriesInStoriesFilter(t *testing.T) {
 	}
 }
 
+func TestStopRuleNamesBlockingRequests(t *testing.T) {
+	const phrase = "an open request of a blocking class"
+	for _, name := range []string{"workflows", "edit-gate"} {
+		top, ok := Get(name)
+		if !ok {
+			t.Fatalf("no %s topic", name)
+		}
+		if body := strings.Join(strings.Fields(top.Body), " "); !strings.Contains(body, phrase) {
+			t.Errorf("topic %s does not state %q as a case where a turn may end short of terminal", name, phrase)
+		}
+	}
+	top, ok := Get("requests")
+	if !ok {
+		t.Fatal("no requests topic")
+	}
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{"blocks = true", "- `blocks`:", "--for request:<request>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("topic requests lacks %q", want)
+		}
+	}
+}
+
 func TestLedgerStoreDescribesMovedItems(t *testing.T) {
 	top, _ := Get("ledger-store")
 	body := strings.Join(strings.Fields(top.Body), " ")

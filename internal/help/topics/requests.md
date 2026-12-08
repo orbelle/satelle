@@ -17,6 +17,7 @@ declares the ones it uses, such as decision, approval or action.
     proof = "unverified"          # optional: terminal or unverified
     answer = "option"             # optional: option or text
     accept = ["person", "relayed", "independent"]  # optional: answer kinds, or [accept] per risk
+    blocks = true                 # optional: an open request holds its item
 
     [roles]                       # optional
     ops = ["ada@example.com", "bob@example.com"]
@@ -66,6 +67,15 @@ declares the ones it uses, such as decision, approval or action.
   - satelle knows nothing of the external system: the script is the class's
     declaration. Actions that need no person's identity stay with the worker,
     which reads the answer from the ledger.
+- `blocks = true` makes the class blocking: while a request of it is open,
+  its item is held where it stands. `story set --status` and `story perform`
+  on the item are refused, naming the request and its addressee, and the
+  session stop hook lets the turn end (the request is the declared wait, on
+  its addressee). Answering or withdrawing the request releases the item; a
+  note does not. `request.opened` stamps the value, so a later change to the
+  class file does not change whether an opened request holds, and a
+  `request.opened` with no stamp does not hold. With no `blocks` key a class
+  does not block.
 - `accept` lists the kinds of answer the class accepts, from three:
   - `person`: the person's own answer, recorded outside an agent session with
     `satelle request answer`, its proof `terminal` or `unverified` as above
@@ -308,6 +318,10 @@ An act outside satelle, with a link:
   elsewhere (a chat, the MCP, Slack) is passed on with
   `satelle request relay`, and only where the request's class accepts a
   relayed answer.
+- **Resume on the answer.** `satelle <kind> wait <item> --for request:<request>
+  --since <opened_event> --session <session>` returns when the request is
+  answered, withdrawn or noted, printing `request=<request>` and the outcome
+  (`answered=<option>`, `withdrawn` or `noted`).
 
 ## Withdrawing a request
 
@@ -560,6 +574,8 @@ by other surfaces: fields are added, never renamed.
   declared.
 - `addressee`: a list of identities, or a string naming the role as given.
 - `state`: the item's state when the request was opened.
+- `blocks`: whether the request's class was blocking when it was opened, as
+  `request.opened` stamped it; an open blocking request holds its item.
 - `accept`: the answer kinds the request accepts now, as `request.opened`
   stamped them from its class (`["person"]` for a request opened with no
   stamp); on a per-risk request, the effective kinds: the stamped kinds of
@@ -650,7 +666,7 @@ Each note in `satelle request get --json` carries:
 
 `request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`,
 `class_title`, `answer`, `accept`, `accept_by_risk` under a per-risk class,
-and `role_members` on a role request),
+`blocks` under a blocking class, and `role_members` on a role request),
 `request.amended` (`request`, `body`, `version`, `session`),
 `request.withdrawn` (`request`, `session`), `request.noted` (`request`,
 `body`, `session`) and `request.answered` (`request`, `option`, `body`,

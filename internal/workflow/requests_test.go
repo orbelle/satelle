@@ -326,3 +326,21 @@ func TestRequestClassValidateReview(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestClassBlocks(t *testing.T) {
+	if c := parseClass(t, "title = \"Hold\"\nblocks = true\n"); !c.DeclaresBlocking() || len(c.Validate()) != 0 {
+		t.Errorf("blocks = true: %+v %v", c, c.Validate())
+	}
+	if c := parseClass(t, "title = \"Plain\"\n"); c.DeclaresBlocking() {
+		t.Errorf("no blocks key declares blocking")
+	}
+	var none *RequestClass
+	if none.DeclaresBlocking() {
+		t.Errorf("a nil class declares blocking")
+	}
+	dir := t.TempDir()
+	writeClass(t, dir, "odd", "title = \"Odd\"\nblocks = \"yes\"\n")
+	if _, err := LoadRequestClasses(dir); err == nil || !strings.Contains(err.Error(), filepath.Join(dir, "odd.toml")) {
+		t.Errorf("a non-bool blocks: %v, want an error naming the file", err)
+	}
+}

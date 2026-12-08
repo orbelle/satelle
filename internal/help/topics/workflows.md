@@ -84,8 +84,12 @@ score). It is free text, shown by `satelle story route <id> --session
 <session>`, and refused on a terminal or park state and when blank. It is the
 one place a wait is declared: a session drives each seated item to a terminal
 state, and its turn may end with one short of that only at a park state, a
-`waits` state or the operator's state; otherwise the stop is blocked once,
-naming the next move (`satelle help edit-gate --session <session>`). A queue
+`waits` state, the operator's state, or while the item holds an open request
+of a blocking class (`blocks = true`, see `satelle help requests --session
+<session>`), which waits on its addressee; otherwise the stop is blocked once,
+naming the next move (`satelle help edit-gate --session <session>`). Such an
+item also refuses `story set --status` and `story perform`, naming the request
+and its addressee, until the request is answered or withdrawn. A queue
 an outside party fires is declared by `waits` on the state that enqueues into
 it.
 
