@@ -50,6 +50,30 @@ func movedState(e ledger.Event) string {
 	return p.MovedState
 }
 
+func FindMovedTo(events []ledger.Event) (ledger.MovedTo, bool) {
+	for i := len(events) - 1; i >= 0; i-- {
+		e := events[i]
+		if e.Kind != KindUpdated {
+			continue
+		}
+		var p struct {
+			Project string `json:"moved_to_project"`
+			Item    string `json:"moved_to_item"`
+		}
+		if json.Unmarshal(e.Payload, &p) == nil && p.Project != "" && p.Item != "" {
+			return ledger.MovedTo{Project: p.Project, Item: p.Item}, true
+		}
+	}
+	return ledger.MovedTo{}, false
+}
+
+func MovedAway(s *ledger.Store, id string, events []ledger.Event) (ledger.MovedTo, bool, error) {
+	if to, ok := FindMovedTo(events); ok {
+		return to, true, nil
+	}
+	return s.MovedRecord(id)
+}
+
 func (m Moved) Pending() bool { return m.At >= 0 && m.Placed < 0 }
 
 func (m Moved) Unmoved() bool { return m.Placed >= 0 && m.LastMove == m.Placed }

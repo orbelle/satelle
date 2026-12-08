@@ -10,11 +10,12 @@ import (
 )
 
 const (
-	InSync    = "in sync"
-	Ahead     = "ahead"
-	Behind    = "behind"
-	LocalOnly = "local only"
-	StoreOnly = "store only"
+	InSync      = "in sync"
+	Ahead       = "ahead"
+	Behind      = "behind"
+	LocalOnly   = "local only"
+	StoreOnly   = "store only"
+	MovedPrefix = "moved to "
 )
 
 type ItemStatus struct {
@@ -54,6 +55,13 @@ func (r *Replicator) Status(ctx context.Context) ([]ItemStatus, error) {
 			st.State, st.Fork = refusedState(line), -1
 		} else if st.State, st.Fork, err = r.state(ctx, id, local, c); err != nil {
 			return nil, err
+		}
+		to, moved, err := r.movedTo(id, local)
+		if err != nil {
+			return nil, err
+		}
+		if moved && st.State != Behind {
+			st.State, st.Fork = MovedPrefix+to.Text(), -1
 		}
 		out = append(out, st)
 	}

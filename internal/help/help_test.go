@@ -1337,3 +1337,17 @@ func TestWorkflowsDocumentsPanelStoriesInStoriesFilter(t *testing.T) {
 		}
 	}
 }
+
+func TestLedgerStoreDescribesMovedItems(t *testing.T) {
+	top, _ := Get("ledger-store")
+	body := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{
+		"moved to project", "The one refusal that is not a failure", "moved_to_project", "moved_to_item",
+		"skip a moved item", "left untouched", "<runtime>/moved/<item>.json", "refuses it and appends nothing",
+		"One that moved to another project is skipped and does not fail the pass",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the ledger-store topic lacks %q", want)
+		}
+	}
+}
