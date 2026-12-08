@@ -148,20 +148,6 @@ a transition into a state its workflow marks `terminal = true` records
 `--json` carries that mark when the workflow no longer resolves, while `--open`
 and the active and open switches leave the story out whatever the mark; on the
 board the story sits in the unresolved column.
-An open item whose workflow does not resolve has no transition and no gate to
-run, so a person moves an item whose workflow does not resolve: `satelle
-<kind> set <id> --status <state> --reason <text>` moves it to a terminal state of its last committed workflow
-definition, the newest commit on HEAD's history of the checkout that defines
-the workflow. No gate runs; the move records the terminal mark, the reason
-and that commit on its `item.transitioned` event, and `satelle repo remove`
-then counts the item closed. The person runs it from their own terminal
-outside any agent session (SATELLE_SESSION unset, no `--session`); an agent
-session is refused, in the kernel and by
-the edit gate (see `satelle help edit-gate --session <session>`). The move is
-refused for an item that holds a seat, for a state that is not terminal in
-that definition (the refusal names its terminal states), and when no
-committed definition can be read. An item whose workflow resolves moves only
-through its transitions and gates, and `--reason` is refused for it.
 The mine switch, off by default and kept per space, adds `--mine` so
 the panel lists only the stories with an event written under the signed-in
 satelle account's principal, with active, open or all and grouped or working

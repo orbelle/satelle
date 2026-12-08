@@ -106,7 +106,7 @@ func unregisteredTargets(in *doctorInput) ([]doctorIssue, []string) {
 		}
 		problem := id + " targets repo " + lit + ", which .satelle/" + kernel.ReposFile + " does not register (registered: " + registered + ")"
 		if werr != nil && len(ri.seats) == 0 {
-			notes = append(notes, checkReposName+": "+problem+"; its workflow does not resolve and it holds no seat, so it moves only by a person's close to a terminal state of its last committed workflow (satelle "+ri.it.Kind+" set "+id+" --status <state> --reason <text>, outside any agent session); fix: "+fix)
+			notes = append(notes, checkReposName+": "+problem+"; its workflow does not resolve and it holds no seat, so it cannot move; fix: "+fix)
 			continue
 		}
 		out = append(out, doctorIssue{Check: checkReposName, Problem: problem, Fix: fix})

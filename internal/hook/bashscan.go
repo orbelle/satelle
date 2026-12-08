@@ -14,19 +14,18 @@ import (
 )
 
 type BashTargets struct {
-	Paths           []string
-	Inline          []string
-	Raw             []string
-	InlineRaw       []string
-	OperatorRecord  bool
-	RequestAnswer   bool
-	RequestRate     bool
-	UnresolvedClose bool
-	CdWrite         bool
-	Unreadable      string
-	Pushes          []PushDest
-	Syncs           []SyncDest
-	Worktrees       []WorktreeDest
+	Paths          []string
+	Inline         []string
+	Raw            []string
+	InlineRaw      []string
+	OperatorRecord bool
+	RequestAnswer  bool
+	RequestRate    bool
+	CdWrite        bool
+	Unreadable     string
+	Pushes         []PushDest
+	Syncs          []SyncDest
+	Worktrees      []WorktreeDest
 }
 
 func ScanBash(command, cwd, root string, isFile func(string) bool) BashTargets {
@@ -63,7 +62,6 @@ func ScanBashWith(command, cwd, root string, isFile func(string) bool, data Data
 	t.OperatorRecord = operatorCommand(command, 0, pc, recordVerb)
 	t.RequestAnswer = operatorCommand(command, 0, pc, answerVerb)
 	t.RequestRate = operatorCommand(command, 0, pc, rateVerb)
-	t.UnresolvedClose = operatorCommand(command, 0, pc, closeVerb)
 	segs, why := readPlainLine(command)
 	gitWrites := false
 	if why == "" {
@@ -1666,15 +1664,6 @@ func requestVerbText(verb string) *regexp.Regexp {
 		`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + verb + `(?:$|[\s'",\])])`)
 }
 
-const (
-	unresolvedCloseVerb = "set"
-	unresolvedCloseFlag = "--reason"
-)
-
-var unresolvedCloseText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(](?:` + unresolvedCloseVerb +
-	`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + unresolvedCloseFlag + `|` + unresolvedCloseFlag + `(?:[\s'",\])=][^\n]*?)?[\s'",\[(]` + unresolvedCloseVerb +
-	`)(?:$|[\s'",\])=])`)
-
 type operatorVerb struct {
 	words func([]bashTok) bool
 	text  *regexp.Regexp
@@ -1684,7 +1673,6 @@ var (
 	recordVerb = operatorVerb{operatorRecordWords, operatorRecordText}
 	answerVerb = operatorVerb{requestAnswerWords, requestAnswerText}
 	rateVerb   = operatorVerb{requestRateWords, requestRateText}
-	closeVerb  = operatorVerb{unresolvedCloseWords, unresolvedCloseText}
 )
 
 var dataCommands = map[string]bool{
@@ -2085,29 +2073,6 @@ func requestVerbWords(toks []bashTok, verb string) bool {
 	return requestVerbIn(expandedWords(shellArgWords(toks)), verb) || requestVerbIn(expandedWords(bareWords(toks)), verb)
 }
 
-func unresolvedCloseWords(toks []bashTok) bool {
-	return unresolvedCloseIn(expandedWords(shellArgWords(toks))) || unresolvedCloseIn(expandedWords(bareWords(toks)))
-}
-
-func unresolvedCloseIn(words []string) bool {
-	for i, w := range words {
-		if !globMatches(path.Base(commandName(w)), "satelle") {
-			continue
-		}
-		verb, flag := false, false
-		for _, x := range words[i+1:] {
-			v := verbWord(x)
-			name, _, _ := strings.Cut(v, "=")
-			verb = verb || globMatches(v, unresolvedCloseVerb)
-			flag = flag || globMatches(name, unresolvedCloseFlag)
-		}
-		if verb && flag {
-			return true
-		}
-	}
-	return false
-}
-
 func expandedWords(words []string) []string {
 	var out []string
 	for _, w := range words {
@@ -2372,7 +2337,7 @@ func listedProse(toks, cmd []bashTok, pc proseCheck) bool {
 			return false
 		}
 	}
-	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) || unresolvedCloseWords(cmd) {
+	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) {
 		return false
 	}
 	mentions := false
