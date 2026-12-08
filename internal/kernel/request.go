@@ -22,11 +22,15 @@ func (k *Kernel) OpenRequest(itemID, class, body string, to []string, role, sess
 }
 
 func (k *Kernel) OpenRequestAssessed(ctx context.Context, itemID, class, body string, to []string, role, session, actor string) (item.Request, Assessment, error) {
+	return k.openAssessed(ctx, itemID, class, body, to, role, session, actor, nil)
+}
+
+func (k *Kernel) openAssessed(ctx context.Context, itemID, class, body string, to []string, role, session, actor string, tr *item.RequestTransition) (item.Request, Assessment, error) {
 	c, ok := k.RequestClasses[class]
 	if !ok {
 		return item.Request{}, Assessment{}, k.undeclaredClass(class)
 	}
-	r, err := k.openRequest(ctx, c, itemID, class, body, to, role, session, actor)
+	r, err := k.openRequest(ctx, c, itemID, class, body, to, role, session, actor, tr)
 	if err != nil || c.Assess == nil {
 		return r, Assessment{}, err
 	}
@@ -39,7 +43,7 @@ func (k *Kernel) OpenRequestAssessed(ctx context.Context, itemID, class, body st
 	return r, a, nil
 }
 
-func (k *Kernel) openRequest(ctx context.Context, c *workflow.RequestClass, itemID, class, body string, to []string, role, session, actor string) (item.Request, error) {
+func (k *Kernel) openRequest(ctx context.Context, c *workflow.RequestClass, itemID, class, body string, to []string, role, session, actor string, tr *item.RequestTransition) (item.Request, error) {
 	if c.DeclaresOptionAnswer() {
 		if notJSON, missing := item.OptionBodyMissing(body); len(missing) > 0 {
 			return item.Request{}, optionBodyRefusal(class, c.File, notJSON, missing)
@@ -72,6 +76,9 @@ func (k *Kernel) openRequest(ctx context.Context, c *workflow.RequestClass, item
 		id = item.NewID(item.RequestPrefix)
 	}
 	p := item.RequestOpened{Request: id, Class: class, Body: body, Addressee: addressee, State: it.Status, Session: session, ClassTitle: c.Title, Answer: c.AnswerKind(), Accept: c.AcceptedKinds(), AcceptByRisk: c.Accept.KindsByRisk(), Blocks: c.DeclaresBlocking()}
+	if tr != nil {
+		p.Transition, p.Blocks = tr, true
+	}
 	if role := addressee.Role(); role != "" {
 		p.RoleMembers = slices.Clone(c.Members(role))
 	}
@@ -181,6 +188,9 @@ func (k *Kernel) AmendRequest(id, body, session, actor string) (item.Request, er
 }
 
 func amendRefusal(r item.Request) error {
+	if t := r.Transition; t != nil {
+		return fmt.Errorf("request %s gates the transition %s -> %s; satelle wrote its body and it cannot be amended; withdraw it and present the transition again", r.ID, t.From, t.To)
+	}
 	if r.AnsweredAt != nil {
 		return answeredRefusal(r, "it can no longer be amended")
 	}

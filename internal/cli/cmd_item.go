@@ -813,7 +813,11 @@ its moved_state when that workflow has it).`,
 				}
 				return nil
 			}
-			res, err := k.Transition(cmd.Context(), it.ID, status, actor())
+			res, err := k.TransitionAs(cmd.Context(), it.ID, status, actor(), sessionFromEnv())
+			var refused *kernel.RequestRefusal
+			if errors.As(err, &refused) {
+				return &exitError{code: ExitBlocked, msg: refused.Error()}
+			}
 			if err != nil {
 				return err
 			}
@@ -854,6 +858,10 @@ func reportTransition(w io.Writer, res kernel.TransitionResult, asJSON bool) err
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s did not move %s -> %s:", res.Item.ID, res.From, res.To)
+	if r := res.Request; r != nil {
+		fmt.Fprintf(&b, " waits on request %s (class %s) addressed to %s; satelle %s wait %s --for request:%s", r.ID, r.Class, r.Addressee.String(), res.Item.Kind, res.Item.ID, r.ID)
+		return &exitError{code: ExitBlocked, msg: b.String()}
+	}
 	rejects, errs := res.Rejects(), res.Errors()
 	if len(rejects) > 0 || len(errs) == 0 {
 		b.WriteString(" rejected by")

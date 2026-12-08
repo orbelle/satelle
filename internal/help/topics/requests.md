@@ -76,6 +76,22 @@ declares the ones it uses, such as decision, approval or action.
   class file does not change whether an opened request holds, and a
   `request.opened` with no stamp does not hold. With no `blocks` key a class
   does not block.
+- A transition's request. A workflow transition may name a class and an
+  addressee, `request = { class = "<class>", role = "<role>" }` or
+  `request = { class = "<class>", to = ["<identity>"] }` (see
+  `satelle help workflows --session <session>`, A transition's request).
+  `satelle story set --status` then opens the request itself, as
+  `satelle request open` does (the class's `[review]` and `[assess]` run),
+  with a body satelle writes: a question asking whether the item may move to
+  the target state, the item's title as the summary, the item id, the
+  transition and the class in `details`, and one option, `approve` (reject
+  all is added as for every request). Its `request.opened` stamps
+  `transition` (`from`, `to`) and `blocks = true` whatever the class's
+  `blocks` key, so it holds its item until answered or withdrawn. Any answer
+  but reject all (`approve`, or text under a text class) accepts the move;
+  reject all refuses it. It cannot be amended, since satelle wrote it. The
+  presenting session marks it actioned (`request.actioned`) when the move
+  completes or is refused, so the next presentation opens a new request.
 - `accept` lists the kinds of answer the class accepts, from three:
   - `person`: the person's own answer, recorded outside an agent session with
     `satelle request answer`, its proof `terminal` or `unverified` as above
@@ -576,6 +592,8 @@ by other surfaces: fields are added, never renamed.
 - `state`: the item's state when the request was opened.
 - `blocks`: whether the request's class was blocking when it was opened, as
   `request.opened` stamped it; an open blocking request holds its item.
+- `transition`: on a transition's request only, the move it gates, an object
+  with `from` and `to`; absent on any other request.
 - `accept`: the answer kinds the request accepts now, as `request.opened`
   stamped them from its class (`["person"]` for a request opened with no
   stamp); on a per-risk request, the effective kinds: the stamped kinds of
@@ -666,7 +684,8 @@ Each note in `satelle request get --json` carries:
 
 `request.opened` (`request`, `class`, `body`, `addressee`, `state`, `session`,
 `class_title`, `answer`, `accept`, `accept_by_risk` under a per-risk class,
-`blocks` under a blocking class, and `role_members` on a role request),
+`blocks` under a blocking class, `role_members` on a role request, and
+`transition` (`from`, `to`) on a transition's request),
 `request.amended` (`request`, `body`, `version`, `session`),
 `request.withdrawn` (`request`, `session`), `request.noted` (`request`,
 `body`, `session`) and `request.answered` (`request`, `option`, `body`,
@@ -681,7 +700,9 @@ and leave the item's status and fields untouched. Only `satelle request open`,
 `satelle request answer`, `satelle request relay`,
 `satelle request independent`, `satelle request actioned`,
 `satelle request raise` and `satelle request rate` write them
-(`request.assessed` by gate is written by `satelle request open`):
+(`request.assessed` by gate is written by `satelle request open`; on a
+transition's request, `satelle <kind> set --status` writes `request.opened`,
+its `request.assessed` by gate and its `request.actioned`):
 `satelle ledger append` refuses these kinds, `request.amended`,
 `request.answered`, `request.actioned` and `request.assessed` included. The first `request.opened` for an id holds, and a later one with that id
 is ignored; its `class_title`, `answer` and `role_members` are stamped
