@@ -18,6 +18,7 @@ type RequestClass struct {
 	Title  string              `toml:"title"`
 	Proof  string              `toml:"proof"`
 	Answer string              `toml:"answer"`
+	Blocks bool                `toml:"blocks"`
 	Accept *AcceptPolicy       `toml:"accept"`
 	Assess *RequestGate        `toml:"assess"`
 	Review *RequestGate        `toml:"review"`
@@ -144,6 +145,10 @@ func (c *RequestClass) DeclaresReview() bool {
 
 func (c *RequestClass) DeclaresAct() bool {
 	return c != nil && c.Act != nil
+}
+
+func (c *RequestClass) DeclaresBlocking() bool {
+	return c != nil && c.Blocks
 }
 
 func (c *RequestClass) AcceptedKinds() []string { return c.Accept.AcceptedKinds() }

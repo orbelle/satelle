@@ -393,6 +393,11 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 		return TransitionResult{}, err
 	}
 	res := TransitionResult{Item: it, From: it.Status, To: to}
+	if hold == nil {
+		if err := holdError(it, HoldTransition, events); err != nil {
+			return res, err
+		}
+	}
 	w, err := k.workflowOf(it)
 	if err != nil {
 		return res, err
@@ -442,6 +447,15 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 	}
 	if perfRun := k.sessionPerformerRun(it, events, w, to, actor, hold); perfRun != nil {
 		if _, err := k.append(id, KindPerformerRun, actor, *perfRun); err != nil {
+			return res, err
+		}
+	}
+	if hold == nil {
+		chain, err := k.Ledger.Read(id)
+		if err != nil {
+			return res, err
+		}
+		if err := holdError(it, HoldTransition, chain); err != nil {
 			return res, err
 		}
 	}
@@ -744,6 +758,9 @@ func (k *Kernel) sessionPerformerRun(it item.Item, events []ledger.Event, w *wor
 func (k *Kernel) Perform(ctx context.Context, id, actor string) (agent.Result, error) {
 	it, events, err := k.load(id)
 	if err != nil {
+		return agent.Result{}, err
+	}
+	if err := holdError(it, HoldPerform, events); err != nil {
 		return agent.Result{}, err
 	}
 	if err := k.CheckTarget(it); err != nil {

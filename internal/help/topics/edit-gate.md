@@ -337,7 +337,9 @@ context, states this rule, in the wording of the repo's `.satelle/session.md`
 (see `satelle help configuration --session <session>`). A turn may end with a seated item short of a
 terminal state only at a park state, at a state that declares what it waits
 on (`waits = "<on what>"`, see `satelle help workflows --session <session>`),
-or at the operator's state. Otherwise `satelle hook stopcheck` blocks the
+at the operator's state, or while the item holds an open request of a blocking
+class (the request is the declared wait, on its addressee; see
+`satelle help requests --session <session>`). Otherwise `satelle hook stopcheck` blocks the
 turn's end once, with one line per seated item naming the session's next move
 as a command: the item's next transition, a queue fire
 (`satelle queue fire <queue> --session <session>`) when the state enqueues
@@ -350,6 +352,8 @@ records the block. The block's reason is the session line, the move lines
 and the repo's `.satelle/session.md`; when that file is missing, a line
 names it in its place. A dispatched run (its session comes from
 `SATELLE_SESSION`) is never blocked, and every failure lets the stop through.
+A stop let through for such a request gets the same answer as any other
+let-through stop.
 
 Each harness receives the block in its own envelope: claude, pi (its
 extension sends the reason as a user message) and grok read
