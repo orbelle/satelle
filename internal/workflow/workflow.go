@@ -134,9 +134,16 @@ func (g Gate) Judges() []string {
 }
 
 type Transition struct {
-	From   []string `toml:"from"`
-	To     string   `toml:"to"`
-	Groups []Group  `toml:"groups"`
+	From    []string           `toml:"from"`
+	To      string             `toml:"to"`
+	Groups  []Group            `toml:"groups"`
+	Request *TransitionRequest `toml:"request"`
+}
+
+type TransitionRequest struct {
+	Class string   `toml:"class"`
+	To    []string `toml:"to"`
+	Role  string   `toml:"role"`
 }
 
 type Group struct {

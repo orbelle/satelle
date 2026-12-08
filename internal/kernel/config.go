@@ -562,12 +562,37 @@ func (c *Config) workflowProblems(w *workflow.Workflow) []error {
 			}
 		}
 	}
+	for _, tr := range w.Transitions {
+		if err := c.transitionRequestProblem(w, tr); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if w.Part != "" {
 		for i, e := range errs {
 			errs[i] = partSafe(e)
 		}
 	}
 	return errs
+}
+
+func (c *Config) transitionRequestProblem(w *workflow.Workflow, tr workflow.Transition) error {
+	rq := tr.Request
+	if rq == nil {
+		return nil
+	}
+	where := fmt.Sprintf("workflow %s: transition %s -> %s: request", w.Name, strings.Join(tr.From, "|"), tr.To)
+	cls, ok := c.RequestClasses[rq.Class]
+	if !ok {
+		decl := filepath.Join(filepath.Base(c.Root), RequestsDir, "<class>.toml")
+		if len(c.RequestClasses) == 0 {
+			return fmt.Errorf("%s names class %q, which is not declared; no class is declared (%s)", where, rq.Class, decl)
+		}
+		return fmt.Errorf("%s names class %q, which is not declared; declared classes: %s (%s)", where, rq.Class, strings.Join(sortedKeys(c.RequestClasses), ", "), decl)
+	}
+	if _, err := cls.Addressee(rq.To, rq.Role); err != nil {
+		return fmt.Errorf("%s: %w", where, err)
+	}
+	return nil
 }
 
 func (c *Config) harnessProblems() []error {
