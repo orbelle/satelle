@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -376,7 +377,7 @@ func TestHookContextDoctorBudget(t *testing.T) {
 	waited := make(chan struct{})
 	go func() {
 		for {
-			if _, err := os.Stat(started); err == nil {
+			if _, err := os.Stat(started); err == nil && onlyConfiguredChecksRun() {
 				cut()
 				return
 			}
@@ -432,6 +433,24 @@ func TestHookContextDoctorBudget(t *testing.T) {
 	if strings.Contains(raw, "systemMessage") {
 		t.Errorf("a cut check with no issues gave a systemMessage:\n%s", raw)
 	}
+}
+
+func onlyConfiguredChecksRun() bool {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	for _, g := range strings.Split(string(buf), "\n\n") {
+		if strings.Contains(g, "internal/cli.runDoctor.func1(") && !strings.Contains(g, "internal/cli.runConfiguredCheck(") {
+			return false
+		}
+	}
+	return true
 }
 
 func TestUpdateClearsTheSyncIssue(t *testing.T) {
