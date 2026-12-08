@@ -161,9 +161,12 @@ The rules are the same for every store:
   of that request is a conflict. Beside a store `request.noted`, a local
   `request.noted`, withdrawn or answered of that request passes, and any other
   request event of that request is a conflict. A store
-  `attachment.added` of a name already on the chain up to the fork, or of a
-  name a local event past the fork also attaches, could supersede a body a
-  local gate judged, and is a conflict. Its events keep their ids and content and are re-linked onto
+  `attachment.added` of a name already on the chain up to the fork, such as a
+  per-machine sweep result re-attached on each run, could supersede a body a
+  local gate judged or is judging: it is a conflict when a local event past
+  the fork is a `gate.start` or a `gate.run`, and is re-based past every other
+  local event when no local gate ran past the fork. One of a name a local
+  event past the fork also attaches is always a conflict. Its events keep their ids and content and are re-linked onto
   the store's head, `rebased: <item>: ...`; nothing is set aside, and the next
   push (or the same automatic pass) writes them. A queue fork whose store side
   holds only setting rewrites already on the local chain is re-based too, the
