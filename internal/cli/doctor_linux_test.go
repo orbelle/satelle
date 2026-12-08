@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -351,13 +352,81 @@ func TestHookContextRunsTheDoctorChecks(t *testing.T) {
 
 func TestHookContextDoctorBudget(t *testing.T) {
 	f := newDoctorFixture(t)
-	writeFile(t, filepath.Join(f.dir, ".satelle", "skills", "fixture-check.md"), "---\nname: fixture-check\ntype: check\n---\n\n```sh\nsleep 30\n```\n")
-	start := time.Now()
-	ctx, _, raw := hookContextText(t, f.dir)
-	if el := time.Since(start); el > 4*time.Second {
-		t.Fatalf("hook context took %v", el)
+	marks := t.TempDir()
+	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
+	script := fmt.Sprintf("touch '%s'; until [ -e '%s' ]; do sleep 0.05; done; exit 0", started, release)
+	writeFile(t, filepath.Join(f.dir, ".satelle", "skills", "fixture-check.md"), "---\nname: fixture-check\ntype: check\n---\n\n```sh\n"+script+"\n```\n")
+	budget, cut := context.WithCancel(context.Background())
+	prev := sessionDoctorContext
+	sessionDoctorContext = func() (context.Context, context.CancelFunc) { return budget, cut }
+	t.Cleanup(func() {
+		sessionDoctorContext = prev
+		_ = os.WriteFile(release, nil, 0o644)
+		cut()
+	})
+	type hookResult struct {
+		out string
+		err error
 	}
-	if !strings.Contains(ctx, "not checked within 2s at session start: check:fixture-check") {
+	done := make(chan hookResult, 1)
+	go func() {
+		out, err := run(t, fmt.Sprintf(`{"session_id":"s-hook","cwd":%q}`, f.dir), "hook", "context")
+		done <- hookResult{out, err}
+	}()
+	waited := make(chan struct{})
+	go func() {
+		for {
+			if _, err := os.Stat(started); err == nil {
+				cut()
+				return
+			}
+			select {
+			case <-waited:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}()
+	ceiling := time.Minute
+	if dl, ok := t.Deadline(); ok {
+		ceiling = time.Until(dl) - 10*time.Second
+	}
+	var res hookResult
+	select {
+	case res = <-done:
+		close(waited)
+	case <-time.After(ceiling):
+		close(waited)
+		_, serr := os.Stat(started)
+		_ = os.WriteFile(release, nil, 0o644)
+		cut()
+		<-done
+		t.Fatalf("hook context did not return while check:fixture-check was still running past its cut budget (started=%v)", serr == nil)
+	}
+	if _, err := os.Stat(release); err == nil {
+		t.Fatal("hook context returned only after check:fixture-check was released")
+	}
+	if res.err != nil {
+		t.Fatalf("hook context: %v\n%s", res.err, res.out)
+	}
+	var env struct {
+		Hook struct {
+			Context string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(res.out), &env); err != nil {
+		t.Fatalf("hook output: %v\n%s", err, res.out)
+	}
+	ctx, raw := env.Hook.Context, res.out
+	const cutLine = "  not checked within 2s at session start: "
+	var unchecked []string
+	for _, line := range strings.Split(ctx, "\n") {
+		if rest, ok := strings.CutPrefix(line, cutLine); ok {
+			names, _, _ := strings.Cut(rest, "; ")
+			unchecked = strings.Split(names, ", ")
+		}
+	}
+	if !slices.Contains(unchecked, "check:fixture-check") {
 		t.Fatalf("the cut check is not named:\n%s", ctx)
 	}
 	if strings.Contains(raw, "systemMessage") {
