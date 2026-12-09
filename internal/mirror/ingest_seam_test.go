@@ -134,8 +134,13 @@ func TestFailedIngestLogsAndKeepsFreshness(t *testing.T) {
 		t.Errorf("LastIngest moved on a failed apply: %s -> %s", before, after)
 	}
 	got := lines()[len(seed):]
-	if len(got) != 1 || !strings.Contains(got[0], "ingest snapshot rk-seam:") || !strings.Contains(got[0], "err=apply refused") {
-		t.Fatalf("want one failure line with err=, got %q", got)
+	if len(got) != 1 {
+		t.Fatalf("want one failure line, got %q", got)
+	}
+	for _, want := range []string{"ingest snapshot rk-seam:", "project=seam", "err=apply refused", "replaced=false"} {
+		if !strings.Contains(got[0], want) {
+			t.Errorf("failure line missing %q: %s", want, got[0])
+		}
 	}
 
 	failApply.Store(false)
@@ -420,5 +425,62 @@ func TestPushLoopbackMatchesStoredRowsUnderRace(t *testing.T) {
 	}
 	if strings.Contains(board, `"remote-`) && flag != 0 {
 		t.Fatalf("a remote board %s stored with pushed_loopback=%d", board, flag)
+	}
+}
+
+func TestFailedApplyReplacedByNewerPush(t *testing.T) {
+	s := openStore(t)
+	release := make(chan struct{})
+	started := make(chan struct{})
+	var applies atomic.Int32
+	q := newQueueHarness(t, s, func(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time, loopback bool) error {
+		if applies.Add(1) == 1 {
+			close(started)
+			<-release
+			return errors.New("apply refused")
+		}
+		return s.ApplySnapshot(ctx, repoKey, replace, merge, now, loopback)
+	})
+	first, _ := q.pushAsync(t, seamSnap)
+	<-started
+	newer := seamSnap
+	newer.Stories = []json.RawMessage{json.RawMessage(`{"id":"sty_1","status":"done"}`)}
+	second, _ := q.pushAsync(t, newer)
+	close(release)
+	if r := <-first; r.code != http.StatusInternalServerError {
+		t.Errorf("failed push: %d, want 500", r.code)
+	}
+	if r := <-second; r.code != http.StatusOK {
+		t.Errorf("newer push: %d, want 200", r.code)
+	}
+	q.waitIdle(t)
+	var failed []string
+	for _, l := range q.logged() {
+		if strings.Contains(l, "err=") {
+			failed = append(failed, l)
+		}
+	}
+	if len(failed) != 1 || !strings.Contains(failed[0], "ingest snapshot rk-seam: project=seam") || !strings.Contains(failed[0], "err=apply refused replaced=true") {
+		t.Fatalf("want one failure line replaced by the newer push, got %q", failed)
+	}
+	if h, err := s.SnapshotHash(context.Background(), "rk-seam"); err != nil || h != StateDigest(newer) {
+		t.Errorf("snapshot hash %q (%v), want the newer push's digest", h, err)
+	}
+}
+
+func TestDecodeFailureLogsProject(t *testing.T) {
+	s := openStore(t)
+	srv, lines := seamServer(t, s, nil)
+	resp, err := http.Post(srv.URL+"/ingest/snapshot", "application/json", strings.NewReader("{not json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad json status %d", resp.StatusCode)
+	}
+	got := lines()
+	if len(got) != 1 || !strings.Contains(got[0], "ingest snapshot ") || !strings.Contains(got[0], "err=bad json replaced=false") {
+		t.Fatalf("want one bad json line, got %q", got)
 	}
 }

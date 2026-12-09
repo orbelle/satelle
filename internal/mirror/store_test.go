@@ -402,3 +402,149 @@ func TestApplyChainReplacesItemRows(t *testing.T) {
 		t.Errorf("DeleteDevPartition left %d event rows", n)
 	}
 }
+
+func diffRows(events, stories int) []mirror.KindRows {
+	kinds := []mirror.KindRows{{Kind: "story"}, {Kind: "ledger_event"}, {Kind: "story_doc"}, {Kind: "doc"}}
+	for i := range stories {
+		id := "sty_" + strconv.Itoa(i)
+		kinds[0].Items = append(kinds[0].Items, mirror.ItemRow{ID: id, Payload: `{"id":"` + id + `"}`})
+		kinds[2].Items = append(kinds[2].Items, mirror.ItemRow{ID: id + "/plan", Payload: `{"id":"` + id + `/plan","body":"v1"}`})
+		kinds[3].Items = append(kinds[3].Items, mirror.ItemRow{ID: "docs/" + id + ".md", Payload: `{"path":"docs/` + id + `.md"}`})
+	}
+	for i := range events {
+		id := "evt_" + strconv.Itoa(i)
+		kinds[1].Items = append(kinds[1].Items, mirror.ItemRow{ID: id, Payload: `{"id":"` + id + `"}`})
+	}
+	return kinds
+}
+
+func rowsWrittenAt(t *testing.T, path, repoKey string, at time.Time) int {
+	t.Helper()
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	var n int
+	if err := raw.QueryRow(`SELECT COUNT(*) FROM items WHERE repo_key = ? AND updated_at = ?`, repoKey, at.UTC().Format(time.RFC3339Nano)).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func digestOfRows(kinds []mirror.KindRows) string {
+	var snap mirror.Snapshot
+	for _, kr := range kinds {
+		for _, it := range kr.Items {
+			switch kr.Kind {
+			case "story":
+				snap.Stories = append(snap.Stories, []byte(it.Payload))
+			case "ledger_event":
+				snap.LedgerEvents = append(snap.LedgerEvents, []byte(it.Payload))
+			case "story_doc":
+				snap.StoryDocs = append(snap.StoryDocs, []byte(it.Payload))
+			case "doc":
+				snap.Docs = append(snap.Docs, []byte(it.Payload))
+			}
+		}
+	}
+	return mirror.StateDigest(snap)
+}
+
+func TestFullPushWritesOnlyChangedRows(t *testing.T) {
+	ctx := context.Background()
+	s, path := openPathStore(t)
+	const key = "rk-diff"
+	t1 := time.Now().Add(-time.Hour)
+	if _, err := s.TouchPush(ctx, key, "", t1, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplySnapshot(ctx, key, diffRows(2000, 50), nil, t1, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := rowsWrittenAt(t, path, key, t1); n != 2150 {
+		t.Fatalf("seed wrote %d rows, want 2150", n)
+	}
+
+	next := diffRows(2001, 50)
+	next[2].Items[7].Payload = `{"id":"sty_7/plan","body":"v2"}`
+	t2 := t1.Add(time.Minute)
+	if err := s.ApplySnapshot(ctx, key, next, nil, t2, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := rowsWrittenAt(t, path, key, t2); n != 2 {
+		t.Fatalf("a push changed by one event and one story doc rewrote %d rows, want 2", n)
+	}
+	if n := rowsWrittenAt(t, path, key, t1); n != 2149 {
+		t.Fatalf("%d unchanged rows kept their first updated_at, want 2149", n)
+	}
+	if got, err := s.GetItem(ctx, key, "story_doc", "sty_7/plan"); err != nil || got != `{"id":"sty_7/plan","body":"v2"}` {
+		t.Fatalf("changed story doc = %q (%v)", got, err)
+	}
+	if _, err := s.GetItem(ctx, key, "ledger_event", "evt_2000"); err != nil {
+		t.Fatalf("added event missing: %v", err)
+	}
+
+	without := diffRows(2001, 50)
+	without[2].Items[7].Payload = `{"id":"sty_7/plan","body":"v2"}`
+	without[0].Items = without[0].Items[1:]
+	t3 := t2.Add(time.Minute)
+	if err := s.ApplySnapshot(ctx, key, without, nil, t3, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := rowsWrittenAt(t, path, key, t3); n != 0 {
+		t.Fatalf("a push that only removed a story wrote %d rows", n)
+	}
+	if _, err := s.GetItem(ctx, key, "story", "sty_0"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("removed story still stored: %v", err)
+	}
+	if n, _ := s.CountItems(ctx, key, "story"); n != 49 {
+		t.Fatalf("story rows %d, want 49", n)
+	}
+	if h, err := s.SnapshotHash(ctx, key); err != nil || h != digestOfRows(without) {
+		t.Fatalf("snapshot hash %q (%v), want the digest of the last push", h, err)
+	}
+}
+
+func TestRowHashBackfillOnFirstFullPush(t *testing.T) {
+	ctx := context.Background()
+	s, path := openPathStore(t)
+	const key = "rk-backfill"
+	t1 := time.Now().Add(-time.Hour)
+	if _, err := s.TouchPush(ctx, key, "", t1, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplySnapshot(ctx, key, diffRows(300, 5), nil, t1, false); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`UPDATE items SET row_hash = ''`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+
+	t2 := t1.Add(time.Minute)
+	if err := s.ApplySnapshot(ctx, key, diffRows(301, 5), nil, t2, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := rowsWrittenAt(t, path, key, t2); n != 301 {
+		t.Fatalf("the first push after the upgrade rewrote %d rows, want the 301 rows of the changed kind", n)
+	}
+	t3 := t2.Add(time.Minute)
+	if err := s.ApplySnapshot(ctx, key, diffRows(301, 5), nil, t3, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := rowsWrittenAt(t, path, key, t3); n != 0 {
+		t.Fatalf("an identical push after the backfill wrote %d rows", n)
+	}
+	t4 := t3.Add(time.Minute)
+	if err := s.ApplySnapshot(ctx, key, diffRows(302, 5), nil, t4, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := rowsWrittenAt(t, path, key, t4); n != 1 {
+		t.Fatalf("one added event after the backfill wrote %d rows, want 1", n)
+	}
+}

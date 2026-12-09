@@ -3,6 +3,7 @@ package mirror
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	sqlite "modernc.org/sqlite"
+	_ "modernc.org/sqlite"
 )
 
 const DefaultDirName = "serve"
@@ -20,7 +21,87 @@ const DefaultDirName = "serve"
 const DefaultDBName = "mirror.db"
 
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	wsem chan struct{}
+}
+
+type dbtx interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+type writeTx struct {
+	*sql.Conn
+	ctx  context.Context
+	wsem chan struct{}
+	done bool
+}
+
+func (s *Store) beginWrite(ctx context.Context) (*writeTx, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case s.wsem <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		<-s.wsem
+		return nil, err
+	}
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		_ = conn.Close()
+		<-s.wsem
+		return nil, err
+	}
+	return &writeTx{Conn: conn, ctx: ctx, wsem: s.wsem}, nil
+}
+
+func (t *writeTx) Commit() error {
+	if t.done {
+		return sql.ErrTxDone
+	}
+	err := t.ctx.Err()
+	if err == nil {
+		_, err = t.ExecContext(t.ctx, `COMMIT`)
+	}
+	if err != nil {
+		t.Rollback()
+		return err
+	}
+	t.release()
+	return nil
+}
+
+func (t *writeTx) Rollback() {
+	if t.done {
+		return
+	}
+	if _, err := t.ExecContext(context.Background(), `ROLLBACK`); err != nil && !strings.Contains(err.Error(), "no transaction is active") {
+		_ = t.Raw(func(any) error { return driver.ErrBadConn })
+	}
+	t.release()
+}
+
+func (t *writeTx) release() {
+	t.done = true
+	_ = t.Close()
+	<-t.wsem
+}
+
+func (s *Store) write(ctx context.Context, fn func(tx *writeTx) error) error {
+	tx, err := s.beginWrite(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func Open(path string) (*Store, error) {
@@ -31,7 +112,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db}
+	s := &Store{db: db, wsem: make(chan struct{}, 1)}
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -64,6 +145,7 @@ func (s *Store) migrate() error {
 		`ALTER TABLE partitions ADD COLUMN seeded INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE partitions ADD COLUMN source TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE partitions ADD COLUMN pushed_loopback INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE items ADD COLUMN row_hash TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := s.db.Exec(stmt); err != nil {
 			if !strings.Contains(err.Error(), "duplicate column name") {
@@ -129,19 +211,21 @@ func (s *Store) TouchPush(ctx context.Context, repoKey, slug string, now time.Ti
 	if IsReadModelKey(repoKey) {
 		return 0, ErrReadModelPartition
 	}
-	_, err = s.db.ExecContext(ctx, `
+	var source string
+	err = s.write(ctx, func(tx *writeTx) error {
+		if _, err := tx.ExecContext(ctx, `
 INSERT INTO partitions (repo_key, slug, seq, updated_at, pushed_loopback) VALUES (?, ?, 1, '', 0)
 ON CONFLICT(repo_key) DO UPDATE SET
   seq = seq + 1,
   slug = CASE WHEN excluded.slug != '' THEN excluded.slug ELSE partitions.slug END,
   pushed_loopback = CASE WHEN ? THEN partitions.pushed_loopback ELSE 0 END
 WHERE partitions.source = ''
-`, repoKey, slug, loopback)
+`, repoKey, slug, loopback); err != nil {
+			return err
+		}
+		return tx.QueryRowContext(ctx, `SELECT seq, source FROM partitions WHERE repo_key = ?`, repoKey).Scan(&seq, &source)
+	})
 	if err != nil {
-		return 0, err
-	}
-	var source string
-	if err = s.db.QueryRowContext(ctx, `SELECT seq, source FROM partitions WHERE repo_key = ?`, repoKey).Scan(&seq, &source); err != nil {
 		return 0, err
 	}
 	if source != "" {
@@ -155,10 +239,14 @@ func (s *Store) MarkFresh(ctx context.Context, repoKey string, now time.Time) er
 	if repoKey == "" {
 		return fmt.Errorf("mirror: empty repo_key")
 	}
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE partitions SET updated_at = ? WHERE repo_key = ?`,
-		now.UTC().Format(time.RFC3339Nano), repoKey)
-	return err
+	return s.exec(ctx, `UPDATE partitions SET updated_at = ? WHERE repo_key = ?`, now.UTC().Format(time.RFC3339Nano), repoKey)
+}
+
+func (s *Store) exec(ctx context.Context, query string, args ...any) error {
+	return s.write(ctx, func(tx *writeTx) error {
+		_, err := tx.ExecContext(ctx, query, args...)
+		return err
+	})
 }
 
 func (s *Store) SnapshotHash(ctx context.Context, repoKey string) (string, error) {
@@ -183,8 +271,7 @@ func (s *Store) MarkSeeded(ctx context.Context, repoKey string) error {
 	if IsReadModelKey(repoKey) {
 		return ErrReadModelPartition
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE partitions SET seeded = 1 WHERE repo_key = ?`, repoKey)
-	return err
+	return s.exec(ctx, `UPDATE partitions SET seeded = 1 WHERE repo_key = ?`, repoKey)
 }
 
 func (s *Store) GetPartition(ctx context.Context, repoKey string) (p Partition, ok bool, err error) {
@@ -200,10 +287,17 @@ SELECT repo_key, slug, seq, updated_at FROM partitions WHERE repo_key = ?
 	return p, true, nil
 }
 
-const upsertItemSQL = `
-INSERT INTO items (repo_key, kind, id, payload, updated_at) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT(repo_key, kind, id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+const insertItemSQL = `
+INSERT INTO items (repo_key, kind, id, payload, updated_at, row_hash) VALUES (?, ?, ?, ?, ?, ?)`
+
+const upsertItemSQL = insertItemSQL + `
+ON CONFLICT(repo_key, kind, id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at, row_hash = excluded.row_hash
 `
+
+func putItem(ctx context.Context, tx dbtx, query, repoKey, kind, id, payload, at string, hash digestSum) error {
+	_, err := tx.ExecContext(ctx, query, repoKey, kind, id, payload, at, hash.String())
+	return err
+}
 
 func (s *Store) UpsertItem(ctx context.Context, repoKey, kind, id string, payload any, now time.Time) error {
 	b, err := json.Marshal(payload)
@@ -211,8 +305,9 @@ func (s *Store) UpsertItem(ctx context.Context, repoKey, kind, id string, payloa
 		return err
 	}
 	at := now.UTC().Format(time.RFC3339Nano)
-	_, err = s.db.ExecContext(ctx, upsertItemSQL, repoKey, kind, id, string(b), at)
-	return err
+	return s.write(ctx, func(tx *writeTx) error {
+		return putItem(ctx, tx, upsertItemSQL, repoKey, kind, id, string(b), at, rowHash(kind, id, string(b)))
+	})
 }
 
 type KindRows struct {
@@ -240,117 +335,154 @@ func duplicateItemID(items []ItemRow) (string, bool) {
 	return "", false
 }
 
-func isUniqueConstraint(err error) bool {
-	var se *sqlite.Error
-	if errors.As(err, &se) {
-		return se.Code()&0xff == 19
-	}
-	return strings.Contains(err.Error(), "UNIQUE constraint")
+type applyStats struct {
+	rowsWritten, rowsDeleted, kindsSkipped int
 }
 
 func (s *Store) ApplySnapshot(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time, loopback bool) error {
+	_, err := s.applyPrepared(ctx, repoKey, prepareRows(replace, merge), now, loopback)
+	return err
+}
+
+func (s *Store) applyPrepared(ctx context.Context, repoKey string, prep prepared, now time.Time, loopback bool) (applyStats, error) {
+	var stats applyStats
 	repoKey = strings.TrimSpace(repoKey)
 	if repoKey == "" {
-		return fmt.Errorf("mirror: empty repo_key")
+		return stats, fmt.Errorf("mirror: empty repo_key")
 	}
 	if IsReadModelKey(repoKey) {
-		return ErrReadModelPartition
+		return stats, ErrReadModelPartition
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var prev, source string
-	if err := tx.QueryRowContext(ctx, `SELECT snap_hash, source FROM partitions WHERE repo_key = ?`, repoKey).Scan(&prev, &source); err != nil && err != sql.ErrNoRows {
-		return err
-	}
-	if source != "" {
-		return ErrReadModelPartition
-	}
-	valid := prev != ""
-	at := now.UTC().Format(time.RFC3339Nano)
-	for _, kr := range replace {
+	for _, kr := range prep.replace {
 		if id, dup := duplicateItemID(kr.Items); dup {
-			return &CollisionError{Kind: kr.Kind, ID: id}
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM items WHERE repo_key = ? AND kind = ?`, repoKey, kr.Kind); err != nil {
-			return err
-		}
-		for _, it := range kr.Items {
-			if _, err := tx.ExecContext(ctx, `
-INSERT INTO items (repo_key, kind, id, payload, updated_at) VALUES (?, ?, ?, ?, ?)
-`, repoKey, kr.Kind, it.ID, it.Payload, at); err != nil {
-				if isUniqueConstraint(err) {
-					return &CollisionError{Kind: kr.Kind, ID: it.ID}
-				}
-				return err
-			}
-		}
-		var sum digestSum
-		sum.addRows(kr.Kind, kr.Items)
-		if err := storeKindSum(ctx, tx, repoKey, kr.Kind, sum); err != nil {
-			return err
-		}
-		if kr.Kind == "story" {
-			if _, err := tx.ExecContext(ctx, `UPDATE partitions SET seeded = 1 WHERE repo_key = ?`, repoKey); err != nil {
-				return err
-			}
+			return stats, &CollisionError{Kind: kr.Kind, ID: id}
 		}
 	}
-	for _, kr := range merge {
-		sum, known, err := loadKindSum(ctx, tx, repoKey, kr.Kind)
-		if err != nil {
+	err := s.write(ctx, func(tx *writeTx) error {
+		var prev, source string
+		if err := tx.QueryRowContext(ctx, `SELECT snap_hash, source FROM partitions WHERE repo_key = ?`, repoKey).Scan(&prev, &source); err != nil && err != sql.ErrNoRows {
 			return err
 		}
-		track := known || valid
-		for _, it := range kr.Items {
-			if track {
-				var old string
-				err := tx.QueryRowContext(ctx, `SELECT payload FROM items WHERE repo_key = ? AND kind = ? AND id = ?`, repoKey, kr.Kind, it.ID).Scan(&old)
-				switch {
-				case err == nil:
-					sum.sub(rowHash(kr.Kind, it.ID, old))
-				case err != sql.ErrNoRows:
+		if source != "" {
+			return ErrReadModelPartition
+		}
+		valid := prev != ""
+		at := now.UTC().Format(time.RFC3339Nano)
+		for _, kr := range prep.replace {
+			if err := replaceKind(ctx, tx, repoKey, kr, valid, at, &stats); err != nil {
+				return err
+			}
+			if kr.Kind == "story" {
+				if _, err := tx.ExecContext(ctx, `UPDATE partitions SET seeded = 1 WHERE repo_key = ?`, repoKey); err != nil {
 					return err
 				}
 			}
-			if _, err := tx.ExecContext(ctx, upsertItemSQL, repoKey, kr.Kind, it.ID, it.Payload, at); err != nil {
-				return err
-			}
-			if track {
-				sum.add(rowHash(kr.Kind, it.ID, it.Payload))
-			}
 		}
-		if track {
-			if err := storeKindSum(ctx, tx, repoKey, kr.Kind, sum); err != nil {
+		for _, kr := range prep.merge {
+			if err := mergeKind(ctx, tx, repoKey, kr, valid, at, &stats); err != nil {
 				return err
 			}
 		}
-	}
-	hash, err := partitionDigest(ctx, tx, repoKey, valid)
+		hash, err := partitionDigest(ctx, tx, repoKey, valid)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE partitions SET snap_hash = ? WHERE repo_key = ?`, hash, repoKey); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE partitions SET pushed_loopback = `+pushedLoopbackAfter(prep.replaceKinds(), loopback)+` WHERE repo_key = ?`, repoKey)
+		return err
+	})
+	return stats, err
+}
+
+func replaceKind(ctx context.Context, tx dbtx, repoKey string, kr preparedKind, valid bool, at string, stats *applyStats) error {
+	stored, known, err := loadKindSum(ctx, tx, repoKey, kr.Kind)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE partitions SET snap_hash = ? WHERE repo_key = ?`, hash, repoKey); err != nil {
+	if known && valid && stored == kr.sum {
+		stats.kindsSkipped++
+		return nil
+	}
+	have, err := storedRowHashes(ctx, tx, repoKey, kr.Kind)
+	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE partitions SET pushed_loopback = `+pushedLoopbackAfter(replace, loopback)+` WHERE repo_key = ?`, repoKey); err != nil {
-		return err
+	for i, it := range kr.Items {
+		h := kr.hashes[i]
+		old, ok := have[it.ID]
+		delete(have, it.ID)
+		if ok && old == h.String() {
+			continue
+		}
+		if err := putItem(ctx, tx, upsertItemSQL, repoKey, kr.Kind, it.ID, it.Payload, at, h); err != nil {
+			return err
+		}
+		stats.rowsWritten++
 	}
-	return tx.Commit()
+	for id := range have {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM items WHERE repo_key = ? AND kind = ? AND id = ?`, repoKey, kr.Kind, id); err != nil {
+			return err
+		}
+		stats.rowsDeleted++
+	}
+	return storeKindSum(ctx, tx, repoKey, kr.Kind, kr.sum)
 }
 
-func pushedLoopbackAfter(replace []KindRows, loopback bool) string {
+func storedRowHashes(ctx context.Context, tx dbtx, repoKey, kind string) (map[string]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, row_hash FROM items WHERE repo_key = ? AND kind = ?`, repoKey, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	have := map[string]string{}
+	for rows.Next() {
+		var id, h string
+		if err := rows.Scan(&id, &h); err != nil {
+			return nil, err
+		}
+		have[id] = h
+	}
+	return have, rows.Err()
+}
+
+func mergeKind(ctx context.Context, tx dbtx, repoKey string, kr preparedKind, valid bool, at string, stats *applyStats) error {
+	sum, known, err := loadKindSum(ctx, tx, repoKey, kr.Kind)
+	if err != nil {
+		return err
+	}
+	track := known || valid
+	for i, it := range kr.Items {
+		if track {
+			var old string
+			err := tx.QueryRowContext(ctx, `SELECT payload FROM items WHERE repo_key = ? AND kind = ? AND id = ?`, repoKey, kr.Kind, it.ID).Scan(&old)
+			switch {
+			case err == nil:
+				sum.sub(rowHash(kr.Kind, it.ID, old))
+			case err != sql.ErrNoRows:
+				return err
+			}
+		}
+		if err := putItem(ctx, tx, upsertItemSQL, repoKey, kr.Kind, it.ID, it.Payload, at, kr.hashes[i]); err != nil {
+			return err
+		}
+		stats.rowsWritten++
+		if track {
+			sum.add(kr.hashes[i])
+		}
+	}
+	if !track {
+		return nil
+	}
+	return storeKindSum(ctx, tx, repoKey, kr.Kind, sum)
+}
+
+func pushedLoopbackAfter(replaceKinds []string, loopback bool) string {
 	if !loopback {
 		return "0"
 	}
-	board, identity := false, false
-	for _, kr := range replace {
-		board = board || kr.Kind == KindBoard
-		identity = identity || kr.Kind == "identity"
-	}
-	if board && identity {
+	if slices.Contains(replaceKinds, KindBoard) && slices.Contains(replaceKinds, "identity") {
 		return "1"
 	}
 	return "pushed_loopback"
@@ -457,24 +589,19 @@ func (s *Store) DeletePartition(ctx context.Context, repoKey string) error {
 }
 
 func (s *Store) deletePartition(ctx context.Context, repoKey string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM items WHERE repo_key = ?`, repoKey); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM docs WHERE repo_key = ?`, repoKey); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM kind_digests WHERE repo_key = ?`, repoKey); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM partitions WHERE repo_key = ?`, repoKey); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.write(ctx, func(tx *writeTx) error {
+		for _, q := range []string{
+			`DELETE FROM items WHERE repo_key = ?`,
+			`DELETE FROM docs WHERE repo_key = ?`,
+			`DELETE FROM kind_digests WHERE repo_key = ?`,
+			`DELETE FROM partitions WHERE repo_key = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, repoKey); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Store) CountItems(ctx context.Context, repoKey, kind string) (int, error) {
@@ -581,20 +708,14 @@ func (s *Store) TouchDevPartition(ctx context.Context, repoKey string, meta Proj
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `
+	return s.write(ctx, func(tx *writeTx) error {
+		if _, err := tx.ExecContext(ctx, `
 INSERT INTO partitions (repo_key, slug, seq, updated_at, source) VALUES (?, '', 0, '', 'dev')
 ON CONFLICT(repo_key) DO NOTHING`, repoKey); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, upsertItemSQL, repoKey, KindProject, ProjectRowID, string(b), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		return err
-	}
-	return tx.Commit()
+			return err
+		}
+		return putItem(ctx, tx, upsertItemSQL, repoKey, KindProject, ProjectRowID, string(b), time.Now().UTC().Format(time.RFC3339Nano), rowHash(KindProject, ProjectRowID, string(b)))
+	})
 }
 
 func (s *Store) ApplyChain(ctx context.Context, repoKey, itemID, rowKind string, row ItemRow, events, requests []ItemRow, now time.Time) error {
@@ -605,36 +726,29 @@ func (s *Store) ApplyChain(ctx context.Context, repoKey, itemID, rowKind string,
 	if !slices.Contains(itemKinds, rowKind) {
 		return fmt.Errorf("mirror: %q is not an item kind", rowKind)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
 	at := now.UTC().Format(time.RFC3339Nano)
 	lo, hi := prefixRange(itemID + "/")
-	for _, kr := range []KindRows{{Kind: KindLedgerEvent, Items: events}, {Kind: KindRequest, Items: requests}} {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM items WHERE repo_key = ? AND kind = ? AND id >= ? AND id < ?`, repoKey, kr.Kind, lo, hi); err != nil {
-			return err
+	return s.write(ctx, func(tx *writeTx) error {
+		for _, kr := range []KindRows{{Kind: KindLedgerEvent, Items: events}, {Kind: KindRequest, Items: requests}} {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM items WHERE repo_key = ? AND kind = ? AND id >= ? AND id < ?`, repoKey, kr.Kind, lo, hi); err != nil {
+				return err
+			}
+			for _, it := range kr.Items {
+				if err := putItem(ctx, tx, insertItemSQL, repoKey, kr.Kind, it.ID, it.Payload, at, rowHash(kr.Kind, it.ID, it.Payload)); err != nil {
+					return err
+				}
+			}
 		}
-		for _, it := range kr.Items {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO items (repo_key, kind, id, payload, updated_at) VALUES (?, ?, ?, ?, ?)`,
-				repoKey, kr.Kind, it.ID, it.Payload, at); err != nil {
+		for _, k := range itemKinds {
+			if k == rowKind {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM items WHERE repo_key = ? AND kind = ? AND id = ?`, repoKey, k, itemID); err != nil {
 				return err
 			}
 		}
-	}
-	for _, k := range itemKinds {
-		if k == rowKind {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM items WHERE repo_key = ? AND kind = ? AND id = ?`, repoKey, k, itemID); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, upsertItemSQL, repoKey, rowKind, itemID, row.Payload, at); err != nil {
-		return err
-	}
-	return tx.Commit()
+		return putItem(ctx, tx, upsertItemSQL, repoKey, rowKind, itemID, row.Payload, at, rowHash(rowKind, itemID, row.Payload))
+	})
 }
 
 func (s *Store) DeleteDevPartition(ctx context.Context, repoKey string) error {
