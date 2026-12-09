@@ -26,6 +26,7 @@ type Gate struct {
 	NoSeats        func() bool
 	Checkouts      func() []string
 	WorktreeItem   func(WorktreeAdd) string
+	SeatedAt       func(tree string) []SeatedItem
 	BranchPrefixes []string
 	DataCommands   []string
 	IsProgram      func(string) bool
@@ -35,6 +36,11 @@ type Target struct {
 	Names               []string
 	Item, Tree, Problem string
 	Grant               Grant
+}
+
+type SeatedItem struct {
+	ID   string
+	Self bool
 }
 
 type Grant struct {

@@ -11,8 +11,9 @@ import (
 )
 
 type SyncDest struct {
-	Dir string
-	Sub string
+	Dir   string
+	Sub   string
+	Alone bool
 }
 
 const (
@@ -79,13 +80,23 @@ func (g Gate) syncVerdict(s SyncDest) Verdict {
 	if v.Allow {
 		return v
 	}
+	var refresh string
+	if s.Sub == "merge" {
+		if refresh = g.idleRefreshFailure(s); refresh == "" {
+			return allow
+		}
+	}
 	failed := g.syncFailure(dir, s.Sub)
 	if failed == "" {
 		return allow
 	}
 	v.Reason += fmt.Sprintf(" satelle: git %s at %s is allowed without a seat only for a session holding no seat, in this repository's main checkout, "+
 		"on main tracking origin/main, with a clean tree, and for merge only when origin/main is the commit origin's main holds; "+
-		"or, for git fetch origin main only, at the root of the registered checkout of a repository this repository registers (not a linked worktree); here %s.", s.Sub, s.Dir, failed)
+		"or, for git fetch origin main only, at the root of the registered checkout of a repository this repository registers (not a linked worktree); here %s", s.Sub, s.Dir, failed)
+	if refresh != "" {
+		v.Reason += "; " + refreshRule + ": here " + refresh
+	}
+	v.Reason += "."
 	return v
 }
 
@@ -117,6 +128,10 @@ func (g Gate) syncFailure(dir, sub string) string {
 	if sub != "merge" {
 		return ""
 	}
+	return originMainFailure(r, dir)
+}
+
+func originMainFailure(r gitfacts.Repo, dir string) string {
 	c, err := r.Resolve(syncMergeName)
 	if err != nil {
 		return "origin/main does not name " + syncTrackingRef

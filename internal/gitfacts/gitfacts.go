@@ -498,6 +498,18 @@ func (r Repo) MergeBase(a, b string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
+func (r Repo) CountBetween(from, to string) (int, error) {
+	out, err := r.git("rev-list", "--count", "--end-of-options", from+".."+to)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return 0, fmt.Errorf("git rev-list --count %s..%s: unreadable output %q", from, to, out)
+	}
+	return n, nil
+}
+
 func (r Repo) ChangedBetween(base, head string) ([]string, error) {
 	out, err := r.git("diff", "--name-only", "--no-renames", base, head, "--")
 	if err != nil {

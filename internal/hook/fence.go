@@ -122,6 +122,8 @@ func commonDirOf(root string) (string, bool) {
 	return dir, true
 }
 
+func SameRepo(a, b string) bool { return sameRepo(a, b) }
+
 func sameRepo(a, b string) bool {
 	ca, ok := commonDirOf(a)
 	if !ok {
