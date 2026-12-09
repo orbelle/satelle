@@ -730,3 +730,60 @@ func TestCommutesRefusesBesideAStoreAttachment(t *testing.T) {
 		})
 	}
 }
+
+func withID(e ledger.Event, id string) ledger.Event {
+	e.ID = id
+	return e
+}
+
+func TestCommutesAnActionedPastARepeatedStoreAnswer(t *testing.T) {
+	ada := map[string]any{"identity": "ada@example.com"}
+	answer := func(id string, over map[string]any) ledger.Event {
+		p := map[string]any{"request": "r1", "option": "a", "proof": AnswerProofUnverified, "session": "s", "origin": ada}
+		maps.Copy(p, over)
+		return withID(ev(t, KindRequestAnswered, p), id)
+	}
+	opened := requestEvents(t, "r1")[KindRequestOpened]
+	a1 := answer("ans_1", nil)
+	prefix := storyPrefix(t, opened, a1)
+	actioned := func(answer string) ledger.Event {
+		return ev(t, KindRequestActioned, RequestActioned{Request: "r1", Answer: answer, Session: "s"})
+	}
+
+	a2 := answer("ans_2", nil)
+	l := actioned("ans_1")
+	if ok, err := Commutes(prefix, len(prefix), l, a2); err != nil || !ok {
+		t.Fatalf("an actioned of the standing answer beside a store repeat: %v %v", ok, err)
+	}
+	x, y := registerOf(cat(prefix, one(l, a2))), registerOf(cat(prefix, one(a2, l)))
+	if !reflect.DeepEqual(x, y) {
+		t.Fatalf("the register folds %+v one way and %+v the other", x, y)
+	}
+	if r := y[0]; r.Status != RequestStatusActioned || r.AnsweredEvent != "ans_1" || r.ActionedAnswer != "ans_1" || r.AnswerOption != "a" {
+		t.Fatalf("the re-based register %+v", r)
+	}
+
+	for name, over := range map[string]map[string]any{
+		"option":   {"option": "b"},
+		"body":     {"body": "text"},
+		"comment":  {"comment": "again"},
+		"answerer": {"origin": map[string]any{"identity": "bob@example.com"}},
+		"proof":    {"proof": AnswerProofTerminal},
+		"act":      {"act_identity": "x", "act_result": "y"},
+	} {
+		if ok, err := Commutes(prefix, len(prefix), l, answer("ans_2", over)); ok || err != nil {
+			t.Errorf("an actioned beside a store answer that differs in %s: %v %v", name, ok, err)
+		}
+	}
+
+	openOnly := storyPrefix(t, opened)
+	if ok, err := Commutes(openOnly, len(openOnly), l, a2); ok || err != nil {
+		t.Errorf("an actioned beside a store answer with no standing answer: %v %v", ok, err)
+	}
+	if ok, err := Commutes(prefix, len(prefix), actioned("ans_other"), a2); ok || err != nil {
+		t.Errorf("an actioned naming another answer beside a store repeat: %v %v", ok, err)
+	}
+	if ok, err := Commutes(prefix, len(prefix), raw(KindRequestActioned, `{"request":"r1","answer":1}`), a2); ok || err == nil {
+		t.Errorf("an undecodable actioned beside a store repeat: %v %v, want false with an error", ok, err)
+	}
+}

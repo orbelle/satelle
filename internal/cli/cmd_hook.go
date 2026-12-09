@@ -484,11 +484,7 @@ func targetGrant(k *kernel.Kernel, r repo, session, name string) (hook.Grant, st
 	return g, id, nil
 }
 
-func provisionTargets(k *kernel.Kernel, r repo, session, name, tree string, co reporeg.Checkout) ([]hook.Target, error) {
-	gr, id, err := targetGrant(k, r, session, name)
-	if err != nil {
-		return nil, err
-	}
+func provisionTargets(k *kernel.Kernel, r repo, session, name, tree string, co reporeg.Checkout, gr hook.Grant, id string) ([]hook.Target, error) {
 	scrubbed := r
 	scrubbed.gitEnv = config.TargetGitEnv(os.Environ())
 	missing := ""
