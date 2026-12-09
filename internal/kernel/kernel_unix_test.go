@@ -30,6 +30,7 @@ func (g fakeGit) ChangedPaths(string) ([]string, error)         { return g.chang
 func (g fakeGit) Untracked() ([]string, error)                  { return g.untracked, nil }
 func (fakeGit) Diff(_ string, p []string) (string, error)       { return "diff:" + strings.Join(p, ","), nil }
 func (g fakeGit) StatPaths(string) ([]gitfacts.FileStat, error) { return g.stat, nil }
+func (fakeGit) Published(string, string) (bool, bool, error)    { return true, true, nil }
 
 type fakeDispatcher struct {
 	mu         sync.Mutex
