@@ -557,7 +557,7 @@ export default class Satelle extends View {
     const why = comment ? [ANSWER_COMMENT_FLAG, comment] : [];
     this.answering[id] = this.asPerson([...REQ_ANSWER, id, ANSWER_OPTION_FLAG, option, ...seen, ...why], cx, (r) => {
       this.answering[id] = false;
-      if (r.code === 0) { box?.set_value(""); this.setBanner(firstLine(r.stdout) || "answered " + id + ": " + option); delete this.refusals[id]; }
+      if (r.code === 0) { if (box && this.commentInputs[id] === box) box.set_value(""); this.setBanner(firstLine(r.stdout) || "answered " + id + ": " + option); delete this.refusals[id]; }
       else this.refusals[id] = { option, text: refusalOf(r), version: typeof row.body_version === "number" ? row.body_version : null };
     });
     cx.notify();
@@ -567,7 +567,7 @@ export default class Satelle extends View {
     const ids = new Set(rows.map((row) => row.id));
     for (const [boxes, placeholder] of [[this.noteInputs, "Add a note"], [this.commentInputs, "Comment on your answer (optional)"]]) {
       for (const id of ids) if (!boxes[id]) { boxes[id] = InputState.new({ placeholder }); this.typed(boxes[id]); }
-      for (const id of Object.keys(boxes)) if (!ids.has(id)) delete boxes[id];
+      for (const id of Object.keys(boxes)) if (!ids.has(id)) { boxes[id].release?.(); delete boxes[id]; }
     }
   }
 
@@ -592,7 +592,7 @@ export default class Satelle extends View {
     if (!text || this.noting?.[id]) return;
     (this.noting ??= {})[id] = this.asPerson([...REQ_NOTE, id, NOTE_TEXT_FLAG, text], cx, (r) => {
       this.noting[id] = false;
-      if (r.code === 0) { box.set_value(""); delete this.noteRefusals[id]; this.setBanner(firstLine(r.stdout) || "noted " + id); }
+      if (r.code === 0) { if (this.noteInputs[id] === box) box.set_value(""); delete this.noteRefusals[id]; this.setBanner(firstLine(r.stdout) || "noted " + id); }
       else this.noteRefusals[id] = refusalOf(r);
     });
   }
