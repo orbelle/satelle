@@ -34,7 +34,8 @@ by the same rules for every store. Installing or updating satelle starts
 satelle ledger follow (satelle-follow.service), which owns sync: it runs the
 same push, then pull, within seconds of a local write or a store change for
 each satelle.dev-bound project. satelle-sync.timer (or the dev.satelle.sync
-launch agent on macOS, every 30 seconds) is the fallback pass: it pushes and
+launch agent on macOS, every 30 seconds), where a pass that would overlap
+another or follow a long one too soon starts nothing, is the fallback pass: it pushes and
 pulls each project on this machine whose store is not local, and skips the
 store work of a project follow is connected for. A fork whose local events all commute with the store's newer events
 (seat releases, queue adds and request events, and any local event beside such
@@ -58,7 +59,13 @@ answered), and a request.answered with the same option and terminal proof (a
 person's own act) pass. A request.answered whose proof is relayed, independent
 or unverified, an answer with a different option, a withdrawal timestamped
 before the store's answer, or a request.opened, amended, actioned or assessed
-of that request is a conflict. Beside a store request.noted, a local
+of that request is a conflict. One case passes: a local request.actioned of
+that request passes a store request.answered that repeats the folded answer
+of its request (the answer the shared chain folds for it, with the same
+option, body, comment, answerer and proof, and no act) when the actioned
+names that folded answer, since the request fold ignores such a repeat; any
+other store answer beside a local actioned of that request is a conflict.
+Beside a store request.noted, a local
 request.noted, withdrawn or answered of that request passes, and any other
 request event of that request is a conflict. A queue
 fork whose store side holds only setting rewrites already on the local chain
@@ -216,7 +223,13 @@ answered), and a request.answered with the same option and terminal proof (a
 person's own act) pass. A request.answered whose proof is relayed, independent
 or unverified, an answer with a different option, a withdrawal timestamped
 before the store's answer, or a request.opened, amended, actioned or assessed
-of that request is a conflict. Beside a store request.noted, a local
+of that request is a conflict. One case passes: a local request.actioned of
+that request passes a store request.answered that repeats the folded answer
+of its request (the answer the shared chain folds for it, with the same
+option, body, comment, answerer and proof, and no act) when the actioned
+names that folded answer, since the request fold ignores such a repeat; any
+other store answer beside a local actioned of that request is a conflict.
+Beside a store request.noted, a local
 request.noted, withdrawn or answered of that request passes, and any other
 request event of that request is a conflict. A store
 attachment.added of a name already on the chain up to the fork, such as a

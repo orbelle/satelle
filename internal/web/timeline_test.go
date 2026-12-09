@@ -64,7 +64,7 @@ func TestTimelineReadsLegacyEventRows(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	rk, slug := "rk-legacy", "legacy"
-	if _, err := s.TouchPartition(ctx, rk, slug, now); err != nil {
+	if _, err := s.TouchPush(ctx, rk, slug, now, false); err != nil {
 		t.Fatal(err)
 	}
 	it, _ := json.Marshal(Item{ID: "sty_old", Kind: "story", Title: "old", Status: "s", CreatedAt: now, UpdatedAt: now})

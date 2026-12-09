@@ -591,7 +591,9 @@ per repo). It writes these files under herdr's home and names each one:
 - `mods/satelle/main.js` and `mods/satelle/mod.json` (the panel)
 - `layouts/satelle.json` and `layouts/satelle.svg` (the satelle look and its preview)
 
-The satelle look has one stories panel, resizable, on the right of the panes,
+The satelle look is herdr's standard Herdr layout with the stories panel added: herdr's main layout,
+with its sidebar, tab bar, pane headers and Settings > Look options, and one stories panel,
+resizable, on the right of the panes,
 child stories under their parent. It is the one look satelle writes; the retired satelle board top and
 satelle board bottom looks (`layouts/satelle-board-top.json`,
 `layouts/satelle-board-top.svg`, `layouts/satelle-board-bottom.json` and
@@ -608,6 +610,11 @@ workflow does not resolve, which is listed only under all, in the unresolved
 group. Active and open run
 `satelle story list --session <session>` (or
 `satelle story board --session <session>`) with `--open`, all with no filter.
+The Stories tab reads from one waiting satelle process at a time:
+`satelle story board --json --wait <mark> --session <session>` with the same
+filter, which prints the rows once the project's ledger changes and exits, and
+the panel runs it again at once; the footer's satelle version still refreshes
+every 20 seconds.
 The start state is
 the state marked `start = true` and a terminal state one marked
 `terminal = true`, the states `satelle story list --open --session <session>` leaves out; the
@@ -668,3 +675,7 @@ the retired satelle board, satelle board top and satelle board bottom looks
 `layouts/satelle-board-bottom.json` and their `.svg` previews) when satelle
 wrote them and they are unchanged, and name each file removed; a changed one is
 left and named, and `satelle herdr install --force --session <session>` removes it.
+Over the earlier satelle look, cloned from herdr's main layout 0.1.16 with its
+status row, install and refresh replace `layouts/satelle.json` when satelle
+wrote it and it is unchanged; a changed one is left and named, and
+`satelle herdr install --force --session <session>` replaces it.

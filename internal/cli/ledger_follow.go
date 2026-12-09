@@ -29,19 +29,13 @@ import (
 )
 
 const (
-	followPoll     = 500 * time.Millisecond
-	followSettle   = 200 * time.Millisecond
-	followRetryMin = 250 * time.Millisecond
-	followRetryMax = 2 * time.Second
+	followPoll   = 500 * time.Millisecond
+	followSettle = 200 * time.Millisecond
 )
 
-var (
-	followSteady       = 2 * time.Second
-	followBeat         = 10 * time.Second
-	followProbeTimeout = 5 * time.Second
-)
+var followSteady = 2 * time.Second
 
-func followStale() time.Duration { return 3 * followBeat }
+func followStale() time.Duration { return 3 * mirror.FollowBeat }
 
 func ledgerFollowCmd() *cobra.Command {
 	return &cobra.Command{
@@ -303,7 +297,7 @@ func marksDigest(m map[string]ledger.Mark) string {
 }
 
 func (f *follower) subscribeLoop(ctx context.Context) {
-	delay := followRetryMin
+	delay := mirror.FollowRetryMin
 	unimplemented := false
 	for {
 		steady, err := f.subscribeOnce(ctx)
@@ -321,11 +315,11 @@ func (f *follower) subscribeLoop(ctx context.Context) {
 		default:
 			unimplemented = false
 			if steady {
-				delay = followRetryMin
+				delay = mirror.FollowRetryMin
 				wait = delay
 			}
 			f.out.printf("%s: subscription dropped: %v; retrying in %s", f.path, err, wait)
-			delay = min(delay*2, followRetryMax)
+			delay = min(delay*2, mirror.FollowRetryMax)
 		}
 		select {
 		case <-ctx.Done():
@@ -381,8 +375,8 @@ func (f *follower) beat(sctx context.Context, cancel context.CancelFunc, chain c
 			return
 		case <-time.After(wait):
 		}
-		wait = followBeat
-		pctx, pcancel := context.WithTimeout(sctx, followProbeTimeout)
+		wait = mirror.FollowBeat
+		pctx, pcancel := context.WithTimeout(sctx, mirror.FollowProbeTimeout)
 		_, err := chain.Heads(pctx, &chainpb.HeadsRequest{Project: f.b.Project, PageSize: 1})
 		pcancel()
 		if sctx.Err() != nil {

@@ -166,3 +166,44 @@ Exchanges an authorization code or refreshes tokens. No bearer token required.
 |----------------------|--------|------------------------------|
 | `error`              | string | OAuth error code             |
 | `error_description`  | string | Human-readable detail        |
+
+## satelled's local read service
+
+[`satelle/local/v1/read.proto`](satelle/local/v1/read.proto) (`satelle.local.v1`,
+generated into `internal/wire/localpb`) is not a satelle.dev call: it is
+satelled's own gRPC `ReadService`, which the CLI and local tools call instead of
+starting a satelle process.
+
+- **Where.** Same address and port as satelled's web UI (`service.port`):
+  satelled sends HTTP/2 requests with an `application/grpc` content type to it
+  and everything else to the web UI. It answers **loopback clients only**;
+  any other peer gets `PERMISSION_DENIED`.
+- **What it holds.** satelled lists the signed-in user's projects
+  (`ProjectService.ListProjects`) every 30 seconds and keeps one read-only
+  `Chain.Subscribe` per project, whether or not the project has a checkout on
+  this machine. It stores only events whose hash and prev link verify. It never
+  appends, pushes or writes a local ledger.
+- **Rows** are JSON bytes in the shapes the CLI prints with `--json`: a story is
+  the mirror item row (`satelle story list --json`'s item fields), a request is
+  `item.Request` (`GetRequest`: `item.RequestDetail`, with `notes`), an event is
+  the mirror event row (`id, item, kind, at, actor, payload, prev, hash`), in
+  chain order. `project` is a satelle.dev project id or slug; an unknown one is
+  `NOT_FOUND`.
+- **`Mirror`** is on every answer: `last_sync` is when the project last
+  confirmed it matched satelle.dev (a heads pass, an applied event, or a
+  liveness probe every 10 seconds); `may_be_stale` is set, with a `reason`
+  (`satelle.dev unreachable: …`, `not signed in to <server>`, or not yet
+  synced), whenever satelled is not connected to the project's chain. A read
+  while satelle.dev is unreachable still answers from the mirror as it stands.
+- **Watch** sends one `WatchResponse{project, mirror}` per burst of changes to
+  a project: once no change has arrived for 200 ms, or 1 s after the burst's
+  first change. A subscriber more than 16 notifications behind is ended with
+  `RESOURCE_EXHAUSTED` and watches again.
+- **Configuration is not on satelle.dev**, so two answers need a checkout on
+  this machine: `class_title` and `act` stay empty on request rows, and
+  `GetBoard` answers columns only when a checkout bound to the project
+  (`satelle project bind`) pushed its board to satelled from a loopback peer,
+  with no push from any other peer to that checkout's partition since.
+  Otherwise it answers `available=false` with an `unavailable_reason`. The
+  board's column names and story order are the checkout's; every story row is
+  the read model's, and an id satelle.dev does not hold is dropped.

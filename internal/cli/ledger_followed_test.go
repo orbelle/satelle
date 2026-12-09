@@ -14,6 +14,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/help"
 	"github.com/bobmcallan/satelle/internal/hook"
+	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/procgroup"
 	"github.com/bobmcallan/satelle/internal/syncstate"
 	"github.com/bobmcallan/satelle/internal/wire/chainpb"
@@ -112,9 +113,9 @@ func TestTimerMakesNoStoreCallForAFollowedProject(t *testing.T) {
 
 func shortFollowTimings(t *testing.T) {
 	t.Helper()
-	steady, beat, probe := followSteady, followBeat, followProbeTimeout
-	followSteady, followBeat, followProbeTimeout = 100*time.Millisecond, 200*time.Millisecond, 100*time.Millisecond
-	t.Cleanup(func() { followSteady, followBeat, followProbeTimeout = steady, beat, probe })
+	steady, beat, probe := followSteady, mirror.FollowBeat, mirror.FollowProbeTimeout
+	followSteady, mirror.FollowBeat, mirror.FollowProbeTimeout = 100*time.Millisecond, 200*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { followSteady, mirror.FollowBeat, mirror.FollowProbeTimeout = steady, beat, probe })
 }
 
 func everConnected(t *testing.T, f *follower, ctx context.Context, until func(bool) bool) bool {
@@ -206,7 +207,7 @@ func TestFollowRecordsConnectedOnlyOnAServerAnswer(t *testing.T) {
 				return true
 			case connectedAt.IsZero() && time.Since(t0) > time.Second:
 				t.Fatalf("not connected within 1s:\n%s", out.String())
-			case !connectedAt.IsZero() && time.Since(failedAt) > followBeat+followProbeTimeout+200*time.Millisecond:
+			case !connectedAt.IsZero() && time.Since(failedAt) > mirror.FollowBeat+mirror.FollowProbeTimeout+200*time.Millisecond:
 				t.Fatalf("still connected %s after the probe began failing:\n%s", time.Since(failedAt), out.String())
 			}
 			return false

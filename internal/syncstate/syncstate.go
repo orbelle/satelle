@@ -25,6 +25,7 @@ type State struct {
 	SyncPushed      int       `json:"sync_pushed,omitempty"`
 	SyncPulled      int       `json:"sync_pulled,omitempty"`
 	SyncForked      []string  `json:"sync_forked,omitempty"`
+	SyncForks       []Fork    `json:"sync_forks,omitempty"`
 	SyncUpgrade     string    `json:"sync_upgrade,omitempty"`
 
 	SnapshotLastSuccess time.Time `json:"snapshot_last_success,omitempty"`
@@ -138,7 +139,18 @@ type Pass struct {
 	Store, Reason  string
 	Pushed, Pulled int
 	Forked         []string
+	Forks          []Fork
 	Upgrade        string
+}
+
+type Fork struct {
+	Item    string `json:"item"`
+	Local   string `json:"local"`
+	Store   string `json:"store"`
+	State   string `json:"state"`
+	Seq     int    `json:"seq"`
+	Pulled  bool   `json:"pulled,omitempty"`
+	Skipped int    `json:"skipped,omitempty"`
 }
 
 func RecordPass(globalDir, repoPath string, p Pass, now time.Time) error {
@@ -147,13 +159,13 @@ func RecordPass(globalDir, repoPath string, p Pass, now time.Time) error {
 			s.SyncUpgrade = p.Upgrade
 			s.SyncLastAttempt = now
 			s.SyncStore, s.SyncReason, s.SyncPasses = "", "", 0
-			s.SyncPushed, s.SyncPulled, s.SyncForked = 0, 0, nil
+			s.SyncPushed, s.SyncPulled, s.SyncForked, s.SyncForks = 0, 0, nil, nil
 			return
 		}
 		s.SyncUpgrade = ""
 		s.SyncStore = p.Store
 		s.SyncLastAttempt = now
-		s.SyncPushed, s.SyncPulled, s.SyncForked = p.Pushed, p.Pulled, p.Forked
+		s.SyncPushed, s.SyncPulled, s.SyncForked, s.SyncForks = p.Pushed, p.Pulled, p.Forked, p.Forks
 		if p.Reason == "" || p.Store == LocalStore {
 			s.SyncLastSuccess = now
 			s.SyncReason = ""
@@ -205,14 +217,57 @@ func writeLocked(globalDir, repoPath string, s State) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(s, "", "  ")
+	return writeJSON(pathFor(globalDir, repoPath), s)
+}
+
+func writeJSON(dst string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	dst := pathFor(globalDir, repoPath)
 	tmp := dst + ".tmp"
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, dst)
+}
+
+const (
+	runLockName = "autosync.lock"
+	runFileName = "autosync-run.json"
+)
+
+func RunLockPath(globalDir string) string { return filepath.Join(globalDir, runLockName) }
+
+type Run struct {
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at"`
+}
+
+func (r Run) Took() time.Duration { return r.EndedAt.Sub(r.StartedAt) }
+
+func RecordRun(globalDir string, start, end time.Time) error {
+	mu.Lock()
+	defer mu.Unlock()
+	if err := os.MkdirAll(globalDir, 0o755); err != nil {
+		return err
+	}
+	return writeJSON(filepath.Join(globalDir, runFileName), Run{StartedAt: start, EndedAt: end})
+}
+
+func LastRun(globalDir string) (Run, bool, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	b, err := os.ReadFile(filepath.Join(globalDir, runFileName))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return Run{}, false, nil
+		}
+		return Run{}, false, err
+	}
+	var r Run
+	if json.Unmarshal(b, &r) != nil {
+		return Run{}, false, nil
+	}
+	return r, true, nil
 }

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"slices"
 )
 
 type digestSum [32]byte
@@ -46,12 +47,6 @@ func (s *digestSum) sub(o digestSum) {
 	}
 }
 
-func (s *digestSum) addRows(kind string, rows []ItemRow) {
-	for _, r := range rows {
-		s.add(rowHash(kind, r.ID, r.Payload))
-	}
-}
-
 func (s digestSum) String() string { return hex.EncodeToString(s[:]) }
 
 func parseDigestSum(v string) (digestSum, error) {
@@ -71,18 +66,75 @@ func (s digestSum) finalise() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func StateDigest(snap Snapshot) string {
-	replace, merge := snapshotKindRows(snap)
-	var sum digestSum
-	for _, groups := range [][]KindRows{replace, merge} {
-		for _, kr := range groups {
-			sum.addRows(kr.Kind, kr.Items)
-		}
-	}
-	return sum.finalise()
+type preparedKind struct {
+	KindRows
+	hashes []digestSum
+	sum    digestSum
 }
 
-func loadKindSum(ctx context.Context, tx *sql.Tx, repoKey, kind string) (digestSum, bool, error) {
+type prepared struct {
+	replace, merge []preparedKind
+	digest         string
+}
+
+func prepareKinds(groups []KindRows, total *digestSum) []preparedKind {
+	out := make([]preparedKind, 0, len(groups))
+	for _, kr := range groups {
+		pk := preparedKind{KindRows: kr, hashes: make([]digestSum, len(kr.Items))}
+		for i, it := range kr.Items {
+			pk.hashes[i] = rowHash(kr.Kind, it.ID, it.Payload)
+			pk.sum.add(pk.hashes[i])
+		}
+		total.add(pk.sum)
+		out = append(out, pk)
+	}
+	return out
+}
+
+func prepareRows(replace, merge []KindRows) prepared {
+	var total digestSum
+	p := prepared{replace: prepareKinds(replace, &total), merge: prepareKinds(merge, &total)}
+	p.digest = total.finalise()
+	return p
+}
+
+func prepareSnapshot(snap Snapshot) prepared {
+	return prepareRows(snapshotKindRows(snap))
+}
+
+func (p prepared) kindRows() (replace, merge []KindRows) {
+	for _, k := range p.replace {
+		replace = append(replace, k.KindRows)
+	}
+	for _, k := range p.merge {
+		merge = append(merge, k.KindRows)
+	}
+	return replace, merge
+}
+
+func (p prepared) replaceKinds() []string {
+	out := make([]string, 0, len(p.replace))
+	for _, k := range p.replace {
+		out = append(out, k.Kind)
+	}
+	return out
+}
+
+func (p prepared) kinds() []string {
+	out := p.replaceKinds()
+	for _, k := range p.merge {
+		if !slices.Contains(out, k.Kind) {
+			out = append(out, k.Kind)
+		}
+	}
+	return out
+}
+
+func StateDigest(snap Snapshot) string {
+	return prepareSnapshot(snap).digest
+}
+
+func loadKindSum(ctx context.Context, tx *writeTx, repoKey, kind string) (digestSum, bool, error) {
 	var v string
 	err := tx.QueryRowContext(ctx, `SELECT sum FROM kind_digests WHERE repo_key = ? AND kind = ?`, repoKey, kind).Scan(&v)
 	if err == sql.ErrNoRows {
@@ -95,7 +147,7 @@ func loadKindSum(ctx context.Context, tx *sql.Tx, repoKey, kind string) (digestS
 	return sum, err == nil, err
 }
 
-func storeKindSum(ctx context.Context, tx *sql.Tx, repoKey, kind string, sum digestSum) error {
+func storeKindSum(ctx context.Context, tx *writeTx, repoKey, kind string, sum digestSum) error {
 	_, err := tx.ExecContext(ctx, `
 INSERT INTO kind_digests (repo_key, kind, sum) VALUES (?, ?, ?)
 ON CONFLICT(repo_key, kind) DO UPDATE SET sum = excluded.sum
@@ -103,7 +155,7 @@ ON CONFLICT(repo_key, kind) DO UPDATE SET sum = excluded.sum
 	return err
 }
 
-func partitionDigest(ctx context.Context, tx *sql.Tx, repoKey string, valid bool) (string, error) {
+func partitionDigest(ctx context.Context, tx *writeTx, repoKey string, valid bool) (string, error) {
 	if !valid {
 		var uncovered int
 		err := tx.QueryRowContext(ctx, `

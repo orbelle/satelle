@@ -3,6 +3,7 @@ package mirror_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -493,7 +494,7 @@ func TestFailedDeltaKeepsOldDigest(t *testing.T) {
 	}
 
 	dupSeats := []mirror.KindRows{{Kind: "seat", Items: []mirror.ItemRow{{ID: "x", Payload: "{}"}, {ID: "x", Payload: "{}"}}}}
-	err := s.ApplySnapshot(t.Context(), "rk", dupSeats, merge, time.Now())
+	err := s.ApplySnapshot(t.Context(), "rk", dupSeats, merge, time.Now(), false)
 	var coll *mirror.CollisionError
 	if !errors.As(err, &coll) {
 		t.Fatalf("duplicate seat: got %v, want a CollisionError", err)
@@ -502,7 +503,7 @@ func TestFailedDeltaKeepsOldDigest(t *testing.T) {
 
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	check("cancelled", s.ApplySnapshot(cancelled, "rk", nil, merge, time.Now()))
+	check("cancelled", s.ApplySnapshot(cancelled, "rk", nil, merge, time.Now(), false))
 }
 
 func TestApplySnapshotCancelledLeavesPriorState(t *testing.T) {
@@ -531,7 +532,7 @@ func TestApplySnapshotCancelledLeavesPriorState(t *testing.T) {
 			{Kind: "story", Items: []mirror.ItemRow{{ID: "sty_b", Payload: `{"id":"sty_b"}`}}},
 			{Kind: "doc", Items: []mirror.ItemRow{{ID: "wf", Payload: `{"name":"wf","body":"new"}`}}},
 		},
-		nil, now)
+		nil, now, false)
 	if err == nil {
 		t.Fatal("expected cancelled ApplySnapshot to fail")
 	}
@@ -666,5 +667,200 @@ func TestIngestQueues(t *testing.T) {
 	post("/ingest/change", mirror.ChangeEvent{RepoKey: "rk1", Topic: "queues", Entity: "queue", At: "t"})
 	if !slices.Contains(doorbells, "queues") {
 		t.Fatalf("change doorbells %v", doorbells)
+	}
+}
+
+const (
+	localPeer  = "127.0.0.1:5"
+	remotePeer = "192.0.2.1:5"
+)
+
+type peerIngest struct {
+	t    *testing.T
+	s    *mirror.Store
+	path string
+	mux  *http.ServeMux
+}
+
+func newPeerIngest(t *testing.T) *peerIngest {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "m.db")
+	s, err := mirror.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	mux := http.NewServeMux()
+	(&mirror.IngestHandler{Store: s}).Mount(mux)
+	return &peerIngest{t: t, s: s, path: path, mux: mux}
+}
+
+func (p *peerIngest) post(from, route string, v any) (int, string) {
+	p.t.Helper()
+	body, _ := json.Marshal(v)
+	req := httptest.NewRequest(http.MethodPost, route, bytes.NewReader(body))
+	req.RemoteAddr = from
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, req)
+	return rec.Code, rec.Body.String()
+}
+
+func (p *peerIngest) snap(from string, snap mirror.Snapshot) {
+	p.t.Helper()
+	if code, body := p.post(from, "/ingest/snapshot", snap); code != http.StatusOK {
+		p.t.Fatalf("snapshot from %s: %d %s", from, code, body)
+	}
+}
+
+func (p *peerIngest) pushedLoopback(key string) int {
+	p.t.Helper()
+	db, err := sql.Open("sqlite", p.path)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer db.Close()
+	var v int
+	if err := db.QueryRow(`SELECT pushed_loopback FROM partitions WHERE repo_key = ?`, key).Scan(&v); err != nil {
+		p.t.Fatal(err)
+	}
+	return v
+}
+
+const boardServer = "https://satelle.dev"
+
+func boardSnap(key, column string) mirror.Snapshot {
+	board, _ := json.Marshal(mirror.Board{Columns: []mirror.BoardColumn{{Name: column, Stories: []string{"sty_1"}}}})
+	ident, _ := json.Marshal(mirror.IdentityMeta{ProjectName: "p", Hosted: &mirror.HostedMeta{Server: boardServer, Project: "prj_1"}})
+	return mirror.Snapshot{
+		RepoKey: key, Slug: key,
+		Stories:  []json.RawMessage{json.RawMessage(`{"id":"sty_1","title":"` + column + `"}`)},
+		Identity: ident,
+		Board:    board,
+	}
+}
+
+func TestIngestRefusesReadModelPartition(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, route string
+		body        func(key string) any
+	}{
+		{"full snapshot", "/ingest/snapshot", func(key string) any { return boardSnap(key, "x") }},
+		{"partial snapshot", "/ingest/snapshot", func(key string) any {
+			return mirror.Snapshot{RepoKey: key, Kinds: []string{"story"}, Stories: []json.RawMessage{json.RawMessage(`{"id":"sty_x"}`)}}
+		}},
+		{"change", "/ingest/change", func(key string) any { return mirror.ChangeEvent{RepoKey: key, Topic: "stories"} }},
+		{"remove", "/ingest/remove", func(key string) any { return mirror.RemoveEvent{RepoKey: key} }},
+		{"confirm", "/ingest/confirm", func(key string) any { return mirror.ConfirmEvent{RepoKey: key, Digest: "d"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPeerIngest(t)
+			key := mirror.ReadModelKey(boardServer, "prj_1")
+			if err := p.s.TouchDevPartition(ctx, key, mirror.ProjectMeta{ID: "prj_1", Slug: "one", Server: boardServer}); err != nil {
+				t.Fatal(err)
+			}
+			rows := []mirror.ItemRow{{ID: "sto_1/000000000001", Payload: `{"id":"e1"}`}}
+			reqs := []mirror.ItemRow{{ID: "sto_1/req_1", Payload: `{"id":"req_1"}`}}
+			if err := p.s.ApplyChain(ctx, key, "sto_1", "story", mirror.ItemRow{ID: "sto_1", Payload: `{"id":"sto_1"}`}, rows, reqs, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.s.MarkFresh(ctx, key, time.Now().Add(-time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			before, _, _ := p.s.GetPartition(ctx, key)
+			for _, from := range []string{localPeer, remotePeer} {
+				if code, body := p.post(from, tc.route, tc.body(key)); code != http.StatusForbidden {
+					t.Fatalf("%s from %s: %d %s, want 403", tc.route, from, code, body)
+				}
+			}
+			after, ok, _ := p.s.GetPartition(ctx, key)
+			if !ok || after != before {
+				t.Fatalf("partition changed: %+v -> %+v (ok=%v)", before, after, ok)
+			}
+			for kind, want := range map[string]int{"story": 1, mirror.KindRequest: 1, mirror.KindLedgerEvent: 1} {
+				if n, _ := p.s.CountItems(ctx, key, kind); n != want {
+					t.Errorf("%s rows = %d, want %d", kind, n, want)
+				}
+			}
+			if got, _ := p.s.GetItem(ctx, key, "story", "sto_1"); got != `{"id":"sto_1"}` {
+				t.Errorf("story row = %q", got)
+			}
+		})
+	}
+}
+
+func TestSnapshotBoardReplacesKind(t *testing.T) {
+	p := newPeerIngest(t)
+	ctx := context.Background()
+	withBoard := boardSnap("rk-board", "plan")
+	p.snap(localPeer, withBoard)
+	if n, _ := p.s.CountItems(ctx, "rk-board", mirror.KindBoard); n != 1 {
+		t.Fatalf("board rows after a full snapshot with a board = %d, want 1", n)
+	}
+	without := withBoard
+	without.Board = nil
+	if mirror.StateDigest(without) == mirror.StateDigest(withBoard) {
+		t.Fatal("StateDigest must differ when only the board differs")
+	}
+	p.snap(localPeer, without)
+	if n, _ := p.s.CountItems(ctx, "rk-board", mirror.KindBoard); n != 0 {
+		t.Fatalf("a full snapshot without a board left %d board row(s)", n)
+	}
+}
+
+func TestPushLoopbackClearedByRemoteWrite(t *testing.T) {
+	ctx := context.Background()
+	const key = "rk-mixed"
+	for _, tc := range []struct {
+		name  string
+		write func(p *peerIngest)
+	}{
+		{"remote full snapshot", func(p *peerIngest) { p.snap(remotePeer, boardSnap(key, "remote")) }},
+		{"remote partial snapshot", func(p *peerIngest) {
+			p.snap(remotePeer, mirror.Snapshot{RepoKey: key, Kinds: []string{"story"}, Stories: []json.RawMessage{json.RawMessage(`{"id":"sty_r"}`)}})
+		}},
+		{"remote change", func(p *peerIngest) {
+			if code, body := p.post(remotePeer, "/ingest/change", mirror.ChangeEvent{RepoKey: key, Topic: "stories"}); code != http.StatusOK {
+				t.Fatalf("change: %d %s", code, body)
+			}
+		}},
+		{"remote remove", func(p *peerIngest) {
+			if code, body := p.post(remotePeer, "/ingest/remove", mirror.RemoveEvent{RepoKey: key}); code != http.StatusOK {
+				t.Fatalf("remove: %d %s", code, body)
+			}
+			p.snap(localPeer, mirror.Snapshot{RepoKey: key, Kinds: []string{"story"}, Stories: []json.RawMessage{json.RawMessage(`{"id":"sty_l"}`)}})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPeerIngest(t)
+			p.snap(localPeer, boardSnap(key, "local"))
+			if got := p.pushedLoopback(key); got != 1 {
+				t.Fatalf("after a loopback full snapshot pushed_loopback = %d, want 1", got)
+			}
+			if _, _, ok, _ := p.s.LoopbackBoard(ctx, boardServer, []string{"prj_1"}); !ok {
+				t.Fatal("LoopbackBoard after a loopback full snapshot: ok=false")
+			}
+			tc.write(p)
+			if got := p.pushedLoopback(key); got != 0 {
+				t.Fatalf("pushed_loopback after %s = %d, want 0", tc.name, got)
+			}
+			if _, _, ok, _ := p.s.LoopbackBoard(ctx, boardServer, []string{"prj_1"}); ok {
+				t.Fatalf("LoopbackBoard after %s: ok=true", tc.name)
+			}
+			onlyBoard := boardSnap(key, "local")
+			onlyBoard.Kinds, onlyBoard.Identity = []string{mirror.KindBoard}, nil
+			p.snap(localPeer, onlyBoard)
+			if got := p.pushedLoopback(key); got != 0 {
+				t.Fatalf("a loopback partial with board but not identity set pushed_loopback to %d", got)
+			}
+			p.snap(localPeer, boardSnap(key, "local-again"))
+			if got := p.pushedLoopback(key); got != 1 {
+				t.Fatalf("a loopback full snapshot left pushed_loopback at %d, want 1", got)
+			}
+			b, _, ok, _ := p.s.LoopbackBoard(ctx, boardServer, []string{"prj_1"})
+			if !ok || len(b.Columns) != 1 || b.Columns[0].Name != "local-again" {
+				t.Fatalf("LoopbackBoard = %+v ok=%v, want the local-again board", b, ok)
+			}
+		})
 	}
 }

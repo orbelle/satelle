@@ -777,8 +777,8 @@ func checkSync(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 		notes = append(notes, fmt.Sprintf("sync: last timer pass %s skipped: %s (follow pushes and pulls this project)",
 			st.TimerPassAt.Local().Format("2006-01-02 15:04:05"), st.TimerSkipped))
 	case ok && !st.SyncLastAttempt.IsZero():
-		notes = append(notes, fmt.Sprintf("sync: last pass %s with %s: pushed %d item(s), pulled %d item(s), forked %d%s",
-			st.SyncLastAttempt.Local().Format("2006-01-02 15:04:05"), st.SyncStore, st.SyncPushed, st.SyncPulled, len(st.SyncForked), forkedList(st.SyncForked)))
+		notes = append(notes, fmt.Sprintf("sync: last pass %s with %s: pushed %d item(s), pulled %d item(s), forked %d%s%s",
+			st.SyncLastAttempt.Local().Format("2006-01-02 15:04:05"), st.SyncStore, st.SyncPushed, st.SyncPulled, len(st.SyncForked), forkedList(st.SyncForked), heldForks(st.SyncForks)))
 	default:
 		notes = append(notes, "sync: no automatic pass recorded for this repo yet")
 	}
@@ -790,6 +790,19 @@ func forkedList(f []string) string {
 		return ""
 	}
 	return ": " + strings.Join(f, ", ")
+}
+
+func heldForks(forks []syncstate.Fork) string {
+	var held []string
+	for _, f := range forks {
+		if f.Skipped > 0 {
+			held = append(held, fmt.Sprintf("%s (%d pass(es))", f.Item, f.Skipped))
+		}
+	}
+	if len(held) == 0 {
+		return ""
+	}
+	return "; not pulled again while neither head changed: " + strings.Join(held, ", ")
 }
 
 func checkSyncTimerOnly(context.Context, *doctorInput) ([]doctorIssue, []string) {

@@ -25,10 +25,10 @@ func TestLandingUniqueHrefsOnSlugCollision(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	keyA, keyB := addedProject(t, "002"), addedProject(t, "002")
-	if _, err := s.TouchPartition(ctx, keyA, "002", now); err != nil {
+	if _, err := s.TouchPush(ctx, keyA, "002", now, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.TouchPartition(ctx, keyB, "002", now); err != nil {
+	if _, err := s.TouchPush(ctx, keyB, "002", now, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -87,7 +87,7 @@ func TestMirrorTopbarOmitsBareMirrorPill(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := context.Background()
 	now := time.Now().UTC()
-	if _, err := s.TouchPartition(ctx, "rk-empty", "emptyid", now); err != nil {
+	if _, err := s.TouchPush(ctx, "rk-empty", "emptyid", now, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -262,7 +262,7 @@ func TestLandingListsThisMachinesProjects(t *testing.T) {
 	}
 
 	keyA := addedProject(t, "alpha")
-	if _, err := s.TouchPartition(ctx, keyA, "alpha", now); err != nil {
+	if _, err := s.TouchPush(ctx, keyA, "alpha", now, false); err != nil {
 		t.Fatal(err)
 	}
 	story(keyA, "sto_a")
@@ -288,12 +288,12 @@ func TestLandingListsThisMachinesProjects(t *testing.T) {
 	if k := addPath(t, wtC); k != keyC {
 		t.Fatalf("the worktree's repo key %s differs from its repo's %s", k, keyC)
 	}
-	if _, err := s.TouchPartition(ctx, keyC, "charlie", now); err != nil {
+	if _, err := s.TouchPush(ctx, keyC, "charlie", now, false); err != nil {
 		t.Fatal(err)
 	}
 	story(keyC, "sto_c")
 
-	if _, err := s.TouchPartition(ctx, "stray-0000beef", "stray", now); err != nil {
+	if _, err := s.TouchPush(ctx, "stray-0000beef", "stray", now, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ReplaceKind(ctx, "stray-0000beef", "identity", []mirror.ItemRow{{ID: "meta", Payload: `{"project_name":"stray","repo_root":"/tmp/stray"}`}}, now); err != nil {

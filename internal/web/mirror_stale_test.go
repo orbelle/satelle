@@ -16,7 +16,7 @@ import (
 func seedFresh(t *testing.T, s *mirror.Store, repoKey, slug string, at time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := s.TouchPartition(ctx, repoKey, slug, at); err != nil {
+	if _, err := s.TouchPush(ctx, repoKey, slug, at, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.MarkFresh(ctx, repoKey, at); err != nil {
@@ -33,7 +33,7 @@ func TestFreshnessShownForEveryPartition(t *testing.T) {
 	stale := time.Now().UTC().Add(-mirror.StaleAfter - time.Hour)
 	seedFresh(t, s, addedProject(t, "stale-repo"), "stale-repo", stale)
 	seedFresh(t, s, addedProject(t, "fresh-repo"), "fresh-repo", time.Now().UTC().Add(-mirror.StaleAfter+time.Minute))
-	if _, err := s.TouchPartition(context.Background(), addedProject(t, "never-repo"), "never-repo", time.Now()); err != nil {
+	if _, err := s.TouchPush(context.Background(), addedProject(t, "never-repo"), "never-repo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 

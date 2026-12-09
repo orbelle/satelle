@@ -14,7 +14,7 @@ import (
 
 func boardCmd(kind string) *cobra.Command {
 	var asJSON, onlyOpen *bool
-	var repoTag *string
+	var repoTag, since *string
 	var mine func() (string, error)
 	cmd := &cobra.Command{
 		Use:   "board",
@@ -43,7 +43,11 @@ unless its working list is non-empty; open hides a story in a terminal
 state; all shows every story. Active and open also leave out a story whose
 workflow does not resolve, which is listed only under all, in the unresolved
 group. Active and open run 'satelle story list' (or
-'satelle story board') with --open, all with no filter. The start state is
+'satelle story board') with --open, all with no filter. The Stories tab reads
+from one waiting satelle process at a time: 'satelle story board --json --wait
+<mark>' with the same filter, which prints the rows once the project's ledger
+changes and exits, and the panel runs it again at once; the footer's satelle
+version still refreshes every 20 seconds. The start state is
 the state marked start = true and a terminal state one marked terminal = true in
 the workflow files (--open leaves out the terminal ones; --mine keeps only
 items with an event written under the signed-in account's principal, and
@@ -79,14 +83,40 @@ Within a column, items are newest first. --json prints
 {"columns":[{"name":...,"stories":[...]}]}, each story the row story list --json
 prints, which carries start, terminal and park: true when the story is in its
 workflow's start state, a terminal state or a park state, and unresolved: true
-when its workflow does not resolve.`,
+when its workflow does not resolve. --json also prints "mark", a digest of the
+size and modification time of each item file in this runtime's ledger, taken
+before the board is read; it is "" when the runtime has no ledger folder.
+
+--wait <mark>, with --json, waits until this runtime's ledger differs from
+<mark> (the mark an earlier story board --json printed), then prints the board
+once, with its new mark, and exits. It checks the ledger every 500ms, and once
+it sees a change it waits for the ledger to hold still for 200ms, for at most 1
+second, so a burst of writes prints once. It reads only this runtime's own
+ledger and cache, holds nothing open while it waits, and exits with an error if
+the process that started it goes. A mark that is no longer current prints at
+once. --open, --mine and --repo-tag apply as without --wait. The herdr satelle
+panel's Stories tab runs it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			principal, err := mine()
 			if err != nil {
 				return err
 			}
-			k, err := openReadKernel()
+			waiting := cmd.Flags().Changed("wait")
+			if waiting && (!*asJSON || *since == "") {
+				return fmt.Errorf("--wait needs --json and the mark an earlier story board --json printed")
+			}
+			v, err := resolveTarget("", true)
+			if err != nil {
+				return err
+			}
+			mark := ledgerMark(v.control.Runtime)
+			if waiting {
+				if mark, err = waitLedger(cmd.Context(), v.control.Runtime, *since); err != nil {
+					return err
+				}
+			}
+			k, err := v.openRead()
 			if err != nil {
 				return err
 			}
@@ -104,7 +134,8 @@ when its workflow does not resolve.`,
 				}
 				view := struct {
 					Columns []column `json:"columns"`
-				}{Columns: []column{}}
+					Mark    string   `json:"mark"`
+				}{Columns: []column{}, Mark: mark}
 				rows, err := listRows(k, items)
 				if err != nil {
 					return err
@@ -143,6 +174,7 @@ when its workflow does not resolve.`,
 	repoTag = repoTagFlag(cmd)
 	mine = mineFlag(cmd)
 	asJSON = jsonFlag(cmd)
+	since = cmd.Flags().String("wait", "", "with --json, wait until the project's ledger differs from <mark> (the mark an earlier story board --json printed), then print the board once and exit")
 	return cmd
 }
 

@@ -525,10 +525,14 @@ func TestHelpStatesTheActiveRule(t *testing.T) {
 		if !strings.Contains(out, rule) {
 			t.Errorf("%v does not state the active rule %q", args, rule)
 		}
-		for _, want := range []string{"active and open run", "with --open, all with no filter", "show empty toggle, off by default"} {
+		for _, want := range []string{"active and open run", "with --open, all with no filter", "show empty toggle, off by default",
+			"the stories tab reads from one waiting satelle process at a time", "story board --json --wait <mark>"} {
 			if !strings.Contains(strings.ReplaceAll(out, "`", ""), want) {
 				t.Errorf("%v lacks %q", args, want)
 			}
+		}
+		if args[0] == "story" && !strings.Contains(out, "--wait <mark>, with --json") {
+			t.Errorf("%v does not name the waiting flag", args)
 		}
 		if strings.Contains(out, "hides the stories in their workflow's start state") {
 			t.Errorf("%v still states the retired active rule", args)
@@ -564,6 +568,22 @@ func TestHelpDescribesTheOneLook(t *testing.T) {
 			if strings.Contains(lower, bad) {
 				t.Errorf("%v still mentions %q", args, bad)
 			}
+		}
+	}
+}
+
+func TestHerdrHelpNamesTheStandardLayout(t *testing.T) {
+	isolate(t)
+	for _, args := range [][]string{{"herdr", "--help"}, {"herdr", "install", "--help"}, {"help", "agents"}} {
+		out := strings.Join(strings.Fields(must(t, args...)), " ")
+		if !strings.Contains(out, "herdr's standard Herdr layout with the stories panel added") {
+			t.Errorf("%v does not say the satelle look is herdr's standard Herdr layout with the stories panel added", args)
+		}
+		if strings.Contains(out, "workspace-status") {
+			t.Errorf("%v still names the workspace-status mod", args)
+		}
+		if n, m := strings.Count(out, "status row"), strings.Count(out, "with its status row"); n != m {
+			t.Errorf("%v names a status row %d times outside the earlier look's replacement", args, n-m)
 		}
 	}
 }

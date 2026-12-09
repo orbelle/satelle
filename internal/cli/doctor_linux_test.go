@@ -146,6 +146,7 @@ func TestDoctorReportsEachIssueAndChangesNothing(t *testing.T) {
 		setup func(t *testing.T, f *doctorFixture)
 		want  []want
 		note  string
+		not   string
 	}{
 		{name: "clean"},
 		{name: "invalid config", setup: func(t *testing.T, f *doctorFixture) {
@@ -183,7 +184,13 @@ func TestDoctorReportsEachIssueAndChangesNothing(t *testing.T) {
 		{name: "failed pass", setup: func(t *testing.T, f *doctorFixture) {
 			r, _ := findRepo("")
 			_ = syncstate.RecordPass(config.GlobalDir(), uiRepoRoot(r), syncstate.Pass{Store: "satelle.dev project p", Reason: "1 item(s) not synced: sto_x (diverged)", Pushed: 3, Forked: []string{"sto_x (diverged)"}}, time.Now())
-		}, want: []want{{"sync", "the last sync pass failed", "satelle ledger status"}}, note: "pushed 3 item(s), pulled 0 item(s), forked 1: sto_x (diverged)"},
+		}, want: []want{{"sync", "the last sync pass failed", "satelle ledger status"}}, note: "pushed 3 item(s), pulled 0 item(s), forked 1: sto_x (diverged)", not: "not pulled again"},
+		{name: "held fork", setup: func(t *testing.T, f *doctorFixture) {
+			r, _ := findRepo("")
+			_ = syncstate.RecordPass(config.GlobalDir(), uiRepoRoot(r), syncstate.Pass{Store: "satelle.dev project p", Reason: "1 item(s) not synced: sto_x (diverged at 2)",
+				Forked: []string{"sto_x (diverged at 2)"},
+				Forks:  []syncstate.Fork{{Item: "sto_x", Local: "a", Store: "b", State: "diverged at 2", Seq: 2, Pulled: true, Skipped: 3}}}, time.Now())
+		}, want: []want{{"sync", "the last sync pass failed", "satelle ledger status"}}, note: "forked 1: sto_x (diverged at 2); not pulled again while neither head changed: sto_x (3 pass(es))"},
 		{name: "seats", setup: func(t *testing.T, f *doctorFixture) {
 			done := createID(t, "story", "create", "--title", "finished", "--criteria", "c")
 			must(t, "story", "set", done, "--status", "done")
@@ -267,6 +274,9 @@ func TestDoctorReportsEachIssueAndChangesNothing(t *testing.T) {
 			}
 			if tc.note != "" && !slices.ContainsFunc(rep.Notes, func(n string) bool { return strings.Contains(n, tc.note) }) {
 				t.Errorf("no note with %q in %v", tc.note, rep.Notes)
+			}
+			if tc.not != "" && slices.ContainsFunc(rep.Notes, func(n string) bool { return strings.Contains(n, tc.not) }) {
+				t.Errorf("a note has %q: %v", tc.not, rep.Notes)
 			}
 		})
 	}

@@ -3,10 +3,12 @@ package kernel
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -36,6 +38,22 @@ func releasedSeatBase(events []ledger.Event) (commit, ref string) {
 		}
 	}
 	return "", ""
+}
+
+func existingSeatBase(g BranchGit, events []ledger.Event, missing, head string) string {
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind != item.KindSeatBound {
+			continue
+		}
+		var s item.Seat
+		if events[i].Decode(&s) != nil || s.Base == "" || s.Base == missing {
+			continue
+		}
+		if in, err := g.IsAncestor(s.Base, head); err == nil && in {
+			return s.Base
+		}
+	}
+	return ""
 }
 
 func (k *Kernel) judgedBase(git Git, it item.Item, events []ledger.Event) string {
@@ -77,16 +95,59 @@ func beforeCode(w *workflow.Workflow, it item.Item) bool {
 
 type StaleBaseError struct {
 	Item, Kind, Base, Head string
+	SeatBase               string
 	Unknown                bool
 }
 
 func (e *StaleBaseError) Error() string {
+	if e.Unknown && e.SeatBase != "" {
+		return fmt.Sprintf("%s: its diff base %s is not a commit in this repository, so its gates would judge the wrong change. Its seats recorded base %s, which is in HEAD's history: re-seat on it with satelle %s seat %s --base %s, then present again",
+			e.Item, e.Base, e.SeatBase, e.Kind, e.Item, e.SeatBase)
+	}
 	what := fmt.Sprintf("its diff base %s is not in HEAD's history (HEAD is %s); the branch was rebased or reset since the base was recorded", e.Base, e.Head)
 	if e.Unknown {
 		what = fmt.Sprintf("its diff base %s is not a commit in this repository", e.Base)
 	}
 	return fmt.Sprintf("%s: %s, so its gates would judge the wrong change. Re-seat on the commit the item's own change starts from: satelle %s seat %s --base <ref> (its parent branch, e.g. main, or the branch it is stacked on), then present again",
 		e.Item, what, e.Kind, e.Item)
+}
+
+type ForeignBaseError struct {
+	Target, Commit, Checkout, Remote string
+	Tracked                          bool
+}
+
+func (e *ForeignBaseError) Error() string {
+	target, checkout := reporeg.Literal(e.Target), reporeg.PathLiteral(e.Checkout)
+	if !e.Tracked {
+		return fmt.Sprintf("repository %s has no commit %s: it is HEAD of %s, which does not resolve it; run from a checkout whose HEAD %s has",
+			target, e.Commit, checkout, target)
+	}
+	return fmt.Sprintf("repository %s has no commit %s: it is HEAD of %s, and no ref of its remote %s contains it; push it (or fetch, if %s has it) and try again, or run from a checkout whose HEAD %s has",
+		target, e.Commit, checkout, e.Remote, e.Remote, target)
+}
+
+func (k *Kernel) itemBase(target string) (*string, error) {
+	wt, err := k.worktreeNamed(target)
+	if err != nil || wt.git == nil {
+		return nil, nil
+	}
+	head, err := wt.git.Head()
+	if err != nil {
+		return nil, nil
+	}
+	if wt.target == reporeg.Self {
+		return &head, nil
+	}
+	remote, _, _ := strings.Cut(DefaultBaseBranch, "/")
+	published, tracked, err := wt.git.Published(head, remote)
+	if err != nil {
+		return nil, fmt.Errorf("check that repository %s has commit %s: %w", reporeg.Literal(wt.target), head, err)
+	}
+	if !published {
+		return nil, &ForeignBaseError{Target: wt.target, Commit: head, Checkout: wt.dir, Remote: remote, Tracked: tracked}
+	}
+	return &head, nil
 }
 
 func (k *Kernel) staleBase(it item.Item, sp span) *StaleBaseError {

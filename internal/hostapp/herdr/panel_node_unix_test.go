@@ -63,15 +63,20 @@ export const h_flex = () => flex("h");
 export const InputState = {
   new: () => {
     if (globalThis.__rendering) throw new Error("InputState.new(...) cannot run during render; create state in init() or in an event handler");
+    const made = (globalThis.__inputs ??= { made: 0, released: 0, misuse: 0 });
+    made.made++;
     let value = "";
     const on = {};
-    return {
+    const h = {
+      __released: false,
       on(ev, fn) { on[ev] = fn; },
       value: () => value,
-      set_value(v) { value = v; },
-      __type(v, cx) { value = v; on.change?.({}, cx); },
+      set_value(v) { if (h.__released) made.misuse++; value = v; },
+      __type(v, cx) { if (h.__released) made.misuse++; value = v; on.change?.({}, cx); },
       __focus(cx) { on.focus?.({}, cx); },
+      release() { if (h.__released) { made.misuse++; return; } h.__released = true; made.released++; },
     };
+    return h;
   },
 };
 export const Input = { new: () => el() };
@@ -85,6 +90,7 @@ export const TextView = { markdown: (id, md) => {
 `
 
 const panelHerdr = `import { execFile } from "node:child_process";
+import fs from "node:fs";
 export const spaces = () => globalThis.__spaces ?? [];
 export const panes = () => [];
 export const focused = () => null;
@@ -98,6 +104,10 @@ export const theme = () => new Proxy({}, { get: (_, k) => k });
 export const run = (cmd, args) => { (globalThis.__runs ??= []).push({ cmd, id: args?.id }); };
 export const watchFolder = (dir) => { (globalThis.__watched ??= []).push(dir); return Promise.reject(new Error("stub: no folder watch")); };
 export function exec(cmd, args, opts) {
+  if (cmd === "satelle" && (args ?? []).includes("--wait")) {
+    if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, args.join(" ") + "\n");
+    return new Promise((resolve) => (globalThis.__waits ??= []).push(resolve));
+  }
   return new Promise((resolve) => {
     execFile(cmd, args, { cwd: opts?.cwd }, (err, stdout, stderr) => {
       if (err && err.code === "ENOENT") return resolve({ code: 127, stdout: "", stderr: cmd + ": not found" });
@@ -130,7 +140,10 @@ const cx = {
   focus_handle: () => ({ focus() {} }),
 };
 if (process.env.PANEL_OPEN_URL === "1") cx.open_url = (u) => { (globalThis.__opened ??= []).push(u); };
-const settle = async () => { while (pending.size) await Promise.allSettled([...pending]); };
+const held = () => (globalThis.__waits ?? []).length;
+const settle = async () => { while (pending.size > held()) await new Promise((r) => setImmediate(r)); };
+const wake = async (result) => { const w = (globalThis.__waits ?? []).shift(); if (!w) throw new Error("no waiting satelle process to wake"); w(result); await settle(); };
+const logged = () => process.env.FAKE_LOG && fs.existsSync(process.env.FAKE_LOG) ? fs.readFileSync(process.env.FAKE_LOG, "utf8").split("\n").filter(Boolean).length : 0;
 const fire = async () => { for (const a of afters.splice(0)) a.fn(cx); await settle(); };
 const text = (n) => typeof n === "string" ? n : n && n.kids ? n.kids.map(text).join("") : "";
 const find = (n, pred, out = []) => { if (n && n.kids) { if (pred(n)) out.push(n); for (const k of n.kids) find(k, pred, out); } return out; };
@@ -151,8 +164,12 @@ const press = async (view, key) => {
 };
 const outline = (n) => ({ id: n.id, dir: n.dir ?? "", text: text(n), kids: n.kids.filter((k) => k && k.kids).map(outline) });
 const named = (root, pred) => find(root, (n) => typeof n.id === "string" && pred(n.id)).map((n) => ({ id: n.id, text: text(n), color: n.color }));
+const heldInputs = {};
+const inputCounts = () => { const c = globalThis.__inputs ?? { made: 0, released: 0, misuse: 0 }; return { made: c.made, released: c.released, misuse: c.misuse, live: c.made - c.released }; };
+const rowIdsOf = (view) => [...new Set([...(view.mineRows ?? []), ...(view.everyoneRows ?? [])].map((row) => row.id))].sort();
 const snap = (view, label) => {
   const root = view.render(cx).__node;
+  const rowIds = rowIdsOf(view);
   const footer = find(root, (n) => n.id === "satelle-footer");
   const approvals = find(root, (n) => n.id === "satelle-approvals");
   return {
@@ -167,11 +184,16 @@ const snap = (view, label) => {
     cardCols: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("cardcol-")).map((n) => [n.id, outline(n)])),
     noteBoxes: Object.fromEntries(Object.entries(view.noteInputs ?? {}).map(([k, v]) => [k, v.value()])),
     commentBoxes: Object.fromEntries(Object.entries(view.commentInputs ?? {}).map(([k, v]) => [k, v.value()])),
+    inputs: inputCounts(),
+    rows: rowIds.length,
+    rowIds: rowIds.join(","),
+    held: Object.fromEntries(Object.entries(heldInputs).map(([k, h]) => [k, { note: h.note?.__released === true, comment: h.comment?.__released === true }])),
     selected: view.selected ?? null,
     expanded: view.expanded ?? null,
     typing: Boolean(view.typing),
     opened: [...(globalThis.__opened ?? [])],
     view: label ?? "",
+    callsAt: logged(),
     root: root.id,
     mode: view.mode,
     groups: find(root, (n) => typeof n.id === "string" && n.id.startsWith("grouped-")).map((n) => {
@@ -380,9 +402,32 @@ const scenarios = {
       else if (verb === "filter") { view.render(cx); view.reqInput.__type(arg, cx); }
       else if (verb === "write") fs.writeFileSync(process.env[arg], more);
       else if (verb === "snap") out.snaps.push(snap(view, arg));
+      else if (verb === "wake") await wake({ code: 0, stdout: fs.readFileSync(process.env.FAKE_BOARD, "utf8"), stderr: "" });
+      else if (verb === "failwait") await wake({ code: 1, stdout: "", stderr: "satelle: wait broke" });
       else if (verb === "enter") await enter(view, arg);
       else if (verb === "cd") { process.env.PANEL_FOLDER = process.env[arg]; await rendered(view); }
+      else if (verb === "hold") heldInputs[arg] = { note: view.noteInputs[arg], comment: view.commentInputs[arg] };
+      else if (verb === "scope") { view.setReqScope(arg, cx); await settle(); }
+      else if (verb === "asked") { view.setAsked(arg, cx); await settle(); }
       else throw new Error("unknown step " + verb);
+    }
+  },
+  async churn(view) {
+    const sets = JSON.parse(process.env.CHURN_SETS), load = (set) => { fs.writeFileSync(process.env.FAKE_REQ_MINE, set.mine); fs.writeFileSync(process.env.FAKE_REQUESTS, set.everyone); };
+    const go = async (folder) => { process.env.PANEL_FOLDER = process.env[folder]; await rendered(view); await settle(); };
+    process.env.PANEL_FOLDER = process.env.PANEL_REPO;
+    load(sets[0]);
+    await click(view, "tab-approvals");
+    out.churn = [];
+    for (let i = 0; i < Number(process.env.CHURN); i++) {
+      load(sets[i % sets.length]);
+      view.setReqScope(view.reqScope === "all" ? "active" : "all", cx);
+      view.setAsked(view.asked === "mine" ? "everyone" : "mine", cx);
+      await go("PANEL_ELSEWHERE");
+      const awayRows = rowIdsOf(view).length;
+      await go("PANEL_REPO");
+      const ids = rowIdsOf(view), c = inputCounts();
+      out.churn.push({ live: c.live, misuse: c.misuse, rows: ids.length, awayRows, ids: ids.join(",") });
     }
   },
   async "render-guard"() {
@@ -488,11 +533,16 @@ type panelSnap struct {
 	CardCols       map[string]panelOutline `json:"cardCols"`
 	NoteBoxes      map[string]string       `json:"noteBoxes"`
 	CommentBoxes   map[string]string       `json:"commentBoxes"`
+	Inputs         panelInputs             `json:"inputs"`
+	Rows           int                     `json:"rows"`
+	RowIDs         string                  `json:"rowIds"`
+	Held           map[string]panelHeld    `json:"held"`
 	Selected       *string                 `json:"selected"`
 	Expanded       *string                 `json:"expanded"`
 	Typing         bool                    `json:"typing"`
 	Opened         []string                `json:"opened"`
 	View           string                  `json:"view"`
+	CallsAt        int                     `json:"callsAt"`
 	Root           string                  `json:"root"`
 	Mode           string                  `json:"mode"`
 	Groups         []panelGroup            `json:"groups"`
@@ -542,6 +592,26 @@ type panelSnap struct {
 	Clipboard      []string                     `json:"clipboard"`
 	IDs            []panelID                    `json:"ids"`
 	CopyControls   []string                     `json:"copyControls"`
+}
+
+type panelInputs struct {
+	Made     int `json:"made"`
+	Released int `json:"released"`
+	Misuse   int `json:"misuse"`
+	Live     int `json:"live"`
+}
+
+type panelHeld struct {
+	Note    bool `json:"note"`
+	Comment bool `json:"comment"`
+}
+
+type panelChurn struct {
+	Live     int    `json:"live"`
+	Misuse   int    `json:"misuse"`
+	Rows     int    `json:"rows"`
+	AwayRows int    `json:"awayRows"`
+	IDs      string `json:"ids"`
 }
 
 type panelID struct {
@@ -606,15 +676,16 @@ type panelStep struct {
 }
 
 type panelRun struct {
-	Snaps     []panelSnap `json:"snaps"`
-	Intervals []int       `json:"intervals"`
-	Threw     bool        `json:"threw"`
-	Error     string      `json:"error"`
-	SameView  bool        `json:"sameView"`
-	Runs      []panelCall `json:"runs"`
-	Watched   []string    `json:"watched"`
-	Guard     string      `json:"guard"`
-	Calls     []string    `json:"-"`
+	Snaps     []panelSnap  `json:"snaps"`
+	Intervals []int        `json:"intervals"`
+	Threw     bool         `json:"threw"`
+	Error     string       `json:"error"`
+	SameView  bool         `json:"sameView"`
+	Runs      []panelCall  `json:"runs"`
+	Watched   []string     `json:"watched"`
+	Guard     string       `json:"guard"`
+	Churn     []panelChurn `json:"churn"`
+	Calls     []string     `json:"-"`
 }
 
 type panelCall struct {
@@ -4284,6 +4355,142 @@ func TestPanelApprovalsRefreshDropsGoneNoteBoxes(t *testing.T) {
 	}
 }
 
+const panelFixedInputs = 2
+
+func liveMatchesRows(t *testing.T, label string, s panelSnap) {
+	t.Helper()
+	if want := 2*s.Rows + panelFixedInputs; s.Inputs.Live != want {
+		t.Errorf("%s: live inputs = %d (made %d, released %d) for %d rows %q, want %d", label, s.Inputs.Live, s.Inputs.Made, s.Inputs.Released, s.Rows, s.RowIDs, want)
+	}
+	if s.Inputs.Misuse != 0 {
+		t.Errorf("%s: %d handles were released twice or written after release", label, s.Inputs.Misuse)
+	}
+}
+
+func TestPanelApprovalsReleasesGoneRequestInputs(t *testing.T) {
+	x, y := waitingReq("req_x", nil), waitingReq("req_y", nil)
+	t.Run("refresh", func(t *testing.T) {
+		r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+			steps: steps(t, openTab, expand("req_y"), []any{"type", "req_y", "keep me"}, []any{"typecomment", "req_y", "why"},
+				[]any{"hold", "req_x"}, []any{"hold", "req_y"}, []any{"write", "FAKE_REQ_MINE", reqJSON(t, y)}, []any{"tick", 60000}, []any{"snap"})})
+		s := r.Snaps[len(r.Snaps)-1]
+		if got := s.Held["req_x"]; !got.Note || !got.Comment {
+			t.Errorf("req_x left the rows: released %+v, want its note and comment released", got)
+		}
+		if got := s.Held["req_y"]; got.Note || got.Comment {
+			t.Errorf("req_y stayed: released %+v, want neither released", got)
+		}
+		if !maps.Equal(s.NoteBoxes, map[string]string{"req_y": "keep me"}) || !maps.Equal(s.CommentBoxes, map[string]string{"req_y": "why"}) {
+			t.Errorf("note boxes %v, comment boxes %v; want req_y's typed text only", s.NoteBoxes, s.CommentBoxes)
+		}
+		liveMatchesRows(t, "refresh", s)
+	})
+	t.Run("project switch", func(t *testing.T) {
+		r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+			steps: steps(t, openTab, []any{"hold", "req_x"}, []any{"hold", "req_y"}, []any{"cd", "PANEL_ELSEWHERE"}, []any{"snap"})})
+		s := r.Snaps[len(r.Snaps)-1]
+		for _, id := range []string{"req_x", "req_y"} {
+			if got := s.Held[id]; !got.Note || !got.Comment {
+				t.Errorf("%s left with the project: released %+v, want its note and comment released", id, got)
+			}
+		}
+		if s.Rows != 0 {
+			t.Errorf("rows = %q in an ungoverned folder, want none", s.RowIDs)
+		}
+		liveMatchesRows(t, "project switch", s)
+	})
+}
+
+func TestPanelApprovalsInputsStayFlatOverChurn(t *testing.T) {
+	const switches = 500
+	w, x, y, z := waitingReq("req_w", nil), waitingReq("req_x", nil), waitingReq("req_y", nil), waitingReq("req_z", nil)
+	type set struct {
+		Mine     string `json:"mine"`
+		Everyone string `json:"everyone"`
+	}
+	sets := []set{
+		{reqJSON(t, x, y), reqJSON(t, y)},
+		{reqJSON(t, z), reqJSON(t, x, z)},
+		{reqJSON(t), reqJSON(t, y, w)},
+	}
+	wantIDs := []string{"req_x,req_y", "req_x,req_z", "req_w,req_y"}
+	b, err := json.Marshal(sets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := runPanel(t, panelCase{scenario: "churn", env: []string{"CHURN=" + strconv.Itoa(switches), "CHURN_SETS=" + string(b)}})
+	if len(r.Churn) != switches {
+		t.Fatalf("churn ran %d switches, want %d", len(r.Churn), switches)
+	}
+	for i, c := range r.Churn {
+		if c.AwayRows != 0 || c.IDs != wantIDs[i%len(sets)] {
+			t.Fatalf("switch %d: %d rows away, %q back; want none away and %q back", i, c.AwayRows, c.IDs, wantIDs[i%len(sets)])
+		}
+	}
+	first, last := r.Churn[0], r.Churn[switches-1]
+	if first.Rows != 2 || last.Rows != 2 {
+		t.Fatalf("rows first %d, last %d; want 2 each so the counts compare", first.Rows, last.Rows)
+	}
+	if last.Live > first.Live {
+		t.Errorf("live inputs after the last switch = %d, after the first = %d; want no growth", last.Live, first.Live)
+	}
+	for i, c := range r.Churn {
+		if c.Misuse != 0 || c.Live != 2*c.Rows+panelFixedInputs {
+			t.Errorf("switch %d: live %d for %d rows, misuse %d; want %d and none", i, c.Live, c.Rows, c.Misuse, 2*c.Rows+panelFixedInputs)
+			break
+		}
+	}
+}
+
+func TestPanelApprovalsLiveInputsMatchRows(t *testing.T) {
+	x, y, z := waitingReq("req_x", nil), waitingReq("req_y", nil), waitingReq("req_z", nil)
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+		steps: steps(t, openTab, []any{"snap", "first load"},
+			[]any{"write", "FAKE_REQ_MINE", reqJSON(t, y)}, []any{"tick", 60000}, []any{"snap", "refresh"},
+			[]any{"cd", "PANEL_ELSEWHERE"}, []any{"snap", "ungoverned"},
+			[]any{"write", "FAKE_REQ_MINE", reqJSON(t, x, z)}, []any{"cd", "PANEL_REPO"}, []any{"snap", "back"},
+			[]any{"write", "FAKE_REQ_MINE", "not json"}, []any{"write", "FAKE_REQUESTS", "not json"}, []any{"tick", 60000}, []any{"snap", "refused"})})
+	want := map[string]string{"first load": "req_x,req_y", "refresh": "req_y", "ungoverned": "", "back": "req_x,req_z", "refused": ""}
+	seen := 0
+	for _, s := range r.Snaps {
+		ids, ok := want[s.View]
+		if !ok {
+			continue
+		}
+		seen++
+		if s.RowIDs != ids {
+			t.Errorf("%s: rows %q, want %q", s.View, s.RowIDs, ids)
+		}
+		liveMatchesRows(t, s.View, s)
+	}
+	if seen != len(want) {
+		t.Fatalf("saw %d of the %d labelled snaps", seen, len(want))
+	}
+}
+
+func TestPanelApprovalsScopeAndFilterKeepInputs(t *testing.T) {
+	x, y, z := waitingReq("req_x", nil), waitingReq("req_y", nil), waitingReq("req_z", nil)
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y), requests: reqJSON(t, y, z),
+		steps: steps(t, openTab, expand("req_x"), []any{"type", "req_x", "keep me"}, []any{"typecomment", "req_x", "why"}, []any{"snap", "before"},
+			[]any{"asked", "everyone"}, []any{"scope", "all"}, []any{"filter", "req_z"}, []any{"scope", "active"}, []any{"asked", "mine"}, []any{"filter", ""},
+			[]any{"snap", "after"})})
+	before, after := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	if before.View != "before" || after.View != "after" {
+		t.Fatalf("snaps %q and %q, want before and after", before.View, after.View)
+	}
+	if after.Inputs.Made != before.Inputs.Made || after.Inputs.Released != before.Inputs.Released {
+		t.Errorf("inputs made %d -> %d, released %d -> %d; want scope, asked and filter to create and release none",
+			before.Inputs.Made, after.Inputs.Made, before.Inputs.Released, after.Inputs.Released)
+	}
+	if after.NoteBoxes["req_x"] != "keep me" || after.CommentBoxes["req_x"] != "why" {
+		t.Errorf("req_x note %q, comment %q; want the typed text kept", after.NoteBoxes["req_x"], after.CommentBoxes["req_x"])
+	}
+	if after.Inputs.Misuse != 0 {
+		t.Errorf("%d handles were released twice or written after release", after.Inputs.Misuse)
+	}
+	liveMatchesRows(t, "after", after)
+}
+
 func TestPanelCheckingShowsSampleRequests(t *testing.T) {
 	r := runPanel(t, panelCase{checking: "true", scenario: "steps", seed: `{"tab:s1":"approvals"}`})
 	s := r.Snaps[0]
@@ -4447,5 +4654,129 @@ func TestPanelApprovalsCommentBoxOnlyWhereAnswerable(t *testing.T) {
 		if _, ok := nodeOf(s, "comment-"+id); ok {
 			t.Errorf("%s offers a comment box with nothing to press", id)
 		}
+	}
+}
+
+func markedBoard(columns, mark string) string {
+	return strings.TrimSuffix(columns, "}") + `,"mark":"` + mark + `"}`
+}
+
+func callsMatching(calls []string, prefix string) []string {
+	var out []string
+	for _, c := range calls {
+		if strings.HasPrefix(c, prefix) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestPanelStoriesWaitOnOneProcess(t *testing.T) {
+	ten := [][]any{}
+	for range 30 {
+		ten = append(ten, []any{"tick", 20000})
+	}
+	r := runPanel(t, panelCase{scenario: "steps", version: "satelle 1.2.3", board: markedBoard(switchColumns, "m1"),
+		steps: steps(t, append(ten, []any{"snap"})...)})
+	if n := callCount(r, "story board --json --open"); n != 1 {
+		t.Errorf("story board --json --open ran %d times over ten idle minutes, want once (the initial read); calls = %v", n, r.Calls)
+	}
+	if waits := callsMatching(r.Calls, "story board --json --open --wait"); len(waits) != 1 || waits[0] != "story board --json --open --wait m1" {
+		t.Errorf("waiting processes = %v, want exactly one story board --json --open --wait m1", waits)
+	}
+	if boards := callsMatching(r.Calls, "story board"); len(boards) != 2 {
+		t.Errorf("story board calls = %v, want the initial read and one waiting process", boards)
+	}
+	if lists := callsMatching(r.Calls, "story list"); len(lists) != 0 {
+		t.Errorf("story list calls = %v, want none", lists)
+	}
+	timed := false
+	for _, ms := range r.Intervals {
+		timed = timed || ms == 20000
+	}
+	if !timed {
+		t.Errorf("no 20s timer registered; intervals = %v", r.Intervals)
+	}
+	if n := callCount(r, "version"); n < 31 {
+		t.Errorf("satelle version ran %d times, want the footer to keep its 20s refresh (at least 31)", n)
+	}
+	if s := r.Snaps[len(r.Snaps)-1]; sortedIDs(s) != "sto_mid,sto_sw" || footerOf(t, s) != "satelle 1.2.3" {
+		t.Errorf("after ten minutes: stories %q, footer %q", sortedIDs(s), footerOf(t, s))
+	}
+}
+
+func TestPanelShowsRowsTheWaitPrints(t *testing.T) {
+	next := markedBoard(strings.Replace(switchColumns, `{"name":"plan","stories":[`,
+		`{"name":"plan","stories":[{"id":"sto_new","title":"Fresh one","status":"plan","updated_at":"2026-01-06T00:00:00Z"},`, 1), "m2")
+	c := panelCase{scenario: "steps", board: markedBoard(switchColumns, "m1"),
+		steps: steps(t, []any{"click", "story-sto_mid"}, []any{"snap"}, []any{"write", "FAKE_BOARD", next}, []any{"wake"}, []any{"snap"})}
+	r := runPanel(t, c)
+	before, after := r.Snaps[1], r.Snaps[2]
+	if strings.Contains(storyIDs(before), "sto_new") {
+		t.Fatalf("sto_new shown before the waiting process printed: %q", storyIDs(before))
+	}
+	c.steps = steps(t, []any{"write", "FAKE_BOARD", next}, []any{"wake"}, []any{"snap"})
+	if s := runPanel(t, c).Snaps[1]; !strings.Contains(storyIDs(s), "sto_new") {
+		t.Errorf("after the waiting process printed: stories %q, want sto_new with no timed refresh", storyIDs(s))
+	}
+	got := r.Calls[before.CallsAt:after.CallsAt]
+	if waits := callsMatching(got, "story board"); len(waits) != 1 || waits[0] != "story board --json --open --wait m2" {
+		t.Errorf("calls after the wake = %v, want exactly one new story board --json --open --wait m2 and no board read", got)
+	}
+	if callCount(panelRun{Calls: got}, "story get sto_mid --json") != 1 {
+		t.Errorf("calls after the wake = %v, want the open story's detail reloaded once", got)
+	}
+}
+
+func TestPanelSwitchWaitsWithTheNewFilter(t *testing.T) {
+	all := markedBoard(switchColumns, "m1")
+	stale := `{"columns":[{"name":"plan","stories":[{"id":"sto_mid","title":"In flight","status":"plan","updated_at":"2026-01-03T00:00:00Z"}]}],"mark":"m9"}`
+	r := runPanel(t, panelCase{scenario: "steps", board: all,
+		steps: steps(t, []any{"click", "mode-all"}, []any{"snap"}, []any{"write", "FAKE_BOARD", stale}, []any{"wake"}, []any{"write", "FAKE_BOARD", all}, []any{"snap"},
+			[]any{"click", "mode-open"}, []any{"click", "mode-active"}, []any{"snap"})})
+	start, switched, woke, back := r.Snaps[0], r.Snaps[1], r.Snaps[2], r.Snaps[3]
+	got := r.Calls[start.CallsAt:switched.CallsAt]
+	if boards := callsMatching(got, "story board"); len(boards) != 1 || boards[0] != "story board --json" {
+		t.Errorf("calls for the switch to all = %v, want one story board --json and no second waiting process", got)
+	}
+	if waits := callsMatching(r.Calls[:switched.CallsAt], "story board --json --open --wait"); len(waits) != 1 {
+		t.Errorf("waiting processes before the wake = %v, want only the first --open one", waits)
+	}
+	if sortedIDs(switched) != "sto_cx,sto_dn,sto_mid,sto_st,sto_sw" || sortedIDs(woke) != sortedIDs(switched) {
+		t.Errorf("all: stories %q, after the stale --open wait returned %q; want every story both times", sortedIDs(switched), sortedIDs(woke))
+	}
+	got = r.Calls[switched.CallsAt:woke.CallsAt]
+	if boards := callsMatching(got, "story board"); len(boards) != 1 || boards[0] != "story board --json --wait m1" {
+		t.Errorf("calls after the stale wait returned = %v, want one story board --json --wait m1 without --open", got)
+	}
+	if boards := callsMatching(r.Calls[woke.CallsAt:back.CallsAt], "story board"); len(boards) != 1 || boards[0] != "story board --json --open" {
+		t.Errorf("calls for all, then open, then active = %v, want the one read for leaving all only", r.Calls[woke.CallsAt:back.CallsAt])
+	}
+	if back.Chip != "mode-active" || sortedIDs(back) != "sto_mid,sto_sw" {
+		t.Errorf("active again: chip %q, stories %q", back.Chip, sortedIDs(back))
+	}
+	openActive := runPanel(t, panelCase{scenario: "steps", board: all,
+		steps: steps(t, []any{"click", "mode-open"}, []any{"snap"}, []any{"click", "mode-active"}, []any{"snap"})})
+	if boards := callsMatching(openActive.Calls[openActive.Snaps[0].CallsAt:], "story board"); len(boards) != 0 {
+		t.Errorf("active to open to active ran %v, want no board read", boards)
+	}
+	if s := openActive.Snaps[1]; sortedIDs(s) != "sto_mid,sto_st,sto_sw" {
+		t.Errorf("open: stories %q, filtered in the panel from the active read", sortedIDs(s))
+	}
+}
+
+func TestPanelRestartsAFailedWait(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "steps", board: markedBoard(switchColumns, "m1"),
+		steps: steps(t, []any{"failwait"}, []any{"snap"}, []any{"tick", 20000}, []any{"snap"})})
+	start, failed, ticked := r.Snaps[0], r.Snaps[1], r.Snaps[2]
+	if boards := callsMatching(r.Calls[start.CallsAt:failed.CallsAt], "story board"); len(boards) != 0 {
+		t.Errorf("calls after the wait failed = %v, want no board read and no new waiting process", boards)
+	}
+	if sortedIDs(failed) != "sto_mid,sto_sw" {
+		t.Errorf("after the wait failed: stories %q, want the rows kept", sortedIDs(failed))
+	}
+	boards := callsMatching(r.Calls[failed.CallsAt:ticked.CallsAt], "story board")
+	if !slices.Equal(boards, []string{"story board --json --open", "story board --json --open --wait m1"}) {
+		t.Errorf("calls at the next refresh = %v, want one story board --json --open and a new waiting process", boards)
 	}
 }

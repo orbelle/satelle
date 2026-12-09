@@ -24,7 +24,7 @@ func TestPartitionPagesRender(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	const rk = "rk-smoke"
-	if _, err := s.TouchPartition(ctx, rk, "proj", now); err != nil {
+	if _, err := s.TouchPush(ctx, rk, "proj", now, false); err != nil {
 		t.Fatal(err)
 	}
 	row := func(v any) string { b, _ := json.Marshal(v); return string(b) }

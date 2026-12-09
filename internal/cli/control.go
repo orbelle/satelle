@@ -132,6 +132,10 @@ func openReadKernel() (*kernel.Kernel, error) {
 	if err != nil {
 		return nil, err
 	}
+	return v.openRead()
+}
+
+func (v targetView) openRead() (*kernel.Kernel, error) {
 	if v.mapped() {
 		return v.open()
 	}

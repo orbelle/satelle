@@ -1,7 +1,6 @@
 package kernel
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -261,31 +260,11 @@ func (k *Kernel) Requests() ([]item.Request, error) {
 	if err := k.Cache.Sync(k.Ledger); err != nil {
 		return nil, err
 	}
-	opened, err := k.Cache.Events("", item.KindRequestOpened)
+	events, err := k.Cache.ChainEvents(item.RequestKinds...)
 	if err != nil {
 		return nil, err
 	}
-	withdrawn, err := k.Cache.Events("", item.KindRequestWithdrawn)
-	if err != nil {
-		return nil, err
-	}
-	noted, err := k.Cache.Events("", item.KindRequestNoted)
-	if err != nil {
-		return nil, err
-	}
-	answered, err := k.Cache.ChainEvents(item.KindRequestAnswered, item.KindRequestActioned)
-	if err != nil {
-		return nil, err
-	}
-	amended, err := k.Cache.Events("", item.KindRequestAmended)
-	if err != nil {
-		return nil, err
-	}
-	assessed, err := k.Cache.Events("", item.KindRequestAssessed)
-	if err != nil {
-		return nil, err
-	}
-	rows := item.FoldAmendments(item.FoldAnswers(item.FoldAssessments(item.FoldRequests(opened, withdrawn, noted), assessed), answered), amended)
+	rows := item.FoldRegister(events)
 	items, err := k.Cache.Items(cache.Query{})
 	if err != nil {
 		return nil, err
@@ -310,8 +289,5 @@ func (k *Kernel) Requests() ([]item.Request, error) {
 			rows[i].Act = actRow(c, rows[i].Body)
 		}
 	}
-	slices.SortStableFunc(rows, func(a, b item.Request) int {
-		return cmp.Or(a.OpenedAt.Compare(b.OpenedAt), strings.Compare(a.ID, b.ID))
-	})
 	return rows, nil
 }

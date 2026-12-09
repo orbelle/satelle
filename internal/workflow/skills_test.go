@@ -266,21 +266,21 @@ func TestShellBlockLinesSkipsAQuotedHeredocBodyInsideAFence(t *testing.T) {
 	}
 }
 
-func TestCheckScriptLinesReadsTheBlockTheCheckRuns(t *testing.T) {
+func TestCheckScriptArgsReadsTheBlockTheCheckRuns(t *testing.T) {
 	text := "---\ntype: check\n---\n\n```check\ncat .satelle/x\n```\n\nProse.\n\n```sh\ncat .satelle/y\n```\n"
-	got := CheckScriptLines(text)
+	got := wordLines(CheckScriptArgs(text))
 	want := []ShellLine{{Line: 6, Words: []string{"cat", ".satelle/x"}}}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("CheckScriptLines = %+v, want %+v", got, want)
+		t.Fatalf("CheckScriptArgs words = %+v, want %+v", got, want)
 	}
 	s, err := ParseSkill("c", text)
 	if err != nil || s.Script != "cat .satelle/x\n" {
 		t.Fatalf("ParseSkill Script = %q, %v", s.Script, err)
 	}
-	got = CheckScriptLines("intro\n```sh\ncat .satelle/x\n```\n")
+	got = wordLines(CheckScriptArgs("intro\n```sh\ncat .satelle/x\n```\n"))
 	want = []ShellLine{{Line: 3, Words: []string{"cat", ".satelle/x"}}}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("CheckScriptLines without frontmatter = %+v, want %+v", got, want)
+		t.Fatalf("CheckScriptArgs words without frontmatter = %+v, want %+v", got, want)
 	}
 }
 
@@ -317,6 +317,18 @@ func checkText(block string) string {
 	return "---\ntype: check\n---\n```sh\n" + block + "```\n"
 }
 
+func wordLines(lines []ShellArgLine) []ShellLine {
+	var out []ShellLine
+	for _, l := range lines {
+		var words []string
+		for _, a := range l.Args {
+			words = append(words, a.Text)
+		}
+		out = append(out, ShellLine{Line: l.Line, Words: words})
+	}
+	return out
+}
+
 func wordsWith(lines []ShellLine, prefix string) []string {
 	var out []string
 	for _, l := range lines {
@@ -329,8 +341,8 @@ func wordsWith(lines []ShellLine, prefix string) []string {
 	return out
 }
 
-func TestCheckScriptLinesDropsCasePatternWords(t *testing.T) {
-	lines := CheckScriptLines(checkText(caseLoopBlock))
+func TestCheckScriptArgsDropsCasePatternWords(t *testing.T) {
+	lines := wordLines(CheckScriptArgs(checkText(caseLoopBlock)))
 	if got := wordsWith(lines, ".satelle/"); len(got) != 0 {
 		t.Errorf("case-pattern words kept: %v", got)
 	}
@@ -343,13 +355,13 @@ func TestCheckScriptLinesDropsCasePatternWords(t *testing.T) {
 	if got, want := ShellWords(`do case "$p" in .satelle/a) echo hit ;; esac`), []string{"do", "case", "$p", "in", "echo", "hit", "esac"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("ShellWords one-line case = %v, want %v", got, want)
 	}
-	sub := CheckScriptLines(checkText("x=$(\ncase \"$p\" in\n.satelle/a) echo ;;\nesac\n)\n"))
+	sub := wordLines(CheckScriptArgs(checkText("x=$(\ncase \"$p\" in\n.satelle/a) echo ;;\nesac\n)\n")))
 	if got := wordsWith(sub, ".satelle/"); len(got) != 0 {
 		t.Errorf("case inside a multi-line $( kept %v", got)
 	}
 }
 
-func TestCheckScriptLinesKeepsReadsInsideCasePatterns(t *testing.T) {
+func TestCheckScriptArgsKeepsReadsInsideCasePatterns(t *testing.T) {
 	for name, tc := range map[string]struct {
 		block, want string
 	}{
@@ -360,7 +372,7 @@ func TestCheckScriptLinesKeepsReadsInsideCasePatterns(t *testing.T) {
 		"a case in a heredoc body":         {"cat <<EOF\ncase \"$p\" in\nEOF\nx=$(\n  cat .satelle/real)\n", ".satelle/real"},
 		"a subshell outside any case":      {"x=$(\ncat .satelle/x)\n", ".satelle/x"},
 	} {
-		got := wordsWith(CheckScriptLines(checkText(tc.block)), ".satelle/")
+		got := wordsWith(wordLines(CheckScriptArgs(checkText(tc.block))), ".satelle/")
 		found := false
 		for _, w := range got {
 			found = found || w == tc.want

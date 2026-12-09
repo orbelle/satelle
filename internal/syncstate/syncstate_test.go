@@ -3,6 +3,7 @@ package syncstate
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -136,18 +137,22 @@ func TestOldPushKeysAreIgnored(t *testing.T) {
 func TestRecordPassCounts(t *testing.T) {
 	home := t.TempDir()
 	now := time.Now()
-	if err := RecordPass(home, "/repo", Pass{Store: "s", Reason: "1 item(s) not synced: sto_x (diverged)", Pushed: 2, Pulled: 3, Forked: []string{"sto_x (diverged)"}}, now); err != nil {
+	forks := []Fork{{Item: "sto_x", Local: "l", Store: "s", State: "diverged at 2", Seq: 2, Pulled: true, Skipped: 1}}
+	if err := RecordPass(home, "/repo", Pass{Store: "s", Reason: "1 item(s) not synced: sto_x (diverged)", Pushed: 2, Pulled: 3, Forked: []string{"sto_x (diverged)"}, Forks: forks}, now); err != nil {
 		t.Fatal(err)
 	}
 	st, ok, err := Load(home, "/repo")
 	if err != nil || !ok || st.SyncPushed != 2 || st.SyncPulled != 3 || len(st.SyncForked) != 1 || st.SyncForked[0] != "sto_x (diverged)" || st.SyncReason == "" {
 		t.Fatalf("recorded %+v %v %v", st, ok, err)
 	}
+	if !slices.Equal(st.SyncForks, forks) {
+		t.Fatalf("recorded forks %+v, want %+v", st.SyncForks, forks)
+	}
 	if err := RecordPass(home, "/repo", Pass{Store: "s", Pushed: 1}, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	st, _, _ = Load(home, "/repo")
-	if st.SyncPushed != 1 || st.SyncPulled != 0 || len(st.SyncForked) != 0 || st.SyncReason != "" {
+	if st.SyncPushed != 1 || st.SyncPulled != 0 || len(st.SyncForked) != 0 || len(st.SyncForks) != 0 || st.SyncReason != "" {
 		t.Fatalf("a later pass did not replace the counts: %+v", st)
 	}
 }
@@ -160,7 +165,7 @@ func TestRecordPassUpgrade(t *testing.T) {
 	if err := RecordPass(home, "/repo", Pass{Store: "s", Pushed: 1}, ok1); err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordPass(home, "/repo", Pass{Store: "s", Reason: "unknown key review", Forked: []string{"x (y)"}}, fail); err != nil {
+	if err := RecordPass(home, "/repo", Pass{Store: "s", Reason: "unknown key review", Forked: []string{"x (y)"}, Forks: []Fork{{Item: "x", Local: "l", Store: "s", State: "diverged at 0"}}}, fail); err != nil {
 		t.Fatal(err)
 	}
 	if err := RecordPass(home, "/repo", Pass{Upgrade: "satelle upgrade --archive"}, up); err != nil {
@@ -171,7 +176,7 @@ func TestRecordPassUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.SyncUpgrade != "satelle upgrade --archive" || got.SyncReason != "" || got.SyncPasses != 0 ||
-		got.SyncStore != "" || got.SyncPushed != 0 || len(got.SyncForked) != 0 {
+		got.SyncStore != "" || got.SyncPushed != 0 || len(got.SyncForked) != 0 || len(got.SyncForks) != 0 {
 		t.Fatalf("upgrade pass recorded %+v", got)
 	}
 	if !got.SyncLastAttempt.Equal(up) || !got.SyncLastSuccess.Equal(ok1) || !got.SyncLastFailure.Equal(fail) {
@@ -330,5 +335,33 @@ func TestFollowProofAndTimerRecordsRoundTripAndSurviveAPass(t *testing.T) {
 	got, _, _ = Load(home, "/r")
 	if got.TimerSkipped != "" || got.FollowConnected || got.SyncPushed != 3 || got.FollowProvenMarks != "digest" {
 		t.Fatalf("after full pass and disconnect = %+v", got)
+	}
+}
+
+func TestRecordRunRoundTrip(t *testing.T) {
+	home := t.TempDir()
+	if r, ok, err := LastRun(home); err != nil || ok {
+		t.Fatalf("missing run record = (%+v, %v, %v)", r, ok, err)
+	}
+	start := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	end := start.Add(49400 * time.Millisecond)
+	if err := RecordRun(home, start, end); err != nil {
+		t.Fatal(err)
+	}
+	r, ok, err := LastRun(home)
+	if err != nil || !ok {
+		t.Fatalf("LastRun = (%+v, %v, %v)", r, ok, err)
+	}
+	if !r.StartedAt.Equal(start) || !r.EndedAt.Equal(end) || r.Took() != 49400*time.Millisecond {
+		t.Fatalf("LastRun = %+v took %s", r, r.Took())
+	}
+	if got := RunLockPath(home); got != filepath.Join(home, "autosync.lock") {
+		t.Fatalf("RunLockPath = %s", got)
+	}
+	if err := os.WriteFile(filepath.Join(home, "autosync-run.json"), []byte("{torn"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := LastRun(home); err != nil || ok {
+		t.Fatalf("torn run record: ok=%v err=%v", ok, err)
 	}
 }

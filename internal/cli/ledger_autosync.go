@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/ledgerrepl"
 	"github.com/bobmcallan/satelle/internal/ledgerstore"
+	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/syncstate"
 )
 
@@ -41,7 +43,11 @@ as skipped because follow is connected. For each other project
 (~/.satelle/config.toml [projects]) whose [ledger] store is not local, push
 the items this runtime is ahead on, then pull the items the store is ahead
 on, by the rules of satelle ledger push and pull. An item in sync is not
-touched; one that diverged or was refused is left on both sides and named. Each project's outcome is recorded for
+touched; one that diverged or was refused is left on both sides and named.
+An item that diverged in the last pass is not read from satelle.dev again
+while neither its local head nor the store's head has changed: the pass names
+it with the same state, fails as before and holds the wakes, and the first
+pass after either head changes pulls it again. Each project's outcome is recorded for
 satelled's project page, and this machine's satelled's mirror of every
 project visited, local store or not, is confirmed: marked fresh when
 unchanged, otherwise sent a full snapshot. A satelled that is not answering
@@ -71,14 +77,21 @@ refused or unsynced item holds every wake), it fires
 the queue as satelle queue fire does (cause wake, by satelle-sync.service)
 when it has members and no open run, and pushes the fire in the same pass;
 the wake is off unless listed and never fails the pass. Exits 1 when any project's pass failed; a
-confirm or a prune that fails does not fail the pass.`,
+confirm or a prune that fails does not fail the pass.
+
+` + autosyncGuardHelp(),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			out := cmd.OutOrStdout()
+			release, err := autosyncGuard(out, time.Now())
+			if release == nil {
+				return err
+			}
+			defer release()
 			gc, err := config.LoadGlobal()
 			if err != nil {
 				return err
 			}
-			out := cmd.OutOrStdout()
 			gc = runProjectsFix(cmd.Context(), gc, out)
 			stale := staleHook(substrateTree(NewRootCmd()))
 			var failed []string
@@ -107,6 +120,46 @@ confirm or a prune that fails does not fail the pass.`,
 			return nil
 		},
 	}
+}
+
+func autosyncGuardHelp() string {
+	n := int(mirror.SyncPeriod / time.Second)
+	return fmt.Sprintf(`satelle-sync.timer (dev.satelle.sync on macOS) starts this pass every %[1]d
+seconds (%[1]d s). A pass that starts while another pass on this machine runs
+starts nothing: it prints that a pass is already running and exits 0. When the
+last finished pass took longer than %[1]d s, a pass that starts sooner after
+that pass ended than it took starts nothing, prints when the next pass may
+run, and exits 0. A pass that starts nothing contacts no store, makes no fix
+and records no pass.`, n)
+}
+
+func autosyncGuard(out io.Writer, now time.Time) (release func(), err error) {
+	dir := config.GlobalDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	unlock, ok, err := ledger.TryLock(syncstate.RunLockPath(dir))
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		fmt.Fprintln(out, "ledger autosync: another pass is already running on this machine; this one starts nothing")
+		return nil, nil
+	}
+	if last, ok, _ := syncstate.LastRun(dir); ok {
+		took := last.Took()
+		if next := last.EndedAt.Add(took); took > mirror.SyncPeriod && now.Before(next) {
+			unlock()
+			const stamp = "2006-01-02 15:04:05"
+			fmt.Fprintf(out, "ledger autosync: the last pass took %s and ended %s; the next pass may run at %s; this one starts nothing\n",
+				took.Round(time.Second), last.EndedAt.Local().Format(stamp), next.Local().Format(stamp))
+			return nil, nil
+		}
+	}
+	return func() {
+		_ = syncstate.RecordRun(dir, now, time.Now())
+		unlock()
+	}, nil
 }
 
 func runProjectsFix(ctx context.Context, gc config.GlobalConfig, out io.Writer) config.GlobalConfig {
@@ -262,6 +315,10 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 		refreshPrincipal(ctx, k, d.Client)
 	}
 	rp := newReplicator(k, s, io.Discard)
+	prev, _, _ := syncstate.Load(config.GlobalDir(), uiRepoRoot(r))
+	if prev.SyncStore == s.Describe() {
+		rp.Forks = knownForks(prev.SyncForks)
+	}
 	res, err := rp.Sync(ctx)
 	if err != nil {
 		return unreached(s.Describe(), err)
@@ -288,7 +345,38 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 	for _, u := range res.Unsynced {
 		forked = append(forked, u.Item+" ("+u.State+")")
 	}
-	return syncstate.Pass{Store: s.Describe(), Reason: joinReasons(reasons), Pushed: pushed.Items, Pulled: res.Pull.Items, Forked: forked}, summary
+	return syncstate.Pass{Store: s.Describe(), Reason: joinReasons(reasons), Pushed: pushed.Items, Pulled: res.Pull.Items, Forked: forked, Forks: recordForks(res, prev.SyncForks)}, summary
+}
+
+func knownForks(prev []syncstate.Fork) map[string]ledgerrepl.Fork {
+	if len(prev) == 0 {
+		return nil
+	}
+	out := make(map[string]ledgerrepl.Fork, len(prev))
+	for _, f := range prev {
+		out[f.Item] = ledgerrepl.Fork{Local: f.Local, Store: f.Store, State: f.State, Seq: f.Seq, Pulled: f.Pulled}
+	}
+	return out
+}
+
+func recordForks(res ledgerrepl.SyncResult, prev []syncstate.Fork) []syncstate.Fork {
+	pulled := res.Pull.DivergedItems()
+	var out []syncstate.Fork
+	for _, u := range res.Unsynced {
+		if !u.Forked() || u.LocalHead == "" || u.StoreHead == "" {
+			continue
+		}
+		f := syncstate.Fork{Item: u.Item, Local: u.LocalHead, Store: u.StoreHead, State: u.State, Seq: u.Fork, Pulled: slices.Contains(pulled, u.Item)}
+		if u.Known {
+			for _, p := range prev {
+				if p.Item == u.Item {
+					f.Skipped = p.Skipped + 1
+				}
+			}
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 func refreshPrincipal(ctx context.Context, k *kernel.Kernel, c *hosted.Client) {

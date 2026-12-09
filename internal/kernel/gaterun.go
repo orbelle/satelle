@@ -36,6 +36,9 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 	}
 	if len(tr.Groups) > 0 {
 		if stale := k.staleBase(it, sp); stale != nil {
+			if g, ok := sp.git.(BranchGit); ok && stale.Unknown {
+				stale.SeatBase = existingSeatBase(g, events, stale.Base, stale.Head)
+			}
 			return gate.Run{}, sp, done, stale
 		}
 	}

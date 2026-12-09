@@ -16,7 +16,7 @@ func Commutes(before []ledger.Event, fork int, local, store ledger.Event) (bool,
 	case local.Kind == KindSeatReleased:
 		return releaseCommutes(local, store)
 	case isRequestKind(local.Kind):
-		return requestCommutes(local, store)
+		return requestCommutes(before, local, store)
 	case store.Kind == KindAttachmentAdd:
 		return storeAttachmentCommutes(before[:fork], local, store)
 	case local.Kind == KindQueueAdded:
@@ -85,7 +85,7 @@ func requestOf(e ledger.Event) (string, error) {
 	return p.Request, nil
 }
 
-func requestCommutes(local, store ledger.Event) (bool, error) {
+func requestCommutes(before []ledger.Event, local, store ledger.Event) (bool, error) {
 	l, err := requestOf(local)
 	if err != nil {
 		return false, err
@@ -103,10 +103,32 @@ func requestCommutes(local, store ledger.Event) (bool, error) {
 	if s != l {
 		return true, nil
 	}
-	return sameRequestCommutes(local, store)
+	return sameRequestCommutes(before, local, store)
 }
 
-func sameRequestCommutes(local, store ledger.Event) (bool, error) {
+func standingRequest(before []ledger.Event, id string) (Request, bool) {
+	var opened, withdrawn, noted, answers []ledger.Event
+	for _, e := range before {
+		switch e.Kind {
+		case KindRequestOpened:
+			opened = append(opened, e)
+		case KindRequestWithdrawn:
+			withdrawn = append(withdrawn, e)
+		case KindRequestNoted:
+			noted = append(noted, e)
+		case KindRequestAnswered, KindRequestActioned:
+			answers = append(answers, e)
+		}
+	}
+	for _, r := range FoldAnswers(FoldRequests(opened, withdrawn, noted), answers) {
+		if r.ID == id {
+			return r, true
+		}
+	}
+	return Request{}, false
+}
+
+func sameRequestCommutes(before []ledger.Event, local, store ledger.Event) (bool, error) {
 	switch store.Kind {
 	case KindRequestNoted:
 		switch local.Kind {
@@ -128,6 +150,17 @@ func sameRequestCommutes(local, store ledger.Event) (bool, error) {
 				return false, err
 			}
 			return l.Option != "" && l.Option == s.Option && l.Proof == AnswerProofTerminal, nil
+		case KindRequestActioned:
+			var l RequestActioned
+			if err := local.Decode(&l); err != nil {
+				return false, err
+			}
+			s, o, ok := decodeAnswered(store)
+			if !ok {
+				return false, nil
+			}
+			r, ok := standingRequest(before, l.Request)
+			return ok && l.Answer != "" && l.Answer == r.AnsweredEvent && repeatsStanding(r, s, o), nil
 		}
 	}
 	return false, nil

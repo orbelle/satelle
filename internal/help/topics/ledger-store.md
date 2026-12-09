@@ -169,7 +169,13 @@ The rules are the same for every store:
   person's own act) pass. A `request.answered` whose proof is relayed, independent
   or unverified, an answer with a different option, a withdrawal timestamped
   before the store's answer, or a `request.opened`, amended, actioned or assessed
-  of that request is a conflict. Beside a store `request.noted`, a local
+  of that request is a conflict. One case passes: a local `request.actioned` of
+  that request passes a store `request.answered` that repeats the folded answer
+  of its request (the answer the shared chain folds for it, with the same
+  option, body, comment, answerer and proof, and no act) when the actioned
+  names that folded answer, since the request fold ignores such a repeat; any
+  other store answer beside a local actioned of that request is a conflict.
+  Beside a store `request.noted`, a local
   `request.noted`, withdrawn or answered of that request passes, and any other
   request event of that request is a conflict. A store
   `attachment.added` of a name already on the chain up to the fork, such as a
@@ -265,14 +271,22 @@ Installing or updating satelle (`scripts/install.sh`, `satelle update --session 
 installs and starts `satelle-sync.timer`, a systemd user timer, so syncing is
 the default; `--no-service` or `SATELLE_NO_SERVICE=1` opts out, and
 `satelle service install --session <session>` or `satelle service refresh --session <session>` installs it later.
-Every 30 seconds after its last run ended it runs one
-pass over this machine's projects (`~/.satelle/config.toml [projects]`;
+Every 30 seconds after its last run ended it starts one
+pass over this machine's projects, unless another pass on this machine is
+still running, or the last pass took longer than 30 seconds and ended less
+than its own length ago: such a pass starts nothing, contacts no store,
+records no pass, and prints when the next pass may run. A pass that runs
+goes over this machine's projects (`~/.satelle/config.toml [projects]`;
 `satelle project bind` adds the repo): for each project whose store is not
 local and that follow is not connected for, it pushes the items this runtime is ahead on, then pulls the items the
 store is ahead on, by the same rules as push and pull. An item in sync is not
 touched. One that moved to another project is skipped and does
 not fail the pass. One that diverged or was refused does not stop the pass for any
-other item; it is left on both sides and named, never merged, except a fork whose local events past the fork point are only a
+other item; it is left on both sides and named, never merged (an item that
+diverged in the last pass is not read from satelle.dev again while neither its
+local head nor the store's head has changed: the pass names it with the same
+state, fails as before and holds the wakes, and the first pass after either
+head changes pulls it again), except a fork whose local events past the fork point are only a
 queue file's mirror events: it is pulled, the store's chain replacing it, and its mirror event is
 pushed in the same pass. A fork past event 0 whose local events all commute with the store's newer
 events (see pull) is re-based onto the store's head and pushed in the same pass; so is a queue fork
@@ -280,7 +294,9 @@ whose store side holds only setting rewrites already on the local chain; any oth
 is named as a conflict with both sides. `satelle ledger adopt <item> --session <session>` resolves any other fork. A write made while the store is unreachable stays in the local
 ledger and is pushed by the next pass that reaches it. A change on one machine
 therefore reaches satelle.dev within one period plus a pass, and another
-signed-in, bound machine within 90 seconds. Each project's outcome is shown on
+signed-in, bound machine within 90 seconds; after a pass longer than the
+period, within that pass's length plus one period plus a pass after it ended,
+and another machine 60 seconds after that. Each project's outcome is shown on
 its satelled project page: `synced` and when, or `sync failing` and why. A
 pre-1.0 project is skipped with one `needs upgrade` line and does not fail the
 pass; its page reads `upgrade needed` with `satelle upgrade --archive --session <session>`, the

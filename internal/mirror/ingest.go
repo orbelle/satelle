@@ -3,11 +3,13 @@ package mirror
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,6 +21,11 @@ const (
 )
 
 const CodePartitionUnknown = "partition_unknown"
+
+const (
+	KindBoard  = "board"
+	BoardRowID = "columns"
+)
 
 const EnvIngestOrigin = "SATELLE_INGEST_ORIGIN"
 
@@ -53,6 +60,7 @@ type Snapshot struct {
 	Waves        []json.RawMessage `json:"waves,omitempty"`
 	Settings     json.RawMessage   `json:"settings,omitempty"`
 	Identity     json.RawMessage   `json:"identity,omitempty"`
+	Board        json.RawMessage   `json:"board,omitempty"`
 	Kinds        []string          `json:"kinds,omitempty"`
 	MergeKinds   []string          `json:"merge_kinds,omitempty"`
 	Origin       IngestOrigin      `json:"origin,omitempty"`
@@ -81,17 +89,25 @@ type IngestHandler struct {
 	OnIngest func(repoKey string, origin IngestOrigin)
 	Log      func(format string, args ...any)
 
-	apply func(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time) error
+	apply     func(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time, loopback bool) error
+	onEnqueue func(j *applyJob)
+
+	mu    sync.Mutex
+	slots map[string]*projectSlot
+	seq   uint64
 }
 
-const slowIngest = time.Second
+var slowIngest = time.Second
 
 type ingestTiming struct {
-	start                 time.Time
-	bytes                 int
-	snap                  Snapshot
-	read, apply, onIngest time.Duration
-	err                   string
+	start                                time.Time
+	bytes                                int
+	snap                                 Snapshot
+	read, prepare, wait, apply, onIngest time.Duration
+	stats                                applyStats
+	coalesced                            int
+	err                                  string
+	replaced                             bool
 }
 
 func (h *IngestHandler) logIngest(t *ingestTiming) {
@@ -99,24 +115,48 @@ func (h *IngestHandler) logIngest(t *ingestTiming) {
 		return
 	}
 	total := time.Since(t.start)
-	if t.err == "" && total <= slowIngest {
+	if t.err == "" && total <= slowIngest && t.coalesced == 0 {
 		return
 	}
 	s := t.snap
-	line := fmt.Sprintf("ingest snapshot %s: bytes=%d stories=%d tasks=%d executions=%d docs=%d ledger=%d story_docs=%d seats=%d read=%s apply=%s on_ingest=%s total=%s",
-		s.RepoKey, t.bytes, len(s.Stories), len(s.Tasks), len(s.Executions), len(s.Docs), len(s.LedgerEvents), len(s.StoryDocs), len(s.Seats),
-		t.read, t.apply, t.onIngest, total)
+	project := strings.TrimSpace(s.Slug)
+	if project == "" {
+		project = s.RepoKey
+	}
+	line := fmt.Sprintf("ingest snapshot %s: project=%s bytes=%d stories=%d tasks=%d executions=%d docs=%d ledger=%d story_docs=%d seats=%d read=%s prepare=%s wait=%s apply=%s on_ingest=%s total=%s rows_written=%d rows_deleted=%d kinds_skipped=%d coalesced=%d",
+		s.RepoKey, project, t.bytes, len(s.Stories), len(s.Tasks), len(s.Executions), len(s.Docs), len(s.LedgerEvents), len(s.StoryDocs), len(s.Seats),
+		t.read, t.prepare, t.wait, t.apply, t.onIngest, total, t.stats.rowsWritten, t.stats.rowsDeleted, t.stats.kindsSkipped, t.coalesced)
 	if t.err != "" {
-		line += " err=" + t.err
+		line += fmt.Sprintf(" err=%s replaced=%t", t.err, t.replaced)
 	}
 	h.Log("%s", line)
 }
 
-func (h *IngestHandler) applySnapshot(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time) error {
+func (h *IngestHandler) applyPrepared(ctx context.Context, repoKey string, prep prepared, now time.Time, loopback bool) (applyStats, error) {
 	if h.apply != nil {
-		return h.apply(ctx, repoKey, replace, merge, now)
+		replace, merge := prep.kindRows()
+		return applyStats{}, h.apply(ctx, repoKey, replace, merge, now, loopback)
 	}
-	return h.Store.ApplySnapshot(ctx, repoKey, replace, merge, now)
+	return h.Store.applyPrepared(ctx, repoKey, prep, now, loopback)
+}
+
+func refuseReadModel(w http.ResponseWriter, repoKey string) bool {
+	if !IsReadModelKey(repoKey) {
+		return false
+	}
+	http.Error(w, ErrReadModelPartition.Error(), http.StatusForbidden)
+	return true
+}
+
+func storeErrorCode(err error) int {
+	if errors.Is(err, ErrReadModelPartition) {
+		return http.StatusForbidden
+	}
+	return http.StatusInternalServerError
+}
+
+func writeStoreError(w http.ResponseWriter, err error) {
+	http.Error(w, err.Error(), storeErrorCode(err))
 }
 
 func (h *IngestHandler) Mount(mux *http.ServeMux) {
@@ -165,9 +205,12 @@ func (h *IngestHandler) handleConfirm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "repo_key and digest required", http.StatusBadRequest)
 		return
 	}
+	if refuseReadModel(w, ev.RepoKey) {
+		return
+	}
 	fresh, err := h.confirmFresh(r.Context(), ev.RepoKey, ev.Digest, time.Now())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -188,8 +231,11 @@ func (h *IngestHandler) handleRemove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "repo_key required", http.StatusBadRequest)
 		return
 	}
+	if refuseReadModel(w, ev.RepoKey) {
+		return
+	}
 	if err := h.Store.DeletePartition(r.Context(), ev.RepoKey); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err)
 		return
 	}
 	if h.OnChange != nil {
@@ -213,9 +259,12 @@ func (h *IngestHandler) handleChange(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "repo_key required", http.StatusBadRequest)
 		return
 	}
-	seq, err := h.Store.ApplyChange(r.Context(), ev.RepoKey, ev.Topic, time.Now())
+	if refuseReadModel(w, ev.RepoKey) {
+		return
+	}
+	seq, err := h.Store.ApplyChange(r.Context(), ev.RepoKey, ev.Topic, time.Now(), LoopbackRemote(r.RemoteAddr))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err)
 		return
 	}
 	if h.OnChange != nil {
@@ -229,7 +278,7 @@ func (h *IngestHandler) handleChange(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "seq": seq})
 }
 
-const applySnapshotTimeout = 30 * time.Second
+const applySnapshotTimeout = 2 * time.Minute
 
 func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -237,28 +286,20 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tm := &ingestTiming{start: time.Now()}
-	defer h.logIngest(tm)
-	phase := tm.start
-	lap := func(d *time.Duration) {
-		now := time.Now()
-		*d += now.Sub(phase)
-		phase = now
-	}
 	fail := func(msg string, code int) {
+		tm.read = time.Since(tm.start)
 		tm.err = msg
+		h.logIngest(tm)
 		http.Error(w, msg, code)
 	}
 	body, err := io.ReadAll(r.Body)
 	tm.bytes = len(body)
 	if err != nil {
-		lap(&tm.read)
 		fail("read body", http.StatusBadRequest)
 		return
 	}
 	var snap Snapshot
-	err = json.Unmarshal(body, &snap)
-	lap(&tm.read)
-	if err != nil {
+	if err := json.Unmarshal(body, &snap); err != nil {
 		fail("bad json", http.StatusBadRequest)
 		return
 	}
@@ -267,78 +308,95 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		fail("repo_key required", http.StatusBadRequest)
 		return
 	}
+	if IsReadModelKey(snap.RepoKey) {
+		fail(ErrReadModelPartition.Error(), http.StatusForbidden)
+		return
+	}
+	tm.read = time.Since(tm.start)
+	phase := time.Now()
+	prep := prepareSnapshot(snap)
+	tm.prepare = time.Since(phase)
+	j := &applyJob{
+		snap:     snap,
+		prep:     prep,
+		full:     len(snap.Kinds) == 0 && len(snap.MergeKinds) == 0,
+		kinds:    prep.kinds(),
+		loopback: LoopbackRemote(r.RemoteAddr),
+		tm:       tm,
+		done:     make(chan applyOutcome, 1),
+	}
+	h.enqueue(j)
+	select {
+	case out := <-j.done:
+		out.write(w)
+	case <-r.Context().Done():
+	}
+}
+
+func (h *IngestHandler) runJob(j *applyJob) applyOutcome {
+	tm := j.tm
+	snap := j.snap
+	phase := time.Now()
+	tm.wait = phase.Sub(j.queued)
+	lap := func(d *time.Duration) {
+		now := time.Now()
+		*d += now.Sub(phase)
+		phase = now
+	}
+	fail := func(msg string, code int) applyOutcome {
+		lap(&tm.apply)
+		tm.err = msg
+		return applyOutcome{code: code, msg: msg}
+	}
+	failStore := func(err error) applyOutcome { return fail(err.Error(), storeErrorCode(err)) }
+	ctx, cancel := context.WithTimeout(context.Background(), applySnapshotTimeout)
+	defer cancel()
 	now := time.Now()
-	ctx := r.Context()
-	partial := len(snap.Kinds) > 0 || len(snap.MergeKinds) > 0
-	if !partial {
-		digest := StateDigest(snap)
-		fresh, err := h.confirmFresh(ctx, snap.RepoKey, digest, now)
+	ingested := func(body map[string]any) applyOutcome {
+		if h.OnIngest != nil {
+			h.OnIngest(snap.RepoKey, snap.Origin)
+			lap(&tm.onIngest)
+		}
+		return applyOutcome{code: http.StatusOK, body: body}
+	}
+	if j.full {
+		fresh, err := h.confirmFresh(ctx, snap.RepoKey, j.prep.digest, now)
 		if err != nil {
-			lap(&tm.apply)
-			fail(err.Error(), http.StatusInternalServerError)
-			return
+			return fail(err.Error(), http.StatusInternalServerError)
 		}
 		if fresh {
 			lap(&tm.apply)
-			if h.OnIngest != nil {
-				h.OnIngest(snap.RepoKey, snap.Origin)
-				lap(&tm.onIngest)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "unchanged": true})
-			return
+			return ingested(map[string]any{"ok": true, "unchanged": true})
 		}
 	}
-	if partial && len(snap.MergeKinds) > 0 && !slices.Contains(snap.Kinds, "story") {
+	if !j.full && len(snap.MergeKinds) > 0 && !slices.Contains(snap.Kinds, "story") {
 		seeded, err := h.Store.PartitionSeeded(ctx, snap.RepoKey)
 		if err != nil {
-			lap(&tm.apply)
-			fail(err.Error(), http.StatusInternalServerError)
-			return
+			return fail(err.Error(), http.StatusInternalServerError)
 		}
 		if !seeded {
-			lap(&tm.apply)
-			fail(CodePartitionUnknown+": partition "+snap.RepoKey+" has no full snapshot; post one", http.StatusConflict)
-			return
+			return fail(CodePartitionUnknown+": partition "+snap.RepoKey+" has no full snapshot; post one", http.StatusConflict)
 		}
 	}
 	if slug := strings.TrimSpace(snap.Slug); slug != "" {
 		if existing, ok, err := h.Store.FindBySlug(ctx, slug); err != nil {
-			lap(&tm.apply)
-			fail(err.Error(), http.StatusInternalServerError)
-			return
+			return fail(err.Error(), http.StatusInternalServerError)
 		} else if ok && existing.RepoKey != snap.RepoKey {
-			lap(&tm.apply)
-			msg := slugConflictMessage(h.Store, ctx, slug, existing.RepoKey, snap.RepoKey)
-			fail(msg, http.StatusConflict)
-			return
+			return fail(slugConflictMessage(h.Store, ctx, slug, existing.RepoKey, snap.RepoKey), http.StatusConflict)
 		}
 	}
-	if _, err := h.Store.TouchPartition(ctx, snap.RepoKey, snap.Slug, now); err != nil {
-		lap(&tm.apply)
-		fail(err.Error(), http.StatusInternalServerError)
-		return
+	if _, err := h.Store.TouchPush(ctx, snap.RepoKey, snap.Slug, now, j.loopback); err != nil {
+		return failStore(err)
 	}
-
-	replace, merge := snapshotKindRows(snap)
-	if ctx.Err() != nil {
-		lap(&tm.apply)
-		fail("client gone before apply", http.StatusRequestTimeout)
-		return
-	}
-	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), applySnapshotTimeout)
-	defer cancel()
-	if err := h.applySnapshot(work, snap.RepoKey, replace, merge, now); err != nil {
-		lap(&tm.apply)
-		fail(err.Error(), http.StatusInternalServerError)
-		return
-	}
-	err = h.Store.MarkFresh(work, snap.RepoKey, now)
-	lap(&tm.apply)
+	stats, err := h.applyPrepared(ctx, snap.RepoKey, j.prep, now, j.loopback)
+	tm.stats = stats
 	if err != nil {
-		fail(err.Error(), http.StatusInternalServerError)
-		return
+		return failStore(err)
 	}
+	if err := h.Store.MarkFresh(ctx, snap.RepoKey, now); err != nil {
+		return fail(err.Error(), http.StatusInternalServerError)
+	}
+	lap(&tm.apply)
 	if h.OnChange != nil {
 		h.OnChange("stories")
 		h.OnChange("tasks")
@@ -346,12 +404,7 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		h.OnChange("docs")
 		h.OnChange("projects")
 	}
-	if h.OnIngest != nil {
-		h.OnIngest(snap.RepoKey, snap.Origin)
-		lap(&tm.onIngest)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	return ingested(map[string]any{"ok": true})
 }
 
 func snapshotKindRows(snap Snapshot) (replace, merge []KindRows) {
@@ -381,14 +434,14 @@ func snapshotKindRows(snap Snapshot) (replace, merge []KindRows) {
 		rows  []ItemRow
 		merge bool
 	}{
-		{"story", rawToRows(snap.Stories, "id"), merges("story")},
-		{"task", rawToRows(snap.Tasks, "id"), merges("task")},
-		{"execution", rawToRows(snap.Executions, "id"), merges("execution")},
-		{"queue", rawToRows(snap.Queues, "id"), merges("queue")},
+		{"story", rawToRows(snap.Stories), merges("story")},
+		{"task", rawToRows(snap.Tasks), merges("task")},
+		{"execution", rawToRows(snap.Executions), merges("execution")},
+		{"queue", rawToRows(snap.Queues), merges("queue")},
 		{"doc", docRows(snap.Docs), false},
-		{"ledger_event", rawToRows(snap.LedgerEvents, "id"), merges("ledger_event")},
-		{"story_doc", rawToRows(snap.StoryDocs, "id"), merges("story_doc")},
-		{"seat", rawToRows(snap.Seats, "id"), false},
+		{"ledger_event", rawToRows(snap.LedgerEvents), merges("ledger_event")},
+		{"story_doc", rawToRows(snap.StoryDocs), merges("story_doc")},
+		{"seat", rawToRows(snap.Seats), false},
 	}
 	for _, c := range candidates {
 		if c.merge {
@@ -416,6 +469,13 @@ func snapshotKindRows(snap Snapshot) (replace, merge []KindRows) {
 			replace = append(replace, KindRows{Kind: "identity", Items: []ItemRow{{ID: "meta", Payload: string(snap.Identity)}}})
 		}
 	}
+	if full || kindOK(KindBoard) {
+		kr := KindRows{Kind: KindBoard}
+		if len(snap.Board) > 0 {
+			kr.Items = []ItemRow{{ID: BoardRowID, Payload: string(snap.Board)}}
+		}
+		replace = append(replace, kr)
+	}
 	return replace, merge
 }
 
@@ -435,14 +495,14 @@ func slugConflictMessage(store *Store, ctx context.Context, slug, existingKey, i
 	)
 }
 
-func rawToRows(raw []json.RawMessage, idKey string) []ItemRow {
-	var out []ItemRow
+func rawToRows(raw []json.RawMessage) []ItemRow {
+	out := make([]ItemRow, 0, len(raw))
 	for _, r := range raw {
-		var m map[string]any
+		var m map[string]json.RawMessage
 		id := ""
 		if json.Unmarshal(r, &m) == nil {
-			if v, ok := m[idKey].(string); ok {
-				id = v
+			if v, ok := m["id"]; ok && json.Unmarshal(v, &id) != nil {
+				id = ""
 			}
 		}
 		if id == "" {

@@ -30,7 +30,7 @@ func hostedPartitionSeats(t *testing.T, hosted *mirror.HostedMeta, seats []mirro
 	ctx := context.Background()
 	now := time.Now().UTC()
 	rk, slug := "rk-hosted", "hosted"
-	if _, err := s.TouchPartition(ctx, rk, slug, now); err != nil {
+	if _, err := s.TouchPush(ctx, rk, slug, now, false); err != nil {
 		t.Fatal(err)
 	}
 	story := func(id, title string, at time.Time) Item {

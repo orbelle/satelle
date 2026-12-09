@@ -28,6 +28,39 @@ type Item struct {
 	UpdatedAt          time.Time       `json:"updated_at"`
 }
 
+func RowOf(it item.Item) Item {
+	tags := it.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	return Item{
+		ID: it.ID, Kind: it.Kind, Title: it.Title, Body: it.Body, Status: it.Status, Criteria: it.Criteria,
+		Tags: tags, ParentID: it.Parent, Category: it.Category, Workflow: it.Workflow, Assignees: it.Assignees,
+		Inputs: it.Inputs, Trigger: it.Trigger, Repo: it.Repo, CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt,
+	}
+}
+
+func RowKind(it item.Item) string {
+	switch it.Kind {
+	case "task":
+		return "task"
+	case "execution":
+		return "execution"
+	case item.QueueKind:
+		return "queue"
+	}
+	return "story"
+}
+
+type Board struct {
+	Columns []BoardColumn `json:"columns"`
+}
+
+type BoardColumn struct {
+	Name    string   `json:"name"`
+	Stories []string `json:"stories"`
+}
+
 type Event struct {
 	ID        string          `json:"id"`
 	Item      string          `json:"item"`

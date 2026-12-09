@@ -76,7 +76,7 @@ func TestStateDigestReplaceThenMergeEqualsFullApply(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = s.Close() })
-		if _, err := s.TouchPartition(ctx, "rk", "p", now); err != nil {
+		if _, err := s.TouchPush(ctx, "rk", "p", now, false); err != nil {
 			t.Fatal(err)
 		}
 		return s

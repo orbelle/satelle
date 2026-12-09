@@ -118,7 +118,10 @@ and layouts/satelle.svg under herdr's home: ~/.config/herdr-app on Linux, macOS
 and Windows, or $` + herdr.EnvHome + `. The machine setting herdr.home
 ('satelle settings set herdr.home <folder>') points satelle elsewhere, over both.
 
-The satelle look has one stories panel, resizable, on the right of the panes.
+The satelle look is herdr's standard Herdr layout with the stories panel
+added: herdr's main layout, with its sidebar, tab bar, pane headers and
+Settings > Look options, and one stories panel, resizable, on the right of the
+panes.
 It holds the story filter, which matches id, title, status and tag (an epic id
 included), the active, open or all switch, active by default, and a grouped or
 working switch, grouped by default; each is kept per space. Active hides a
@@ -127,7 +130,11 @@ working list is non-empty; open hides a story in a terminal state; all
 shows every story. Active and open also leave out a story whose workflow does
 not resolve, which is listed only under all, in the unresolved group. Active
 and open run 'satelle story list' (or 'satelle story
-board') with --open, all with no filter. The start state is the state
+board') with --open, all with no filter. The Stories tab reads from one waiting
+satelle process at a time: 'satelle story board --json --wait <mark>' with the
+same filter, which prints the rows once the project's ledger changes and exits,
+and the panel runs it again at once; the footer's satelle version still
+refreshes every 20 seconds. The start state is the state
 marked start = true and a terminal state one marked terminal = true, the states
 'satelle story list --open' leaves out; the working list is the working field
 of 'satelle story board --json'. The states come from the workflow files, never
@@ -183,7 +190,11 @@ layouts/satelle-board-top.json, layouts/satelle-board-bottom.json and their
 changed one is left and named, and --force removes it. Over the v1.0.228 look,
 with its separate block of phase counts across the top, install and refresh
 replace layouts/satelle.json with the one-panel look when satelle wrote it and
-it is unchanged; a changed one is left and named, and --force replaces it.`,
+it is unchanged; a changed one is left and named, and --force replaces it.
+Over the earlier satelle look, cloned from herdr's main layout 0.1.16 with its
+status row, install and refresh replace layouts/satelle.json when satelle wrote
+it and it is unchanged; a changed one is left and named, and --force replaces
+it.`,
 		Args: cobra.NoArgs,
 	}
 	var force bool
@@ -238,7 +249,10 @@ and under active and all; the header's count badge and the waiting on you and
 everyone counts show the filtered numbers, while the tab's own count stays the
 unfiltered count of open requests waiting on you.
 
-The satelle look has one stories panel, resizable, on the right of the panes.
+The satelle look is herdr's standard Herdr layout with the stories panel
+added: herdr's main layout, with its sidebar, tab bar, pane headers and
+Settings > Look options, and one stories panel, resizable, on the right of the
+panes.
 It holds the story filter (id, title, status and tag, an epic id included), the
 active, open or all switch and a grouped or working switch, each kept per space.
 Active hides a story in a terminal state, and a story in its workflow's start
@@ -246,7 +260,11 @@ state unless its working list is non-empty; open hides a story in a
 terminal state; all shows every story. Active and open also leave out a story
 whose workflow does not resolve, which is listed only under all, in the
 unresolved group. Active and open run 'satelle story list'
-(or 'satelle story board') with --open, all with no filter. The start
+(or 'satelle story board') with --open, all with no filter. The Stories tab
+reads from one waiting satelle process at a time: 'satelle story board --json
+--wait <mark>' with the same filter, which prints the rows once the project's
+ledger changes and exits, and the panel runs it again at once; the footer's
+satelle version still refreshes every 20 seconds. The start
 state is the state marked start = true and a terminal state one marked
 terminal = true in the workflow files (terminal states are what 'satelle story
 list --open' leaves out); the working list is the working field of 'satelle
@@ -287,6 +305,10 @@ There is no copy button.
 Over the v1.0.228 look, with its separate block of phase counts across the
 top, install replaces layouts/satelle.json when satelle wrote it and it is
 unchanged; a changed one is left and named, and --force replaces it.
+
+Over the earlier satelle look, cloned from herdr's main layout 0.1.16 with its
+status row, install replaces layouts/satelle.json when satelle wrote it and it
+is unchanged; a changed one is left and named, and --force replaces it.
 
 install removes the retired satelle board, satelle board top and satelle board
 bottom looks (layouts/satelle-board.json, layouts/satelle-board-top.json,

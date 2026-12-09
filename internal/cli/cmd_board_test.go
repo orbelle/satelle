@@ -481,3 +481,46 @@ func TestOpenFlagHelpLeavesOutAnUnresolvedWorkflow(t *testing.T) {
 		}
 	}
 }
+
+func boardJSON(t *testing.T, args ...string) (cols string, mark string) {
+	t.Helper()
+	var b struct {
+		Columns json.RawMessage `json:"columns"`
+		Mark    *string         `json:"mark"`
+	}
+	if err := json.Unmarshal([]byte(must(t, append([]string{"story", "board", "--json"}, args...)...)), &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Mark == nil {
+		t.Fatalf("story board --json %v prints no mark", args)
+	}
+	return string(b.Columns), *b.Mark
+}
+
+func TestStoryBoardWaitPrintsTheRows(t *testing.T) {
+	ids := boardSetup(t, "")
+	_, old := boardJSON(t, "--open")
+	if old == "" {
+		t.Fatal("story board --json printed an empty mark for a runtime with a ledger")
+	}
+	must(t, "story", "set", ids["checking"], "--status", "shipped")
+	waited, mark := boardJSON(t, "--open", "--wait", old)
+	fresh, now := boardJSON(t, "--open")
+	if waited != fresh {
+		t.Errorf("story board --json --open --wait printed\n%s\nwant the rows a fresh read prints\n%s", waited, fresh)
+	}
+	if mark == old || mark != now {
+		t.Errorf("--wait printed mark %q; old %q, current %q", mark, old, now)
+	}
+	if strings.Contains(waited, ids["checking"]) {
+		t.Errorf("--open --wait still lists the shipped story %s", ids["checking"])
+	}
+	for _, args := range [][]string{{"story", "board", "--wait", old}, {"story", "board", "--json", "--wait", ""}} {
+		if _, err := run(t, "", args...); err == nil || !strings.Contains(err.Error(), "--wait needs --json") {
+			t.Errorf("satelle %v: %v; want the --wait refusal", args, err)
+		}
+	}
+	if help := must(t, "story", "board", "--help"); !strings.Contains(help, "--wait") || !strings.Contains(help, `"mark"`) {
+		t.Errorf("story board --help names neither --wait nor the mark field:\n%s", help)
+	}
+}

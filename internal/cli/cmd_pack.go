@@ -234,6 +234,15 @@ func provisionGate(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree st
 	if err != nil {
 		return g, fmt.Errorf("%s: %w", verb, err)
 	}
+	if !gr.Tree && !gr.AttachOnly && reporeg.CloneTarget(co) {
+		start, err := startSeatOn(k, r, session, name)
+		if err != nil {
+			return g, fmt.Errorf("%s: %w", verb, err)
+		}
+		if start != "" {
+			gr, id = hook.Grant{Tree: true}, start
+		}
+	}
 	switch {
 	case gr.AttachOnly:
 		return g, fmt.Errorf("%s: %s blocked. This session's seat at local:%s is on %s in state \"%s\", whose performer produces an attachment, not a change to the tree; "+
@@ -258,7 +267,7 @@ func provisionGate(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree st
 		return g, fmt.Errorf("%s: %s now resolves to %s, but the seat on %s recorded its checkout as %s; release and re-seat %s, then re-run",
 			verb, name, reporeg.PathLiteral(tree), id, reporeg.PathLiteral(rec), id)
 	}
-	targets, err := provisionTargets(k, r, session, name, tree, co)
+	targets, err := provisionTargets(k, r, session, name, tree, co, gr, id)
 	if err != nil {
 		return g, fmt.Errorf("%s: %w", verb, err)
 	}
@@ -268,6 +277,34 @@ func provisionGate(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree st
 		return err == nil && same
 	}
 	return g, nil
+}
+
+func startSeatOn(k *kernel.Kernel, r repo, session, name string) (string, error) {
+	seats, err := k.Cache.Seats(session, "")
+	if err != nil {
+		return "", fmt.Errorf("this session's seats cannot be read: %w", err)
+	}
+	want := kernel.LocalLocation(r.Tree)
+	for _, s := range seats {
+		if s.Location != want {
+			continue
+		}
+		it, ok, err := k.CachedItem(s.Item)
+		if err != nil {
+			return "", fmt.Errorf("this session's seats cannot be read: %w", err)
+		}
+		if !ok || it.Target() != name {
+			continue
+		}
+		w, err := k.Resolver().ItemWorkflow(it)
+		if err != nil {
+			return "", fmt.Errorf("the workflow of %s cannot be read: %w", it.ID, err)
+		}
+		if it.Status == w.StartState() {
+			return it.ID, nil
+		}
+	}
+	return "", nil
 }
 
 func targetEditCheck(r repo, k *kernel.Kernel, g hook.Gate, session, name, tree string, co reporeg.Checkout) (func(rel string) error, error) {

@@ -177,7 +177,7 @@ func TestProjectSettingsLinksGlobalSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	if _, err := s.TouchPartition(t.Context(), "rk", "demo", time.Now()); err != nil {
+	if _, err := s.TouchPush(t.Context(), "rk", "demo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	ms := NewMirror(s)

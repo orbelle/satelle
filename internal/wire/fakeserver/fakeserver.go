@@ -69,7 +69,7 @@ type itemRefusal struct {
 }
 
 type Call struct {
-	Method, Auth string
+	Method, Auth, Item string
 }
 
 func Start(t testing.TB, tokens ...string) *Server {
@@ -147,14 +147,18 @@ func (s *Server) RefuseItem(method, item string, err error) {
 	s.refusals = append(s.refusals, itemRefusal{method: method, item: item, err: err})
 }
 
-func (s *Server) refusal(method string, req any) error {
-	item := ""
+func itemOf(req any) string {
 	switch r := req.(type) {
 	case interface{ GetItemId() string }:
-		item = r.GetItemId()
+		return r.GetItemId()
 	case *satellepb.PutAttachmentRequest:
-		item = r.GetAttachment().GetItemId()
+		return r.GetAttachment().GetItemId()
 	}
+	return ""
+}
+
+func (s *Server) refusal(method string, req any) error {
+	item := itemOf(req)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, f := range s.refusals {
@@ -287,11 +291,11 @@ func bearer(ctx context.Context) string {
 	return ""
 }
 
-func (s *Server) authorize(ctx context.Context, method string) error {
+func (s *Server) authorize(ctx context.Context, method, item string) error {
 	tok := bearer(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.calls = append(s.calls, Call{Method: method, Auth: tok})
+	s.calls = append(s.calls, Call{Method: method, Auth: tok, Item: item})
 	if s.down {
 		return status.Error(codes.Unavailable, "satelle.dev is down")
 	}
@@ -312,7 +316,7 @@ func (s *Server) authorize(ctx context.Context, method string) error {
 }
 
 func (s *Server) unaryAuth(ctx context.Context, req any, info *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {
-	if err := s.authorize(ctx, info.FullMethod); err != nil {
+	if err := s.authorize(ctx, info.FullMethod, itemOf(req)); err != nil {
 		return nil, err
 	}
 	if err := s.refusal(info.FullMethod, req); err != nil {
@@ -322,7 +326,7 @@ func (s *Server) unaryAuth(ctx context.Context, req any, info *grpc.UnaryServerI
 }
 
 func (s *Server) streamAuth(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, h grpc.StreamHandler) error {
-	if err := s.authorize(ss.Context(), info.FullMethod); err != nil {
+	if err := s.authorize(ss.Context(), info.FullMethod, ""); err != nil {
 		return err
 	}
 	return h(srv, ss)

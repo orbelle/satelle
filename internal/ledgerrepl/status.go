@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/bobmcallan/satelle/internal/ledger"
 )
@@ -24,6 +25,14 @@ type ItemStatus struct {
 	Store int    `json:"store"`
 	State string `json:"state"`
 	Fork  int    `json:"-"`
+
+	LocalHead string `json:"-"`
+	StoreHead string `json:"-"`
+	Known     bool   `json:"-"`
+}
+
+func (s ItemStatus) Forked() bool {
+	return strings.HasPrefix(s.State, divergedAt) || strings.HasPrefix(s.State, conflictAt)
 }
 
 func (r *Replicator) Status(ctx context.Context) ([]ItemStatus, error) {
@@ -50,9 +59,11 @@ func (r *Replicator) Status(ctx context.Context) ([]ItemStatus, error) {
 		}
 		seen[id] = true
 		c := lst.Chains[id]
-		st := ItemStatus{Item: id, Local: len(local), Store: c.Len}
+		st := ItemStatus{Item: id, Local: len(local), Store: c.Len, LocalHead: local[len(local)-1].Hash, StoreHead: c.Head}
 		if line, ok := lst.Refused[id]; ok {
 			st.State, st.Fork = refusedState(line), -1
+		} else if f, ok := r.known(id, local, c); ok {
+			st.State, st.Fork, st.Known = f.State, f.Seq, true
 		} else if st.State, st.Fork, err = r.state(ctx, id, local, c); err != nil {
 			return nil, err
 		}
@@ -61,7 +72,7 @@ func (r *Replicator) Status(ctx context.Context) ([]ItemStatus, error) {
 			return nil, err
 		}
 		if moved && st.State != Behind {
-			st.State, st.Fork = MovedPrefix+to.Text(), -1
+			st.State, st.Fork, st.Known = MovedPrefix+to.Text(), -1, false
 		}
 		out = append(out, st)
 	}
@@ -79,7 +90,10 @@ func (r *Replicator) Status(ctx context.Context) ([]ItemStatus, error) {
 	return out, nil
 }
 
-const divergedAt = "diverged at "
+const (
+	divergedAt = "diverged at "
+	conflictAt = "conflict at "
+)
 
 func refusedState(line string) string { return "refused: " + line }
 
