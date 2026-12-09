@@ -85,8 +85,9 @@ ExecStart runs satelled, satelle-follow.service, which keeps
 pushes a write as it is made and pulls other locations' changes within
 seconds, by the rules of 'satelle ledger push' and 'pull', and
 satelle-sync.timer, the fallback, which runs 'satelle ledger autosync' every
-30 seconds: each of this machine's projects whose [ledger] store is not local
-pushes, then pulls, except a project satelle ledger follow is connected for,
+30 seconds (a pass that would overlap another, or follow a pass longer than 30
+seconds sooner than that pass took, starts nothing): each of this machine's
+projects whose [ledger] store is not local pushes, then pulls, except a project satelle ledger follow is connected for,
 whose store work the timer skips. See 'satelle help ledger-store'. Port and
 address are machine settings in ~/.satelle/config.toml [service].
 
@@ -101,7 +102,9 @@ units and the autosync command are printed instead.
 
 On macOS the same commands manage three launchd agents in the gui/<uid> domain,
 ~/Library/LaunchAgents/dev.satelle.satelled.plist (RunAtLoad, KeepAlive) and
-dev.satelle.sync.plist (satelle ledger autosync every 30 seconds) and
+dev.satelle.sync.plist (satelle ledger autosync every 30 seconds; a pass that
+would overlap another, or follow a pass longer than 30 seconds sooner than
+that pass took, starts nothing) and
 dev.satelle.follow.plist (satelle ledger follow; RunAtLoad, KeepAlive),
 through launchctl.
 
@@ -321,7 +324,7 @@ WantedBy=default.target
 func renderSyncTimer() string {
 	secs := int(mirror.SyncPeriod / time.Second)
 	return fmt.Sprintf(`[Unit]
-Description=satelle ledger sync every %[1]d s
+Description=satelle ledger sync every %[1]d s; a pass never overlaps another, and after a pass longer than %[1]d s the next waits as long as it took
 
 [Timer]
 OnBootSec=%[1]ds

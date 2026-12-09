@@ -271,8 +271,12 @@ Installing or updating satelle (`scripts/install.sh`, `satelle update --session 
 installs and starts `satelle-sync.timer`, a systemd user timer, so syncing is
 the default; `--no-service` or `SATELLE_NO_SERVICE=1` opts out, and
 `satelle service install --session <session>` or `satelle service refresh --session <session>` installs it later.
-Every 30 seconds after its last run ended it runs one
-pass over this machine's projects (`~/.satelle/config.toml [projects]`;
+Every 30 seconds after its last run ended it starts one
+pass over this machine's projects, unless another pass on this machine is
+still running, or the last pass took longer than 30 seconds and ended less
+than its own length ago: such a pass starts nothing, contacts no store,
+records no pass, and prints when the next pass may run. A pass that runs
+goes over this machine's projects (`~/.satelle/config.toml [projects]`;
 `satelle project bind` adds the repo): for each project whose store is not
 local and that follow is not connected for, it pushes the items this runtime is ahead on, then pulls the items the
 store is ahead on, by the same rules as push and pull. An item in sync is not
@@ -286,7 +290,9 @@ whose store side holds only setting rewrites already on the local chain; any oth
 is named as a conflict with both sides. `satelle ledger adopt <item> --session <session>` resolves any other fork. A write made while the store is unreachable stays in the local
 ledger and is pushed by the next pass that reaches it. A change on one machine
 therefore reaches satelle.dev within one period plus a pass, and another
-signed-in, bound machine within 90 seconds. Each project's outcome is shown on
+signed-in, bound machine within 90 seconds; after a pass longer than the
+period, within that pass's length plus one period plus a pass after it ended,
+and another machine 60 seconds after that. Each project's outcome is shown on
 its satelled project page: `synced` and when, or `sync failing` and why. A
 pre-1.0 project is skipped with one `needs upgrade` line and does not fail the
 pass; its page reads `upgrade needed` with `satelle upgrade --archive --session <session>`, the

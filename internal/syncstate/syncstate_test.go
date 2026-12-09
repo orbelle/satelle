@@ -332,3 +332,31 @@ func TestFollowProofAndTimerRecordsRoundTripAndSurviveAPass(t *testing.T) {
 		t.Fatalf("after full pass and disconnect = %+v", got)
 	}
 }
+
+func TestRecordRunRoundTrip(t *testing.T) {
+	home := t.TempDir()
+	if r, ok, err := LastRun(home); err != nil || ok {
+		t.Fatalf("missing run record = (%+v, %v, %v)", r, ok, err)
+	}
+	start := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	end := start.Add(49400 * time.Millisecond)
+	if err := RecordRun(home, start, end); err != nil {
+		t.Fatal(err)
+	}
+	r, ok, err := LastRun(home)
+	if err != nil || !ok {
+		t.Fatalf("LastRun = (%+v, %v, %v)", r, ok, err)
+	}
+	if !r.StartedAt.Equal(start) || !r.EndedAt.Equal(end) || r.Took() != 49400*time.Millisecond {
+		t.Fatalf("LastRun = %+v took %s", r, r.Took())
+	}
+	if got := RunLockPath(home); got != filepath.Join(home, "autosync.lock") {
+		t.Fatalf("RunLockPath = %s", got)
+	}
+	if err := os.WriteFile(filepath.Join(home, "autosync-run.json"), []byte("{torn"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := LastRun(home); err != nil || ok {
+		t.Fatalf("torn run record: ok=%v err=%v", ok, err)
+	}
+}

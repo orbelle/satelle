@@ -188,7 +188,7 @@ A machine wakes a queue by naming it in its own `~/.satelle/config.toml`:
 The wake is off unless listed: a queue no `[[wake]]` names never fires from
 the sync pass. It is machine-local, never tracked, so only the machine that
 will operate the run wakes it. Each sync pass (`satelle ledger autosync --session <session>`,
-every 30 seconds) reads it, with no restart; removing the entry turns it off.
+every 30 seconds; a pass that would overlap another or follow a long one too soon starts nothing) reads it, with no restart; removing the entry turns it off.
 
 For each queue listed for a project, the pass, after its seat fixes, fires the
 queue as `satelle queue fire` does, with cause `wake` and actor
