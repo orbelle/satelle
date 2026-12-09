@@ -602,6 +602,11 @@ workflow does not resolve, which is listed only under all, in the unresolved
 group. Active and open run
 `satelle story list --session <session>` (or
 `satelle story board --session <session>`) with `--open`, all with no filter.
+The Stories tab reads from one waiting satelle process at a time:
+`satelle story board --json --wait <mark> --session <session>` with the same
+filter, which prints the rows once the project's ledger changes and exits, and
+the panel runs it again at once; the footer's satelle version still refreshes
+every 20 seconds.
 The start state is
 the state marked `start = true` and a terminal state one marked
 `terminal = true`, the states `satelle story list --open --session <session>` leaves out; the

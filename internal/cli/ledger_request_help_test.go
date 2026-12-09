@@ -69,3 +69,37 @@ func TestHelpNamesTheStoreAnswerCommute(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpNamesTheRepeatedAnswerRule(t *testing.T) {
+	isolate(t)
+	must(t, "init")
+	flat := func(args ...string) string {
+		return strings.ReplaceAll(strings.Join(strings.Fields(must(t, args...)), " "), "`", "")
+	}
+	for _, args := range [][]string{
+		{"help", "ledger-store"},
+		{"ledger", "--help"},
+		{"ledger", "pull", "--help"},
+	} {
+		out := flat(args...)
+		for _, want := range []string{
+			"a local request.actioned of that request passes a store request.answered that repeats the folded answer of its request",
+			"same option, body, comment, answerer and proof, and no act",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("satelle %s does not say %q:\n%s", strings.Join(args, " "), want, out)
+			}
+		}
+	}
+	out := flat("help", "requests")
+	for _, want := range []string{
+		"ignores a request.answered that repeats the standing answer of its request",
+		"same option, body, comment, answerer and proof, and no act",
+		"does not supersede",
+		"a request.actioned naming the standing answer still counts",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("satelle help requests does not say %q:\n%s", want, out)
+		}
+	}
+}

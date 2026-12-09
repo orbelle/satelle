@@ -195,3 +195,57 @@ func TestFoldAnswerLatestCommentHolds(t *testing.T) {
 		t.Errorf("the first event lost its comment: %+v", p)
 	}
 }
+
+func TestFoldAnswersIgnoresARepeat(t *testing.T) {
+	ada := map[string]any{"identity": "ada@example.com"}
+	bob := map[string]any{"identity": "bob@example.com"}
+	at := func(m int) time.Time { return answerT0.Add(time.Duration(m) * time.Minute) }
+	answer := func(id string, m int, over map[string]any) ledger.Event {
+		p := map[string]any{"request": "req_1", "option": "a", "proof": "unverified", "origin": ada}
+		for k, v := range over {
+			if v == nil {
+				delete(p, k)
+				continue
+			}
+			p[k] = v
+		}
+		return answerEvent(t, id, "sto_a", at(m), p)
+	}
+	act := actionedEvent(t, "act_1", "sto_a", at(3), map[string]any{"request": "req_1", "answer": "ans_1", "session": "s1", "origin": ada})
+
+	for _, tc := range []struct {
+		name   string
+		a1, a2 map[string]any
+	}{
+		{"an equal answer", nil, nil},
+		{"an empty proof and an unverified one", map[string]any{"proof": nil}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := FoldAnswers(answerRows(t), []ledger.Event{answer("ans_1", 1, tc.a1), answer("ans_2", 2, tc.a2), act})[0]
+			if r.Status != RequestStatusActioned || r.AnsweredEvent != "ans_1" || r.ActionedAnswer != "ans_1" || r.AnswerOption != "a" ||
+				r.AnsweredAt == nil || !r.AnsweredAt.Equal(at(1)) || r.firstAnsweredAt == nil || !r.firstAnsweredAt.Equal(at(1)) {
+				t.Fatalf("the repeat superseded the standing answer: %+v", r)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name   string
+		a1, a2 map[string]any
+	}{
+		{"option", nil, map[string]any{"option": "b"}},
+		{"body", nil, map[string]any{"body": "text"}},
+		{"comment", nil, map[string]any{"comment": "again"}},
+		{"answerer", nil, map[string]any{"origin": bob}},
+		{"proof", nil, map[string]any{"proof": "terminal"}},
+		{"an act on the repeat", nil, map[string]any{"act_identity": "x", "act_result": "y"}},
+		{"an act on the standing answer", map[string]any{"act_identity": "x", "act_result": "y"}, nil},
+	} {
+		t.Run("differs in "+tc.name, func(t *testing.T) {
+			r := FoldAnswers(answerRows(t), []ledger.Event{answer("ans_1", 1, tc.a1), answer("ans_2", 2, tc.a2), act})[0]
+			if r.Status != RequestStatusAnswered || r.AnsweredEvent != "ans_2" || r.ActionedEvent != "" {
+				t.Fatalf("a differing answer did not supersede: %+v", r)
+			}
+		})
+	}
+}

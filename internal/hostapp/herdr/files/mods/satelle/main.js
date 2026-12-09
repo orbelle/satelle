@@ -10,6 +10,7 @@ const setShared = (k, v) => { if (typeof herdr.setShared === "function") herdr.s
 
 const STORY_MODES = ["active", "open", "all"], REQ_SCOPES = ["active", "all"];
 const fetchesOpen = (mode) => mode !== "all";
+const boardFlags = (onlyOpen, mine) => [...(onlyOpen ? ["--open"] : []), ...(mine ? ["--mine"] : [])];
 const GROUPED = "grouped", VIEWS = [GROUPED, "working"];
 const MAX_ROWS = 200;
 const board = () => Boolean(props()?.board);
@@ -293,7 +294,7 @@ export default class Satelle extends View {
     this.sections = {}; this.routes = {}; this.ledgers = {}; this.children = {}; this.step = {}; this.gateOpen = {};
     this.mineRows = []; this.everyoneRows = []; this.waitingCount = null; this.itemState = {}; this.requestNotes = {};
     this.refusals = {}; this.noteRefusals = {}; this.noteInputs = {}; this.commentInputs = {}; this.answering = {}; this.banner = null;
-    this.loadedVersion = {}; this.reworded = {};
+    this.loadedVersion = {}; this.reworded = {}; this.waiters = {}; this.mark = null;
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Filter: id, title, status, tag" });
     this.input.on("change", (_e, cx) => this.setFilter(this.input.value(), cx));
@@ -313,7 +314,7 @@ export default class Satelle extends View {
     }
     if (props()?.story) this.open = props().story;
     this.refresh(cx);
-    cx.timer.every(20000, (cx) => this.refresh(cx));
+    cx.timer.every(20000, (cx) => this.tick(cx));
     this.refreshRequests(cx);
     cx.timer.every(REQUESTS_EVERY, (cx) => this.refreshRequests(cx));
   }
@@ -354,17 +355,14 @@ export default class Satelle extends View {
           return;
         }
         const { cwd, on } = where;
-        const r = await exec("satelle", ["story", board() ? "board" : "list", "--json", ...(onlyOpen ? ["--open"] : []), ...(mine ? ["--mine"] : [])], { cwd, on });
+        const r = await exec("satelle", ["story", board() ? "board" : "list", "--json", ...boardFlags(onlyOpen, mine)], { cwd, on });
         if (r.code !== 0) throw new Error(refusalOf(r));
         const out = JSON.parse(r.stdout || "[]") ?? [];
         if (key() !== context) return;
-        if (board()) {
-          const columns = out.columns ?? [], phaseOf = {};
-          this.stories = columns.flatMap((c) => (c.stories ?? []).map((s) => { phaseOf[s.id] = c.name; return s; }));
-          this.phases = columns.map((c) => c.name); this.phaseOf = phaseOf;
-        } else this.stories = out;
+        if (board()) this.showBoard(out); else { this.stories = out; this.mark = null; }
         this.cwd = cwd; this.on = on; this.error = null;
-        this.watch(cwd, on, cx);
+        if (board() && this.mark) { this.watching = null; this.watchedFor = null; this.waitBoard(context, cx); }
+        else this.watch(cwd, on, cx);
         if (this.open) this.loadDetail(this.open, cx);
       } catch (e) {
         if (key() === context) { this.error = String(e.message ?? e); this.stories = []; this.phases = []; this.phaseOf = {}; }
@@ -373,6 +371,18 @@ export default class Satelle extends View {
         if (this.again || key() !== context) { this.again = false; this.refresh(cx); }
       }
     });
+  }
+
+  tick(cx) {
+    if (board() && this.waiters[key()]) { const focus = location(); this.loadVersion(focus.cwd, focus.on, cx); cx.notify(); return; }
+    this.refresh(cx);
+  }
+
+  showBoard(out) {
+    const columns = out.columns ?? [], phaseOf = {};
+    this.stories = columns.flatMap((c) => (c.stories ?? []).map((s) => { phaseOf[s.id] = c.name; return s; }));
+    this.phases = columns.map((c) => c.name); this.phaseOf = phaseOf;
+    this.mark = typeof out.mark === "string" && out.mark ? out.mark : null;
   }
 
   loadVersion(cwd, on, cx) {
@@ -402,6 +412,28 @@ export default class Satelle extends View {
           if (this.watching === dir) this.refresh(cx);
         }
       } catch { this.watching = null; this.watchedFor = null; }
+    });
+  }
+
+  waitBoard(context, cx) {
+    if (this.waiters[context] || !this.mark || !this.cwd) return;
+    const want = { onlyOpen: this.loadedOpen, mine: this.loadedMine }, since = this.mark, cwd = this.cwd, on = this.on;
+    this.waiters[context] = want;
+    cx.spawn(async (cx) => {
+      let out = null;
+      try {
+        const r = await exec("satelle", ["story", "board", "--json", ...boardFlags(want.onlyOpen, want.mine), "--wait", since], { cwd, on });
+        const v = r.code === 0 ? JSON.parse(r.stdout || "null") : null;
+        if (v && typeof v.mark === "string" && v.mark) out = v;
+      } catch {}
+      delete this.waiters[context];
+      if (!out || key() !== context) return;
+      if (want.onlyOpen === this.loadedOpen && want.mine === this.loadedMine && !this.loading) {
+        this.showBoard(out);
+        if (this.open) this.loadDetail(this.open, cx);
+        cx.notify();
+      }
+      this.waitBoard(context, cx);
     });
   }
 

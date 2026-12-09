@@ -371,7 +371,12 @@ chain of the request's item and prints `answered <id>: <option> (<proof>)`.
 The latest answer before `request.actioned` holds: until an agent marks the
 request actioned (Marking a request actioned), the person may change their
 answer by answering again, with every check below, and the list shows the
-latest answer; earlier answers stay on the ledger. A class that declares
+latest answer; earlier answers stay on the ledger. An answer that repeats
+the standing answer of its request (same option, body, comment, answerer and
+proof, and no act), such as a second press of the same option in the herdr
+Approvals tab, is appended but does not supersede: the standing answer stays
+the latest counted answer, and a `request.actioned` naming it still counts.
+A class that declares
 `[act]` keeps its first answer: a further answer, relay or independent is
 refused naming the class's act, before any script runs, and nothing is
 appended, so a changed answer never runs an act.
@@ -725,10 +730,16 @@ from the first `request.opened` of the request; only the first withdrawal of an 
 chain, counts. A `request.answered` counts only on its request's item's chain,
 on an open request, one withdrawn after the answer (the earlier act holds), or
 an answered one, and the latest answer before a counted `request.actioned`
-holds; a `request.answered` after a counted `request.actioned` is ignored. A
+holds; a `request.answered` after a counted `request.actioned` is ignored. The
+fold ignores a `request.answered` that repeats the standing answer of its
+request (same option, body, comment, answerer and proof, and no act, on both
+the repeat and the standing answer): it does not supersede, so the standing
+answer stays the latest `request.answered` counted, a `request.actioned`
+naming the standing answer still counts, and `actioned_answer` still equals
+`answered_event`; a later answer that differs in any of those supersedes. A
 `request.actioned` counts only on its request's item's chain, only the first,
-and only when it names the latest `request.answered` before it in chain
-order: one naming a superseded answer, or on a request with no answer, is
+and only when it names the latest counted `request.answered` before it in
+chain order: one naming a superseded answer, or on a request with no answer, is
 ignored, and the status of a counted one is `actioned`. A note counts only on the chain of its request's item, and never
 changes the request's status. An amendment counts only on the chain of its
 request's item and only while the request is open: one after the first answer or

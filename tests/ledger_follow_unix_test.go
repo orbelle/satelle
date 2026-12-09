@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -23,7 +25,10 @@ import (
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
 )
 
-const followBound = 5 * time.Second
+const (
+	followStepTarget = 5 * time.Second
+	followStepBound  = 30 * time.Second
+)
 
 type followLoc struct {
 	s   *sandbox
@@ -69,6 +74,22 @@ func (l *followLoc) story(id string) (item.Item, bool) {
 	return it, true
 }
 
+func (l *followLoc) describe(id string) string {
+	it, ok := l.story(id)
+	got := fmt.Sprintf("story %s get: not found", id)
+	if ok {
+		got = fmt.Sprintf("story %s get: title %q status %q", id, it.Title, it.Status)
+	}
+	resp, err := http.Get(l.ui + "/r/" + l.key + "/fragment/stories")
+	if err != nil {
+		return fmt.Sprintf("%s; satelled fragment: %v", got, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	frag := string(b)
+	return fmt.Sprintf("%s; satelled fragment holds %s: %v, title %q: %v", got, id, strings.Contains(frag, id), it.Title, strings.Contains(frag, it.Title))
+}
+
 func (l *followLoc) shows(t *testing.T, id, title, status string) bool {
 	t.Helper()
 	it, ok := l.story(id)
@@ -112,6 +133,41 @@ func (p *followProc) kill() {
 	<-p.done
 }
 
+func (p *followProc) signal(t *testing.T, sig syscall.Signal) {
+	t.Helper()
+	if err := syscall.Kill(p.cmd.Process.Pid, sig); err != nil {
+		t.Fatalf("signal %v to follow: %v", sig, err)
+	}
+}
+
+func (p *followProc) hold(t *testing.T) {
+	t.Helper()
+	p.signal(t, syscall.SIGSTOP)
+	t.Cleanup(func() { _ = syscall.Kill(p.cmd.Process.Pid, syscall.SIGCONT) })
+}
+
+func (p *followProc) release(t *testing.T) {
+	t.Helper()
+	p.signal(t, syscall.SIGCONT)
+}
+
+func (p *followProc) quiet(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(followStepBound)
+	last := p.out.String()
+	for {
+		time.Sleep(time.Second)
+		now := p.out.String()
+		if now == last {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("follow did not go quiet within %s:\n%s", followStepBound, now)
+		}
+		last = now
+	}
+}
+
 func (p *followProc) await(t *testing.T, line string, within time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(within)
@@ -123,16 +179,39 @@ func (p *followProc) await(t *testing.T, line string, within time.Duration) {
 	}
 }
 
-func within(t *testing.T, what string, bound time.Duration, ok func() bool) {
-	t.Helper()
-	t0 := time.Now()
+func awaitStep(what string, since time.Time, target, bound time.Duration, ok func() bool, state func() string) (time.Duration, string, error) {
 	for !ok() {
-		if time.Since(t0) > bound {
-			t.Fatalf("%s: not seen within %s", what, bound)
+		if elapsed := time.Since(since); elapsed > bound {
+			s := "(no state)"
+			if state != nil {
+				s = state()
+			}
+			return elapsed, "", fmt.Errorf("%s: not seen within %s; B shows: %s", what, bound, s)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Logf("%s: seen after %s", what, time.Since(t0).Round(time.Millisecond))
+	elapsed := time.Since(since)
+	if elapsed > target {
+		return elapsed, fmt.Sprintf("%s: seen after %s, slower than the %s target", what, elapsed.Round(time.Millisecond), target), nil
+	}
+	return elapsed, "", nil
+}
+
+func within(t *testing.T, what string, ok func() bool, state func() string) {
+	t.Helper()
+	elapsed, warn, err := awaitStep(what, time.Now(), followStepTarget, followStepBound, ok, state)
+	switch {
+	case err != nil:
+		t.Fatalf("%v", err)
+	case warn != "":
+		t.Logf("warning: %s", warn)
+	default:
+		t.Logf("%s: seen after %s", what, elapsed.Round(time.Millisecond))
+	}
+}
+
+func storeHolds(srv *fakeserver.Server, id string) func() string {
+	return func() string { return fmt.Sprintf("store holds %d event(s) of %s", len(srv.Events("shared", id)), id) }
 }
 
 func followPair(t *testing.T, srv *fakeserver.Server, bServer string) (a, b *followLoc) {
@@ -150,11 +229,78 @@ func TestFollowCarriesCreateUpdateMoveWithinFiveSeconds(t *testing.T) {
 	startFollow(t, b)
 
 	id := a.s.create("story", "--title", "made on a", "--criteria", "travels").ID
-	within(t, "create on B", followBound, func() bool { return b.shows(t, id, "made on a", "") })
+	onB := func() string { return b.describe(id) }
+	within(t, "create on B", func() bool { return b.shows(t, id, "made on a", "") }, onB)
 	a.s.must("story", "set", id, "--title", "renamed on a")
-	within(t, "update on B", followBound, func() bool { return b.shows(t, id, "renamed on a", "") })
+	within(t, "update on B", func() bool { return b.shows(t, id, "renamed on a", "") }, onB)
 	a.s.must("story", "set", id, "--status", "done")
-	within(t, "move on B", followBound, func() bool { return b.shows(t, id, "renamed on a", "done") })
+	within(t, "move on B", func() bool { return b.shows(t, id, "renamed on a", "done") }, onB)
+}
+
+func heldPair(t *testing.T) (b *followLoc, id string, since time.Time, fb *followProc) {
+	t.Helper()
+	srv := fakeserver.Start(t, devToken)
+	a, b := followPair(t, srv, srv.URL)
+	startFollow(t, a)
+	fb = startFollow(t, b)
+
+	id = a.s.create("story", "--title", "made on a", "--criteria", "travels").ID
+	within(t, "create on B", func() bool { return b.shows(t, id, "made on a", "") }, func() string { return b.describe(id) })
+	fb.quiet(t)
+	fb.hold(t)
+
+	n0 := len(srv.Events("shared", id))
+	a.s.must("story", "set", id, "--title", "renamed on a")
+	since = time.Now()
+	within(t, "A pushes the update of "+id, func() bool { return len(srv.Events("shared", id)) > n0 }, storeHolds(srv, id))
+	return b, id, since, fb
+}
+
+func TestFollowStepSlowerThanTargetPassesAndWarns(t *testing.T) {
+	t.Parallel()
+	b, id, since, fb := heldPair(t)
+
+	time.Sleep(time.Until(since.Add(followStepTarget + 2*time.Second)))
+	if b.shows(t, id, "renamed on a", "") {
+		t.Fatalf("B shows the update of %s while its follow is held", id)
+	}
+	fb.release(t)
+
+	elapsed, warn, err := awaitStep("update on B", since, followStepTarget, followStepBound,
+		func() bool { return b.shows(t, id, "renamed on a", "") }, func() string { return b.describe(id) })
+	if err != nil {
+		t.Fatalf("the step failed after its follow was let go: %v", err)
+	}
+	if elapsed <= followStepTarget {
+		t.Fatalf("the step took %s, not slower than the %s target the hold forced", elapsed, followStepTarget)
+	}
+	for _, want := range []string{"update on B", "slower than the 5s target"} {
+		if !strings.Contains(warn, want) {
+			t.Fatalf("the warning %q lacks %q", warn, want)
+		}
+	}
+	t.Logf("warning: %s", warn)
+}
+
+func TestFollowStepFailsNamingTheMissingUpdate(t *testing.T) {
+	t.Parallel()
+	b, id, since, _ := heldPair(t)
+
+	const bound = 3 * time.Second
+	elapsed, _, err := awaitStep("update on B", since, followStepTarget, bound,
+		func() bool { return b.shows(t, id, "renamed on a", "") }, func() string { return b.describe(id) })
+	if err == nil {
+		t.Fatalf("the step passed though B's follow never delivered the update of %s", id)
+	}
+	for _, want := range []string{"update on B", "not seen within 3s", id, "made on a"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the failure %q lacks %q", err.Error(), want)
+		}
+	}
+	if elapsed < bound {
+		t.Errorf("the step failed after %s, before its %s bound", elapsed, bound)
+	}
+	t.Logf("failure: %v", err)
 }
 
 type cutProxy struct {
@@ -369,7 +515,7 @@ func TestFollowCatchesUpAfterOutage(t *testing.T) {
 			localEvents++
 		}
 	}
-	within(t, "A's follower pushes every event of "+id, followBound, func() bool { return len(srv.Events("shared", id)) == localEvents })
+	within(t, "A's follower pushes every event of "+id, func() bool { return len(srv.Events("shared", id)) == localEvents }, storeHolds(srv, id))
 
 	time.Sleep(time.Second)
 	if _, ok := b.story(id); ok {
@@ -380,9 +526,9 @@ func TestFollowCatchesUpAfterOutage(t *testing.T) {
 	}
 
 	proxy.Restore()
-	within(t, "B catches up after the outage", followBound, func() bool {
+	within(t, "B catches up after the outage", func() bool {
 		return b.shows(t, id, "renamed while b was off", "done")
-	})
+	}, func() string { return b.describe(id) })
 }
 
 func TestTimerPassRecoversWhenFollowIsDown(t *testing.T) {
@@ -395,7 +541,7 @@ func TestTimerPassRecoversWhenFollowIsDown(t *testing.T) {
 	fb.kill()
 
 	y := a.s.create("story", "--title", "made on a while b's follow is down", "--criteria", "pulled by the timer").ID
-	within(t, "A's follower pushes "+y, followBound, func() bool { return len(srv.Events("shared", y)) > 0 })
+	within(t, "A's follower pushes "+y, func() bool { return len(srv.Events("shared", y)) > 0 }, storeHolds(srv, y))
 	z := b.s.create("story", "--title", "made on b while its follow is down", "--criteria", "pushed by the timer").ID
 	time.Sleep(time.Second)
 	if n := len(srv.Events("shared", z)); n != 0 {

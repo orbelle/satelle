@@ -85,6 +85,7 @@ export const TextView = { markdown: (id, md) => {
 `
 
 const panelHerdr = `import { execFile } from "node:child_process";
+import fs from "node:fs";
 export const spaces = () => globalThis.__spaces ?? [];
 export const panes = () => [];
 export const focused = () => null;
@@ -98,6 +99,10 @@ export const theme = () => new Proxy({}, { get: (_, k) => k });
 export const run = (cmd, args) => { (globalThis.__runs ??= []).push({ cmd, id: args?.id }); };
 export const watchFolder = (dir) => { (globalThis.__watched ??= []).push(dir); return Promise.reject(new Error("stub: no folder watch")); };
 export function exec(cmd, args, opts) {
+  if (cmd === "satelle" && (args ?? []).includes("--wait")) {
+    if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, args.join(" ") + "\n");
+    return new Promise((resolve) => (globalThis.__waits ??= []).push(resolve));
+  }
   return new Promise((resolve) => {
     execFile(cmd, args, { cwd: opts?.cwd }, (err, stdout, stderr) => {
       if (err && err.code === "ENOENT") return resolve({ code: 127, stdout: "", stderr: cmd + ": not found" });
@@ -130,7 +135,10 @@ const cx = {
   focus_handle: () => ({ focus() {} }),
 };
 if (process.env.PANEL_OPEN_URL === "1") cx.open_url = (u) => { (globalThis.__opened ??= []).push(u); };
-const settle = async () => { while (pending.size) await Promise.allSettled([...pending]); };
+const held = () => (globalThis.__waits ?? []).length;
+const settle = async () => { while (pending.size > held()) await new Promise((r) => setImmediate(r)); };
+const wake = async (result) => { const w = (globalThis.__waits ?? []).shift(); if (!w) throw new Error("no waiting satelle process to wake"); w(result); await settle(); };
+const logged = () => process.env.FAKE_LOG && fs.existsSync(process.env.FAKE_LOG) ? fs.readFileSync(process.env.FAKE_LOG, "utf8").split("\n").filter(Boolean).length : 0;
 const fire = async () => { for (const a of afters.splice(0)) a.fn(cx); await settle(); };
 const text = (n) => typeof n === "string" ? n : n && n.kids ? n.kids.map(text).join("") : "";
 const find = (n, pred, out = []) => { if (n && n.kids) { if (pred(n)) out.push(n); for (const k of n.kids) find(k, pred, out); } return out; };
@@ -172,6 +180,7 @@ const snap = (view, label) => {
     typing: Boolean(view.typing),
     opened: [...(globalThis.__opened ?? [])],
     view: label ?? "",
+    callsAt: logged(),
     root: root.id,
     mode: view.mode,
     groups: find(root, (n) => typeof n.id === "string" && n.id.startsWith("grouped-")).map((n) => {
@@ -380,6 +389,8 @@ const scenarios = {
       else if (verb === "filter") { view.render(cx); view.reqInput.__type(arg, cx); }
       else if (verb === "write") fs.writeFileSync(process.env[arg], more);
       else if (verb === "snap") out.snaps.push(snap(view, arg));
+      else if (verb === "wake") await wake({ code: 0, stdout: fs.readFileSync(process.env.FAKE_BOARD, "utf8"), stderr: "" });
+      else if (verb === "failwait") await wake({ code: 1, stdout: "", stderr: "satelle: wait broke" });
       else if (verb === "enter") await enter(view, arg);
       else if (verb === "cd") { process.env.PANEL_FOLDER = process.env[arg]; await rendered(view); }
       else throw new Error("unknown step " + verb);
@@ -493,6 +504,7 @@ type panelSnap struct {
 	Typing         bool                    `json:"typing"`
 	Opened         []string                `json:"opened"`
 	View           string                  `json:"view"`
+	CallsAt        int                     `json:"callsAt"`
 	Root           string                  `json:"root"`
 	Mode           string                  `json:"mode"`
 	Groups         []panelGroup            `json:"groups"`
@@ -4447,5 +4459,129 @@ func TestPanelApprovalsCommentBoxOnlyWhereAnswerable(t *testing.T) {
 		if _, ok := nodeOf(s, "comment-"+id); ok {
 			t.Errorf("%s offers a comment box with nothing to press", id)
 		}
+	}
+}
+
+func markedBoard(columns, mark string) string {
+	return strings.TrimSuffix(columns, "}") + `,"mark":"` + mark + `"}`
+}
+
+func callsMatching(calls []string, prefix string) []string {
+	var out []string
+	for _, c := range calls {
+		if strings.HasPrefix(c, prefix) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestPanelStoriesWaitOnOneProcess(t *testing.T) {
+	ten := [][]any{}
+	for range 30 {
+		ten = append(ten, []any{"tick", 20000})
+	}
+	r := runPanel(t, panelCase{scenario: "steps", version: "satelle 1.2.3", board: markedBoard(switchColumns, "m1"),
+		steps: steps(t, append(ten, []any{"snap"})...)})
+	if n := callCount(r, "story board --json --open"); n != 1 {
+		t.Errorf("story board --json --open ran %d times over ten idle minutes, want once (the initial read); calls = %v", n, r.Calls)
+	}
+	if waits := callsMatching(r.Calls, "story board --json --open --wait"); len(waits) != 1 || waits[0] != "story board --json --open --wait m1" {
+		t.Errorf("waiting processes = %v, want exactly one story board --json --open --wait m1", waits)
+	}
+	if boards := callsMatching(r.Calls, "story board"); len(boards) != 2 {
+		t.Errorf("story board calls = %v, want the initial read and one waiting process", boards)
+	}
+	if lists := callsMatching(r.Calls, "story list"); len(lists) != 0 {
+		t.Errorf("story list calls = %v, want none", lists)
+	}
+	timed := false
+	for _, ms := range r.Intervals {
+		timed = timed || ms == 20000
+	}
+	if !timed {
+		t.Errorf("no 20s timer registered; intervals = %v", r.Intervals)
+	}
+	if n := callCount(r, "version"); n < 31 {
+		t.Errorf("satelle version ran %d times, want the footer to keep its 20s refresh (at least 31)", n)
+	}
+	if s := r.Snaps[len(r.Snaps)-1]; sortedIDs(s) != "sto_mid,sto_sw" || footerOf(t, s) != "satelle 1.2.3" {
+		t.Errorf("after ten minutes: stories %q, footer %q", sortedIDs(s), footerOf(t, s))
+	}
+}
+
+func TestPanelShowsRowsTheWaitPrints(t *testing.T) {
+	next := markedBoard(strings.Replace(switchColumns, `{"name":"plan","stories":[`,
+		`{"name":"plan","stories":[{"id":"sto_new","title":"Fresh one","status":"plan","updated_at":"2026-01-06T00:00:00Z"},`, 1), "m2")
+	c := panelCase{scenario: "steps", board: markedBoard(switchColumns, "m1"),
+		steps: steps(t, []any{"click", "story-sto_mid"}, []any{"snap"}, []any{"write", "FAKE_BOARD", next}, []any{"wake"}, []any{"snap"})}
+	r := runPanel(t, c)
+	before, after := r.Snaps[1], r.Snaps[2]
+	if strings.Contains(storyIDs(before), "sto_new") {
+		t.Fatalf("sto_new shown before the waiting process printed: %q", storyIDs(before))
+	}
+	c.steps = steps(t, []any{"write", "FAKE_BOARD", next}, []any{"wake"}, []any{"snap"})
+	if s := runPanel(t, c).Snaps[1]; !strings.Contains(storyIDs(s), "sto_new") {
+		t.Errorf("after the waiting process printed: stories %q, want sto_new with no timed refresh", storyIDs(s))
+	}
+	got := r.Calls[before.CallsAt:after.CallsAt]
+	if waits := callsMatching(got, "story board"); len(waits) != 1 || waits[0] != "story board --json --open --wait m2" {
+		t.Errorf("calls after the wake = %v, want exactly one new story board --json --open --wait m2 and no board read", got)
+	}
+	if callCount(panelRun{Calls: got}, "story get sto_mid --json") != 1 {
+		t.Errorf("calls after the wake = %v, want the open story's detail reloaded once", got)
+	}
+}
+
+func TestPanelSwitchWaitsWithTheNewFilter(t *testing.T) {
+	all := markedBoard(switchColumns, "m1")
+	stale := `{"columns":[{"name":"plan","stories":[{"id":"sto_mid","title":"In flight","status":"plan","updated_at":"2026-01-03T00:00:00Z"}]}],"mark":"m9"}`
+	r := runPanel(t, panelCase{scenario: "steps", board: all,
+		steps: steps(t, []any{"click", "mode-all"}, []any{"snap"}, []any{"write", "FAKE_BOARD", stale}, []any{"wake"}, []any{"write", "FAKE_BOARD", all}, []any{"snap"},
+			[]any{"click", "mode-open"}, []any{"click", "mode-active"}, []any{"snap"})})
+	start, switched, woke, back := r.Snaps[0], r.Snaps[1], r.Snaps[2], r.Snaps[3]
+	got := r.Calls[start.CallsAt:switched.CallsAt]
+	if boards := callsMatching(got, "story board"); len(boards) != 1 || boards[0] != "story board --json" {
+		t.Errorf("calls for the switch to all = %v, want one story board --json and no second waiting process", got)
+	}
+	if waits := callsMatching(r.Calls[:switched.CallsAt], "story board --json --open --wait"); len(waits) != 1 {
+		t.Errorf("waiting processes before the wake = %v, want only the first --open one", waits)
+	}
+	if sortedIDs(switched) != "sto_cx,sto_dn,sto_mid,sto_st,sto_sw" || sortedIDs(woke) != sortedIDs(switched) {
+		t.Errorf("all: stories %q, after the stale --open wait returned %q; want every story both times", sortedIDs(switched), sortedIDs(woke))
+	}
+	got = r.Calls[switched.CallsAt:woke.CallsAt]
+	if boards := callsMatching(got, "story board"); len(boards) != 1 || boards[0] != "story board --json --wait m1" {
+		t.Errorf("calls after the stale wait returned = %v, want one story board --json --wait m1 without --open", got)
+	}
+	if boards := callsMatching(r.Calls[woke.CallsAt:back.CallsAt], "story board"); len(boards) != 1 || boards[0] != "story board --json --open" {
+		t.Errorf("calls for all, then open, then active = %v, want the one read for leaving all only", r.Calls[woke.CallsAt:back.CallsAt])
+	}
+	if back.Chip != "mode-active" || sortedIDs(back) != "sto_mid,sto_sw" {
+		t.Errorf("active again: chip %q, stories %q", back.Chip, sortedIDs(back))
+	}
+	openActive := runPanel(t, panelCase{scenario: "steps", board: all,
+		steps: steps(t, []any{"click", "mode-open"}, []any{"snap"}, []any{"click", "mode-active"}, []any{"snap"})})
+	if boards := callsMatching(openActive.Calls[openActive.Snaps[0].CallsAt:], "story board"); len(boards) != 0 {
+		t.Errorf("active to open to active ran %v, want no board read", boards)
+	}
+	if s := openActive.Snaps[1]; sortedIDs(s) != "sto_mid,sto_st,sto_sw" {
+		t.Errorf("open: stories %q, filtered in the panel from the active read", sortedIDs(s))
+	}
+}
+
+func TestPanelRestartsAFailedWait(t *testing.T) {
+	r := runPanel(t, panelCase{scenario: "steps", board: markedBoard(switchColumns, "m1"),
+		steps: steps(t, []any{"failwait"}, []any{"snap"}, []any{"tick", 20000}, []any{"snap"})})
+	start, failed, ticked := r.Snaps[0], r.Snaps[1], r.Snaps[2]
+	if boards := callsMatching(r.Calls[start.CallsAt:failed.CallsAt], "story board"); len(boards) != 0 {
+		t.Errorf("calls after the wait failed = %v, want no board read and no new waiting process", boards)
+	}
+	if sortedIDs(failed) != "sto_mid,sto_sw" {
+		t.Errorf("after the wait failed: stories %q, want the rows kept", sortedIDs(failed))
+	}
+	boards := callsMatching(r.Calls[failed.CallsAt:ticked.CallsAt], "story board")
+	if !slices.Equal(boards, []string{"story board --json --open", "story board --json --open --wait m1"}) {
+		t.Errorf("calls at the next refresh = %v, want one story board --json --open and a new waiting process", boards)
 	}
 }
