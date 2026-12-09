@@ -169,7 +169,11 @@ this machine's projects.
 
 Signing in is optional: satelle runs locally without it. `satelle login --session <session>` signs
 in to satelle.dev (`satelle login --remote --session <session>` signs in a machine with no local
-browser by approving a URL and code from any other machine), and
+browser by approving a URL and code from any other machine; `satelle login --token --session <session>`
+signs in a headless box with an agent token minted by the satelle.dev MCP, read from stdin and
+stored like a login, so every command, `satelle ledger follow --session <session>` and
+`satelle ledger autosync --session <session>` there use it with no browser; SATELLE_TOKEN, when
+set, still takes precedence), and
 `satelle project bind <project> --session <session>` binds this repo to a project there; the sync timer then syncs its ledger between machines. See
 `satelle help projects --session <session>` and `satelle help ledger-store --session <session>`.
 

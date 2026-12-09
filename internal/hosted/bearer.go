@@ -20,6 +20,9 @@ func (c *Client) WithBearer(ctx context.Context, attempt func(ctx context.Contex
 	if cred.IsNode() {
 		return ErrNodeTokenRefused
 	}
+	if cred.IsAgent() {
+		return &AgentTokenRefusedError{Server: c.server}
+	}
 	rotated, err := c.refreshAndPersist(ctx, cred)
 	if err != nil {
 		return err

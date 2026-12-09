@@ -171,7 +171,7 @@ func (s FileStore) Save(cred Credential) error {
 	if cred.ServerURL == "" {
 		return fmt.Errorf("hosted: credential has no server_url")
 	}
-	if cred.AccessToken == "" || cred.RefreshToken == "" {
+	if cred.AccessToken == "" || (cred.RefreshToken == "" && !cred.IsAgent()) {
 		return fmt.Errorf("hosted: credential missing access/refresh token")
 	}
 	cf, path, err := s.read()
