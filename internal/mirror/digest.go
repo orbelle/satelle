@@ -134,7 +134,7 @@ func StateDigest(snap Snapshot) string {
 	return prepareSnapshot(snap).digest
 }
 
-func loadKindSum(ctx context.Context, tx dbtx, repoKey, kind string) (digestSum, bool, error) {
+func loadKindSum(ctx context.Context, tx *writeTx, repoKey, kind string) (digestSum, bool, error) {
 	var v string
 	err := tx.QueryRowContext(ctx, `SELECT sum FROM kind_digests WHERE repo_key = ? AND kind = ?`, repoKey, kind).Scan(&v)
 	if err == sql.ErrNoRows {
@@ -147,7 +147,7 @@ func loadKindSum(ctx context.Context, tx dbtx, repoKey, kind string) (digestSum,
 	return sum, err == nil, err
 }
 
-func storeKindSum(ctx context.Context, tx dbtx, repoKey, kind string, sum digestSum) error {
+func storeKindSum(ctx context.Context, tx *writeTx, repoKey, kind string, sum digestSum) error {
 	_, err := tx.ExecContext(ctx, `
 INSERT INTO kind_digests (repo_key, kind, sum) VALUES (?, ?, ?)
 ON CONFLICT(repo_key, kind) DO UPDATE SET sum = excluded.sum
@@ -155,7 +155,7 @@ ON CONFLICT(repo_key, kind) DO UPDATE SET sum = excluded.sum
 	return err
 }
 
-func partitionDigest(ctx context.Context, tx dbtx, repoKey string, valid bool) (string, error) {
+func partitionDigest(ctx context.Context, tx *writeTx, repoKey string, valid bool) (string, error) {
 	if !valid {
 		var uncovered int
 		err := tx.QueryRowContext(ctx, `

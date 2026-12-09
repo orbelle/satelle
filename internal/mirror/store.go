@@ -25,12 +25,6 @@ type Store struct {
 	wsem chan struct{}
 }
 
-type dbtx interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
 type writeTx struct {
 	*sql.Conn
 	ctx  context.Context
@@ -294,7 +288,7 @@ const upsertItemSQL = insertItemSQL + `
 ON CONFLICT(repo_key, kind, id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at, row_hash = excluded.row_hash
 `
 
-func putItem(ctx context.Context, tx dbtx, query, repoKey, kind, id, payload, at string, hash digestSum) error {
+func putItem(ctx context.Context, tx *writeTx, query, repoKey, kind, id, payload, at string, hash digestSum) error {
 	_, err := tx.ExecContext(ctx, query, repoKey, kind, id, payload, at, hash.String())
 	return err
 }
@@ -396,7 +390,7 @@ func (s *Store) applyPrepared(ctx context.Context, repoKey string, prep prepared
 	return stats, err
 }
 
-func replaceKind(ctx context.Context, tx dbtx, repoKey string, kr preparedKind, valid bool, at string, stats *applyStats) error {
+func replaceKind(ctx context.Context, tx *writeTx, repoKey string, kr preparedKind, valid bool, at string, stats *applyStats) error {
 	stored, known, err := loadKindSum(ctx, tx, repoKey, kr.Kind)
 	if err != nil {
 		return err
@@ -430,7 +424,7 @@ func replaceKind(ctx context.Context, tx dbtx, repoKey string, kr preparedKind, 
 	return storeKindSum(ctx, tx, repoKey, kr.Kind, kr.sum)
 }
 
-func storedRowHashes(ctx context.Context, tx dbtx, repoKey, kind string) (map[string]string, error) {
+func storedRowHashes(ctx context.Context, tx *writeTx, repoKey, kind string) (map[string]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id, row_hash FROM items WHERE repo_key = ? AND kind = ?`, repoKey, kind)
 	if err != nil {
 		return nil, err
@@ -447,7 +441,7 @@ func storedRowHashes(ctx context.Context, tx dbtx, repoKey, kind string) (map[st
 	return have, rows.Err()
 }
 
-func mergeKind(ctx context.Context, tx dbtx, repoKey string, kr preparedKind, valid bool, at string, stats *applyStats) error {
+func mergeKind(ctx context.Context, tx *writeTx, repoKey string, kr preparedKind, valid bool, at string, stats *applyStats) error {
 	sum, known, err := loadKindSum(ctx, tx, repoKey, kr.Kind)
 	if err != nil {
 		return err

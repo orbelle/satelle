@@ -8,7 +8,6 @@ import (
 )
 
 type projectSlot struct {
-	running bool
 	pending []*applyJob
 }
 
@@ -58,7 +57,8 @@ func (h *IngestHandler) enqueue(j *applyJob) {
 		h.slots = map[string]*projectSlot{}
 	}
 	slot := h.slots[key]
-	if slot == nil {
+	start := slot == nil
+	if start {
 		slot = &projectSlot{}
 		h.slots[key] = slot
 	}
@@ -79,8 +79,6 @@ func (h *IngestHandler) enqueue(j *applyJob) {
 	j.seq = h.seq
 	j.queued = time.Now()
 	slot.pending = append(slot.pending, j)
-	start := !slot.running
-	slot.running = true
 	h.mu.Unlock()
 	if h.onEnqueue != nil {
 		h.onEnqueue(j)
