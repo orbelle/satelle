@@ -1,8 +1,3 @@
-// Package localanswer is satelled's gRPC answer call: a person's answer to a
-// request, sent by a local UI, checked and appended by the project's own
-// kernel exactly as satelle request answer checks and appends it, to this
-// machine's ledger only. It never pushes; satelle ledger follow and the sync
-// timer do.
 package localanswer
 
 import (
@@ -28,13 +23,9 @@ import (
 )
 
 const (
-	// KeyHeader is the gRPC metadata that carries this machine's answer key.
-	KeyHeader = "x-satelle-answer-key"
-	Domain    = "satelle.local.v1"
-	// ReasonRefused: satelle request answer refuses the same answer.
-	ReasonRefused = "ANSWER_REFUSED"
-	// ReasonNeedsCLI: only satelle request answer, on a machine holding the
-	// request's chain, can make this answer.
+	KeyHeader      = "x-satelle-answer-key"
+	Domain         = "satelle.local.v1"
+	ReasonRefused  = "ANSWER_REFUSED"
 	ReasonNeedsCLI = "NEEDS_CLI"
 )
 
@@ -43,8 +34,6 @@ type Server struct {
 	home, key string
 }
 
-// New serves answers for the projects listed in home's global config,
-// guarded by key (config.AnswerKey(home)).
 func New(home, key string) *Server { return &Server{home: home, key: key} }
 
 func (s *Server) AnswerRequest(ctx context.Context, req *localpb.AnswerRequestRequest) (*localpb.AnswerRequestResponse, error) {
@@ -99,9 +88,6 @@ func (s *Server) keyOK(ctx context.Context) bool {
 	return false
 }
 
-// heldProject is path's .satelle data dir when path is a project listed in
-// gc's [projects] with its chain in this checkout; satelled's read mirror is
-// never an append base.
 func heldProject(gc config.GlobalConfig, path string) (string, bool) {
 	if strings.TrimSpace(path) == "" {
 		return "", false
@@ -143,7 +129,6 @@ func (a answer) version() *int {
 	return &v
 }
 
-// Command is the satelle request answer line that makes this answer.
 func (a answer) Command() string {
 	q := a.req
 	line := "satelle request answer " + orDash(q.GetRequestId())

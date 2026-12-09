@@ -29,6 +29,8 @@ type Gate struct {
 	BranchPrefixes []string
 	DataCommands   []string
 	IsProgram      func(string) bool
+	Protected      []string
+	Home           string
 }
 
 type Target struct {
@@ -56,9 +58,14 @@ var allow = Verdict{Allow: true}
 const OperatorRecordDenied = "satelle: recording the operator's word is the operator's alone; an agent session may not run `satelle <kind> record`. " +
 	"Ask the operator to run it in their own terminal. (Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
 
-const RequestAnswerDenied = "satelle: answering a request is a person's word; an agent session may not run `satelle request answer`. " +
+const RequestAnswerDenied = "satelle: answering a request is a person's word; an agent session may not run `satelle request answer`, " +
+	"or call satelled's answer call (satelle.local.v1.AnswerService) or read this machine's answer key (answer-key under the satelle home). " +
 	"Ask the person to answer from their own terminal, outside any agent session, or from the herdr Approvals tab. " +
+	"Those two names are refused even as data (a grep, an echo, a commit -m): use the harness's own search tool inside the repository, or pass a commit message with -F <file>. " +
 	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
+
+const ProtectedSearchDenied = "satelle: an agent session may not read this machine's answer key (answer-key under the satelle home), and this search's root %s holds it. " +
+	"Search inside the repository, or name a directory that does not hold the satelle home. See `satelle help edit-gate --session <session>`."
 
 const RequestRateDenied = "satelle: rating a request's risk is a person's word; an agent session may not run `satelle request rate`. " +
 	"Ask the person to rate it from their own terminal, outside any agent session. " +
@@ -83,6 +90,44 @@ func unreadReason(what string) string {
 
 func (g Gate) Edit(target string) Verdict {
 	return g.judgePath(JoinLiteral(g.Root, target), false)
+}
+
+func (g Gate) Search(root, cwd string) Verdict {
+	shown := root
+	if strings.TrimSpace(root) == "" {
+		root, shown = cwd, cwd
+	}
+	if strings.HasPrefix(root, "~") {
+		rest := root[1:]
+		home := strings.TrimSpace(g.Home)
+		if home == "" || (rest != "" && rest[0] != '/' && !(runtime.GOOS == "windows" && rest[0] == '\\')) {
+			return Verdict{Reason: fmt.Sprintf(ProtectedSearchDenied, shown)}
+		}
+		root = home + rest
+	}
+	if !filepath.IsAbs(root) {
+		root = JoinLiteral(cwd, root)
+	}
+	for _, r := range pathForms(root) {
+		for _, p := range g.Protected {
+			if strings.TrimSpace(p) == "" {
+				continue
+			}
+			for _, pf := range []string{filepath.Clean(p), CanonicalPath(p)} {
+				if pathWithin(pf, r) {
+					return Verdict{Reason: fmt.Sprintf(ProtectedSearchDenied, shown)}
+				}
+			}
+		}
+	}
+	return allow
+}
+
+func pathWithin(p, root string) bool {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		p, root = strings.ToLower(p), strings.ToLower(root)
+	}
+	return within(root, p)
 }
 
 func pathForms(raw string) []string {

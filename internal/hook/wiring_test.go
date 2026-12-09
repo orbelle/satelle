@@ -26,7 +26,7 @@ func TestWiringOf(t *testing.T) {
 		}
 	}
 	for _, h := range []string{Claude, Grok} {
-		if _, _, err := Install(dir, h, nil); err != nil {
+		if _, _, err := Install(dir, h, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,7 +61,7 @@ func TestWiringOf(t *testing.T) {
 	}
 
 	plain := t.TempDir()
-	if _, _, err := Install(plain, Claude, nil); err != nil {
+	if _, _, err := Install(plain, Claude, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if w := WiringOf(plain)[0]; w.State != WiringInstalled {

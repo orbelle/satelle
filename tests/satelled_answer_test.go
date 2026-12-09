@@ -33,7 +33,6 @@ const (
 	answerOptions = `{"question":"q","options":[{"id":"a"},{"id":"b"}]}`
 )
 
-// signInPerson stores a satelle login for each server.
 func signInPerson(t *testing.T, s *sandbox, email string, servers ...string) {
 	t.Helper()
 	store := hosted.FileStore{Path: filepath.Join(s.env["XDG_CONFIG_HOME"], "satelle", "credentials.toml")}
@@ -55,8 +54,6 @@ func openRequestTo(s *sandbox, id, class, body, to string) string {
 	return strings.TrimSpace(s.must("request", "open", id, "--class", class, "--file", "body.md", "--to", to))
 }
 
-// answerHost is a sandbox holding its project's chain, listed in [projects],
-// signed in as the person, with satelled running.
 type answerHost struct {
 	s    *sandbox
 	item string
@@ -64,9 +61,6 @@ type answerHost struct {
 	key  string
 }
 
-// newAnswerHost signs the person in to a fake satelle.dev, so nothing here
-// reaches the real one; prepare writes files the classes need before the
-// configuration is first read.
 func newAnswerHost(t *testing.T, classes map[string]string, prepare ...func(s *sandbox)) *answerHost {
 	t.Helper()
 	srv := fakeserver.Start(t, devToken)
@@ -199,9 +193,6 @@ func TestSatelledRefusesAnAnswerWithoutTheKey(t *testing.T) {
 	}
 }
 
-// The refusal satelled gives is the CLI's own: each row is refused over gRPC
-// first (appending nothing), then by satelle request answer on the same
-// unchanged chain, and the two texts are compared.
 func TestSatelledRefusesWhatTheCLIRefuses(t *testing.T) {
 	h := newAnswerHost(t, map[string]string{"decision": "title = \"Decision\"\n"})
 	s := h.s
@@ -281,9 +272,6 @@ func assertCLIRefusal(t *testing.T, h *answerHost, req, option string, ver *int3
 	}
 }
 
-// The [review] class is declared after its request opens (opening under a
-// [review] class runs the review), as an operator may add it later: satelled
-// reads the class fresh on every call.
 func TestSatelledRefusesCLIOnlyAnswers(t *testing.T) {
 	const reviewed = "title = \"Reviewed\"\n"
 	h := newAnswerHost(t, map[string]string{

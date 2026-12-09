@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -17,7 +19,7 @@ const (
 	hookFile      = ".claude/settings.json"
 	autoModeFile  = "~/.claude/settings.json"
 	autoModeSeed  = "$defaults"
-	gateMatcher   = "Edit|Write|MultiEdit|NotebookEdit|Bash"
+	gateMatcher   = "Edit|Write|MultiEdit|NotebookEdit|Bash|Grep|Glob"
 	projectDirVar = "CLAUDE_PROJECT_DIR"
 	callerMarker  = "CLAUDECODE"
 	shellToolName = "Bash"
@@ -43,6 +45,8 @@ func (Hook) File() string             { return hookFile }
 func (Hook) Fallback() bool           { return true }
 func (Hook) ProjectDirVars() []string { return []string{projectDirVar} }
 func (Hook) ShellTools() []string     { return []string{shellToolName} }
+
+func (Hook) SearchTools() []string { return []string{"Grep", "Glob"} }
 
 func (Hook) CallerMarkers() (names, prefixes []string) {
 	return []string{callerMarker}, nil
@@ -217,3 +221,42 @@ func (Hook) Remove(prev []byte) ([]byte, bool, error) { return common.RemoveNest
 func (Hook) Commands(path string) ([]string, error) { return common.CollectNestedHookCommands(path) }
 
 func (Hook) Installed(raw []byte) bool { return common.NamesAnyVerb(raw, Name) }
+
+func (Hook) DenyReads(body []byte, paths []string) ([]byte, bool, error) {
+	doc, err := common.DecodeObject(body)
+	if err != nil {
+		return nil, false, err
+	}
+	perms, _ := doc["permissions"].(map[string]any)
+	if perms == nil {
+		perms = map[string]any{}
+	}
+	deny, _ := perms["deny"].([]any)
+	home, _ := os.UserHomeDir()
+	added := false
+	for _, p := range paths {
+		rule := "Read(" + readRule(p, home) + ")"
+		if slices.ContainsFunc(deny, func(v any) bool { s, _ := v.(string); return s == rule }) {
+			continue
+		}
+		deny = append(deny, rule)
+		added = true
+	}
+	if !added {
+		return body, false, nil
+	}
+	perms["deny"] = deny
+	doc["permissions"] = perms
+	out, err := common.MarshalPrettyJSON(doc)
+	return out, err == nil, err
+}
+
+func readRule(p, home string) string {
+	p = filepath.Clean(p)
+	if home != "" {
+		if rel, err := filepath.Rel(filepath.Clean(home), p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+			return "~/" + filepath.ToSlash(rel)
+		}
+	}
+	return "//" + strings.TrimPrefix(filepath.ToSlash(p), "/")
+}

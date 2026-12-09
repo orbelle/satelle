@@ -1677,10 +1677,6 @@ var unresolvedCloseText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s
 
 type textMatcher interface{ MatchString(string) bool }
 
-// operatorVerb is one operator verb the scan refuses: words matches a
-// command's normalised words, text a string token, heredoc body or inline
-// program. A verb that is always is never data: its words and text are
-// matched in every segment, a data command's included.
 type operatorVerb struct {
 	words  func([]bashTok) bool
 	text   textMatcher
@@ -1838,8 +1834,6 @@ func operatorDataToken(t bashTok, depth int, pc proseCheck, verb operatorVerb) b
 
 func shellArgWords(toks []bashTok) []string { return argWords(toks, quotedPart) }
 
-// literalArgWords is shellArgWords with quoted parts kept literal: their {,}
-// [ * ? are not masked, so a quoted brace or curl glob still expands.
 func literalArgWords(toks []bashTok) []string { return argWords(toks, quotedLiteral) }
 
 func argWords(toks []bashTok, quoted func(string) string) []string {
@@ -1889,8 +1883,6 @@ func bareWords(toks []bashTok) []string {
 
 func quotedPart(v string) string { return maskGlob(quotedLiteral(v)) }
 
-// quotedLiteral is a quoted token's text as the shell passes it: unquoted,
-// $'…' decoded, and $… expansions in double quotes dropped.
 func quotedLiteral(v string) string {
 	s := unquoteTok(v)
 	if strings.HasPrefix(v, "$'") {
@@ -1956,8 +1948,6 @@ func braceWords(w string) []string {
 	return out
 }
 
-// braceExpand expands w's {a,b} groups as bash does, keeping at most max
-// words; overflow reports that w expands to more.
 func braceExpand(w string, max int) ([]string, bool) {
 	depth, open := 0, -1
 	for i := 0; i < len(w); i++ {
@@ -2112,22 +2102,12 @@ func operatorRecordWords(toks []bashTok) bool {
 
 func requestAnswerWords(toks []bashTok) bool { return requestVerbWords(toks, requestAnswerVerb) }
 
-// The answer call's two needles: satelled's gRPC answer service name, which
-// every client puts in the gRPC path or grpcurl symbol, and the base name of
-// the answer key file (also the tail of its x-satelle-answer-key metadata).
-// Each is matched case-insensitively anywhere in a normalised word, so a line
-// that only mentions one is refused too: a false refusal is accepted, a miss
-// is not.
 var answerCallNeedles = []string{"answerservice", "answer-key"}
 
 const (
-	answerKeyDir  = ".satelle"
-	answerKeyBase = "answer-key"
-	// anyChar stands for one character a curl range or bash glob class
-	// expands to.
-	anyChar = '\x02'
-	// answerCallBraceMax bounds a word's brace expansion; a word that
-	// expands to more is refused unread (fail closed).
+	answerKeyDir       = ".satelle"
+	answerKeyBase      = "answer-key"
+	anyChar            = '\x02'
 	answerCallBraceMax = 256
 )
 
@@ -2142,8 +2122,6 @@ func answerCallWords(toks []bashTok) bool {
 	return false
 }
 
-// answerCallMatch normalises w as a shell, printf, curl or an HTTP server
-// would before it reaches satelled, and looks for a needle or the key's path.
 func answerCallMatch(w string) bool {
 	w = strings.ReplaceAll(w, "\x01", "")
 	seen := map[string]bool{}
@@ -2182,8 +2160,6 @@ func answerCallNeedle(f string) bool {
 	return false
 }
 
-// answerKeyPath is true when f names the key file through a glob: two
-// adjacent path elements match .satelle and answer-key.
 func answerKeyPath(f string) bool {
 	elems := strings.FieldsFunc(f, func(r rune) bool { return r == '/' || r == '\\' })
 	for i := 0; i+1 < len(elems); i++ {
@@ -2196,8 +2172,6 @@ func answerKeyPath(f string) bool {
 	return false
 }
 
-// curlRanges replaces each [...] group with one anyChar: curl expands [A-Z]
-// to one letter, and bash leaves an unmatched class literal.
 func curlRanges(f string) string {
 	var b strings.Builder
 	for i := 0; i < len(f); i++ {
@@ -2213,9 +2187,6 @@ func curlRanges(f string) string {
 	return b.String()
 }
 
-// percentDecodeLoose decodes each %XY whose X and Y are hex digits (or
-// anyChar, which decodes to anyChar), on its own: any other % stays, so a
-// stray % elsewhere never stops a valid escape from decoding.
 func percentDecodeLoose(f string) string {
 	var b strings.Builder
 	for i := 0; i < len(f); i++ {
@@ -2238,8 +2209,6 @@ func hexOrAny(c byte) bool {
 	return c == anyChar || strings.IndexByte("0123456789abcdefABCDEF", c) >= 0
 }
 
-// containsWild reports whether needle occurs in s, an anyChar in s matching
-// any one character.
 func containsWild(s, needle string) bool {
 	for i := 0; i+len(needle) <= len(s); i++ {
 		j := 0
@@ -2253,18 +2222,10 @@ func containsWild(s, needle string) bool {
 	return false
 }
 
-// literalJoin is a join of two quoted literals in program text: a closing
-// quote, an optional + . or .. between optional whitespace, and an opening
-// quote, as Python and C (implicit), Python and JS (+), Perl and PHP (.) and
-// Lua (..) concatenate.
 var literalJoin = regexp.MustCompile(`["']\s*(?:\+|\.\.?)?\s*["']`)
 
 var quoteChars = strings.NewReplacer(`'`, "", `"`, "")
 
-// answerCallText is the call's counterpart of requestVerbText: it tolerates
-// quotes and whitespace between the parts of one compound name. It matches
-// each whitespace run of the text as it stands, with its quotes deleted, and
-// with its literal joins and then its quotes deleted.
 type answerCallText struct{}
 
 func (answerCallText) MatchString(s string) bool {

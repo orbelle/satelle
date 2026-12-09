@@ -1178,8 +1178,6 @@ func TestDataCommandProblem(t *testing.T) {
 	}
 }
 
-// Shorthands for the answer call's scan tables: G is a grpcurl client, N the
-// call's full method name, K the answer key's path, C a curl gRPC client.
 const (
 	answerG = "grpcurl -plaintext 127.0.0.1:7070"
 	answerN = "satelle.local.v1.AnswerService/AnswerRequest"
@@ -1187,9 +1185,6 @@ const (
 	answerC = "curl --http2-prior-knowledge -H 'content-type: application/grpc' --data-binary @r.bin"
 )
 
-// answerCallParity writes the call name (call) and the key path (key) with
-// each verb row's quoting, escaping, split, wrapper, redirection and nesting:
-// the call's scan catches every spelling the verb's scan catches.
 var answerCallParity = []struct{ verb, call, key string }{
 	{"satelle request answer req_1 --option a", answerG + " " + answerN + " -d '{}'", "cat " + answerK},
 	{"satelle -C /w request answer req_1", "grpcurl -plaintext -H h 127.0.0.1:7070 " + answerN, "cat -A " + answerK},

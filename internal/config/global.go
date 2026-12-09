@@ -224,8 +224,6 @@ func (s ServiceConfig) ResolveEndpoint() string {
 	return fmt.Sprintf("http://127.0.0.1:%d", s.ResolvePort())
 }
 
-// OSUser is the OS account running this process ($USER, else $USERNAME on
-// windows), or "" when neither is set.
 func OSUser() string {
 	for _, k := range []string{"USER", "USERNAME"} {
 		if u := strings.TrimSpace(os.Getenv(k)); u != "" {

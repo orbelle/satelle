@@ -24,10 +24,8 @@ import (
 )
 
 type Options struct {
-	Addr string
-	Port int
-	// Answer, when set, is registered on the gRPC server beside ReadService,
-	// behind the same loopback interceptors.
+	Addr   string
+	Port   int
 	Answer localpb.AnswerServiceServer
 }
 
