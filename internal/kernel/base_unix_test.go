@@ -80,11 +80,6 @@ func commitFile(t *testing.T, dir, name, body string) string {
 	return gittest.Git(t, dir, "rev-parse", "HEAD")
 }
 
-func pushHead(t *testing.T, dir string) {
-	t.Helper()
-	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/pushed", "HEAD")
-}
-
 func seatedItem(t *testing.T, k *Kernel, dir, baseRef string) (item.Item, item.Seat) {
 	t.Helper()
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("t")}, "ada")
@@ -141,7 +136,6 @@ func TestTheJudgedBaseFollowsTheBaseBranchOnlyWhenBehindIt(t *testing.T) {
 		{"re-seated on a story commit: the recorded base", func(t *testing.T, dir string, k *Kernel, m0 string) (item.Item, string) {
 			gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
 			s := commitFile(t, dir, "story.go", "package story\n")
-			pushHead(t, dir)
 			it, _ := seatedItem(t, k, dir, "")
 			commitFile(t, dir, "more.go", "package story\n")
 			return it, s
@@ -156,7 +150,6 @@ func TestTheJudgedBaseFollowsTheBaseBranchOnlyWhenBehindIt(t *testing.T) {
 		{"stacked on a parent that advanced and was merged in: the parent's tip", func(t *testing.T, dir string, k *Kernel, m0 string) (item.Item, string) {
 			gittest.Git(t, dir, "checkout", "-q", "-b", "chore/parent")
 			commitFile(t, dir, "parent.go", "package parent\n")
-			pushHead(t, dir)
 			gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
 			it, seat := seatedItem(t, k, dir, "chore/parent")
 			if seat.BaseRef != "chore/parent" {
@@ -179,7 +172,6 @@ func TestTheJudgedBaseFollowsTheBaseBranchOnlyWhenBehindIt(t *testing.T) {
 		{"rebased after seating: the recorded base, stale", func(t *testing.T, dir string, k *Kernel, m0 string) (item.Item, string) {
 			gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
 			s := commitFile(t, dir, "story.go", "package story\n")
-			pushHead(t, dir)
 			it, _ := seatedItem(t, k, dir, "")
 			gittest.Git(t, dir, "reset", "-q", "--hard", "HEAD~1")
 			commitFile(t, dir, "story.go", "package story // rebased\n")
@@ -268,7 +260,6 @@ func TestAReSeatKeepsTheItemsBase(t *testing.T) {
 			if c.baseRef != "" {
 				gittest.Git(t, dir, "checkout", "-q", "-b", c.baseRef)
 				commitFile(t, dir, "parent.go", "package parent\n")
-				pushHead(t, dir)
 			}
 			gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
 			it, _ := seatedItem(t, k, dir, c.baseRef)
@@ -478,7 +469,6 @@ func TestACodeFreeStackedItemAtPlanIgnoresItsParentsNewPaths(t *testing.T) {
 		dir, k, _ := planRepo(t)
 		gittest.Git(t, dir, "checkout", "-q", "-b", "chore/parent")
 		p1 := commitFile(t, dir, "parent.go", "package parent\n")
-		pushHead(t, dir)
 		gittest.Git(t, dir, "checkout", "-q", "-b", "feat/story")
 		it := itemAtPlan(t, k, dir, "chore/parent")
 		return dir, k, it, p1

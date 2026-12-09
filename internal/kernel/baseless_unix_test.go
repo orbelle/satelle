@@ -33,10 +33,6 @@ type strictGit struct {
 
 func (g strictGit) bg() BranchGit { return g.Git.(BranchGit) }
 
-func (g strictGit) Published(commit, remote string) (bool, bool, error) {
-	return g.Git.(publishedGit).Published(commit, remote)
-}
-
 func (g strictGit) empty(what string, revs ...string) {
 	for _, r := range revs {
 		if r == "" {

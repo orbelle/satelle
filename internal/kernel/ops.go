@@ -200,8 +200,10 @@ func (k *Kernel) create(f item.Fields, actor, id string) (item.Item, error) {
 	}
 	f.Workflow, f.Status = &name, &start
 	if f.Base == nil {
-		if f.Base, err = k.itemBase(fieldsTarget(f)); err != nil {
-			return draft, err
+		if wt, err := k.worktreeNamed(fieldsTarget(f)); err == nil && wt.git != nil {
+			if head, err := wt.git.Head(); err == nil {
+				f.Base = &head
+			}
 		}
 	}
 	prefix := k.Settings.Prefix(draft.Kind)
@@ -328,12 +330,11 @@ func (k *Kernel) Update(id string, f item.Fields, actor string) (item.Item, erro
 		if item.HeldSeatSinceMoved(events) {
 			f.Repo = nil
 		} else if *f.Repo != it.Target() && f.Base == nil {
-			if f.Base, err = k.itemBase(*f.Repo); err != nil {
-				return it, err
+			base := ""
+			if wt, err := k.worktreeNamed(*f.Repo); err == nil && wt.git != nil {
+				base, _ = wt.git.Head()
 			}
-			if f.Base == nil {
-				f.Base = new(string)
-			}
+			f.Base = &base
 		}
 		if f == (item.Fields{}) {
 			return it, nil
