@@ -211,6 +211,13 @@ the item's change now over the same base, branch and paths ("now", ending at
 "now_head"). It reports both and decides nothing; a workflow that needs them
 equal places a check on its transition.
 
+When the judged branch here is an ancestor of its pushed head
+refs/remotes/origin/<branch> (it is behind it), now and now_head are read from
+the pushed head. When it has commits the pushed head does not have, they are
+read from the local branch and the entry adds pushed_head, the pushed head's
+commit. satelle fetches nothing: the pushed head is the remote-tracking ref as
+last fetched.
+
 --stat prints each changed path with its added and removed line counts as
 tab-separated "<path> +<added> -<removed>", or "<path> binary" for a binary
 file, then the untracked lines, then a last line "total: <files> changed, +<added> -<removed>".
@@ -273,10 +280,14 @@ recorded base and head.`,
 					}
 					judged := make([]map[string]string, 0, len(js))
 					for _, j := range js {
-						judged = append(judged, map[string]string{
+						entry := map[string]string{
 							"gate": j.Gate, "transition": j.Transition, "result": j.Result, "attempt": j.Attempt,
 							"base": j.Base, "branch": j.Branch, "judged": j.Judged, "now": j.Now, "now_head": j.NowHead,
-						})
+						}
+						if j.PushedHead != "" {
+							entry["pushed_head"] = j.PushedHead
+						}
+						judged = append(judged, entry)
 					}
 					v["judged"] = judged
 				}

@@ -278,3 +278,86 @@ func TestALegacyHashAtItsBranchHeadIsAMismatch(t *testing.T) {
 		t.Fatalf("now %q, want the pinned diff text's hash %q", j.Now, js[0].Now)
 	}
 }
+
+func onlyJudged(t *testing.T, k *Kernel, id string) JudgedChange {
+	t.Helper()
+	js, err := k.JudgedChanges(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(js) != 1 {
+		t.Fatalf("judged = %+v, want one entry", js)
+	}
+	return js[0]
+}
+
+func TestJudgedChangesReadThePushedHeadWhenTheBranchIsBehind(t *testing.T) {
+	for _, onBranch := range []bool{false, true} {
+		name := "release checkout on main"
+		if onBranch {
+			name = "checkout on the branch"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir, k, it := judgedItem(t)
+			judged := gittest.Git(t, dir, "rev-parse", "HEAD")
+			gittest.Git(t, dir, "update-ref", "refs/remotes/origin/feat/x", judged)
+			if onBranch {
+				gittest.Git(t, dir, "reset", "-q", "--hard", "HEAD~1")
+			} else {
+				gittest.Git(t, dir, "checkout", "-q", "main")
+				gittest.Git(t, dir, "branch", "-f", "feat/x", "feat/x~1")
+			}
+			if j := onlyJudged(t, k, it.ID); j.NowHead != judged || j.Now != j.Judged || j.PushedHead != "" {
+				t.Fatalf("behind its pushed head: %+v, want now == judged read at %s", j, judged)
+			}
+			moveTo(t, k, it.ID, "d")
+			if fs := frozenOf(t, k, it.ID, "d"); fs == nil || fs.Head != judged {
+				t.Fatalf("frozen change = %+v, want the pushed head %s", fs, judged)
+			}
+		})
+	}
+}
+
+func TestJudgedChangesReadAPushedHeadPastTheJudgedOne(t *testing.T) {
+	dir, k, it := judgedItem(t)
+	commitFile(t, dir, "later.go", "package later\n")
+	pushed := gittest.Git(t, dir, "rev-parse", "HEAD")
+	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/feat/x", pushed)
+	gittest.Git(t, dir, "reset", "-q", "--hard", "HEAD~1")
+	if j := onlyJudged(t, k, it.ID); j.NowHead != pushed || j.Now == j.Judged || j.PushedHead != "" {
+		t.Fatalf("pushed head past the judged one: %+v, want now read at %s and != judged", j, pushed)
+	}
+}
+
+func TestJudgedChangesNameThePushedHeadWhenTheBranchIsAhead(t *testing.T) {
+	t.Run("ahead", func(t *testing.T) {
+		dir, k, it := judgedItem(t)
+		judged := gittest.Git(t, dir, "rev-parse", "HEAD")
+		gittest.Git(t, dir, "update-ref", "refs/remotes/origin/feat/x", judged)
+		commitFile(t, dir, "later.go", "package later\n")
+		head := gittest.Git(t, dir, "rev-parse", "HEAD")
+		if j := onlyJudged(t, k, it.ID); j.NowHead != head || j.Now == j.Judged || j.PushedHead != judged {
+			t.Fatalf("ahead of its pushed head: %+v, want now read at %s and pushed head %s", j, head, judged)
+		}
+	})
+	t.Run("diverged", func(t *testing.T) {
+		dir, k, it := judgedItem(t)
+		head := gittest.Git(t, dir, "rev-parse", "HEAD")
+		gittest.Git(t, dir, "checkout", "-q", "-b", "side", "HEAD~1")
+		commitFile(t, dir, "side.go", "package side\n")
+		sibling := gittest.Git(t, dir, "rev-parse", "HEAD")
+		gittest.Git(t, dir, "checkout", "-q", "feat/x")
+		gittest.Git(t, dir, "update-ref", "refs/remotes/origin/feat/x", sibling)
+		if j := onlyJudged(t, k, it.ID); j.NowHead != head || j.Now != j.Judged || j.PushedHead != sibling {
+			t.Fatalf("diverged from its pushed head: %+v, want now read locally at %s and pushed head %s", j, head, sibling)
+		}
+	})
+	t.Run("equal", func(t *testing.T) {
+		dir, k, it := judgedItem(t)
+		head := gittest.Git(t, dir, "rev-parse", "HEAD")
+		gittest.Git(t, dir, "update-ref", "refs/remotes/origin/feat/x", head)
+		if j := onlyJudged(t, k, it.ID); j.NowHead != head || j.Now != j.Judged || j.PushedHead != "" {
+			t.Fatalf("at its pushed head: %+v, want now == judged at %s and no pushed head", j, head)
+		}
+	})
+}

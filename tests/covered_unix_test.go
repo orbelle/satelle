@@ -124,6 +124,7 @@ type judgedJSON struct {
 	Judged     string `json:"judged"`
 	Now        string `json:"now"`
 	NowHead    string `json:"now_head"`
+	PushedHead string `json:"pushed_head"`
 }
 
 type diffJSON struct {
@@ -186,29 +187,59 @@ func TestWithoutTheCheckDoneMovesAfterALaterCommit(t *testing.T) {
 	}
 }
 
+func judgedEntry(s *sandbox, id string) judgedJSON {
+	s.t.Helper()
+	var d diffJSON
+	s.mustJSON(&d, "story", "diff", id, "--json")
+	if d.Judged == nil || len(*d.Judged) != 1 {
+		s.t.Fatalf("diff --json judged = %+v, want one entry", d.Judged)
+	}
+	j := (*d.Judged)[0]
+	if j.Gate != "code-ac" || j.Transition != "work->review" || j.Result != "accept" || j.Judged == "" || j.Base == "" || j.NowHead == "" {
+		s.t.Fatalf("judged entry = %+v, want code-ac's accept on work->review", j)
+	}
+	return j
+}
+
 func TestTheDiffReportsJudgedChanges(t *testing.T) {
 	t.Parallel()
 	s := coveredSandbox(t, false)
 	id := reviewedItem(s)
-	one := func() judgedJSON {
-		t.Helper()
-		var d diffJSON
-		s.mustJSON(&d, "story", "diff", id, "--json")
-		if d.Judged == nil || len(*d.Judged) != 1 {
-			t.Fatalf("diff --json judged = %+v, want one entry", d.Judged)
-		}
-		j := (*d.Judged)[0]
-		if j.Gate != "code-ac" || j.Transition != "work->review" || j.Result != "accept" || j.Judged == "" || j.Base == "" || j.NowHead == "" {
-			t.Fatalf("judged entry = %+v, want code-ac's accept on work->review", j)
-		}
-		return j
-	}
-	if j := one(); j.Now != j.Judged {
-		t.Fatalf("before a later commit: %+v, want now == judged", j)
+	if j := judgedEntry(s, id); j.Now != j.Judged || j.PushedHead != "" {
+		t.Fatalf("before a later commit: %+v, want now == judged and no pushed_head", j)
 	}
 	s.commitFile("web/b.go", "package web // after review\n")
-	if j := one(); j.Now == j.Judged {
-		t.Fatalf("after a later commit: %+v, want now != judged", j)
+	if j := judgedEntry(s, id); j.Now == j.Judged || j.PushedHead != "" {
+		t.Fatalf("after a later commit: %+v, want now != judged and no pushed_head", j)
+	}
+}
+
+func pushedItem(t *testing.T) (*sandbox, string, string) {
+	t.Helper()
+	s := coveredSandbox(t, false)
+	s.git("checkout", "-q", "-b", "feat/x")
+	id := reviewedItem(s)
+	reviewed := strings.TrimSpace(s.git("rev-parse", "HEAD"))
+	s.git("update-ref", "refs/remotes/origin/feat/x", reviewed)
+	return s, id, reviewed
+}
+
+func TestTheDiffReadsThePushedHeadWhenBehind(t *testing.T) {
+	t.Parallel()
+	s, id, reviewed := pushedItem(t)
+	s.git("reset", "-q", "--hard", "HEAD~1")
+	if j := judgedEntry(s, id); j.NowHead != reviewed || j.Now != j.Judged || j.PushedHead != "" {
+		t.Fatalf("local branch behind its pushed head: %+v, want now == judged read at the pushed head %s", j, reviewed)
+	}
+}
+
+func TestTheDiffNamesThePushedHeadWhenAhead(t *testing.T) {
+	t.Parallel()
+	s, id, reviewed := pushedItem(t)
+	s.commitFile("web/b.go", "package web // after review\n")
+	head := strings.TrimSpace(s.git("rev-parse", "HEAD"))
+	if j := judgedEntry(s, id); j.NowHead != head || j.Now == j.Judged || j.PushedHead != reviewed {
+		t.Fatalf("local branch ahead of its pushed head: %+v, want now read at %s and pushed_head %s", j, head, reviewed)
 	}
 }
 
