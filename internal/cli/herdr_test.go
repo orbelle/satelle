@@ -525,10 +525,14 @@ func TestHelpStatesTheActiveRule(t *testing.T) {
 		if !strings.Contains(out, rule) {
 			t.Errorf("%v does not state the active rule %q", args, rule)
 		}
-		for _, want := range []string{"active and open run", "with --open, all with no filter", "show empty toggle, off by default"} {
+		for _, want := range []string{"active and open run", "with --open, all with no filter", "show empty toggle, off by default",
+			"the stories tab reads from one waiting satelle process at a time", "story board --json --wait <mark>"} {
 			if !strings.Contains(strings.ReplaceAll(out, "`", ""), want) {
 				t.Errorf("%v lacks %q", args, want)
 			}
+		}
+		if args[0] == "story" && !strings.Contains(out, "--wait <mark>, with --json") {
+			t.Errorf("%v does not name the waiting flag", args)
 		}
 		if strings.Contains(out, "hides the stories in their workflow's start state") {
 			t.Errorf("%v still states the retired active rule", args)
