@@ -1595,3 +1595,74 @@ func TestRepoProvisionRefreshRefusesSharedCheckout(t *testing.T) {
 		t.Errorf("a refused refresh changed the checkout: %+v -> %+v", before, after)
 	}
 }
+
+func seatAtStart(t *testing.T, repo, session string) string {
+	t.Helper()
+	id := createID(t, "story", "create", "--title", "t", "--workflow", "planned", "--repo", repo)
+	must(t, "story", "seat", id, "--session", session)
+	return id
+}
+
+func TestRepoProvisionFromStartStateSeatClones(t *testing.T) {
+	f := provisionFixture(t)
+	id := seatAtStart(t, "r", "s-1")
+	if _, err := provItemChange(t, id); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("a change read before the clone: %v, want the missing-checkout refusal", err)
+	}
+	res := f.provision(t, "r", "--session", "s-1")
+	res.mustSucceed(t)
+	if len(res.judged) == 0 {
+		t.Error("the gate judged no path of the clone")
+	}
+	if got, want := revParse(t, f.path, "HEAD"), revParse(t, f.bare, "main"); got != want {
+		t.Errorf("HEAD %s, want the origin's main %s", got, want)
+	}
+	if _, err := provItemChange(t, id); err != nil {
+		t.Errorf("a change read after the clone: %v", err)
+	}
+	must(t, "story", "set", id, "--status", "st-plan")
+	wantWrite(t, f.ctl, filepath.Join(f.path, "x.go"), false)
+}
+
+func TestRepoProvisionStartStateSeatRefusesRefresh(t *testing.T) {
+	t.Run("refresh", func(t *testing.T) {
+		f := provisionFixture(t)
+		id := f.cloned(t)
+		must(t, "story", "release", id, "--session", "s-1")
+		seatAtStart(t, "r", "s-1")
+		f.push(t, map[string]string{"src/a": "a2\n"})
+		before := f.state(t)
+		res := f.provision(t, "r", "--session", "s-1")
+		res.mustFail(t, "in a state whose performer may change the tree")
+		if res.wrote("fetch") || res.wrote("reset") {
+			t.Errorf("a refused refresh ran git writes: %+v", res.writes())
+		}
+		if after := f.state(t); after != before {
+			t.Errorf("a refused refresh changed the checkout: %+v -> %+v", before, after)
+		}
+	})
+	t.Run("path exists not a checkout", func(t *testing.T) {
+		f := provisionFixture(t)
+		seatAtStart(t, "r", "s-1")
+		if err := os.MkdirAll(f.path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		res := f.provision(t, "r", "--session", "s-1")
+		res.mustFail(t)
+		if w := res.writes(); len(w) > 0 {
+			t.Errorf("a refused provision ran git writes: %+v", w)
+		}
+		if ents, err := os.ReadDir(f.path); err != nil || len(ents) > 0 {
+			t.Errorf("the directory changed: %v %v", ents, err)
+		}
+	})
+}
+
+func TestRepoProvisionHelpNamesStartStateSeat(t *testing.T) {
+	long := strings.Join(strings.Fields(repoProvisionCmd().Long), " ")
+	for _, want := range []string{"start state", "does not exist yet", "refresh", "tree-edit seat"} {
+		if !strings.Contains(long, want) {
+			t.Errorf("repo provision help lacks %q", want)
+		}
+	}
+}

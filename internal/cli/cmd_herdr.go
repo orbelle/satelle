@@ -118,7 +118,10 @@ and layouts/satelle.svg under herdr's home: ~/.config/herdr-app on Linux, macOS
 and Windows, or $` + herdr.EnvHome + `. The machine setting herdr.home
 ('satelle settings set herdr.home <folder>') points satelle elsewhere, over both.
 
-The satelle look has one stories panel, resizable, on the right of the panes.
+The satelle look is herdr's standard Herdr layout with the stories panel
+added: herdr's main layout, with its sidebar, tab bar, pane headers and
+Settings > Look options, and one stories panel, resizable, on the right of the
+panes.
 It holds the story filter, which matches id, title, status and tag (an epic id
 included), the active, open or all switch, active by default, and a grouped or
 working switch, grouped by default; each is kept per space. Active hides a
@@ -187,7 +190,11 @@ layouts/satelle-board-top.json, layouts/satelle-board-bottom.json and their
 changed one is left and named, and --force removes it. Over the v1.0.228 look,
 with its separate block of phase counts across the top, install and refresh
 replace layouts/satelle.json with the one-panel look when satelle wrote it and
-it is unchanged; a changed one is left and named, and --force replaces it.`,
+it is unchanged; a changed one is left and named, and --force replaces it.
+Over the earlier satelle look, cloned from herdr's main layout 0.1.16 with its
+status row, install and refresh replace layouts/satelle.json when satelle wrote
+it and it is unchanged; a changed one is left and named, and --force replaces
+it.`,
 		Args: cobra.NoArgs,
 	}
 	var force bool
@@ -242,7 +249,10 @@ and under active and all; the header's count badge and the waiting on you and
 everyone counts show the filtered numbers, while the tab's own count stays the
 unfiltered count of open requests waiting on you.
 
-The satelle look has one stories panel, resizable, on the right of the panes.
+The satelle look is herdr's standard Herdr layout with the stories panel
+added: herdr's main layout, with its sidebar, tab bar, pane headers and
+Settings > Look options, and one stories panel, resizable, on the right of the
+panes.
 It holds the story filter (id, title, status and tag, an epic id included), the
 active, open or all switch and a grouped or working switch, each kept per space.
 Active hides a story in a terminal state, and a story in its workflow's start
@@ -295,6 +305,10 @@ There is no copy button.
 Over the v1.0.228 look, with its separate block of phase counts across the
 top, install replaces layouts/satelle.json when satelle wrote it and it is
 unchanged; a changed one is left and named, and --force replaces it.
+
+Over the earlier satelle look, cloned from herdr's main layout 0.1.16 with its
+status row, install replaces layouts/satelle.json when satelle wrote it and it
+is unchanged; a changed one is left and named, and --force replaces it.
 
 install removes the retired satelle board, satelle board top and satelle board
 bottom looks (layouts/satelle-board.json, layouts/satelle-board-top.json,

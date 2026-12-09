@@ -3,8 +3,10 @@ package herdr
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -225,8 +227,8 @@ func TestLooks(t *testing.T) {
 	if stories["resizable"] != true {
 		t.Errorf("stories resizable = %v, want true", stories["resizable"])
 	}
-	if parent["id"] != "work-body" || strings.Join(childIDs(parent), ",") != "main,stories,panel" {
-		t.Errorf("stories under %v among %v, want the list on the right of the panes", parent["id"], childIDs(parent))
+	if parent["id"] != "sheet" || strings.Join(childIDs(parent), ",") != "main,stories,panel" {
+		t.Errorf("stories under %v among %v, want the list in the sheet on the right of the panes", parent["id"], childIDs(parent))
 	}
 	if props, _ := stories["content"].(map[string]any)["props"].(map[string]any); props["board"] != true || props["toolbar"] != nil {
 		t.Errorf("stories props = %v, want board and no toolbar", props)
@@ -238,7 +240,7 @@ func TestLooks(t *testing.T) {
 		t.Errorf("%d blocks carry a toolbar prop, want none", n)
 	}
 	work, _ := layoutNode(t, root, "work")
-	if want := "tabs,work-body,status,satelle-watch"; work == nil || strings.Join(childIDs(work), ",") != want {
+	if want := "tabs,work-body,work-bottom,satelle-watch"; work == nil || strings.Join(childIDs(work), ",") != want {
 		t.Errorf("work children = %v, want %s", childIDs(work), want)
 	}
 	watch, _ := layoutNode(t, root, "satelle-watch")
@@ -268,65 +270,246 @@ func toolbarProps(n map[string]any) int {
 	return c
 }
 
-func TestInstallReplacesTheToolbarLook(t *testing.T) {
-	old, err := os.ReadFile(filepath.Join("testdata", "satelle-v1.0.228.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(old, []byte(`"stories-toolbar"`)) {
-		t.Fatal("the v1.0.228 fixture has no stories-toolbar block")
-	}
-	var shipped []byte
+func shippedLook(t *testing.T) []byte {
+	t.Helper()
 	for _, f := range Files() {
 		if f.Rel == "layouts/satelle.json" {
-			shipped = f.Body
+			return f.Body
 		}
 	}
-	setup := func(t *testing.T, body []byte) (home, sat, p string) {
-		t.Helper()
-		home, sat = t.TempDir(), t.TempDir()
-		if _, err := Install(home, sat, false); err != nil {
-			t.Fatal(err)
-		}
-		rec, err := loadRecord(sat)
+	t.Fatal("no shipped layouts/satelle.json")
+	return nil
+}
+
+func TestInstallAndRefreshReplaceTheOlderLooks(t *testing.T) {
+	shipped := shippedLook(t)
+	runners := []struct {
+		name string
+		run  func(home, sat string) (Result, error)
+	}{
+		{"install", func(home, sat string) (Result, error) { return Install(home, sat, false) }},
+		{"refresh", Refresh},
+	}
+	for _, fx := range []struct {
+		file   string
+		guards []string
+	}{
+		{"satelle-v1.0.228.json", []string{`"stories-toolbar"`}},
+		{"satelle-v1.0.282.json", []string{`"workspace-status"`, `"0.1.16"`}},
+	} {
+		old, err := os.ReadFile(filepath.Join("testdata", fx.file))
 		if err != nil {
 			t.Fatal(err)
 		}
-		p = filepath.Join(homeKey(home), "layouts", "satelle.json")
-		rec.Homes[homeKey(home)]["layouts/satelle.json"] = sum(old)
-		if err := saveRecord(sat, rec); err != nil {
-			t.Fatal(err)
+		for _, g := range fx.guards {
+			if !bytes.Contains(old, []byte(g)) {
+				t.Fatalf("the %s fixture lacks %s, so it is not the older look", fx.file, g)
+			}
 		}
-		write(t, p, body)
-		return home, sat, p
+		if bytes.Equal(old, shipped) {
+			t.Fatalf("the %s fixture is the shipped look", fx.file)
+		}
+		setup := func(t *testing.T, body []byte) (home, sat, p string) {
+			t.Helper()
+			home, sat = t.TempDir(), t.TempDir()
+			if _, err := Install(home, sat, false); err != nil {
+				t.Fatal(err)
+			}
+			rec, err := loadRecord(sat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p = filepath.Join(homeKey(home), "layouts", "satelle.json")
+			rec.Homes[homeKey(home)]["layouts/satelle.json"] = sum(old)
+			if err := saveRecord(sat, rec); err != nil {
+				t.Fatal(err)
+			}
+			write(t, p, body)
+			return home, sat, p
+		}
+		for _, r := range runners {
+			t.Run(fx.file+"/"+r.name+"/unchanged is replaced", func(t *testing.T) {
+				home, sat, p := setup(t, old)
+				res, err := r.run(home, sat)
+				if err != nil || len(res.Kept) != 0 || len(res.Written) != 1 || res.Written[0] != p {
+					t.Fatalf("%s = %+v, %v; want the older look rewritten", r.name, res, err)
+				}
+				if b, _ := os.ReadFile(p); !bytes.Equal(b, shipped) {
+					t.Error("the layout is not the shipped look")
+				}
+			})
+			t.Run(fx.file+"/"+r.name+"/changed is left and named", func(t *testing.T) {
+				edited := append(bytes.Clone(old), []byte("\n")...)
+				home, sat, p := setup(t, edited)
+				res, err := r.run(home, sat)
+				if err != nil || len(res.Written) != 0 || len(res.Kept) != 1 || res.Kept[0] != (Kept{p, ReasonChanged}) {
+					t.Fatalf("%s = %+v, %v; want the edited look kept as changed", r.name, res, err)
+				}
+				if b, _ := os.ReadFile(p); !bytes.Equal(b, edited) {
+					t.Fatalf("%s touched the edited look", r.name)
+				}
+				if res, err = Install(home, sat, true); err != nil || len(res.Written) != 1 || res.Written[0] != p {
+					t.Fatalf("install --force = %+v, %v", res, err)
+				}
+				if b, _ := os.ReadFile(p); !bytes.Equal(b, shipped) {
+					t.Error("install --force did not write the shipped look")
+				}
+			})
+		}
 	}
-	t.Run("unchanged is replaced", func(t *testing.T) {
-		home, sat, p := setup(t, old)
-		res, err := Install(home, sat, false)
-		if err != nil || len(res.Kept) != 0 || len(res.Written) != 1 || res.Written[0] != p {
-			t.Fatalf("install = %+v, %v; want the v1.0.228 look rewritten", res, err)
+}
+
+func herdrMain(t *testing.T) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "herdr-main-0.1.21.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parseLayout(t, "herdr-main-0.1.21.json", b)
+}
+
+func atLeast(v, min string) bool {
+	a, b := strings.Split(v, "."), strings.Split(min, ".")
+	for i := 0; i < len(a) || i < len(b); i++ {
+		var x, y int
+		if i < len(a) {
+			if _, err := fmt.Sscan(a[i], &x); err != nil {
+				return false
+			}
 		}
-		if b, _ := os.ReadFile(p); !bytes.Equal(b, shipped) {
-			t.Error("the layout is not the shipped one-panel look")
+		if i < len(b) {
+			fmt.Sscan(b[i], &y)
 		}
-	})
-	t.Run("changed is left and named", func(t *testing.T) {
-		edited := append(bytes.Clone(old), []byte("\n")...)
-		home, sat, p := setup(t, edited)
-		res, err := Install(home, sat, false)
-		if err != nil || len(res.Written) != 0 || len(res.Kept) != 1 || res.Kept[0] != (Kept{p, ReasonChanged}) {
-			t.Fatalf("install = %+v, %v; want the edited look kept as changed", res, err)
+		if x != y {
+			return x > y
 		}
-		if b, _ := os.ReadFile(p); !bytes.Equal(b, edited) {
-			t.Fatal("install touched the edited look")
+	}
+	return true
+}
+
+func TestAtLeast(t *testing.T) {
+	for _, c := range []struct {
+		v    string
+		want bool
+	}{{"0.1.21", true}, {"0.1.22", true}, {"0.2", true}, {"1.0.0", true}, {"0.1.20", false}, {"0.1.16", false}, {"0.1", false}, {"x", false}} {
+		if got := atLeast(c.v, "0.1.21"); got != c.want {
+			t.Errorf("atLeast(%q, 0.1.21) = %v, want %v", c.v, got, c.want)
 		}
-		if res, err = Install(home, sat, true); err != nil || len(res.Written) != 1 || res.Written[0] != p {
-			t.Fatalf("install --force = %+v, %v", res, err)
+	}
+}
+
+func mods(n any) map[string]bool {
+	out := map[string]bool{}
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, c := range x {
+				if s, ok := c.(string); ok && k == "mod" {
+					out[s] = true
+				}
+				walk(c)
+			}
+		case []any:
+			for _, c := range x {
+				walk(c)
+			}
 		}
-		if b, _ := os.ReadFile(p); !bytes.Equal(b, shipped) {
-			t.Error("install --force did not write the shipped look")
+	}
+	walk(n)
+	return out
+}
+
+func withoutChild(t *testing.T, root map[string]any, parent, child string) {
+	t.Helper()
+	p := root
+	if root["id"] != parent {
+		p, _ = layoutNode(t, root, parent)
+	}
+	if p == nil {
+		t.Fatalf("no %s node", parent)
+	}
+	var kept []any
+	for _, k := range p["children"].([]any) {
+		if k.(map[string]any)["id"] != child {
+			kept = append(kept, k)
 		}
-	})
+	}
+	p["children"] = kept
+}
+
+func TestLookIsHerdrMainWithTheStoriesPanel(t *testing.T) {
+	main := herdrMain(t)
+	look := parseLayout(t, "layouts/satelle.json", shippedLook(t))
+
+	from, _ := look["cloned_from"].(map[string]any)
+	if v, _ := from["version"].(string); from["name"] != "main" || !atLeast(v, "0.1.21") {
+		t.Errorf("cloned_from = %v, want main 0.1.21 or later", look["cloned_from"])
+	}
+	if !reflect.DeepEqual(look["options"], main["options"]) {
+		t.Error("options differ from herdr main's Settings > Look options")
+	}
+	for _, id := range []string{"sidebar-top", "spaces", "agents", "sidebar-footer", "tabs", "main", "panel"} {
+		got, _ := layoutNode(t, look, id)
+		want, _ := layoutNode(t, main, id)
+		if want == nil {
+			t.Fatalf("herdr main has no %s block", id)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s differs from herdr main's", id)
+		}
+	}
+
+	stories, parent := layoutNode(t, look, "stories")
+	if stories == nil || parent["id"] != "sheet" || strings.Join(childIDs(parent), ",") != "main,stories,panel" {
+		t.Errorf("stories under %v among %v, want sheet main,stories,panel", parent["id"], childIDs(parent))
+	} else if got, _ := json.Marshal(stories["content"]); string(got) != `{"mod":"satelle","props":{"board":true}}` {
+		t.Errorf("stories content = %s", got)
+	}
+	watch, _ := layoutNode(t, look, "satelle-watch")
+	if watch == nil {
+		t.Fatal("no satelle-watch block")
+	}
+	if got, _ := json.Marshal(watch["content"]); string(got) != `{"mod":"satelle","props":{"watch":["stories"]}}` {
+		t.Errorf("satelle-watch content = %s", got)
+	}
+
+	for m := range mods(look) {
+		switch m {
+		case "workspace-chrome", "spaces", "agents", "tabs", "pane", "workspace-status":
+			t.Errorf("the look uses the older mod %s", m)
+		}
+	}
+	if n := countID(look, "status"); n != 0 {
+		t.Errorf("%d status blocks, want none", n)
+	}
+
+	rest := parseLayout(t, "layouts/satelle.json", shippedLook(t))
+	delete(rest, "cloned_from")
+	rest["preview"] = main["preview"]
+	withoutChild(t, rest, "sheet", "stories")
+	withoutChild(t, rest, "work", "satelle-watch")
+	if !reflect.DeepEqual(rest, main) {
+		a, _ := json.MarshalIndent(rest, "", "  ")
+		b, _ := json.MarshalIndent(main, "", "  ")
+		t.Errorf("the look without the stories panel is not herdr main:\n%s\nwant\n%s", a, b)
+	}
+}
+
+func TestLookNamesOnlyHerdrMainModsAndSatelle(t *testing.T) {
+	ours := mods(herdrMain(t))
+	if want := map[string]bool{"sheet-side": true, "sheet-tabs": true, "sheet-pane": true, "files": true, "changes": true}; !reflect.DeepEqual(ours, want) {
+		t.Fatalf("herdr main names mods %v, want %v", ours, want)
+	}
+	look := mods(parseLayout(t, "layouts/satelle.json", shippedLook(t)))
+	for m := range look {
+		if !ours[m] && m != "satelle" {
+			t.Errorf("the look names mod %s, which herdr main does not", m)
+		}
+	}
+	if !look["satelle"] {
+		t.Error("the look does not name satelle's own mod")
+	}
 }
 
 func legacyRecord(t *testing.T, home, sat string) {
