@@ -1101,3 +1101,40 @@ func TestEditGateAliasedRootMatchesItsCanonicalTree(t *testing.T) {
 		}
 	}
 }
+
+func TestGateRefusesTheUnresolvedCloseInAnAgentSession(t *testing.T) {
+	root := newRepo(t)
+	refused := []string{
+		"satelle story set sto_x --status cancelled --reason gone",
+		"bash -c 'satelle task set tas_x --status cancelled --reason=gone'",
+		"env -u SATELLE_SESSION satelle story set sto_x --reason gone --status cancelled",
+		"SATELLE_SESSION= satelle story set sto_x --status cancelled --json --reason gone",
+		"env -u SATELLE_SESSION satelle task set tas_x --status cancelled --json --reason=gone",
+		"satelle story --json set sto_x --status cancelled --reason gone",
+		"env -u SATELLE_SESSION satelle story --reason=gone set sto_x --status cancelled",
+		"SATELLE_SESSION= satelle --reason gone story set sto_x --status cancelled",
+		"bash -c 'satelle --reason=gone task set tas_x --status cancelled'",
+	}
+	allowed := []string{
+		"satelle story set sto_x --status review",
+		"echo 'satelle story set x --reason y'",
+		"satelle request rate req_1 --risk low --json",
+	}
+	for _, grant := range []Grant{{Tree: true}, {}} {
+		g := Gate{Root: root, Grant: func(string) Grant { return grant }}
+		for _, c := range refused {
+			if v := g.Bash(c, root); v.Allow || v.Reason != UnresolvedCloseDenied {
+				t.Errorf("%q under %+v: %+v", c, grant, v)
+			}
+		}
+	}
+	if !strings.Contains(UnresolvedCloseDenied, "a person moves an item whose workflow does not resolve") {
+		t.Errorf("the refusal does not say who moves the item: %s", UnresolvedCloseDenied)
+	}
+	g := Gate{Root: root, Grant: func(string) Grant { return Grant{Tree: true} }}
+	for _, c := range allowed {
+		if v := g.Bash(c, root); v.Reason == UnresolvedCloseDenied {
+			t.Errorf("%q: refused as the unresolved close: %+v", c, v)
+		}
+	}
+}

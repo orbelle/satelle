@@ -370,6 +370,29 @@ func TestRepoRemoveRefusesWhenTheConfigurationDoesNotLoad(t *testing.T) {
 	sameSnap(t, "broken configuration", before, snapMaps(t, dir))
 }
 
+func TestRepoRemoveCountsAnItemAPersonClosedAsClosed(t *testing.T) {
+	dir, _ := repoRemoveRegistered(t)
+	seatAfterPart(t, "s-2")
+	writePart(t, dir)
+	commitTree(t, dir, "onboard r")
+	var ids []string
+	for range 2 {
+		ids = append(ids, createID(t, "story", "create", "--title", "t", "--workflow", "r/delivery", "--repo", "r"))
+	}
+	if err := os.RemoveAll(filepath.Join(dir, ".satelle", "repos", "r")); err != nil {
+		t.Fatal(err)
+	}
+	commitTree(t, dir, "remove the part of r")
+	if _, err := run(t, "", "repo", "remove", "r", "--session", "s-2"); err == nil || !strings.Contains(err.Error(), "is the target of open items") {
+		t.Fatalf("remove before the close: %v", err)
+	}
+	for _, id := range ids {
+		must(t, "story", "set", id, "--status", "cancelled", "--reason", "moved")
+	}
+	must(t, "repo", "remove", "r", "--session", "s-2")
+	removedCleanly(t, dir)
+}
+
 func TestRepoRemoveCountsAnItemByItsTerminalMark(t *testing.T) {
 	dir, _ := repoRemoveRegistered(t)
 	seatAfterPart(t, "s-2")

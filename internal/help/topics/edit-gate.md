@@ -240,7 +240,13 @@ Always and never:
   <session>`), are each a person's verb, refused for every agent session in
   any state, whatever its grant, by the same scan, behind the same wrappers
   and in the same run text, as a best-effort guard whose known limits are
-  listed under *The operator-verb scan's limits*.
+  listed under *The operator-verb scan's limits*. So is the move of an item
+  whose workflow does not resolve to a terminal state of its last committed
+  workflow definition, `satelle <kind> set` with `--status <state>` and
+  `--reason <text>` (see `satelle help workflows --session <session>`): a person moves
+  an item whose workflow does not resolve, from their own terminal outside
+  any agent session, and every agent session is refused, by this scan and by
+  the kernel, which refuses the move whenever a session is named.
   `satelle request answer` and `satelle request rate` stay refused for every
   session; `satelle request relay`, `satelle request independent` and
   `satelle request raise` are agent verbs the gate does not refuse, and whether such an answer is accepted is decided by the request's
@@ -293,8 +299,9 @@ controls.
 
 ## The operator-verb scan's limits
 
-The scan of `satelle <kind> record`, `satelle request answer` and
-`satelle request rate` is a best-effort guard. It reads a line's words and the
+The scan of `satelle <kind> record`, `satelle request answer`,
+`satelle request rate` and `satelle <kind> set … --reason` is a best-effort
+guard. It reads a line's words and the
 text a shell or interpreter would run; it is not a shell, and it is not
 complete. Known forms it does not follow, for each verb:
 
@@ -329,6 +336,16 @@ session. `satelle request raise` is not refused either: a raise records only
 a higher risk, and a higher risk accepts no more kinds, so a raise only
 narrows what may answer; `satelle request rate`, which may lower a risk,
 stays refused for every session.
+
+The scan matches `satelle <kind> set` only when `--reason` (or
+`--reason=<text>`) stands anywhere after `satelle` on the same command,
+before or after `set`, since a flag before the subcommand still reaches it:
+`--reason` exists only for the move of an item
+whose workflow does not resolve, so an ordinary `satelle <kind> set <id>
+--status <state> --session <session>` is not refused, and its transition's
+gates run as before.
+The kernel's refusal of a named session is the authoritative guard for that
+move; the scan is best-effort like its siblings.
 
 ## The stop check
 
