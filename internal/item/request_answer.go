@@ -49,7 +49,7 @@ func foldAnswer(rows []Request, index map[string]int, e ledger.Event) {
 		return
 	}
 	r := &rows[i]
-	if r.Item != e.Item {
+	if r.Item != e.Item || repeatsStanding(*r, p, o) {
 		return
 	}
 	switch {
@@ -65,15 +65,26 @@ func foldAnswer(rows []Request, index map[string]int, e ledger.Event) {
 		r.firstAnsweredAt = &at
 	}
 	r.Status, r.AnsweredAt, r.AnsweredBy, r.AnsweredOrigin, r.AnsweredEvent = RequestStatusAnswered, &at, &by, &o, e.ID
-	r.AnsweredProof = p.Proof
-	if r.AnsweredProof == "" {
-		r.AnsweredProof = AnswerProofUnverified
-	}
+	r.AnsweredProof = answerProof(p)
 	r.AnsweredSource, r.AnsweredLink, r.AnsweredReasoning = p.Source, p.Link, p.Reasoning
 	r.AnswerOption, r.AnswerBody, r.AnswerComment = p.Option, p.Body, p.Comment
 	r.ActIdentity, r.ActResult = p.ActIdentity, p.ActResult
 	v := p.Version
 	r.AnswerVersion = &v
+}
+
+func answerProof(p RequestAnswered) string {
+	if p.Proof == "" {
+		return AnswerProofUnverified
+	}
+	return p.Proof
+}
+
+func repeatsStanding(r Request, p RequestAnswered, o RequestOrigin) bool {
+	return r.Status == RequestStatusAnswered && r.AnsweredBy != nil && o.Identity == *r.AnsweredBy &&
+		p.Option == r.AnswerOption && p.Body == r.AnswerBody && p.Comment == r.AnswerComment &&
+		answerProof(p) == r.AnsweredProof &&
+		p.ActIdentity == "" && p.ActResult == "" && r.ActIdentity == "" && r.ActResult == ""
 }
 
 func foldActioned(rows []Request, index map[string]int, e ledger.Event) {
