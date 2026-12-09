@@ -589,15 +589,10 @@ func TestTimerPassRecoversWhenFollowIsDown(t *testing.T) {
 		t.Errorf("satelle.dev lacks %s after the timer pass", z)
 	}
 	var last string
-	defer func() {
-		if t.Failed() {
-			t.Logf("B's satelled stories fragment:\n%s", last)
-		}
-	}()
-	within(t, "B's satelled shows "+y+" after the timer pass", followBound, func() bool {
+	within(t, "B's satelled shows "+y+" after the timer pass", func() bool {
 		last = b.stories(t)
 		return strings.Contains(last, y)
-	})
+	}, func() string { return "stories fragment:\n" + last })
 }
 
 const followConnected = "connected: satelle.dev answered"
