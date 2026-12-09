@@ -355,6 +355,52 @@ func TestDeltaListsIdentityAndWorkflows(t *testing.T) {
 	}
 }
 
+func TestDeltaCarriesBoard(t *testing.T) {
+	k, src := fixture(t)
+	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("on the board")}, "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.Hosted = &mirror.HostedMeta{Server: "https://satelle.dev", Project: "prj_1"}
+	var placed []string
+	src.Board = func(stories []item.Item) mirror.Board {
+		col := mirror.BoardColumn{Name: "all", Stories: []string{}}
+		for _, s := range stories {
+			placed = append(placed, s.ID)
+			col.Stories = append(col.Stories, s.ID)
+		}
+		return mirror.Board{Columns: []mirror.BoardColumn{col}}
+	}
+	snap, err := uipush.Delta(src, []string{it.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(snap.Kinds, mirror.KindBoard) || !slices.Contains(snap.Kinds, "identity") {
+		t.Fatalf("delta kinds = %v, want board and identity", snap.Kinds)
+	}
+	var board mirror.Board
+	if err := json.Unmarshal(snap.Board, &board); err != nil {
+		t.Fatal(err)
+	}
+	if len(board.Columns) != 1 || !slices.Equal(board.Columns[0].Stories, []string{it.ID}) || !slices.Equal(placed, []string{it.ID}) {
+		t.Fatalf("delta board = %+v (placed %v)", board, placed)
+	}
+	var meta mirror.IdentityMeta
+	if err := json.Unmarshal(snap.Identity, &meta); err != nil {
+		t.Fatal(err)
+	}
+	if meta.Hosted == nil || *meta.Hosted != *src.Hosted {
+		t.Fatalf("delta identity.hosted = %+v", meta.Hosted)
+	}
+	full, err := uipush.Full(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(full.Board) == 0 {
+		t.Fatal("full snapshot carries no board")
+	}
+}
+
 func storyRow(body, id string) string {
 	at := strings.Index(body, `data-expand-url="fragment/story/`+id+`"`)
 	if at < 0 {

@@ -3,7 +3,9 @@ package mirror_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -29,12 +31,12 @@ func TestPartitionSeededOnlyByStoryReplace(t *testing.T) {
 		}
 	}
 	seeded(false, "unknown partition")
-	if _, err := s.ApplyChange(ctx, "rk", "stories", now); err != nil {
+	if _, err := s.ApplyChange(ctx, "rk", "stories", now, false); err != nil {
 		t.Fatal(err)
 	}
 	seeded(false, "after a change event created the partition")
 	row := []mirror.ItemRow{{ID: "sty_1", Payload: `{"id":"sty_1"}`}}
-	if err := s.ApplySnapshot(ctx, "rk", []mirror.KindRows{{Kind: "seat"}}, []mirror.KindRows{{Kind: "story", Items: row}}, now); err != nil {
+	if err := s.ApplySnapshot(ctx, "rk", []mirror.KindRows{{Kind: "seat"}}, []mirror.KindRows{{Kind: "story", Items: row}}, now, false); err != nil {
 		t.Fatal(err)
 	}
 	seeded(false, "after a merge-only story apply")
@@ -235,5 +237,168 @@ func TestReplaceKindIdempotent(t *testing.T) {
 		if g.ID == "old" {
 			t.Error("old item should be deleted by replace")
 		}
+	}
+}
+
+func openPathStore(t *testing.T) (*mirror.Store, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "m.db")
+	s, err := mirror.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s, path
+}
+
+func TestStoreWritersRefuseReadModelPartition(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	story := []mirror.KindRows{{Kind: "story", Items: []mirror.ItemRow{{ID: "sty_1", Payload: `{"id":"sty_1"}`}}}}
+	writers := map[string]func(s *mirror.Store, key string) error{
+		"TouchPush":      func(s *mirror.Store, key string) error { _, err := s.TouchPush(ctx, key, "", now, true); return err },
+		"TouchPartition": func(s *mirror.Store, key string) error { _, err := s.TouchPartition(ctx, key, "", now); return err },
+		"ApplyChange": func(s *mirror.Store, key string) error {
+			_, err := s.ApplyChange(ctx, key, "stories", now, false)
+			return err
+		},
+		"ApplySnapshot":   func(s *mirror.Store, key string) error { return s.ApplySnapshot(ctx, key, story, nil, now, true) },
+		"DeletePartition": func(s *mirror.Store, key string) error { return s.DeletePartition(ctx, key) },
+		"MarkSeeded":      func(s *mirror.Store, key string) error { return s.MarkSeeded(ctx, key) },
+	}
+	for name, write := range writers {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openPathStore(t)
+			key := mirror.ReadModelKey("https://satelle.dev", "prj_1")
+			if err := s.TouchDevPartition(ctx, key, mirror.ProjectMeta{ID: "prj_1"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := write(s, key); !errors.Is(err, mirror.ErrReadModelPartition) {
+				t.Fatalf("%s on a read-model key: %v, want ErrReadModelPartition", name, err)
+			}
+			if _, ok, _ := s.GetPartition(ctx, key); !ok {
+				t.Fatalf("%s removed the read-model partition", name)
+			}
+		})
+	}
+	t.Run("source dev under a plain key", func(t *testing.T) {
+		s, path := openPathStore(t)
+		if _, err := s.TouchPartition(ctx, "rk-plain", "plain", now); err != nil {
+			t.Fatal(err)
+		}
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(`UPDATE partitions SET source = 'dev' WHERE repo_key = 'rk-plain'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ApplySnapshot(ctx, "rk-plain", story, nil, now, true); !errors.Is(err, mirror.ErrReadModelPartition) {
+			t.Errorf("ApplySnapshot on a source='dev' row: %v", err)
+		}
+		before, _, _ := s.GetPartition(ctx, "rk-plain")
+		if _, err := s.TouchPush(ctx, "rk-plain", "x", now, true); !errors.Is(err, mirror.ErrReadModelPartition) {
+			t.Errorf("TouchPush on a source='dev' row: %v", err)
+		}
+		if after, _, _ := s.GetPartition(ctx, "rk-plain"); after != before {
+			t.Errorf("TouchPush changed a source='dev' row: %+v -> %+v", before, after)
+		}
+		if n, _ := s.CountItems(ctx, "rk-plain", "story"); n != 0 {
+			t.Errorf("refused ApplySnapshot wrote %d story rows", n)
+		}
+	})
+}
+
+func TestDevWritersRequireReadModelKey(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openPathStore(t)
+	if _, err := s.TouchPartition(ctx, "rk-push", "push", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TouchDevPartition(ctx, "rk-push", mirror.ProjectMeta{ID: "p"}); err == nil {
+		t.Error("TouchDevPartition accepted a plain key")
+	}
+	if err := s.ApplyChain(ctx, "rk-push", "sto_1", "story", mirror.ItemRow{ID: "sto_1", Payload: "{}"}, nil, nil, time.Now()); err == nil {
+		t.Error("ApplyChain accepted a plain key")
+	}
+	if err := s.DeleteDevPartition(ctx, "rk-push"); err == nil {
+		t.Error("DeleteDevPartition accepted a plain key")
+	}
+	if _, ok, _ := s.GetPartition(ctx, "rk-push"); !ok {
+		t.Error("a refused dev writer removed the push partition")
+	}
+}
+
+func TestDevPartitionsStayOffLanding(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openPathStore(t)
+	if _, err := s.TouchPartition(ctx, "rk-push", "shared", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	dev := mirror.ReadModelKey("https://satelle.dev", "prj_1")
+	if err := s.TouchDevPartition(ctx, dev, mirror.ProjectMeta{ID: "prj_1", Slug: "shared"}); err != nil {
+		t.Fatal(err)
+	}
+	parts, _ := s.ListPartitions(ctx)
+	if len(parts) != 1 || parts[0].RepoKey != "rk-push" {
+		t.Errorf("ListPartitions = %+v, want only the push partition", parts)
+	}
+	details, _ := s.ListPartitionDetails(ctx)
+	if len(details) != 1 || details[0].RepoKey != "rk-push" {
+		t.Errorf("ListPartitionDetails = %+v, want only the push partition", details)
+	}
+	if p, ok, _ := s.FindBySlug(ctx, "shared"); !ok || p.RepoKey != "rk-push" {
+		t.Errorf("FindBySlug = %+v ok=%v, want the push partition", p, ok)
+	}
+	devs, _ := s.ListDevPartitions(ctx)
+	if len(devs) != 1 || devs[0].RepoKey != dev || devs[0].Project.ID != "prj_1" {
+		t.Errorf("ListDevPartitions = %+v", devs)
+	}
+}
+
+func TestApplyChainReplacesItemRows(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openPathStore(t)
+	key := mirror.ReadModelKey("https://satelle.dev", "prj_1")
+	if err := s.TouchDevPartition(ctx, key, mirror.ProjectMeta{ID: "prj_1"}); err != nil {
+		t.Fatal(err)
+	}
+	ev := func(item string, n int) mirror.ItemRow {
+		return mirror.ItemRow{ID: mirror.EventRowID(item, n), Payload: `{"n":` + strconv.Itoa(n) + `}`}
+	}
+	now := time.Now()
+	if err := s.ApplyChain(ctx, key, "sto_1", "story", mirror.ItemRow{Payload: `{"v":1}`},
+		[]mirror.ItemRow{ev("sto_1", 1), ev("sto_1", 2)}, []mirror.ItemRow{{ID: "sto_1/req_a", Payload: "{}"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyChain(ctx, key, "sto_10", "story", mirror.ItemRow{Payload: `{"other":1}`}, []mirror.ItemRow{ev("sto_10", 1)}, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyChain(ctx, key, "sto_1", "task", mirror.ItemRow{Payload: `{"v":2}`},
+		[]mirror.ItemRow{ev("sto_1", 1), ev("sto_1", 2), ev("sto_1", 3)}, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetItem(ctx, key, "story", "sto_1"); err == nil {
+		t.Error("the item's story row survived its move to task")
+	}
+	if got, _ := s.GetItem(ctx, key, "task", "sto_1"); got != `{"v":2}` {
+		t.Errorf("task row = %q", got)
+	}
+	evs, _ := s.ListItemsPrefix(ctx, key, mirror.KindLedgerEvent, "sto_1/")
+	if len(evs) != 3 || evs[2].ID != mirror.EventRowID("sto_1", 3) {
+		t.Errorf("sto_1 events = %+v, want three in order", evs)
+	}
+	if n, _ := s.CountItems(ctx, key, mirror.KindRequest); n != 0 {
+		t.Errorf("request rows = %d, want the item's replaced by none", n)
+	}
+	if other, _ := s.ListItemsPrefix(ctx, key, mirror.KindLedgerEvent, "sto_10/"); len(other) != 1 {
+		t.Errorf("sto_10's events were touched: %+v", other)
+	}
+	if err := s.DeleteDevPartition(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.CountItems(ctx, key, mirror.KindLedgerEvent); n != 0 {
+		t.Errorf("DeleteDevPartition left %d event rows", n)
 	}
 }

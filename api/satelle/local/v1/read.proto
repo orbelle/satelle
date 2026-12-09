@@ -1,0 +1,111 @@
+// satelle.local.v1: satelled's local read service. It answers loopback
+// clients only, on the same port as satelled's web UI, from satelled's own
+// mirror of every satelle.dev project the signed-in user can read. It never
+// starts a satelle process and never writes a chain.
+//
+// Rows are JSON bytes in the shapes the CLI already prints with --json:
+// a story row is mirror.Item, a request row item.Request (GetRequest:
+// item.RequestDetail, with its notes), an event row mirror.Event. Every
+// response carries Mirror: when the project last synced with satelle.dev and
+// whether the mirror may be stale.
+syntax = "proto3";
+
+package satelle.local.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/bobmcallan/satelle/internal/wire/localpb;localpb";
+
+service ReadService {
+  // ListProjects lists every satelle.dev project satelled mirrors.
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  // ListStories returns the project's story rows.
+  rpc ListStories(ProjectRequest) returns (RowsResponse);
+  // GetBoard returns the board a checkout of the project on this machine
+  // pushed to satelled over loopback, each story row taken from the mirror.
+  // Without such a push it answers available=false and says why.
+  rpc GetBoard(ProjectRequest) returns (BoardResponse);
+  // ListRequests returns the project's requests, open and settled, or only
+  // the open ones when open is set.
+  rpc ListRequests(ListRequestsRequest) returns (RowsResponse);
+  // GetRequest returns one request with its notes.
+  rpc GetRequest(GetRequestRequest) returns (RowResponse);
+  // ListItemEvents returns an item's ledger events in chain order.
+  rpc ListItemEvents(ItemRequest) returns (RowsResponse);
+  // Watch notifies once per burst of changes to the named projects (all
+  // projects when none are named).
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
+}
+
+message Mirror {
+  // last_sync is when the project's mirror last confirmed it matched
+  // satelle.dev; unset when it never has.
+  google.protobuf.Timestamp last_sync = 1;
+  bool may_be_stale = 2;
+  string reason = 3;
+}
+
+message Project {
+  string id = 1;
+  string slug = 2;
+  string name = 3;
+}
+
+message ListProjectsRequest {}
+
+message ListProjectsResponse {
+  repeated Project projects = 1;
+  Mirror mirror = 2;
+}
+
+// project is a satelle.dev project id or slug.
+message ProjectRequest {
+  string project = 1;
+}
+
+message RowsResponse {
+  repeated bytes rows = 1;
+  Mirror mirror = 2;
+}
+
+message RowResponse {
+  bytes row = 1;
+  Mirror mirror = 2;
+}
+
+message Column {
+  string name = 1;
+  repeated bytes stories = 2;
+}
+
+message BoardResponse {
+  repeated Column columns = 1;
+  bool available = 2;
+  string unavailable_reason = 3;
+  google.protobuf.Timestamp as_of = 4;
+  Mirror mirror = 5;
+}
+
+message ListRequestsRequest {
+  string project = 1;
+  bool open = 2;
+}
+
+message GetRequestRequest {
+  string project = 1;
+  string id = 2;
+}
+
+message ItemRequest {
+  string project = 1;
+  string item = 2;
+}
+
+message WatchRequest {
+  repeated string projects = 1;
+}
+
+message WatchResponse {
+  string project = 1;
+  Mirror mirror = 2;
+}

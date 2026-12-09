@@ -11,10 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/grpc"
+
 	"github.com/bobmcallan/satelle/internal/buildinfo"
 	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/hosted"
 	"github.com/bobmcallan/satelle/internal/logfile"
 	"github.com/bobmcallan/satelle/internal/mirror"
+	"github.com/bobmcallan/satelle/internal/readmodel"
 	"github.com/bobmcallan/satelle/internal/web"
 )
 
@@ -56,9 +60,19 @@ func Run(ctx context.Context, opts Options) error {
 	publishLogs = func() { webSrv.Publish("logs") }
 	handler := pprofLocal(web.RequestLog(webSrv.Handler, serverLog, serverLogConfig, publishLogs))
 
-	srv := &http.Server{Addr: listenAddr, Handler: handler}
+	replica := &readmodel.Replica{Store: ms, Creds: hosted.DefaultStore(), Log: logLine}
+	grpcSrv := readmodel.NewGRPCServer(&readmodel.Service{Store: ms, Replica: replica})
+	rctx, stopReplica := context.WithCancel(ctx)
+	defer stopReplica()
+	go replica.Run(rctx)
+
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
+	srv := &http.Server{Addr: listenAddr, Handler: grpcOr(grpcSrv, handler), Protocols: protocols}
 	go func() {
 		<-ctx.Done()
+		stopGRPC(grpcSrv)
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
@@ -69,7 +83,7 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	fmt.Printf("satelled (push-fed mirror) http://%s  mirror=%s  (Ctrl-C to stop)\n", listenAddr, mirrorPath)
+	fmt.Printf("satelled (push-fed mirror) http://%s  mirror=%s  grpc ReadService on the same address (loopback only)  (Ctrl-C to stop)\n", listenAddr, mirrorPath)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -101,7 +115,7 @@ func pprofLocal(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !loopbackClient(r.RemoteAddr) {
+		if !mirror.LoopbackRemote(r.RemoteAddr) {
 			http.NotFound(w, r)
 			return
 		}
@@ -109,13 +123,24 @@ func pprofLocal(next http.Handler) http.Handler {
 	})
 }
 
-func loopbackClient(remoteAddr string) bool {
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
-		host = remoteAddr
+func grpcOr(grpcSrv http.Handler, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
+			grpcSrv.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func stopGRPC(g *grpc.Server) {
+	done := make(chan struct{})
+	go func() { g.GracefulStop(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		g.Stop()
 	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 func installedBuilds(home, exe string, exeErr error) func() web.InstalledBuilds {

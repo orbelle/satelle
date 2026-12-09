@@ -12,6 +12,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/hosted"
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/mirror"
@@ -132,7 +133,33 @@ func withUISource(r repo, fn func(uipush.Client, uipush.Source) error) error {
 		Ledger: led, Cache: ch, Workflows: cfg.Workflows, DataDir: r.DataDir,
 		RepoRoot: root, RepoKey: config.RepoKey(root), Slug: config.RepoName(root),
 		User: signedInUser(), Queues: kernel.QueueIndex(cfg.Settings, cfg.Queues),
+		Board: uiBoard(cfg), Hosted: uiHosted(r),
 	})
+}
+
+func uiBoard(cfg *kernel.Config) func([]item.Item) mirror.Board {
+	if cfg == nil {
+		return nil
+	}
+	return func(items []item.Item) mirror.Board {
+		out := mirror.Board{Columns: []mirror.BoardColumn{}}
+		for _, c := range kernel.Board(items, cfg.Settings.Board.Phases, cfg.Resolver()) {
+			col := mirror.BoardColumn{Name: c.Name, Stories: []string{}}
+			for _, it := range c.Items {
+				col.Stories = append(col.Stories, it.ID)
+			}
+			out.Columns = append(out.Columns, col)
+		}
+		return out
+	}
+}
+
+func uiHosted(r repo) *mirror.HostedMeta {
+	b, ok, err := loadBinding(r)
+	if err != nil || !ok {
+		return nil
+	}
+	return &mirror.HostedMeta{Server: b.Server, Project: b.Project}
 }
 
 func openRecord(r repo) (*ledger.Store, *cache.Cache, error) {

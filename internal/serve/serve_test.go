@@ -14,8 +14,15 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
 	"github.com/bobmcallan/satelle/internal/buildinfo"
 	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/hosted"
+	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
+	"github.com/bobmcallan/satelle/internal/wire/localpb"
+	"github.com/bobmcallan/satelle/internal/wire/satellepb"
 )
 
 func freePort(t *testing.T) int {
@@ -225,5 +232,56 @@ func TestInstalledBuilds(t *testing.T) {
 	}
 	if got := installedBuilds(home, "", errors.New("no exe"))(); !strings.HasPrefix(got.CLI, "unknown (") || !strings.HasPrefix(got.Daemon, "unknown (") {
 		t.Errorf("no executable: %+v", got)
+	}
+}
+
+func TestServeAnswersReadServiceOnServicePort(t *testing.T) {
+	isolateHome(t)
+	t.Setenv(hosted.SessionTokenEnv, "")
+	fake := fakeserver.Start(t, "tok")
+	if err := (hosted.FileStore{}).Save(hosted.Credential{ServerURL: fake.URL, AccessToken: "tok", RefreshToken: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	dev, err := hosted.Dial(fake.URL, hosted.FileStore{}, hosted.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dev.Close()
+	if _, err := dev.Projects.CreateProject(context.Background(), &satellepb.CreateProjectRequest{Slug: "elsewhere"}); err != nil {
+		t.Fatal(err)
+	}
+	port := freePort(t)
+	gc := config.GlobalConfig{Service: config.ServiceConfig{Port: port, Addr: "127.0.0.1"}}
+	gc.Hosted.Server = fake.URL
+	if err := config.SaveGlobal(gc); err != nil {
+		t.Fatal(err)
+	}
+	stop := serveHeld(t, port, Options{})
+	defer stop()
+
+	conn, err := grpc.NewClient(fmt.Sprintf("127.0.0.1:%d", port), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client := localpb.NewReadServiceClient(conn)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resp, err := client.ListProjects(context.Background(), &localpb.ListProjectsRequest{})
+		if err == nil && len(resp.GetProjects()) == 1 && resp.GetProjects()[0].GetSlug() == "elsewhere" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("ListProjects over gRPC on the service port: %+v %v", resp, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.ProtoMajor != 1 {
+		t.Fatalf("GET / on the same port: %s (HTTP/%d)", resp.Status, resp.ProtoMajor)
 	}
 }
