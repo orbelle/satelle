@@ -82,7 +82,7 @@ func TestApplySnapshotDuplicateIdentityCollision(t *testing.T) {
 			{ID: dupPath, Payload: `{"name":"epic-review","path":"` + dupPath + `","body":"a"}`},
 			{ID: dupPath, Payload: `{"name":"epic-review","path":"` + dupPath + `","body":"b"}`},
 		},
-	}}, nil, now)
+	}}, nil, now, false)
 	if err == nil {
 		t.Fatal("expected CollisionError")
 	}

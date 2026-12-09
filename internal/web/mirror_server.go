@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -580,7 +579,7 @@ func (s *MirrorServer) globalSettingsPage(w http.ResponseWriter, r *http.Request
 }
 
 func (s *MirrorServer) globalSettingsSave(w http.ResponseWriter, r *http.Request) {
-	if !remoteIsLoopback(r.RemoteAddr) {
+	if !mirror.LoopbackRemote(r.RemoteAddr) {
 		http.Error(w, "writes are accepted only from this machine (loopback)", http.StatusForbidden)
 		return
 	}
@@ -612,15 +611,6 @@ func (s *MirrorServer) globalSettingsSave(w http.ResponseWriter, r *http.Request
 		return
 	}
 	http.Redirect(w, r, "/settings/global?saved=1", http.StatusSeeOther)
-}
-
-func remoteIsLoopback(remoteAddr string) bool {
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err != nil {
-		host = remoteAddr
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 func validateHostedServerURL(raw string) error {

@@ -34,6 +34,8 @@ type Source struct {
 	Slug      string
 	User      *mirror.User
 	Queues    map[string]*workflow.Queue
+	Board     func(stories []item.Item) mirror.Board
+	Hosted    *mirror.HostedMeta
 }
 
 func Full(src Source) (mirror.Snapshot, error) {
@@ -52,11 +54,25 @@ func Full(src Source) (mirror.Snapshot, error) {
 		return snap, err
 	}
 	snap.Identity = identity(src)
+	if snap.Board, err = board(src); err != nil {
+		return snap, err
+	}
 	return snap, nil
 }
 
 func identity(src Source) json.RawMessage {
-	return mustJSON(mirror.IdentityMeta{ProjectName: src.Slug, RepoRoot: src.RepoRoot, User: src.User})
+	return mustJSON(mirror.IdentityMeta{ProjectName: src.Slug, RepoRoot: src.RepoRoot, User: src.User, Hosted: src.Hosted})
+}
+
+func board(src Source) (json.RawMessage, error) {
+	if src.Board == nil {
+		return nil, nil
+	}
+	stories, err := src.Cache.Items(cache.Query{Kind: "story"})
+	if err != nil {
+		return nil, err
+	}
+	return mustJSON(src.Board(stories)), nil
 }
 
 func Delta(src Source, ids []string) (mirror.Snapshot, error) {
@@ -77,8 +93,11 @@ func Delta(src Source, ids []string) (mirror.Snapshot, error) {
 	if snap.Docs, err = workflowDocs(src); err != nil {
 		return snap, err
 	}
-	snap.Kinds = []string{"seat", "identity", "doc"}
+	snap.Kinds = []string{"seat", "identity", "doc", mirror.KindBoard}
 	snap.Identity = identity(src)
+	if snap.Board, err = board(src); err != nil {
+		return snap, err
+	}
 	snap.MergeKinds = []string{"story", "task", "execution", "queue", "ledger_event", "story_doc"}
 	return snap, nil
 }
@@ -89,13 +108,13 @@ func rows(src Source, items []item.Item) (mirror.Snapshot, error) {
 		if def := src.Queues[it.ID]; def != nil && it.Kind == item.QueueKind {
 			def.Apply(&it)
 		}
-		row := mustJSON(itemRow(it))
-		switch it.Kind {
+		row := mustJSON(mirror.RowOf(it))
+		switch mirror.RowKind(it) {
 		case "task":
 			snap.Tasks = append(snap.Tasks, row)
 		case "execution":
 			snap.Executions = append(snap.Executions, row)
-		case item.QueueKind:
+		case "queue":
 			snap.Queues = append(snap.Queues, row)
 		default:
 			snap.Stories = append(snap.Stories, row)
@@ -129,18 +148,6 @@ func rows(src Source, items []item.Item) (mirror.Snapshot, error) {
 		}))
 	}
 	return snap, nil
-}
-
-func itemRow(it item.Item) mirror.Item {
-	tags := it.Tags
-	if tags == nil {
-		tags = []string{}
-	}
-	return mirror.Item{
-		ID: it.ID, Kind: it.Kind, Title: it.Title, Body: it.Body, Status: it.Status, Criteria: it.Criteria,
-		Tags: tags, ParentID: it.Parent, Category: it.Category, Workflow: it.Workflow, Assignees: it.Assignees,
-		Inputs: it.Inputs, Trigger: it.Trigger, Repo: it.Repo, CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt,
-	}
 }
 
 func attachmentRow(l *ledger.Store, a item.Attachment, versions int) mirror.Attachment {

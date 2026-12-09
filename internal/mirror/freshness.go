@@ -8,6 +8,13 @@ const (
 	StaleAfter      = SyncPassTimeout + 2*SyncPeriod
 )
 
+var (
+	FollowRetryMin     = 250 * time.Millisecond
+	FollowRetryMax     = 2 * time.Second
+	FollowBeat         = 10 * time.Second
+	FollowProbeTimeout = 5 * time.Second
+)
+
 func (p Partition) LastIngest() (time.Time, bool) {
 	if p.UpdatedAt == "" {
 		return time.Time{}, false

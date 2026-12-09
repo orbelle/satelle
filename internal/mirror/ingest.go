@@ -3,6 +3,7 @@ package mirror
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +20,11 @@ const (
 )
 
 const CodePartitionUnknown = "partition_unknown"
+
+const (
+	KindBoard  = "board"
+	BoardRowID = "columns"
+)
 
 const EnvIngestOrigin = "SATELLE_INGEST_ORIGIN"
 
@@ -53,6 +59,7 @@ type Snapshot struct {
 	Waves        []json.RawMessage `json:"waves,omitempty"`
 	Settings     json.RawMessage   `json:"settings,omitempty"`
 	Identity     json.RawMessage   `json:"identity,omitempty"`
+	Board        json.RawMessage   `json:"board,omitempty"`
 	Kinds        []string          `json:"kinds,omitempty"`
 	MergeKinds   []string          `json:"merge_kinds,omitempty"`
 	Origin       IngestOrigin      `json:"origin,omitempty"`
@@ -81,7 +88,7 @@ type IngestHandler struct {
 	OnIngest func(repoKey string, origin IngestOrigin)
 	Log      func(format string, args ...any)
 
-	apply func(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time) error
+	apply func(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time, loopback bool) error
 }
 
 const slowIngest = time.Second
@@ -112,11 +119,30 @@ func (h *IngestHandler) logIngest(t *ingestTiming) {
 	h.Log("%s", line)
 }
 
-func (h *IngestHandler) applySnapshot(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time) error {
+func (h *IngestHandler) applySnapshot(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time, loopback bool) error {
 	if h.apply != nil {
-		return h.apply(ctx, repoKey, replace, merge, now)
+		return h.apply(ctx, repoKey, replace, merge, now, loopback)
 	}
-	return h.Store.ApplySnapshot(ctx, repoKey, replace, merge, now)
+	return h.Store.ApplySnapshot(ctx, repoKey, replace, merge, now, loopback)
+}
+
+func refuseReadModel(w http.ResponseWriter, repoKey string) bool {
+	if !IsReadModelKey(repoKey) {
+		return false
+	}
+	http.Error(w, ErrReadModelPartition.Error(), http.StatusForbidden)
+	return true
+}
+
+func storeErrorCode(err error) int {
+	if errors.Is(err, ErrReadModelPartition) {
+		return http.StatusForbidden
+	}
+	return http.StatusInternalServerError
+}
+
+func writeStoreError(w http.ResponseWriter, err error) {
+	http.Error(w, err.Error(), storeErrorCode(err))
 }
 
 func (h *IngestHandler) Mount(mux *http.ServeMux) {
@@ -165,9 +191,12 @@ func (h *IngestHandler) handleConfirm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "repo_key and digest required", http.StatusBadRequest)
 		return
 	}
+	if refuseReadModel(w, ev.RepoKey) {
+		return
+	}
 	fresh, err := h.confirmFresh(r.Context(), ev.RepoKey, ev.Digest, time.Now())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -188,8 +217,11 @@ func (h *IngestHandler) handleRemove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "repo_key required", http.StatusBadRequest)
 		return
 	}
+	if refuseReadModel(w, ev.RepoKey) {
+		return
+	}
 	if err := h.Store.DeletePartition(r.Context(), ev.RepoKey); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err)
 		return
 	}
 	if h.OnChange != nil {
@@ -213,9 +245,12 @@ func (h *IngestHandler) handleChange(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "repo_key required", http.StatusBadRequest)
 		return
 	}
-	seq, err := h.Store.ApplyChange(r.Context(), ev.RepoKey, ev.Topic, time.Now())
+	if refuseReadModel(w, ev.RepoKey) {
+		return
+	}
+	seq, err := h.Store.ApplyChange(r.Context(), ev.RepoKey, ev.Topic, time.Now(), LoopbackRemote(r.RemoteAddr))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeStoreError(w, err)
 		return
 	}
 	if h.OnChange != nil {
@@ -236,6 +271,7 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	loopback := LoopbackRemote(r.RemoteAddr)
 	tm := &ingestTiming{start: time.Now()}
 	defer h.logIngest(tm)
 	phase := tm.start
@@ -248,6 +284,7 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		tm.err = msg
 		http.Error(w, msg, code)
 	}
+	failStore := func(err error) { fail(err.Error(), storeErrorCode(err)) }
 	body, err := io.ReadAll(r.Body)
 	tm.bytes = len(body)
 	if err != nil {
@@ -265,6 +302,10 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	tm.snap = snap
 	if strings.TrimSpace(snap.RepoKey) == "" {
 		fail("repo_key required", http.StatusBadRequest)
+		return
+	}
+	if IsReadModelKey(snap.RepoKey) {
+		fail(ErrReadModelPartition.Error(), http.StatusForbidden)
 		return
 	}
 	now := time.Now()
@@ -314,9 +355,9 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if _, err := h.Store.TouchPartition(ctx, snap.RepoKey, snap.Slug, now); err != nil {
+	if _, err := h.Store.TouchPush(ctx, snap.RepoKey, snap.Slug, now, loopback); err != nil {
 		lap(&tm.apply)
-		fail(err.Error(), http.StatusInternalServerError)
+		failStore(err)
 		return
 	}
 
@@ -328,9 +369,9 @@ func (h *IngestHandler) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), applySnapshotTimeout)
 	defer cancel()
-	if err := h.applySnapshot(work, snap.RepoKey, replace, merge, now); err != nil {
+	if err := h.applySnapshot(work, snap.RepoKey, replace, merge, now, loopback); err != nil {
 		lap(&tm.apply)
-		fail(err.Error(), http.StatusInternalServerError)
+		failStore(err)
 		return
 	}
 	err = h.Store.MarkFresh(work, snap.RepoKey, now)
@@ -415,6 +456,13 @@ func snapshotKindRows(snap Snapshot) (replace, merge []KindRows) {
 		if len(snap.Identity) > 0 {
 			replace = append(replace, KindRows{Kind: "identity", Items: []ItemRow{{ID: "meta", Payload: string(snap.Identity)}}})
 		}
+	}
+	if full || kindOK(KindBoard) {
+		kr := KindRows{Kind: KindBoard}
+		if len(snap.Board) > 0 {
+			kr.Items = []ItemRow{{ID: BoardRowID, Payload: string(snap.Board)}}
+		}
+		replace = append(replace, kr)
 	}
 	return replace, merge
 }

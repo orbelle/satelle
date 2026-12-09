@@ -61,6 +61,8 @@ func (s *Store) migrate() error {
 	for _, stmt := range []string{
 		`ALTER TABLE partitions ADD COLUMN snap_hash TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE partitions ADD COLUMN seeded INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE partitions ADD COLUMN source TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE partitions ADD COLUMN pushed_loopback INTEGER NOT NULL DEFAULT 0`,
 	} {
 		if _, err := s.db.Exec(stmt); err != nil {
 			if !strings.Contains(err.Error(), "duplicate column name") {
@@ -119,21 +121,36 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) TouchPartition(ctx context.Context, repoKey, slug string, now time.Time) (seq int64, err error) {
+	return s.TouchPush(ctx, repoKey, slug, now, false)
+}
+
+func (s *Store) TouchPush(ctx context.Context, repoKey, slug string, now time.Time, loopback bool) (seq int64, err error) {
 	repoKey = strings.TrimSpace(repoKey)
 	if repoKey == "" {
 		return 0, fmt.Errorf("mirror: empty repo_key")
 	}
+	if IsReadModelKey(repoKey) {
+		return 0, ErrReadModelPartition
+	}
 	_, err = s.db.ExecContext(ctx, `
-INSERT INTO partitions (repo_key, slug, seq, updated_at) VALUES (?, ?, 1, '')
+INSERT INTO partitions (repo_key, slug, seq, updated_at, pushed_loopback) VALUES (?, ?, 1, '', 0)
 ON CONFLICT(repo_key) DO UPDATE SET
   seq = seq + 1,
-  slug = CASE WHEN excluded.slug != '' THEN excluded.slug ELSE partitions.slug END
-`, repoKey, slug)
+  slug = CASE WHEN excluded.slug != '' THEN excluded.slug ELSE partitions.slug END,
+  pushed_loopback = CASE WHEN ? THEN partitions.pushed_loopback ELSE 0 END
+WHERE partitions.source = ''
+`, repoKey, slug, loopback)
 	if err != nil {
 		return 0, err
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT seq FROM partitions WHERE repo_key = ?`, repoKey).Scan(&seq)
-	return seq, err
+	var source string
+	if err = s.db.QueryRowContext(ctx, `SELECT seq, source FROM partitions WHERE repo_key = ?`, repoKey).Scan(&seq, &source); err != nil {
+		return 0, err
+	}
+	if source != "" {
+		return 0, ErrReadModelPartition
+	}
+	return seq, nil
 }
 
 func (s *Store) MarkFresh(ctx context.Context, repoKey string, now time.Time) error {
@@ -166,6 +183,9 @@ func (s *Store) PartitionSeeded(ctx context.Context, repoKey string) (bool, erro
 }
 
 func (s *Store) MarkSeeded(ctx context.Context, repoKey string) error {
+	if IsReadModelKey(repoKey) {
+		return ErrReadModelPartition
+	}
 	_, err := s.db.ExecContext(ctx, `UPDATE partitions SET seeded = 1 WHERE repo_key = ?`, repoKey)
 	return err
 }
@@ -183,16 +203,18 @@ SELECT repo_key, slug, seq, updated_at FROM partitions WHERE repo_key = ?
 	return p, true, nil
 }
 
+const upsertItemSQL = `
+INSERT INTO items (repo_key, kind, id, payload, updated_at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(repo_key, kind, id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+`
+
 func (s *Store) UpsertItem(ctx context.Context, repoKey, kind, id string, payload any, now time.Time) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	at := now.UTC().Format(time.RFC3339Nano)
-	_, err = s.db.ExecContext(ctx, `
-INSERT INTO items (repo_key, kind, id, payload, updated_at) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT(repo_key, kind, id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
-`, repoKey, kind, id, string(b), at)
+	_, err = s.db.ExecContext(ctx, upsertItemSQL, repoKey, kind, id, string(b), at)
 	return err
 }
 
@@ -229,19 +251,25 @@ func isUniqueConstraint(err error) bool {
 	return strings.Contains(err.Error(), "UNIQUE constraint")
 }
 
-func (s *Store) ApplySnapshot(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time) error {
+func (s *Store) ApplySnapshot(ctx context.Context, repoKey string, replace, merge []KindRows, now time.Time, loopback bool) error {
 	repoKey = strings.TrimSpace(repoKey)
 	if repoKey == "" {
 		return fmt.Errorf("mirror: empty repo_key")
+	}
+	if IsReadModelKey(repoKey) {
+		return ErrReadModelPartition
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	var prev string
-	if err := tx.QueryRowContext(ctx, `SELECT snap_hash FROM partitions WHERE repo_key = ?`, repoKey).Scan(&prev); err != nil && err != sql.ErrNoRows {
+	var prev, source string
+	if err := tx.QueryRowContext(ctx, `SELECT snap_hash, source FROM partitions WHERE repo_key = ?`, repoKey).Scan(&prev, &source); err != nil && err != sql.ErrNoRows {
 		return err
+	}
+	if source != "" {
+		return ErrReadModelPartition
 	}
 	valid := prev != ""
 	at := now.UTC().Format(time.RFC3339Nano)
@@ -290,10 +318,7 @@ INSERT INTO items (repo_key, kind, id, payload, updated_at) VALUES (?, ?, ?, ?, 
 					return err
 				}
 			}
-			if _, err := tx.ExecContext(ctx, `
-INSERT INTO items (repo_key, kind, id, payload, updated_at) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT(repo_key, kind, id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
-`, repoKey, kr.Kind, it.ID, it.Payload, at); err != nil {
+			if _, err := tx.ExecContext(ctx, upsertItemSQL, repoKey, kr.Kind, it.ID, it.Payload, at); err != nil {
 				return err
 			}
 			if track {
@@ -313,15 +338,33 @@ ON CONFLICT(repo_key, kind, id) DO UPDATE SET payload = excluded.payload, update
 	if _, err := tx.ExecContext(ctx, `UPDATE partitions SET snap_hash = ? WHERE repo_key = ?`, hash, repoKey); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE partitions SET pushed_loopback = `+pushedLoopbackAfter(replace, loopback)+` WHERE repo_key = ?`, repoKey); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
+func pushedLoopbackAfter(replace []KindRows, loopback bool) string {
+	if !loopback {
+		return "0"
+	}
+	board, identity := false, false
+	for _, kr := range replace {
+		board = board || kr.Kind == KindBoard
+		identity = identity || kr.Kind == "identity"
+	}
+	if board && identity {
+		return "1"
+	}
+	return "pushed_loopback"
+}
+
 func (s *Store) ReplaceKind(ctx context.Context, repoKey, kind string, items []ItemRow, now time.Time) error {
-	return s.ApplySnapshot(ctx, repoKey, []KindRows{{Kind: kind, Items: items}}, nil, now)
+	return s.ApplySnapshot(ctx, repoKey, []KindRows{{Kind: kind, Items: items}}, nil, now, false)
 }
 
 func (s *Store) UpsertItems(ctx context.Context, repoKey, kind string, items []ItemRow, now time.Time) error {
-	return s.ApplySnapshot(ctx, repoKey, nil, []KindRows{{Kind: kind, Items: items}}, now)
+	return s.ApplySnapshot(ctx, repoKey, nil, []KindRows{{Kind: kind, Items: items}}, now, false)
 }
 
 type ItemRow struct {
@@ -357,7 +400,7 @@ SELECT payload FROM items WHERE repo_key = ? AND kind = ? AND id = ?
 }
 
 func (s *Store) ListPartitions(ctx context.Context) ([]Partition, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT repo_key, slug, seq, updated_at FROM partitions ORDER BY slug, repo_key`)
+	rows, err := s.db.QueryContext(ctx, `SELECT repo_key, slug, seq, updated_at FROM partitions WHERE source = '' ORDER BY slug, repo_key`)
 	if err != nil {
 		return nil, err
 	}
@@ -379,7 +422,7 @@ func (s *Store) FindBySlug(ctx context.Context, slug string) (p Partition, ok bo
 		return Partition{}, false, nil
 	}
 	err = s.db.QueryRowContext(ctx, `
-SELECT repo_key, slug, seq, updated_at FROM partitions WHERE slug = ? ORDER BY repo_key LIMIT 1
+SELECT repo_key, slug, seq, updated_at FROM partitions WHERE slug = ? AND source = '' ORDER BY repo_key LIMIT 1
 `, slug).Scan(&p.RepoKey, &p.Slug, &p.Seq, &p.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return Partition{}, false, nil
@@ -410,6 +453,13 @@ func (s *Store) DeletePartition(ctx context.Context, repoKey string) error {
 	if repoKey == "" {
 		return fmt.Errorf("mirror: empty repo_key")
 	}
+	if IsReadModelKey(repoKey) {
+		return ErrReadModelPartition
+	}
+	return s.deletePartition(ctx, repoKey)
+}
+
+func (s *Store) deletePartition(ctx context.Context, repoKey string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -481,6 +531,6 @@ ORDER BY updated_at DESC LIMIT 1`).Scan(&payload)
 	return meta.User
 }
 
-func (s *Store) ApplyChange(ctx context.Context, repoKey, topic string, now time.Time) (seq int64, err error) {
-	return s.TouchPartition(ctx, repoKey, "", now)
+func (s *Store) ApplyChange(ctx context.Context, repoKey, topic string, now time.Time, loopback bool) (seq int64, err error) {
+	return s.TouchPush(ctx, repoKey, "", now, loopback)
 }
