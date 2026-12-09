@@ -234,6 +234,13 @@ func GlobalDir() string {
 	return defaultGlobalDir()
 }
 
+func ConfigLockDir() (string, bool) {
+	if strings.TrimSpace(os.Getenv("SATELLE_HOME")) == "" && testing.Testing() {
+		return "", false
+	}
+	return filepath.Join(GlobalDir(), "configlock"), true
+}
+
 func defaultGlobalDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
