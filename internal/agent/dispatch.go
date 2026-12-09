@@ -105,6 +105,15 @@ func (Runner) Dispatch(ctx context.Context, role Role, req Request) (Result, err
 			return Result{}, err
 		}
 		req.Trace.Redacting(req.Redact)
+		locks, lerr := snapshotConfigLocks(req.Target.Worktree)
+		var regErr *registryError
+		switch {
+		case errors.As(lerr, &regErr):
+			return Result{}, fmt.Errorf("target config.lock registry: %w", lerr)
+		case lerr != nil:
+			req.Trace.Line("satelle: ", []byte("target config.lock: not tracked: "+lerr.Error()))
+		}
+		defer endConfigLocks(locks, req.Trace)
 	}
 	start := time.Now()
 	res, err := a.Run(ctx, req)

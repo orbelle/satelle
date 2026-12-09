@@ -290,3 +290,15 @@ func TestLoadGlobalJudgeCooldown(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigLockDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("SATELLE_HOME", home)
+	if dir, ok := ConfigLockDir(); !ok || dir != filepath.Join(home, "configlock") {
+		t.Fatalf("ConfigLockDir() = %q, %v", dir, ok)
+	}
+	t.Setenv("SATELLE_HOME", "")
+	if dir, ok := ConfigLockDir(); ok || dir != "" {
+		t.Fatalf("ConfigLockDir() without SATELLE_HOME = %q, %v", dir, ok)
+	}
+}
