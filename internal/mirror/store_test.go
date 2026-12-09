@@ -84,7 +84,7 @@ func TestDeletePartitionClearsKindDigests(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	row := []mirror.ItemRow{{ID: "sty_1", Payload: `{"id":"sty_1"}`}}
-	if _, err := s.TouchPartition(ctx, "rk", "p", now); err != nil {
+	if _, err := s.TouchPush(ctx, "rk", "p", now, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ReplaceKind(ctx, "rk", "story", row, now); err != nil {
@@ -96,7 +96,7 @@ func TestDeletePartitionClearsKindDigests(t *testing.T) {
 	if err := s.DeletePartition(ctx, "rk"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.TouchPartition(ctx, "rk", "p", now); err != nil {
+	if _, err := s.TouchPush(ctx, "rk", "p", now, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UpsertItems(ctx, "rk", "story", row, now); err != nil {
@@ -117,10 +117,10 @@ func TestMirrorPartitionedUpsertAndList(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 
-	if _, err := s.TouchPartition(ctx, "repo-a", "alpha", now); err != nil {
+	if _, err := s.TouchPush(ctx, "repo-a", "alpha", now, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.TouchPartition(ctx, "repo-b", "beta", now); err != nil {
+	if _, err := s.TouchPush(ctx, "repo-b", "beta", now, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UpsertItem(ctx, "repo-a", "story", "sty_1", map[string]any{"id": "sty_1", "title": "A"}, now); err != nil {
@@ -157,7 +157,7 @@ func TestFindBySlug(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := context.Background()
 	now := time.Now()
-	if _, err := s.TouchPartition(ctx, "rk1", "alpha", now); err != nil {
+	if _, err := s.TouchPush(ctx, "rk1", "alpha", now, false); err != nil {
 		t.Fatal(err)
 	}
 	p, ok, err := s.FindBySlug(ctx, "alpha")
@@ -183,7 +183,7 @@ func TestDeletePartition(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := context.Background()
 	now := time.Now()
-	if _, err := s.TouchPartition(ctx, "rk-del", "del", now); err != nil {
+	if _, err := s.TouchPush(ctx, "rk-del", "del", now, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UpsertItem(ctx, "rk-del", "story", "sty_1", map[string]any{"id": "sty_1"}, now); err != nil {
@@ -256,8 +256,8 @@ func TestStoreWritersRefuseReadModelPartition(t *testing.T) {
 	now := time.Now()
 	story := []mirror.KindRows{{Kind: "story", Items: []mirror.ItemRow{{ID: "sty_1", Payload: `{"id":"sty_1"}`}}}}
 	writers := map[string]func(s *mirror.Store, key string) error{
-		"TouchPush":      func(s *mirror.Store, key string) error { _, err := s.TouchPush(ctx, key, "", now, true); return err },
-		"TouchPartition": func(s *mirror.Store, key string) error { _, err := s.TouchPartition(ctx, key, "", now); return err },
+		"TouchPush":        func(s *mirror.Store, key string) error { _, err := s.TouchPush(ctx, key, "", now, true); return err },
+		"TouchPush direct": func(s *mirror.Store, key string) error { _, err := s.TouchPush(ctx, key, "", now, false); return err },
 		"ApplyChange": func(s *mirror.Store, key string) error {
 			_, err := s.ApplyChange(ctx, key, "stories", now, false)
 			return err
@@ -283,7 +283,7 @@ func TestStoreWritersRefuseReadModelPartition(t *testing.T) {
 	}
 	t.Run("source dev under a plain key", func(t *testing.T) {
 		s, path := openPathStore(t)
-		if _, err := s.TouchPartition(ctx, "rk-plain", "plain", now); err != nil {
+		if _, err := s.TouchPush(ctx, "rk-plain", "plain", now, false); err != nil {
 			t.Fatal(err)
 		}
 		db, err := sql.Open("sqlite", path)
@@ -313,7 +313,7 @@ func TestStoreWritersRefuseReadModelPartition(t *testing.T) {
 func TestDevWritersRequireReadModelKey(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openPathStore(t)
-	if _, err := s.TouchPartition(ctx, "rk-push", "push", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, "rk-push", "push", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.TouchDevPartition(ctx, "rk-push", mirror.ProjectMeta{ID: "p"}); err == nil {
@@ -333,7 +333,7 @@ func TestDevWritersRequireReadModelKey(t *testing.T) {
 func TestDevPartitionsStayOffLanding(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openPathStore(t)
-	if _, err := s.TouchPartition(ctx, "rk-push", "shared", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, "rk-push", "shared", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	dev := mirror.ReadModelKey("https://satelle.dev", "prj_1")

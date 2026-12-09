@@ -71,7 +71,7 @@ func TestApplySnapshotDuplicateIdentityCollision(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := context.Background()
 	now := time.Now()
-	if _, err := s.TouchPartition(ctx, "rk-col", "col", now); err != nil {
+	if _, err := s.TouchPush(ctx, "rk-col", "col", now, false); err != nil {
 		t.Fatal(err)
 	}
 

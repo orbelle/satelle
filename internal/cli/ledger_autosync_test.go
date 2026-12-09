@@ -817,7 +817,7 @@ func TestAutosyncRefusesMirrorTailWithLocalWork(t *testing.T) {
 func seedPartition(t *testing.T, m machine, key, root string) {
 	t.Helper()
 	ctx, now := context.Background(), time.Now()
-	if _, err := m.ms.TouchPartition(ctx, key, key, now); err != nil {
+	if _, err := m.ms.TouchPush(ctx, key, key, now, false); err != nil {
 		t.Fatal(err)
 	}
 	if root == "" {

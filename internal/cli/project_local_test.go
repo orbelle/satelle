@@ -118,7 +118,7 @@ func TestPartitionsMarkStrayAndPruneDropsThem(t *testing.T) {
 	key := config.RepoKey(m.dir)
 	strayPath := t.TempDir()
 	ctx := context.Background()
-	if _, err := m.ms.TouchPartition(ctx, "stray-0000beef", "stray", time.Now()); err != nil {
+	if _, err := m.ms.TouchPush(ctx, "stray-0000beef", "stray", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	ident, _ := json.Marshal(mirror.IdentityMeta{ProjectName: "stray", RepoRoot: strayPath})

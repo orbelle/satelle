@@ -74,7 +74,7 @@ func TestLandingRendersStandingSyncFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := t.Context()
-	if _, err := s.TouchPartition(ctx, rk, "demo", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, rk, "demo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	repo := t.TempDir()
@@ -139,7 +139,7 @@ func TestProjectPageRendersStandingSyncFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := t.Context()
-	if _, err := s.TouchPartition(ctx, rk, "demo", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, rk, "demo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	repo := t.TempDir()
@@ -177,7 +177,7 @@ func TestLandingUpdatedCellIsLocalOnly(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := t.Context()
-	if _, err := s.TouchPartition(ctx, rk, "demo", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, rk, "demo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	repo := t.TempDir()
@@ -211,7 +211,7 @@ func TestProjectPageNamesBothTimes(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := t.Context()
-	if _, err := s.TouchPartition(ctx, rk, "demo", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, rk, "demo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	repo := t.TempDir()
@@ -245,7 +245,7 @@ func TestLandingRendersLocalOnly(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := t.Context()
-	if _, err := s.TouchPartition(ctx, rk, "demo", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, rk, "demo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	repo := t.TempDir()
@@ -277,7 +277,7 @@ func TestLandingOmitsSyncMarkerWhenNoState(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := t.Context()
-	if _, err := s.TouchPartition(ctx, rk, "demo", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, rk, "demo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	ms := NewMirror(s)
@@ -299,7 +299,7 @@ func renderLocalAfter(t *testing.T, path string, record func(home, repo string) 
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := t.Context()
-	if _, err := s.TouchPartition(ctx, rk, "demo", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, rk, "demo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	repo := t.TempDir()
@@ -380,7 +380,7 @@ func pageWithSyncAt(t *testing.T, path, repo string, record func(repo string)) s
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := t.Context()
-	if _, err := s.TouchPartition(ctx, rk, "demo", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, rk, "demo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ReplaceKind(ctx, rk, "identity", []mirror.ItemRow{identityRow(repo)}, time.Now()); err != nil {

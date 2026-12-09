@@ -121,10 +121,6 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-func (s *Store) TouchPartition(ctx context.Context, repoKey, slug string, now time.Time) (seq int64, err error) {
-	return s.TouchPush(ctx, repoKey, slug, now, false)
-}
-
 func (s *Store) TouchPush(ctx context.Context, repoKey, slug string, now time.Time, loopback bool) (seq int64, err error) {
 	repoKey = strings.TrimSpace(repoKey)
 	if repoKey == "" {

@@ -299,7 +299,7 @@ func newLogsFixture(t *testing.T) *MirrorServer {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := t.Context()
-	if _, err := s.TouchPartition(ctx, "rk", "demo", time.Now()); err != nil {
+	if _, err := s.TouchPush(ctx, "rk", "demo", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ReplaceKind(ctx, "rk", "identity", []mirror.ItemRow{{

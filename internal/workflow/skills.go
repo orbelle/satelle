@@ -125,18 +125,6 @@ func firstShellBlock(body string) string {
 	return strings.Join(block, "\n") + "\n"
 }
 
-func CheckScriptLines(text string) []ShellLine {
-	var out []ShellLine
-	for _, l := range CheckScriptArgs(text) {
-		var words []string
-		for _, a := range l.Args {
-			words = append(words, a.Text)
-		}
-		out = append(out, ShellLine{Line: l.Line, Words: words})
-	}
-	return out
-}
-
 type ShellArg struct {
 	Text    string
 	Command string
