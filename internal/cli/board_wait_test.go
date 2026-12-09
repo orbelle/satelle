@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -23,7 +25,7 @@ func waitRuntime(t *testing.T) (*ledger.Store, string) {
 }
 
 func TestWaitLedgerReturnsOnAWrite(t *testing.T) {
-	s, dir := waitRuntime(t)
+	_, dir := waitRuntime(t)
 	since := ledgerMark(dir)
 	if since == "" {
 		t.Fatal("no mark for a runtime with a ledger")
@@ -44,7 +46,7 @@ func TestWaitLedgerReturnsOnAWrite(t *testing.T) {
 	}()
 	time.Sleep(100 * time.Millisecond)
 	start := time.Now()
-	if _, err := s.Append("sto_00000001", "item.updated", "tester", map[string]any{"title": "two"}); err != nil {
+	if err := appendRaw(filepath.Join(dir, "ledger", "sto_00000001.jsonl")); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -62,8 +64,9 @@ func TestWaitLedgerReturnsOnAWrite(t *testing.T) {
 
 func burstPrints(t *testing.T) (prints int, span time.Duration) {
 	t.Helper()
-	s, dir := waitRuntime(t)
+	_, dir := waitRuntime(t)
 	since := ledgerMark(dir)
+	item := filepath.Join(dir, "ledger", "sto_00000001.jsonl")
 	type burst struct {
 		span time.Duration
 		err  error
@@ -72,7 +75,7 @@ func burstPrints(t *testing.T) (prints int, span time.Duration) {
 	go func() {
 		var first time.Time
 		for i := range 10 {
-			if _, err := s.Append("sto_00000001", "item.updated", "tester", map[string]any{"n": i}); err != nil {
+			if err := appendRaw(item); err != nil {
 				wrote <- burst{err: err}
 				return
 			}
@@ -117,6 +120,18 @@ func burstPrints(t *testing.T) (prints int, span time.Duration) {
 	}
 	t.Fatalf("ten writes printed more than ten times")
 	return prints, span
+}
+
+func appendRaw(path string) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString("{}\n"); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func TestWaitLedgerCoalescesABurst(t *testing.T) {
