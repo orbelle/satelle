@@ -277,3 +277,17 @@ func TestSaveFilePerms0600(t *testing.T) {
 		t.Fatalf("perms = %o, want 600", fi.Mode().Perm())
 	}
 }
+
+func TestFileStoreKeepsAgentTokenWithoutRefresh(t *testing.T) {
+	s := tempStore(t)
+	if err := s.Save(AgentCredential("https://satelle.example", "agent-tok-1")); err != nil {
+		t.Fatalf("save agent credential: %v", err)
+	}
+	got, err := s.Load("https://satelle.example")
+	if err != nil || got.AccessToken != "agent-tok-1" || !got.IsAgent() || got.RefreshToken != "" {
+		t.Fatalf("load = %+v, %v", got, err)
+	}
+	if err := s.Save(Credential{ServerURL: "https://other.example", AccessToken: "a"}); err == nil {
+		t.Error("a non-agent credential with no refresh token was stored")
+	}
+}

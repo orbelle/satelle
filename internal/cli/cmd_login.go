@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"strings"
@@ -43,6 +45,7 @@ func loginCmd() *cobra.Command {
 	var remote bool
 	var timeout time.Duration
 	var port int
+	var token bool
 	cmd := &cobra.Command{
 		Use:   "login",
 		Short: "Sign in to satelle-server (browser OAuth, or --remote device flow)",
@@ -55,15 +58,31 @@ The default browser flow waits for the callback on 127.0.0.1 of this machine
 (--callback-port, --no-browser). --remote uses the OAuth device flow (RFC 8628)
 instead: it prints a verification URL and a code, so the login is approved in a
 browser on any other machine, with no listener and no port forward.
---callback-port and --no-browser are refused with --remote.`,
+--callback-port and --no-browser are refused with --remote.
+
+--token signs a headless box in with an agent token minted by the satelle.dev
+MCP: it reads the token from stdin (never an argument, so it stays out of ps and
+shell history), checks it with satelle.dev, stores it in the per-user credential
+store like a browser login and prints who it signs in as. Every command,
+satelle ledger follow and satelle ledger autosync on the box then use it with no
+browser and no SATELLE_TOKEN; SATELLE_TOKEN, when set, still takes precedence.
+--token is refused with --remote, --no-browser, --callback-port and --timeout.
+
+  satelle login --token < agent-token.txt`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if token && (remote || cmd.Flags().Changed("no-browser") || cmd.Flags().Changed("callback-port") || cmd.Flags().Changed("timeout")) {
+				return errors.New("--token reads a token from stdin and cannot be combined with the browser or --remote flags")
+			}
 			if remote && (cmd.Flags().Changed("callback-port") || cmd.Flags().Changed("no-browser")) {
 				return errors.New("--callback-port and --no-browser apply only to the browser flow and cannot be used with --remote")
 			}
 			srv, err := resolveServer(server)
 			if err != nil {
 				return err
+			}
+			if token {
+				return tokenLogin(cmd, srv)
 			}
 			out := cmd.OutOrStdout()
 			var cred hosted.Credential
@@ -94,7 +113,31 @@ browser on any other machine, with no listener and no port forward.
 	cmd.Flags().BoolVar(&remote, "remote", false, "sign in with the device flow: print a URL and code to approve in a browser on any machine; opens no listener or browser")
 	cmd.Flags().DurationVar(&timeout, "timeout", 3*time.Minute, "how long to wait for approval (with --remote, defaults to the issuer's code lifetime)")
 	cmd.Flags().IntVar(&port, "callback-port", defaultCallbackPort, "loopback port for the browser callback (0 picks a free port)")
+	cmd.Flags().BoolVar(&token, "token", false, "sign in with an agent token read from stdin (minted by the satelle.dev MCP), for headless boxes")
 	return cmd
+}
+
+func tokenLogin(cmd *cobra.Command, srv string) error {
+	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	if err != nil && line == "" && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("read token from stdin: %w", err)
+	}
+	tok := strings.TrimSpace(line)
+	if tok == "" {
+		return errors.New("no token on stdin")
+	}
+	cred, who, err := hosted.VerifyAgentToken(cmd.Context(), srv, tok)
+	if err != nil {
+		return err
+	}
+	if err := (hosted.FileStore{}).Save(cred); err != nil {
+		return err
+	}
+	if err := config.SaveGlobalHostedServer(srv); err != nil {
+		return err
+	}
+	printPrincipal(cmd, srv, who)
+	return nil
 }
 
 func finishLogin(cmd *cobra.Command, srv string, cred hosted.Credential) error {
