@@ -127,7 +127,11 @@ working list is non-empty; open hides a story in a terminal state; all
 shows every story. Active and open also leave out a story whose workflow does
 not resolve, which is listed only under all, in the unresolved group. Active
 and open run 'satelle story list' (or 'satelle story
-board') with --open, all with no filter. The start state is the state
+board') with --open, all with no filter. The Stories tab reads from one waiting
+satelle process at a time: 'satelle story board --json --wait <mark>' with the
+same filter, which prints the rows once the project's ledger changes and exits,
+and the panel runs it again at once; the footer's satelle version still
+refreshes every 20 seconds. The start state is the state
 marked start = true and a terminal state one marked terminal = true, the states
 'satelle story list --open' leaves out; the working list is the working field
 of 'satelle story board --json'. The states come from the workflow files, never
@@ -246,7 +250,11 @@ state unless its working list is non-empty; open hides a story in a
 terminal state; all shows every story. Active and open also leave out a story
 whose workflow does not resolve, which is listed only under all, in the
 unresolved group. Active and open run 'satelle story list'
-(or 'satelle story board') with --open, all with no filter. The start
+(or 'satelle story board') with --open, all with no filter. The Stories tab
+reads from one waiting satelle process at a time: 'satelle story board --json
+--wait <mark>' with the same filter, which prints the rows once the project's
+ledger changes and exits, and the panel runs it again at once; the footer's
+satelle version still refreshes every 20 seconds. The start
 state is the state marked start = true and a terminal state one marked
 terminal = true in the workflow files (terminal states are what 'satelle story
 list --open' leaves out); the working list is the working field of 'satelle

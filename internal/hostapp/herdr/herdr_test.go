@@ -143,6 +143,13 @@ func TestEmbeddedPanelReadsVersionEachRefresh(t *testing.T) {
 	if !strings.Contains(main[start:end], "this.loadVersion(") {
 		t.Error("refresh does not call this.loadVersion, so the footer would not follow satelle update")
 	}
+	if !strings.Contains(main, `"--wait"`) || !strings.Contains(main, "cx.timer.every(20000, (cx) => this.tick(cx))") {
+		t.Error("the Stories tab does not wait on story board --wait from its 20s tick")
+	}
+	tick := strings.Index(main, "  tick(cx) {")
+	if tick < 0 || !strings.Contains(main[tick:tick+strings.Index(main[tick:], "\n  }\n")], "this.loadVersion(") {
+		t.Error("tick does not call this.loadVersion, so the footer would stop refreshing while the list waits")
+	}
 	for _, v := range regexp.MustCompile(`\d+\.\d+\.\d+`).FindAllString(main, -1) {
 		if v != "0.0.0" {
 			t.Errorf("embedded main.js hard-codes version %s; the footer must come from satelle version", v)
