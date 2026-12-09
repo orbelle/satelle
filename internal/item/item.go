@@ -112,11 +112,13 @@ func Placement(workflow, from, start string, terminal bool) (Fields, Move) {
 }
 
 type Move struct {
-	From     string `json:"from"`
-	To       string `json:"to"`
-	Terminal bool   `json:"terminal,omitempty"`
-	Hold     *Hold  `json:"hold,omitempty"`
-	Change   *Span  `json:"change,omitempty"`
+	From       string `json:"from"`
+	To         string `json:"to"`
+	Terminal   bool   `json:"terminal,omitempty"`
+	Hold       *Hold  `json:"hold,omitempty"`
+	Change     *Span  `json:"change,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Definition string `json:"definition,omitempty"`
 }
 
 type Span struct {

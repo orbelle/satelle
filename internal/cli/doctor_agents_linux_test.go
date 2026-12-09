@@ -5,6 +5,7 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,15 +35,7 @@ func answeringAgent(t *testing.T) string {
 
 func writeProbeWorkflow(t *testing.T, dir, coder, judge string) {
 	t.Helper()
-	path := []string{}
-	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
-		if _, err := os.Stat(filepath.Join(p, missingAgent)); err != nil {
-			if _, err := os.Stat(filepath.Join(p, missingTwo)); err != nil {
-				path = append(path, p)
-			}
-		}
-	}
-	t.Setenv("PATH", strings.Join(path, string(os.PathListSeparator)))
+	t.Setenv("PATH", shadowAgentPath(t, os.Getenv("PATH"), missingAgent, missingTwo))
 	agents := filepath.Join(dir, ".satelle", "agents.toml")
 	shipped, err := os.ReadFile(agents)
 	if err != nil {
@@ -73,6 +66,96 @@ groups = [{ mode = "parallel", gates = ["review", "again"] }]
 	writeFile(t, filepath.Join(dir, ".satelle", "skills", "probe-work.md"), "---\nname: probe-work\n---\nDo the work.\n")
 	writeFile(t, filepath.Join(dir, ".satelle", "skills", "probe-review.md"), "---\nname: probe-review\n---\nReview it.\n")
 	commitAll(t, dir, "probe workflow")
+}
+
+func shadowAgentPath(t *testing.T, path string, hidden ...string) string {
+	t.Helper()
+	var out []string
+	for _, dir := range filepath.SplitList(path) {
+		holds := slices.ContainsFunc(hidden, func(name string) bool {
+			_, err := os.Stat(filepath.Join(dir, name))
+			return err == nil
+		})
+		if !holds {
+			out = append(out, dir)
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Logf("dropping %s from PATH: %v", dir, err)
+			continue
+		}
+		shadow := t.TempDir()
+		for _, e := range entries {
+			if slices.Contains(hidden, e.Name()) {
+				continue
+			}
+			if err := os.Symlink(filepath.Join(dir, e.Name()), filepath.Join(shadow, e.Name())); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out = append(out, shadow)
+	}
+	return strings.Join(out, string(os.PathListSeparator))
+}
+
+func TestShadowAgentPathLeavesAgentFreeDirectoriesAlone(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	writeExec(t, filepath.Join(a, "git"), "#!/bin/sh\nexit 0\n")
+	writeExec(t, filepath.Join(b, missingAgent), "#!/bin/sh\nexit 0\n")
+	writeExec(t, filepath.Join(b, "sibling"), "#!/bin/sh\nexit 0\n")
+	sep := string(os.PathListSeparator)
+	got := filepath.SplitList(shadowAgentPath(t, a+sep+b, missingAgent, missingTwo))
+	if len(got) != 2 || got[0] != a || got[1] == b {
+		t.Fatalf("path %q, want %s kept and %s shadowed", got, a, b)
+	}
+	if _, err := os.Lstat(filepath.Join(got[1], missingAgent)); !os.IsNotExist(err) {
+		t.Errorf("the shadow of %s holds %s: %v", b, missingAgent, err)
+	}
+	if _, err := os.Stat(filepath.Join(got[1], "sibling")); err != nil {
+		t.Errorf("the shadow of %s lost its sibling tool: %v", b, err)
+	}
+	if p := shadowAgentPath(t, a, missingAgent, missingTwo); p != a {
+		t.Errorf("a path with no agent directory came back as %q, want %q", p, a)
+	}
+}
+
+func TestWriteProbeWorkflowKeepsADirectoryThatHoldsAnAgentBesideGit(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	f := newDoctorFixture(t)
+	sys := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(sys, "git")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{missingAgent, missingTwo, "satelle-sibling-tool"} {
+		writeExec(t, filepath.Join(sys, name), "#!/bin/sh\nexit 0\n")
+	}
+	t.Setenv("PATH", sys+string(os.PathListSeparator)+os.Getenv("PATH"))
+	writeProbeWorkflow(t, f.dir, answeringAgent(t), missingAgent)
+	if _, err := exec.LookPath("satelle-sibling-tool"); err != nil {
+		t.Errorf("a tool beside the agent CLI dropped off PATH: %v", err)
+	}
+	first := filepath.SplitList(os.Getenv("PATH"))[0]
+	if p, err := exec.LookPath("git"); err != nil || filepath.Dir(p) != first {
+		t.Errorf("git resolves to %q (%v), want it in %s, the shadow of the directory that holds it", p, err, first)
+	}
+	for _, name := range []string{missingAgent, missingTwo} {
+		if p, err := exec.LookPath(name); err == nil {
+			t.Errorf("%s still resolves to %s", name, p)
+		}
+	}
+	rep, text, err := doctorJSON(t)
+	if ExitCodeOf(err) != 1 {
+		t.Fatalf("exit %d, want 1 (%v)\n%s", ExitCodeOf(err), err, text)
+	}
+	if !slices.ContainsFunc(agentIssues(rep), func(is doctorIssue) bool {
+		return strings.Contains(is.Problem, "binding probe-judge ") && strings.Contains(is.Problem, "does not resolve")
+	}) {
+		t.Errorf("no does-not-resolve issue for probe-judge in %+v", rep.Issues)
+	}
 }
 
 func fileText(t *testing.T, p string) string {

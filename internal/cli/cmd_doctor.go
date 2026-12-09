@@ -93,7 +93,8 @@ Its checks:
              drive it from a control repository that registers it) is an
              issue when it holds a seat or its workflow resolves, and a note
              otherwise, since an item whose workflow does not resolve and that
-             holds no seat cannot move
+             holds no seat moves only by a person's close (satelle <kind>
+             set with --reason)
   harness    a harness in use (agents.toml runs it, or the repo has its
              .claude, .cursor, .grok or .pi directory) whose hook file differs
              from satelle's current hooks: absent, holding none, running a

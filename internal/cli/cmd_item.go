@@ -724,7 +724,7 @@ func printListLine(w io.Writer, it item.Item, withRepo bool) {
 
 func itemSetCmd(kind string) *cobra.Command {
 	var f fieldFlags
-	var status, reselect string
+	var status, reselect, reason string
 	var asJSON *bool
 	cmd := &cobra.Command{
 		Use:   "set <id>",
@@ -753,7 +753,21 @@ Nothing is written on a refusal.
 
 --repo on an item that awaits a registered repo stamps the workflow this
 repo's rules choose for that repository and places it at the start state (at
-its moved_state when that workflow has it).`,
+its moved_state when that workflow has it).
+
+An item whose workflow does not resolve (its part moved to another factory,
+its workflow file removed) has no transition and no gate to run. A person
+moves it with --status <state> --reason <text> to a terminal state of its
+last committed workflow definition: the definition at the newest commit on
+HEAD's history of this checkout that defines it. No gate runs; the move
+records the terminal mark, the reason and that commit, and satelle repo
+remove then counts the item closed. It is a person's move, run from their
+own terminal outside any agent session (SATELLE_SESSION unset, no
+--session); an agent session is refused. It is refused for an item that
+holds a seat, for a state that is not terminal in that definition (the
+refusal names its terminal states), and when no committed definition can be
+read. --reason takes no other field flag, and is refused for an item whose
+workflow resolves.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("reselect") {
@@ -765,6 +779,20 @@ its moved_state when that workflow has it).`,
 				})
 				if len(others) > 0 {
 					return fmt.Errorf("--reselect takes no other field flag and no --status (got %s)", strings.Join(others, ", "))
+				}
+			}
+			if cmd.Flags().Changed("reason") {
+				if !cmd.Flags().Changed("status") {
+					return errors.New("--reason applies only with --status, to move an item whose workflow does not resolve")
+				}
+				var others []string
+				cmd.Flags().Visit(func(fl *pflag.Flag) {
+					if fl.Name != "reason" && fl.Name != "status" && fl.Name != "json" && fl.Name != sessionFlag && fl.Name != directoryFlag {
+						others = append(others, "--"+fl.Name)
+					}
+				})
+				if len(others) > 0 {
+					return fmt.Errorf("--reason takes only --status, so the move is one event (got %s)", strings.Join(others, ", "))
 				}
 			}
 			k, _, err := openKernel()
@@ -793,6 +821,13 @@ its moved_state when that workflow has it).`,
 					fmt.Fprintf(cmd.OutOrStdout(), "%s: released the seat of session %s\n", moved.ID, s)
 				}
 				return err
+			}
+			if cmd.Flags().Changed("status") {
+				if _, werr := k.ItemWorkflow(it); werr != nil {
+					return closeUnresolved(cmd, k, it, status, reason, cmd.Flags().Changed("reason"), *asJSON)
+				} else if cmd.Flags().Changed("reason") {
+					return fmt.Errorf("--reason applies only to an item whose workflow does not resolve; move %s with --status alone, through its transitions and gates", it.ID)
+				}
 			}
 			fields, err := f.fields(cmd, &it)
 			if err != nil {
@@ -825,10 +860,30 @@ its moved_state when that workflow has it).`,
 		},
 	}
 	f.register(cmd, kind, false)
-	cmd.Flags().StringVar(&status, "status", "", "present the transition to this state")
+	cmd.Flags().StringVar(&status, "status", "", "present the transition to this state; for an item whose workflow does not resolve, with --reason, a terminal state of its last committed workflow definition (a person's move, outside any agent session)")
+	cmd.Flags().StringVar(&reason, "reason", "", "with --status, why a person moves an item whose workflow does not resolve to a terminal state of its last committed workflow definition (a person's move; refused in an agent session)")
 	cmd.Flags().StringVar(&reselect, "reselect", "", "move the item to this workflow (at its moved_state when the workflow has it, else its start state), when the rules now select it and its workflow has neither moved nor judged it; a client's own migrate placement alone is not a move; only the moves and gate runs since its latest migration count for a migrated item")
 	asJSON = jsonFlag(cmd)
 	return cmd
+}
+
+func closeUnresolved(cmd *cobra.Command, k *kernel.Kernel, it item.Item, status, reason string, hasReason, asJSON bool) error {
+	if !hasReason {
+		if err := kernel.UnresolvedSession(sessionFromEnv()); err != nil {
+			return err
+		}
+		return fmt.Errorf("%s's workflow %s does not resolve; a person moves it to a terminal state of its last committed definition with --status <state> --reason <text>", it.ID, reporeg.Literal(it.Workflow))
+	}
+	res, err := k.CloseUnresolved(it.ID, status, reason, actor(), sessionFromEnv())
+	if err != nil {
+		return err
+	}
+	out := cmd.OutOrStdout()
+	if err := reportTransition(out, res.TransitionResult, asJSON); err != nil || asJSON {
+		return err
+	}
+	fmt.Fprintf(out, "%s: closed under workflow %s as last committed at %.12s; reason: %s\n", it.ID, reporeg.Literal(res.Workflow), res.Definition, reason)
+	return nil
 }
 
 func reportTransition(w io.Writer, res kernel.TransitionResult, asJSON bool) error {
