@@ -478,3 +478,75 @@ func TestDoctorMappedTargetReportsMapping(t *testing.T) {
 		}
 	}
 }
+
+func plantLeftover(t *testing.T, dir, runtime string) {
+	t.Helper()
+	data := filepath.Join(dir, config.DefaultDataDir)
+	for _, d := range []string{"runs", filepath.Join("flow", "__pycache__")} {
+		if err := os.MkdirAll(filepath.Join(data, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if runtime != "" {
+		if err := os.Symlink(filepath.Join(runtime, "logs"), filepath.Join(data, "logs")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestMappedTargetLeftoverSatelle(t *testing.T) {
+	f := mappedTarget(t)
+	id := createID(t, "story", "create", "--title", "leftover read", "--workflow", "planned")
+	ctlData := filepath.Join(f.ctl, config.DefaultDataDir)
+	runtime := statusAt(t, f.ctl).Runtime
+	if runtime == "" {
+		t.Fatal("status reports no runtime at the control")
+	}
+
+	for _, dir := range []string{f.target, f.wt} {
+		plantLeftover(t, dir, runtime)
+		before := cleanTree(t, dir)
+		if got := strings.TrimSpace(must(t, "-C", dir, "runtime", "path")); got != runtime {
+			t.Errorf("runtime path at %s = %q, want the control's %q", dir, got, runtime)
+		}
+		if out := must(t, "-C", dir, "story", "list", "--json"); !strings.Contains(out, id) {
+			t.Errorf("story list --json at %s does not list the control's story:\n%s", dir, out)
+		}
+		if out := must(t, "-C", dir, "story", "board", "--json"); !strings.Contains(out, id) {
+			t.Errorf("story board --json at %s does not show the control's story:\n%s", dir, out)
+		}
+		wantStatus(t, dir, statusAt(t, dir), ctlData, ctlData, dir, "app", runtime)
+		if _, err := os.Stat(filepath.Join(dir, config.DefaultDataDir, config.ConfigName)); err == nil {
+			t.Errorf("a read at %s wrote a %s", dir, config.ConfigName)
+		}
+		if now := cleanTree(t, dir); now != before {
+			t.Errorf("reads changed the checkout %s:\nbefore\n%s\nafter\n%s", dir, before, now)
+		}
+	}
+}
+
+func TestUnmappedLeftoverSatelleFails(t *testing.T) {
+	f := mappedTarget(t)
+	unmapped := checkoutWith(t, "https://github.com/o/unmapped")
+	plantLeftover(t, unmapped, "")
+	wantMissing := func(dir string, args ...string) {
+		t.Helper()
+		out, err := run(t, "", append([]string{"-C", dir}, args...)...)
+		if err == nil {
+			t.Fatalf("satelle %s at %s with a .satelle/ and no %s succeeded:\n%s", strings.Join(args, " "), dir, config.ConfigName, out)
+		}
+		if !strings.Contains(err.Error(), config.ConfigName) {
+			t.Errorf("satelle %s at %s: %v, want it to name the missing %s", strings.Join(args, " "), dir, err, config.ConfigName)
+		}
+		if strings.Contains(err.Error(), "is target") || strings.Contains(err.Error(), f.ctl) {
+			t.Errorf("satelle %s at %s read a control repository: %v", strings.Join(args, " "), dir, err)
+		}
+	}
+	wantMissing(unmapped, "story", "list", "--json")
+	wantMissing(unmapped, "story", "board", "--json")
+
+	plantLeftover(t, f.target, "")
+	gittest.Git(t, f.target, "remote", "set-url", "origin", "https://github.com/o/other")
+	wantMissing(f.target, "story", "list", "--json")
+	gittest.Git(t, f.target, "remote", "set-url", "origin", appOrigin)
+}
