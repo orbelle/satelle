@@ -473,6 +473,7 @@ func TestDoctorReportsExcludedPathInCheckout(t *testing.T) {
 	co := checkoutWith(t, "https://github.com/o/r")
 	must(t, "repo", "add", "r", "--origin", "https://github.com/o/r", "--path", co, "--session", "s-1")
 	writeFile(t, filepath.Join(co, ".satelle", "skill.md"), "x\n")
+	writeFile(t, filepath.Join(co, ".satelle", "satelle.toml"), "")
 	settings := filepath.Join(dir, ".satelle", "satelle.toml")
 	orig := readFileString(t, settings)
 	writeFile(t, settings, orig+"\n[repo]\nprovision_exclude = [\".satelle/\", \".claude/\"]\n")
@@ -513,6 +514,7 @@ func TestDoctorReportsExcludedPathInCheckout(t *testing.T) {
 	writeFile(t, settings, orig+"\n[repo]\nprovision_exclude = [\"../sibling\", \".satelle/\"]\n")
 	writeFile(t, filepath.Join(filepath.Dir(co), "sibling"), "x\n")
 	writeFile(t, filepath.Join(co, ".satelle", "skill.md"), "x\n")
+	writeFile(t, filepath.Join(co, ".satelle", "satelle.toml"), "")
 	repos, _, _, _ = doctorRepos(t)
 	if got := named(repos); len(got) != 1 || !strings.Contains(got[0].Problem, ".satelle/") {
 		t.Errorf("issues for r with an invalid entry: %+v, want the .satelle/ one only", repos)
@@ -526,6 +528,111 @@ func TestDoctorReportsExcludedPathInCheckout(t *testing.T) {
 	if after := snapshot(); after != before {
 		t.Errorf("the checkout's git state changed:\n%s\n---\n%s", before, after)
 	}
+}
+
+func TestDoctorNamesLeftoverRuntimeInTargetCheckout(t *testing.T) {
+	dir := repoControl(t, "", "s-1")
+	co := checkoutWith(t, "https://github.com/o/r")
+	must(t, "repo", "add", "r", "--origin", "https://github.com/o/r", "--path", co, "--session", "s-1")
+	left := filepath.Join(co, ".satelle")
+	named := func(repos []doctorIssue) []doctorIssue {
+		var out []doctorIssue
+		for _, is := range repos {
+			if strings.HasPrefix(is.Problem, "r:") {
+				out = append(out, is)
+			}
+		}
+		return out
+	}
+	quiet := func(when string) {
+		t.Helper()
+		repos, rep, _, _ := doctorRepos(t)
+		if got := named(repos); len(got) != 0 {
+			t.Errorf("%s: issues for r %+v, want none", when, got)
+		}
+		said := slices.Clone(rep.Notes)
+		for _, is := range rep.Issues {
+			said = append(said, is.Problem+" "+is.Fix)
+		}
+		for _, s := range said {
+			if strings.Contains(s, "leftover") || strings.Contains(s, left) {
+				t.Errorf("%s: doctor reports leftover runtime: %q", when, s)
+			}
+		}
+	}
+	quiet("no .satelle")
+
+	writeFile(t, filepath.Join(left, "flow", "__pycache__", "x.pyc"), "x")
+	if err := os.MkdirAll(filepath.Join(left, "runs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(left, "logs")); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() string {
+		var b strings.Builder
+		err := filepath.WalkDir(left, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := os.Lstat(p)
+			if err != nil {
+				return err
+			}
+			target, _ := os.Readlink(p)
+			b.WriteString(p + " " + info.Mode().String() + " " + target + "\n")
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	before := snapshot()
+
+	repos, _, _, err := doctorRepos(t)
+	if err == nil {
+		t.Error("doctor exited 0 with leftover runtime in a mapped checkout")
+	}
+	got := named(repos)
+	if len(got) != 1 {
+		t.Fatalf("issues for r %+v, want one", repos)
+	}
+	is := got[0]
+	for _, want := range []string{left, "satelle.toml", "can be removed"} {
+		if !strings.Contains(is.Problem, want) {
+			t.Errorf("leftover problem lacks %q: %q", want, is.Problem)
+		}
+	}
+	if !strings.Contains(is.Fix, "rm -r") || !strings.Contains(is.Fix, left) {
+		t.Errorf("leftover fix: %q", is.Fix)
+	}
+	if text, _ := run(t, "", "doctor"); !strings.Contains(text, left) || !strings.Contains(text, "can be removed") {
+		t.Errorf("doctor text does not name %s:\n%s", left, text)
+	}
+	if text, _ := run(t, "", "doctor", "--resolve"); !strings.Contains(text, left) {
+		t.Errorf("doctor --resolve does not list %s:\n%s", left, text)
+	}
+	if after := snapshot(); after != before {
+		t.Errorf("doctor changed the leftover directory:\n%s\n---\n%s", before, after)
+	}
+
+	settings := filepath.Join(dir, ".satelle", "satelle.toml")
+	orig := readFileString(t, settings)
+	writeFile(t, settings, orig+"\n[repo]\nprovision_exclude = [\".satelle/\"]\n")
+	repos, _, _, _ = doctorRepos(t)
+	if got := named(repos); len(got) != 1 || !strings.Contains(got[0].Fix, "rm -r") || strings.Contains(got[0].Fix, "satelle repo provision") {
+		t.Errorf("leftover with .satelle/ excluded: %+v, want the leftover issue only", got)
+	}
+	writeFile(t, settings, orig)
+
+	writeFile(t, filepath.Join(left, "satelle.toml"), "")
+	quiet("a .satelle holding satelle.toml")
+
+	if err := os.RemoveAll(left); err != nil {
+		t.Fatal(err)
+	}
+	quiet("the leftover removed")
 }
 
 func TestDoctorReposSilentWithoutRegistry(t *testing.T) {

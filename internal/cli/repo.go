@@ -18,12 +18,14 @@ import (
 )
 
 type repo struct {
-	DataDir string
-	Tree    string
-	Runtime string
-	Node    string
-	gitEnv  []string
-	view    string
+	DataDir   string
+	Tree      string
+	Runtime   string
+	Node      string
+	gitEnv    []string
+	view      string
+	keyRoot   string
+	keyCommon string
 }
 
 var errNotInitialised = errors.New("no .satelle directory here or above; run `satelle init`")
@@ -101,12 +103,22 @@ func resolveRepo(start string, environ []string, nodeAware bool) (repo, error) {
 func governRepo(substrate, tree string, node *nodeRun, gitEnv []string) (repo, error) {
 	if node == nil {
 		c := ckout.LocateTree(substrate, tree, gitEnv)
-		return repo{DataDir: c.DataDir, Tree: c.Tree, Runtime: c.Runtime, gitEnv: c.GitEnv}, nil
+		return repo{DataDir: c.DataDir, Tree: c.Tree, Runtime: c.Runtime, gitEnv: c.GitEnv, keyRoot: c.KeyRoot, keyCommon: c.KeyCommon}, nil
 	}
 	if err := checkNodeSubstrate(node.stamp); err != nil {
 		return repo{}, err
 	}
 	return repo{DataDir: substrate, Tree: canonical(tree), Runtime: node.runtime, Node: node.stamp.Node, gitEnv: gitEnv}, nil
+}
+
+func (r repo) runtimeOrigin() string {
+	switch {
+	case r.Node != "":
+		return fmt.Sprintf("runtime %s: stamped by node %s's run (%s); no key was derived", show(r.Runtime), show(r.Node), config.NodeRunEnv)
+	case r.keyCommon != "":
+		return fmt.Sprintf("runtime %s: key derived from repository root %s by its git common dir %s", show(r.Runtime), show(r.keyRoot), show(r.keyCommon))
+	}
+	return fmt.Sprintf("runtime %s: key derived from repository root %s by the path fallback (git found no common dir there)", show(r.Runtime), show(r.keyRoot))
 }
 
 func startDir(start string) string {

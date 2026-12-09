@@ -24,6 +24,10 @@ type Repo struct {
 	Tree    string
 	Runtime string
 	GitEnv  []string
+	// KeyRoot is the repository root the runtime key was derived from, and
+	// KeyCommon its git common dir ("" when the path fallback derived it).
+	KeyRoot   string
+	KeyCommon string
 }
 
 // Locate resolves the checkout whose data dir is dataDir: its git top level
@@ -43,9 +47,10 @@ func TopLevel(tree string, gitEnv []string) string {
 
 // LocateTree is Locate with the work tree already known.
 func LocateTree(dataDir, tree string, gitEnv []string) Repo {
-	runtime, common := config.RuntimeIdentityEnv(filepath.Dir(dataDir), gitEnv)
+	keyRoot := filepath.Dir(dataDir)
+	runtime, common := config.RuntimeIdentityEnv(keyRoot, gitEnv)
 	reporeg.Pin(dataDir, common)
-	return Repo{DataDir: dataDir, Tree: Canonical(tree), Runtime: runtime, GitEnv: gitEnv}
+	return Repo{DataDir: dataDir, Tree: Canonical(tree), Runtime: runtime, GitEnv: gitEnv, KeyRoot: keyRoot, KeyCommon: common}
 }
 
 // Options are the parts of an open the caller decides.
