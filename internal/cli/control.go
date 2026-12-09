@@ -128,11 +128,17 @@ func (v targetView) open() (*kernel.Kernel, error) {
 }
 
 func openReadKernel() (*kernel.Kernel, error) {
+	k, _, err := openReadRepo()
+	return k, err
+}
+
+func openReadRepo() (*kernel.Kernel, repo, error) {
 	v, err := resolveTarget("", true)
 	if err != nil {
-		return nil, err
+		return nil, repo{}, err
 	}
-	return v.openRead()
+	k, err := v.openRead()
+	return k, v.control, err
 }
 
 func (v targetView) openRead() (*kernel.Kernel, error) {
