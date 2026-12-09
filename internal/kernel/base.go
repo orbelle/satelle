@@ -121,7 +121,8 @@ func (k *Kernel) itemBase(target string) (*string, error) {
 	}
 	g, ok := wt.git.(publishedGit)
 	if !ok {
-		return &head, nil
+		return nil, fmt.Errorf("cannot check that repository %s has commit %s: the git of %s cannot tell which commits its remote has",
+			reporeg.Literal(wt.target), head, reporeg.PathLiteral(wt.dir))
 	}
 	remote, _, _ := strings.Cut(DefaultBaseBranch, "/")
 	published, tracked, err := g.Published(head, remote)

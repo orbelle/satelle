@@ -134,3 +134,21 @@ func TestAnUntrackedCheckoutStillRecordsItsHead(t *testing.T) {
 		t.Fatalf("base %s, want HEAD %s of a checkout with no origin refs", it.Base, head)
 	}
 }
+
+type uncheckableGit struct{ Git }
+
+func TestAHeadThatCannotBeCheckedIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	commitFile(t, dir, "README", "r\n")
+	k, _ := acKernel(t, dir)
+	k.Git = uncheckableGit{fakeGit{}}
+	before := itemCount(t, k)
+	_, err := k.Create(storyFields(""), "ada")
+	if err == nil || !strings.Contains(err.Error(), "self") || !strings.Contains(err.Error(), "abc123") {
+		t.Fatalf("err = %v, want a refusal naming self and abc123", err)
+	}
+	if n := itemCount(t, k); n != before {
+		t.Fatalf("a refused create wrote an item: %d items, want %d", n, before)
+	}
+}
