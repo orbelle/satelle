@@ -219,8 +219,13 @@ diff --json` reports those verdicts as `judged`, each with `now`, the hash of
 the item's change today over the same base, branch and paths: read from the
 judged branch when it still resolves (this tree when it is that branch, else
 the branch's commits, whatever the presenting checkout's HEAD carries), else
-from the presented tree. The diff hashed is git's text with `a/` and `b/`
-prefixes and the myers algorithm, whatever the user's diff config says, so a
+from the presented tree. When the judged branch here is an ancestor of its
+pushed head `refs/remotes/origin/<branch>` (it is behind it), `now` and
+`now_head` are read from the pushed head. When it has commits the pushed head
+does not have, they are read from the local branch and the entry adds
+`pushed_head`, the pushed head's commit. satelle fetches nothing: the pushed
+head is the remote-tracking ref as last fetched. The diff hashed is git's text
+with `a/` and `b/` prefixes and the myers algorithm, whatever the user's diff config says, so a
 change hashed in its own tree hashes the same once its branch lands; a
 verdict read between commits ending at the head it recorded reports `now`
 equal to `judged`. The binary does not refuse a terminal move on its
