@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -210,7 +212,16 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 				Problem: prefix + checkoutProblem(reg, name, co),
 				Fix:     "clone " + tracked + " on this machine, then " + remap(name)})
 		case repoOK:
+			dir, leftover := leftoverRuntime(co.path)
+			if leftover {
+				out = append(out, doctorIssue{Check: checkReposName,
+					Problem: prefix + "checkout " + show(co.path) + " holds " + show(dir) + " with no " + config.ConfigName + ": leftover runtime from before its substrate moved to the control repository " + show(in.r.Tree) + "; it can be removed",
+					Fix:     "rm -r " + shq.Quote(dir) + " (doctor removes nothing)"})
+			}
 			for _, e := range reporeg.HeldExcluded(co.path, in.cfg.Settings.Repo.ProvisionExclude) {
+				if leftover && strings.TrimSuffix(e, "/") == config.DefaultDataDir {
+					continue
+				}
 				out = append(out, doctorIssue{Check: checkReposName,
 					Problem: prefix + "checkout " + show(co.path) + " holds " + show(e) + ", which .satelle/" + config.ConfigName + " [repo] provision_exclude leaves out of a target checkout",
 					Fix:     provision(name) + " (on an idle checkout it re-applies the sparse pattern that leaves " + show(e) + " out)"})
@@ -242,6 +253,15 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 			Fix:     "split the control repository, or raise [repos] max_count in .satelle/" + kernel.DoctorFile})
 	}
 	return out, notes
+}
+
+func leftoverRuntime(checkout string) (string, bool) {
+	dir := filepath.Join(checkout, config.DefaultDataDir)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return dir, false
+	}
+	_, err := os.Lstat(filepath.Join(dir, config.ConfigName))
+	return dir, errors.Is(err, fs.ErrNotExist)
 }
 
 func unboundRepositories(ctx context.Context, in *doctorInput, reg reporeg.Registry) ([]doctorIssue, []string) {

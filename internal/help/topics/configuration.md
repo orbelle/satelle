@@ -214,7 +214,9 @@ its `commands` key.
   or empty list gives a full checkout. `satelle doctor --session <session>` reports a registered
   target whose checkout is missing, or whose existing checkout holds a path
   this list names, and gives `satelle repo provision <name> --session <session>`
-  as the fix. `[repo]` is decoded strictly, and a bad
+  as the fix. A checkout whose `.satelle/` holds no `satelle.toml` is
+  reported instead as leftover runtime that can be removed (doctor removes
+  nothing). `[repo]` is decoded strictly, and a bad
   entry is refused by its index. A refresh reads the checkout's own git
   configuration (`.git/config`, and `config.worktree` when
   `extensions.worktreeConfig` is on, never an included file) and refuses any
