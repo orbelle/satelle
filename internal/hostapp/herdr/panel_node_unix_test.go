@@ -63,15 +63,20 @@ export const h_flex = () => flex("h");
 export const InputState = {
   new: () => {
     if (globalThis.__rendering) throw new Error("InputState.new(...) cannot run during render; create state in init() or in an event handler");
+    const made = (globalThis.__inputs ??= { made: 0, released: 0, misuse: 0 });
+    made.made++;
     let value = "";
     const on = {};
-    return {
+    const h = {
+      __released: false,
       on(ev, fn) { on[ev] = fn; },
       value: () => value,
-      set_value(v) { value = v; },
-      __type(v, cx) { value = v; on.change?.({}, cx); },
+      set_value(v) { if (h.__released) made.misuse++; value = v; },
+      __type(v, cx) { if (h.__released) made.misuse++; value = v; on.change?.({}, cx); },
       __focus(cx) { on.focus?.({}, cx); },
+      release() { if (h.__released) { made.misuse++; return; } h.__released = true; made.released++; },
     };
+    return h;
   },
 };
 export const Input = { new: () => el() };
@@ -159,8 +164,12 @@ const press = async (view, key) => {
 };
 const outline = (n) => ({ id: n.id, dir: n.dir ?? "", text: text(n), kids: n.kids.filter((k) => k && k.kids).map(outline) });
 const named = (root, pred) => find(root, (n) => typeof n.id === "string" && pred(n.id)).map((n) => ({ id: n.id, text: text(n), color: n.color }));
+const heldInputs = {};
+const inputCounts = () => { const c = globalThis.__inputs ?? { made: 0, released: 0, misuse: 0 }; return { made: c.made, released: c.released, misuse: c.misuse, live: c.made - c.released }; };
+const rowIdsOf = (view) => [...new Set([...(view.mineRows ?? []), ...(view.everyoneRows ?? [])].map((row) => row.id))].sort();
 const snap = (view, label) => {
   const root = view.render(cx).__node;
+  const rowIds = rowIdsOf(view);
   const footer = find(root, (n) => n.id === "satelle-footer");
   const approvals = find(root, (n) => n.id === "satelle-approvals");
   return {
@@ -175,6 +184,10 @@ const snap = (view, label) => {
     cardCols: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("cardcol-")).map((n) => [n.id, outline(n)])),
     noteBoxes: Object.fromEntries(Object.entries(view.noteInputs ?? {}).map(([k, v]) => [k, v.value()])),
     commentBoxes: Object.fromEntries(Object.entries(view.commentInputs ?? {}).map(([k, v]) => [k, v.value()])),
+    inputs: inputCounts(),
+    rows: rowIds.length,
+    rowIds: rowIds.join(","),
+    held: Object.fromEntries(Object.entries(heldInputs).map(([k, h]) => [k, { note: h.note?.__released === true, comment: h.comment?.__released === true }])),
     selected: view.selected ?? null,
     expanded: view.expanded ?? null,
     typing: Boolean(view.typing),
@@ -393,7 +406,28 @@ const scenarios = {
       else if (verb === "failwait") await wake({ code: 1, stdout: "", stderr: "satelle: wait broke" });
       else if (verb === "enter") await enter(view, arg);
       else if (verb === "cd") { process.env.PANEL_FOLDER = process.env[arg]; await rendered(view); }
+      else if (verb === "hold") heldInputs[arg] = { note: view.noteInputs[arg], comment: view.commentInputs[arg] };
+      else if (verb === "scope") { view.setReqScope(arg, cx); await settle(); }
+      else if (verb === "asked") { view.setAsked(arg, cx); await settle(); }
       else throw new Error("unknown step " + verb);
+    }
+  },
+  async churn(view) {
+    const sets = JSON.parse(process.env.CHURN_SETS), load = (set) => { fs.writeFileSync(process.env.FAKE_REQ_MINE, set.mine); fs.writeFileSync(process.env.FAKE_REQUESTS, set.everyone); };
+    const go = async (folder) => { process.env.PANEL_FOLDER = process.env[folder]; await rendered(view); await settle(); };
+    process.env.PANEL_FOLDER = process.env.PANEL_REPO;
+    load(sets[0]);
+    await click(view, "tab-approvals");
+    out.churn = [];
+    for (let i = 0; i < Number(process.env.CHURN); i++) {
+      load(sets[i % sets.length]);
+      view.setReqScope(view.reqScope === "all" ? "active" : "all", cx);
+      view.setAsked(view.asked === "mine" ? "everyone" : "mine", cx);
+      await go("PANEL_ELSEWHERE");
+      const awayRows = rowIdsOf(view).length;
+      await go("PANEL_REPO");
+      const ids = rowIdsOf(view), c = inputCounts();
+      out.churn.push({ live: c.live, misuse: c.misuse, rows: ids.length, awayRows, ids: ids.join(",") });
     }
   },
   async "render-guard"() {
@@ -499,6 +533,10 @@ type panelSnap struct {
 	CardCols       map[string]panelOutline `json:"cardCols"`
 	NoteBoxes      map[string]string       `json:"noteBoxes"`
 	CommentBoxes   map[string]string       `json:"commentBoxes"`
+	Inputs         panelInputs             `json:"inputs"`
+	Rows           int                     `json:"rows"`
+	RowIDs         string                  `json:"rowIds"`
+	Held           map[string]panelHeld    `json:"held"`
 	Selected       *string                 `json:"selected"`
 	Expanded       *string                 `json:"expanded"`
 	Typing         bool                    `json:"typing"`
@@ -554,6 +592,26 @@ type panelSnap struct {
 	Clipboard      []string                     `json:"clipboard"`
 	IDs            []panelID                    `json:"ids"`
 	CopyControls   []string                     `json:"copyControls"`
+}
+
+type panelInputs struct {
+	Made     int `json:"made"`
+	Released int `json:"released"`
+	Misuse   int `json:"misuse"`
+	Live     int `json:"live"`
+}
+
+type panelHeld struct {
+	Note    bool `json:"note"`
+	Comment bool `json:"comment"`
+}
+
+type panelChurn struct {
+	Live     int    `json:"live"`
+	Misuse   int    `json:"misuse"`
+	Rows     int    `json:"rows"`
+	AwayRows int    `json:"awayRows"`
+	IDs      string `json:"ids"`
 }
 
 type panelID struct {
@@ -618,15 +676,16 @@ type panelStep struct {
 }
 
 type panelRun struct {
-	Snaps     []panelSnap `json:"snaps"`
-	Intervals []int       `json:"intervals"`
-	Threw     bool        `json:"threw"`
-	Error     string      `json:"error"`
-	SameView  bool        `json:"sameView"`
-	Runs      []panelCall `json:"runs"`
-	Watched   []string    `json:"watched"`
-	Guard     string      `json:"guard"`
-	Calls     []string    `json:"-"`
+	Snaps     []panelSnap  `json:"snaps"`
+	Intervals []int        `json:"intervals"`
+	Threw     bool         `json:"threw"`
+	Error     string       `json:"error"`
+	SameView  bool         `json:"sameView"`
+	Runs      []panelCall  `json:"runs"`
+	Watched   []string     `json:"watched"`
+	Guard     string       `json:"guard"`
+	Churn     []panelChurn `json:"churn"`
+	Calls     []string     `json:"-"`
 }
 
 type panelCall struct {
@@ -4294,6 +4353,142 @@ func TestPanelApprovalsRefreshDropsGoneNoteBoxes(t *testing.T) {
 	if _, ok := nodeOf(s, "note-req_y"); !ok {
 		t.Error("the kept request lost its note box")
 	}
+}
+
+const panelFixedInputs = 2
+
+func liveMatchesRows(t *testing.T, label string, s panelSnap) {
+	t.Helper()
+	if want := 2*s.Rows + panelFixedInputs; s.Inputs.Live != want {
+		t.Errorf("%s: live inputs = %d (made %d, released %d) for %d rows %q, want %d", label, s.Inputs.Live, s.Inputs.Made, s.Inputs.Released, s.Rows, s.RowIDs, want)
+	}
+	if s.Inputs.Misuse != 0 {
+		t.Errorf("%s: %d handles were released twice or written after release", label, s.Inputs.Misuse)
+	}
+}
+
+func TestPanelApprovalsReleasesGoneRequestInputs(t *testing.T) {
+	x, y := waitingReq("req_x", nil), waitingReq("req_y", nil)
+	t.Run("refresh", func(t *testing.T) {
+		r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+			steps: steps(t, openTab, expand("req_y"), []any{"type", "req_y", "keep me"}, []any{"typecomment", "req_y", "why"},
+				[]any{"hold", "req_x"}, []any{"hold", "req_y"}, []any{"write", "FAKE_REQ_MINE", reqJSON(t, y)}, []any{"tick", 60000}, []any{"snap"})})
+		s := r.Snaps[len(r.Snaps)-1]
+		if got := s.Held["req_x"]; !got.Note || !got.Comment {
+			t.Errorf("req_x left the rows: released %+v, want its note and comment released", got)
+		}
+		if got := s.Held["req_y"]; got.Note || got.Comment {
+			t.Errorf("req_y stayed: released %+v, want neither released", got)
+		}
+		if !maps.Equal(s.NoteBoxes, map[string]string{"req_y": "keep me"}) || !maps.Equal(s.CommentBoxes, map[string]string{"req_y": "why"}) {
+			t.Errorf("note boxes %v, comment boxes %v; want req_y's typed text only", s.NoteBoxes, s.CommentBoxes)
+		}
+		liveMatchesRows(t, "refresh", s)
+	})
+	t.Run("project switch", func(t *testing.T) {
+		r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+			steps: steps(t, openTab, []any{"hold", "req_x"}, []any{"hold", "req_y"}, []any{"cd", "PANEL_ELSEWHERE"}, []any{"snap"})})
+		s := r.Snaps[len(r.Snaps)-1]
+		for _, id := range []string{"req_x", "req_y"} {
+			if got := s.Held[id]; !got.Note || !got.Comment {
+				t.Errorf("%s left with the project: released %+v, want its note and comment released", id, got)
+			}
+		}
+		if s.Rows != 0 {
+			t.Errorf("rows = %q in an ungoverned folder, want none", s.RowIDs)
+		}
+		liveMatchesRows(t, "project switch", s)
+	})
+}
+
+func TestPanelApprovalsInputsStayFlatOverChurn(t *testing.T) {
+	const switches = 500
+	w, x, y, z := waitingReq("req_w", nil), waitingReq("req_x", nil), waitingReq("req_y", nil), waitingReq("req_z", nil)
+	type set struct {
+		Mine     string `json:"mine"`
+		Everyone string `json:"everyone"`
+	}
+	sets := []set{
+		{reqJSON(t, x, y), reqJSON(t, y)},
+		{reqJSON(t, z), reqJSON(t, x, z)},
+		{reqJSON(t), reqJSON(t, y, w)},
+	}
+	wantIDs := []string{"req_x,req_y", "req_x,req_z", "req_w,req_y"}
+	b, err := json.Marshal(sets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := runPanel(t, panelCase{scenario: "churn", env: []string{"CHURN=" + strconv.Itoa(switches), "CHURN_SETS=" + string(b)}})
+	if len(r.Churn) != switches {
+		t.Fatalf("churn ran %d switches, want %d", len(r.Churn), switches)
+	}
+	for i, c := range r.Churn {
+		if c.AwayRows != 0 || c.IDs != wantIDs[i%len(sets)] {
+			t.Fatalf("switch %d: %d rows away, %q back; want none away and %q back", i, c.AwayRows, c.IDs, wantIDs[i%len(sets)])
+		}
+	}
+	first, last := r.Churn[0], r.Churn[switches-1]
+	if first.Rows != 2 || last.Rows != 2 {
+		t.Fatalf("rows first %d, last %d; want 2 each so the counts compare", first.Rows, last.Rows)
+	}
+	if last.Live > first.Live {
+		t.Errorf("live inputs after the last switch = %d, after the first = %d; want no growth", last.Live, first.Live)
+	}
+	for i, c := range r.Churn {
+		if c.Misuse != 0 || c.Live != 2*c.Rows+panelFixedInputs {
+			t.Errorf("switch %d: live %d for %d rows, misuse %d; want %d and none", i, c.Live, c.Rows, c.Misuse, 2*c.Rows+panelFixedInputs)
+			break
+		}
+	}
+}
+
+func TestPanelApprovalsLiveInputsMatchRows(t *testing.T) {
+	x, y, z := waitingReq("req_x", nil), waitingReq("req_y", nil), waitingReq("req_z", nil)
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y),
+		steps: steps(t, openTab, []any{"snap", "first load"},
+			[]any{"write", "FAKE_REQ_MINE", reqJSON(t, y)}, []any{"tick", 60000}, []any{"snap", "refresh"},
+			[]any{"cd", "PANEL_ELSEWHERE"}, []any{"snap", "ungoverned"},
+			[]any{"write", "FAKE_REQ_MINE", reqJSON(t, x, z)}, []any{"cd", "PANEL_REPO"}, []any{"snap", "back"},
+			[]any{"write", "FAKE_REQ_MINE", "not json"}, []any{"write", "FAKE_REQUESTS", "not json"}, []any{"tick", 60000}, []any{"snap", "refused"})})
+	want := map[string]string{"first load": "req_x,req_y", "refresh": "req_y", "ungoverned": "", "back": "req_x,req_z", "refused": ""}
+	seen := 0
+	for _, s := range r.Snaps {
+		ids, ok := want[s.View]
+		if !ok {
+			continue
+		}
+		seen++
+		if s.RowIDs != ids {
+			t.Errorf("%s: rows %q, want %q", s.View, s.RowIDs, ids)
+		}
+		liveMatchesRows(t, s.View, s)
+	}
+	if seen != len(want) {
+		t.Fatalf("saw %d of the %d labelled snaps", seen, len(want))
+	}
+}
+
+func TestPanelApprovalsScopeAndFilterKeepInputs(t *testing.T) {
+	x, y, z := waitingReq("req_x", nil), waitingReq("req_y", nil), waitingReq("req_z", nil)
+	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x, y), requests: reqJSON(t, y, z),
+		steps: steps(t, openTab, expand("req_x"), []any{"type", "req_x", "keep me"}, []any{"typecomment", "req_x", "why"}, []any{"snap", "before"},
+			[]any{"asked", "everyone"}, []any{"scope", "all"}, []any{"filter", "req_z"}, []any{"scope", "active"}, []any{"asked", "mine"}, []any{"filter", ""},
+			[]any{"snap", "after"})})
+	before, after := r.Snaps[len(r.Snaps)-2], r.Snaps[len(r.Snaps)-1]
+	if before.View != "before" || after.View != "after" {
+		t.Fatalf("snaps %q and %q, want before and after", before.View, after.View)
+	}
+	if after.Inputs.Made != before.Inputs.Made || after.Inputs.Released != before.Inputs.Released {
+		t.Errorf("inputs made %d -> %d, released %d -> %d; want scope, asked and filter to create and release none",
+			before.Inputs.Made, after.Inputs.Made, before.Inputs.Released, after.Inputs.Released)
+	}
+	if after.NoteBoxes["req_x"] != "keep me" || after.CommentBoxes["req_x"] != "why" {
+		t.Errorf("req_x note %q, comment %q; want the typed text kept", after.NoteBoxes["req_x"], after.CommentBoxes["req_x"])
+	}
+	if after.Inputs.Misuse != 0 {
+		t.Errorf("%d handles were released twice or written after release", after.Inputs.Misuse)
+	}
+	liveMatchesRows(t, "after", after)
 }
 
 func TestPanelCheckingShowsSampleRequests(t *testing.T) {
