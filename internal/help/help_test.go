@@ -623,7 +623,8 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"or the story title when there is none",
 		"filter box", "request id, story id, story title, class and question",
 		"count badge and the waiting on you and everyone counts show the filtered numbers",
-		"the tab's own count stays the unfiltered count of open requests waiting on you", "marked reworded"} {
+		"the tab's own count stays the unfiltered count of open requests waiting on you", "marked reworded",
+		"herdr's standard Herdr layout with the stories panel added"} {
 		if !strings.Contains(strings.Join(strings.Fields(sec), " "), want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}

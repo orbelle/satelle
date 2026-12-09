@@ -568,6 +568,22 @@ func TestHelpDescribesTheOneLook(t *testing.T) {
 	}
 }
 
+func TestHerdrHelpNamesTheStandardLayout(t *testing.T) {
+	isolate(t)
+	for _, args := range [][]string{{"herdr", "--help"}, {"herdr", "install", "--help"}, {"help", "agents"}} {
+		out := strings.Join(strings.Fields(must(t, args...)), " ")
+		if !strings.Contains(out, "herdr's standard Herdr layout with the stories panel added") {
+			t.Errorf("%v does not say the satelle look is herdr's standard Herdr layout with the stories panel added", args)
+		}
+		if strings.Contains(out, "workspace-status") {
+			t.Errorf("%v still names the workspace-status mod", args)
+		}
+		if n, m := strings.Count(out, "status row"), strings.Count(out, "with its status row"); n != m {
+			t.Errorf("%v names a status row %d times outside the earlier look's replacement", args, n-m)
+		}
+	}
+}
+
 func TestHerdrHelpDescribesTheApprovalsTab(t *testing.T) {
 	isolate(t)
 	out := strings.Join(strings.Fields(must(t, "herdr", "--help")), " ")
