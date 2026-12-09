@@ -169,7 +169,13 @@ The rules are the same for every store:
   person's own act) pass. A `request.answered` whose proof is relayed, independent
   or unverified, an answer with a different option, a withdrawal timestamped
   before the store's answer, or a `request.opened`, amended, actioned or assessed
-  of that request is a conflict. Beside a store `request.noted`, a local
+  of that request is a conflict. One case passes: a local `request.actioned` of
+  that request passes a store `request.answered` that repeats the folded answer
+  of its request (the answer the shared chain folds for it, with the same
+  option, body, comment, answerer and proof, and no act) when the actioned
+  names that folded answer, since the request fold ignores such a repeat; any
+  other store answer beside a local actioned of that request is a conflict.
+  Beside a store `request.noted`, a local
   `request.noted`, withdrawn or answered of that request passes, and any other
   request event of that request is a conflict. A store
   `attachment.added` of a name already on the chain up to the fork, such as a

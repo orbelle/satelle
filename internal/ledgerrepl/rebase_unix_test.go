@@ -1168,3 +1168,133 @@ func TestPullRebasesTheFactoryAnswerForks(t *testing.T) {
 		})
 	}
 }
+
+func as(identity string, st step) step {
+	return func(t *testing.T, s *ledger.Store) {
+		t.Helper()
+		was := s.Origin
+		s.Origin = &ledger.Origin{Identity: identity}
+		defer func() { s.Origin = was }()
+		st(t, s)
+	}
+}
+
+func actionLatestAnswer(id string) step {
+	return func(t *testing.T, s *ledger.Store) {
+		t.Helper()
+		a := lastOfKind(t, chain(t, s, "it"), item.KindRequestAnswered)
+		app(item.KindRequestActioned, item.RequestActioned{Request: id, Answer: a.ID, Session: "s"})(t, s)
+	}
+}
+
+func registerWithActioned(events []ledger.Event) []item.Request {
+	by := map[string][]ledger.Event{}
+	var answers []ledger.Event
+	for _, e := range events {
+		by[e.Kind] = append(by[e.Kind], e)
+		if e.Kind == item.KindRequestAnswered || e.Kind == item.KindRequestActioned {
+			answers = append(answers, e)
+		}
+	}
+	return item.FoldAnswers(item.FoldRequests(by[item.KindRequestOpened], by[item.KindRequestWithdrawn], by[item.KindRequestNoted]), answers)
+}
+
+var (
+	repeatPrefix = []step{storyCreated("plan"), bindStep("x"), requestStep(item.KindRequestOpened, "r1"), answerStep("r1", "a", item.AnswerProofUnverified)}
+	repeatLocal  = []step{actionLatestAnswer("r1"), attachNamed("plan", false), gateStep("accept"), moveStep("plan", "in_progress"),
+		attachNamed("plan", false), gateStep("accept"), requestStep(item.KindRequestOpened, "r2"), moveStep("in_progress", "blocked")}
+)
+
+func repeatFork(t *testing.T) (a, b *ledger.Store, o Objects, tail []ledger.Event) {
+	t.Helper()
+	a, b, o = forkWith(t, repeatPrefix, []step{answerStep("r1", "a", item.AnswerProofUnverified)}, repeatLocal)
+	return a, b, o, slices.Clone(chain(t, b, "it")[len(repeatPrefix):])
+}
+
+func checkRepeatRebase(t *testing.T, a, b *ledger.Store, tail []ledger.Event, out string) {
+	t.Helper()
+	checkAnswerRebase(t, a, b, tail, out)
+	mine := chain(t, b, "it")
+	first := lastOfKind(t, chain(t, a, "it")[:len(repeatPrefix)], item.KindRequestAnswered)
+	got := map[string]item.Request{}
+	for _, r := range registerWithActioned(mine) {
+		got[r.ID] = r
+	}
+	if r := got["r1"]; r.Status != item.RequestStatusActioned || r.AnswerOption != "a" || r.AnsweredEvent != first.ID || r.ActionedAnswer != first.ID {
+		t.Errorf("r1 folds %+v, want actioned on the first answer %s", r, first.ID)
+	}
+	if r := got["r2"]; r.Status != item.RequestStatusOpen {
+		t.Errorf("r2 folds %+v, want open", r)
+	}
+	if it, err := item.Fold(mine); err != nil || it.Status != "blocked" {
+		t.Errorf("item folds to %q (%v), want blocked", it.Status, err)
+	}
+}
+
+func TestPullRebasesAnActionedRunPastARepeatedStoreAnswer(t *testing.T) {
+	a, b, o, tail := repeatFork(t)
+	res, out := pull(t, b, o)
+	if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) {
+		t.Fatalf("pull %+v\n%s", res, out)
+	}
+	checkRepeatRebase(t, a, b, tail, out)
+	if res, out := push(t, b, o); res.Failed() || res.Events != len(tail) {
+		t.Fatalf("push %+v\n%s", res, out)
+	}
+	sameAsStore(t, "B", b, o)
+}
+
+func TestSyncRebasesAnActionedRunPastARepeatedStoreAnswer(t *testing.T) {
+	a, b, o, tail := repeatFork(t)
+	res, out := syncOut(t, b, o)
+	if res.Failed() || !slices.Equal(res.Pull.Rebased, []string{"it"}) {
+		t.Fatalf("sync %+v\n%s", res, out)
+	}
+	checkRepeatRebase(t, a, b, tail, out)
+	sameAsStore(t, "B", b, o)
+}
+
+func TestPullRebasesARepeatedAnswerForkLeftByAnEarlierPull(t *testing.T) {
+	a, b, o, tail := repeatFork(t)
+	sts, err := repl(b, o, &bytes.Buffer{}).Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("diverged at %d", len(repeatPrefix)); len(sts) != 1 || sts[0].State != want {
+		t.Fatalf("status %+v, want %s", sts, want)
+	}
+	res, out := pull(t, b, o)
+	if res.Failed() || !slices.Equal(res.Rebased, []string{"it"}) || len(res.Adopted) != 0 {
+		t.Fatalf("pull %+v\n%s", res, out)
+	}
+	checkRepeatRebase(t, a, b, tail, out)
+	if res, out := push(t, b, o); res.Failed() || res.Events != len(tail) {
+		t.Fatalf("push %+v\n%s", res, out)
+	}
+	sameAsStore(t, "B", b, o)
+	if sts, err := repl(b, o, &bytes.Buffer{}).Status(ctx); err != nil || len(sts) != 1 || sts[0].State != InSync {
+		t.Fatalf("status after the push %+v %v, want in sync", sts, err)
+	}
+}
+
+func TestPullRefusesAnActionedPastADifferentStoreAnswer(t *testing.T) {
+	at := len(repeatPrefix)
+	for name, store := range map[string]step{
+		"option":   answerStep("r1", "b", item.AnswerProofUnverified),
+		"body":     app(item.KindRequestAnswered, item.RequestAnswered{Request: "r1", Option: "a", Body: "text", Proof: item.AnswerProofUnverified}),
+		"comment":  app(item.KindRequestAnswered, item.RequestAnswered{Request: "r1", Option: "a", Comment: "again", Proof: item.AnswerProofUnverified}),
+		"proof":    answerStep("r1", "a", item.AnswerProofTerminal),
+		"act":      app(item.KindRequestAnswered, item.RequestAnswered{Request: "r1", Option: "a", Proof: item.AnswerProofUnverified, ActIdentity: "x", ActResult: "y"}),
+		"answerer": as("bob@example.com", answerStep("r1", "a", item.AnswerProofUnverified)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, b, o := forkWith(t, repeatPrefix, []step{store}, []step{actionLatestAnswer("r1"), gateStep("accept")})
+			before := snapshot(t, b, o)
+			res, out := syncOut(t, b, o)
+			before.check(t, b, o, res)
+			if want := fmt.Sprintf("conflict: it at event %d: this runtime's %s does not commute with the store's %s (event %d)", at, item.KindRequestActioned, item.KindRequestAnswered, at); !strings.Contains(out, want) {
+				t.Errorf("output lacks %q:\n%s", want, out)
+			}
+		})
+	}
+}
