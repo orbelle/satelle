@@ -61,7 +61,7 @@ func ScanBashWith(command, cwd, root string, isFile func(string) bool, data Data
 	scanBash(command, base, root, isFile, &st, 0, func(p string) { add(&t.Paths, &t.Raw, p) }, func(p string) { add(&t.Inline, &t.InlineRaw, p) })
 	pc := newProseCheck(data)
 	t.OperatorRecord = operatorCommand(command, 0, pc, recordVerb)
-	t.RequestAnswer = operatorCommand(command, 0, pc, answerVerb)
+	t.RequestAnswer = operatorCommand(command, 0, pc, answerVerb) || operatorCommand(command, 0, pc, answerCallVerb)
 	t.RequestRate = operatorCommand(command, 0, pc, rateVerb)
 	t.UnresolvedClose = operatorCommand(command, 0, pc, closeVerb)
 	segs, why := readPlainLine(command)
@@ -1675,16 +1675,24 @@ var unresolvedCloseText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s
 	`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + unresolvedCloseFlag + `|` + unresolvedCloseFlag + `(?:[\s'",\])=][^\n]*?)?[\s'",\[(]` + unresolvedCloseVerb +
 	`)(?:$|[\s'",\])=])`)
 
+type textMatcher interface{ MatchString(string) bool }
+
+// operatorVerb is one operator verb the scan refuses: words matches a
+// command's normalised words, text a string token, heredoc body or inline
+// program. A verb that is always is never data: its words and text are
+// matched in every segment, a data command's included.
 type operatorVerb struct {
-	words func([]bashTok) bool
-	text  *regexp.Regexp
+	words  func([]bashTok) bool
+	text   textMatcher
+	always bool
 }
 
 var (
-	recordVerb = operatorVerb{operatorRecordWords, operatorRecordText}
-	answerVerb = operatorVerb{requestAnswerWords, requestAnswerText}
-	rateVerb   = operatorVerb{requestRateWords, requestRateText}
-	closeVerb  = operatorVerb{unresolvedCloseWords, unresolvedCloseText}
+	recordVerb     = operatorVerb{words: operatorRecordWords, text: operatorRecordText}
+	answerVerb     = operatorVerb{words: requestAnswerWords, text: requestAnswerText}
+	answerCallVerb = operatorVerb{words: answerCallWords, text: answerCallText{}, always: true}
+	rateVerb       = operatorVerb{words: requestRateWords, text: requestRateText}
+	closeVerb      = operatorVerb{words: unresolvedCloseWords, text: unresolvedCloseText}
 )
 
 var dataCommands = map[string]bool{
@@ -1753,6 +1761,7 @@ func operatorCommand(command string, depth int, pc proseCheck, v operatorVerb) b
 }
 
 func operatorSegment(toks []bashTok, data bool, depth int, pc proseCheck, v operatorVerb) bool {
+	data = data && !v.always
 	cmd := commandTokens(toks, leadingAssignments(wordsOnly(toks)))
 	for _, t := range toks[:len(toks)-len(cmd)] {
 		if t.Kind == "string" && v.text.MatchString(tokText(t)) {
@@ -1827,7 +1836,13 @@ func operatorDataToken(t bashTok, depth int, pc proseCheck, verb operatorVerb) b
 	return false
 }
 
-func shellArgWords(toks []bashTok) []string {
+func shellArgWords(toks []bashTok) []string { return argWords(toks, quotedPart) }
+
+// literalArgWords is shellArgWords with quoted parts kept literal: their {,}
+// [ * ? are not masked, so a quoted brace or curl glob still expands.
+func literalArgWords(toks []bashTok) []string { return argWords(toks, quotedLiteral) }
+
+func argWords(toks []bashTok, quoted func(string) string) []string {
 	var out []string
 	joined := false
 	for i, t := range toks {
@@ -1836,7 +1851,7 @@ func shellArgWords(toks []bashTok) []string {
 		case t.Kind == "word" && t.Value != "":
 			part = t.Value
 		case t.Kind == "string" && t.Value != "HEREDOC" && t.Raw == "":
-			part = quotedPart(t.Value)
+			part = quoted(t.Value)
 		default:
 			joined = false
 			continue
@@ -1872,13 +1887,21 @@ func bareWords(toks []bashTok) []string {
 	return out
 }
 
-func quotedPart(v string) string {
+func quotedPart(v string) string { return maskGlob(quotedLiteral(v)) }
+
+// quotedLiteral is a quoted token's text as the shell passes it: unquoted,
+// $'…' decoded, and $… expansions in double quotes dropped.
+func quotedLiteral(v string) string {
 	s := unquoteTok(v)
 	if strings.HasPrefix(v, "$'") {
 		s = ansiC(s)
 	} else if strings.HasPrefix(v, "\"") || strings.HasPrefix(v, "$\"") {
 		s = dropExpansions(s)
 	}
+	return s
+}
+
+func maskGlob(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '{' || r == '}' || r == ',' || r == '*' || r == '?' || r == '[' {
 			return '\x00'
@@ -1929,6 +1952,13 @@ func ansiC(s string) string {
 }
 
 func braceWords(w string) []string {
+	out, _ := braceExpand(w, 64)
+	return out
+}
+
+// braceExpand expands w's {a,b} groups as bash does, keeping at most max
+// words; overflow reports that w expands to more.
+func braceExpand(w string, max int) ([]string, bool) {
 	depth, open := 0, -1
 	for i := 0; i < len(w); i++ {
 		switch w[i] {
@@ -1971,16 +2001,19 @@ func braceWords(w string) []string {
 			alts = append(alts, w[from:i])
 			var out []string
 			for _, a := range alts {
-				for _, x := range braceWords(w[:open] + a + w[i+1:]) {
-					if len(out) < 64 {
-						out = append(out, x)
-					}
+				words, over := braceExpand(w[:open]+a+w[i+1:], max-len(out))
+				out = append(out, words...)
+				if over {
+					return out, true
 				}
 			}
-			return out
+			return out, false
 		}
 	}
-	return []string{w}
+	if max < 1 {
+		return nil, true
+	}
+	return []string{w}, false
 }
 
 func wordText(w string) string {
@@ -2078,6 +2111,173 @@ func operatorRecordWords(toks []bashTok) bool {
 }
 
 func requestAnswerWords(toks []bashTok) bool { return requestVerbWords(toks, requestAnswerVerb) }
+
+// The answer call's two needles: satelled's gRPC answer service name, which
+// every client puts in the gRPC path or grpcurl symbol, and the base name of
+// the answer key file (also the tail of its x-satelle-answer-key metadata).
+// Each is matched case-insensitively anywhere in a normalised word, so a line
+// that only mentions one is refused too: a false refusal is accepted, a miss
+// is not.
+var answerCallNeedles = []string{"answerservice", "answer-key"}
+
+const (
+	answerKeyDir  = ".satelle"
+	answerKeyBase = "answer-key"
+	// anyChar stands for one character a curl range or bash glob class
+	// expands to.
+	anyChar = '\x02'
+	// answerCallBraceMax bounds a word's brace expansion; a word that
+	// expands to more is refused unread (fail closed).
+	answerCallBraceMax = 256
+)
+
+func answerCallWords(toks []bashTok) bool {
+	for _, words := range [][]string{literalArgWords(toks), bareWords(toks)} {
+		for _, w := range words {
+			if answerCallMatch(w) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// answerCallMatch normalises w as a shell, printf, curl or an HTTP server
+// would before it reaches satelled, and looks for a needle or the key's path.
+func answerCallMatch(w string) bool {
+	w = strings.ReplaceAll(w, "\x01", "")
+	seen := map[string]bool{}
+	for _, base := range []string{wordText(w), ansiC(w), wordText(ansiC(w))} {
+		if seen[base] {
+			continue
+		}
+		seen[base] = true
+		forms, overflow := braceExpand(base, answerCallBraceMax)
+		if overflow {
+			return true
+		}
+		for _, f := range forms {
+			f = curlRanges(f)
+			for range 4 {
+				d := percentDecodeLoose(f)
+				if d == f {
+					break
+				}
+				f = d
+			}
+			if answerCallNeedle(strings.ToLower(f)) || answerKeyPath(f) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func answerCallNeedle(f string) bool {
+	for _, n := range answerCallNeedles {
+		if containsWild(f, n) {
+			return true
+		}
+	}
+	return false
+}
+
+// answerKeyPath is true when f names the key file through a glob: two
+// adjacent path elements match .satelle and answer-key.
+func answerKeyPath(f string) bool {
+	elems := strings.FieldsFunc(f, func(r rune) bool { return r == '/' || r == '\\' })
+	for i := 0; i+1 < len(elems); i++ {
+		dir, err1 := path.Match(elems[i], answerKeyDir)
+		file, err2 := path.Match(elems[i+1], answerKeyBase)
+		if err1 == nil && err2 == nil && dir && file {
+			return true
+		}
+	}
+	return false
+}
+
+// curlRanges replaces each [...] group with one anyChar: curl expands [A-Z]
+// to one letter, and bash leaves an unmatched class literal.
+func curlRanges(f string) string {
+	var b strings.Builder
+	for i := 0; i < len(f); i++ {
+		if f[i] == '[' {
+			if k := strings.IndexByte(f[i+1:], ']'); k >= 0 {
+				b.WriteByte(anyChar)
+				i += k + 1
+				continue
+			}
+		}
+		b.WriteByte(f[i])
+	}
+	return b.String()
+}
+
+// percentDecodeLoose decodes each %XY whose X and Y are hex digits (or
+// anyChar, which decodes to anyChar), on its own: any other % stays, so a
+// stray % elsewhere never stops a valid escape from decoding.
+func percentDecodeLoose(f string) string {
+	var b strings.Builder
+	for i := 0; i < len(f); i++ {
+		if f[i] == '%' && i+2 < len(f) && hexOrAny(f[i+1]) && hexOrAny(f[i+2]) {
+			if f[i+1] == anyChar || f[i+2] == anyChar {
+				b.WriteByte(anyChar)
+			} else {
+				v, _ := strconv.ParseUint(f[i+1:i+3], 16, 8)
+				b.WriteByte(byte(v))
+			}
+			i += 2
+			continue
+		}
+		b.WriteByte(f[i])
+	}
+	return b.String()
+}
+
+func hexOrAny(c byte) bool {
+	return c == anyChar || strings.IndexByte("0123456789abcdefABCDEF", c) >= 0
+}
+
+// containsWild reports whether needle occurs in s, an anyChar in s matching
+// any one character.
+func containsWild(s, needle string) bool {
+	for i := 0; i+len(needle) <= len(s); i++ {
+		j := 0
+		for j < len(needle) && (s[i+j] == needle[j] || s[i+j] == anyChar) {
+			j++
+		}
+		if j == len(needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// literalJoin is a join of two quoted literals in program text: a closing
+// quote, an optional + . or .. between optional whitespace, and an opening
+// quote, as Python and C (implicit), Python and JS (+), Perl and PHP (.) and
+// Lua (..) concatenate.
+var literalJoin = regexp.MustCompile(`["']\s*(?:\+|\.\.?)?\s*["']`)
+
+var quoteChars = strings.NewReplacer(`'`, "", `"`, "")
+
+// answerCallText is the call's counterpart of requestVerbText: it tolerates
+// quotes and whitespace between the parts of one compound name. It matches
+// each whitespace run of the text as it stands, with its quotes deleted, and
+// with its literal joins and then its quotes deleted.
+type answerCallText struct{}
+
+func (answerCallText) MatchString(s string) bool {
+	s = strings.ReplaceAll(s, "\\\n", "")
+	for _, form := range []string{s, quoteChars.Replace(s), quoteChars.Replace(literalJoin.ReplaceAllString(s, ""))} {
+		for _, run := range strings.Fields(form) {
+			if answerCallMatch(run) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func requestRateWords(toks []bashTok) bool { return requestVerbWords(toks, requestRateVerb) }
 

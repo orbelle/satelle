@@ -123,6 +123,22 @@ func actScript(r item.Request, c *workflow.RequestClass) string {
 	return ""
 }
 
+// CLIOnlyAnswer says why r's answer can only be made with satelle request
+// answer, which a satelled answer call cannot do at once: a class act script
+// runs (up to its timeout) before the answer, a [review] gate, or the
+// terminal proof's retype on a controlling terminal. "" when none applies.
+func (k *Kernel) CLIOnlyAnswer(r item.Request, c *workflow.RequestClass) string {
+	switch {
+	case actScript(r, c) != "":
+		return "declares act " + actScript(r, c)
+	case c.DeclaresReview():
+		return "declares [review]"
+	case c != nil && c.ProofKind() == workflow.ProofTerminal:
+		return "takes the terminal proof (it needs a controlling terminal)"
+	}
+	return ""
+}
+
 func acceptRefusal(r item.Request, c *workflow.RequestClass, kind, what string) error {
 	var kinds []string
 	for _, kind := range item.AcceptKinds {

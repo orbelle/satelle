@@ -9,7 +9,33 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/bobmcallan/satelle/internal/config"
 )
+
+// SignedInCredential is the stored login for gc's configured server, as
+// satelle login saved it.
+func SignedInCredential(gc config.GlobalConfig) (Credential, bool) {
+	c, err := FileStore{}.Load(ConfiguredServer(gc))
+	if err != nil {
+		return Credential{}, false
+	}
+	return c, true
+}
+
+// SignedInAccount is the signed-in person's identity (email, else display
+// name) and principal id, or "" when no one is signed in.
+func SignedInAccount(gc config.GlobalConfig) (identity, principal string) {
+	c, ok := SignedInCredential(gc)
+	if !ok {
+		return "", ""
+	}
+	identity = c.Email
+	if identity == "" {
+		identity = c.DisplayName
+	}
+	return identity, strings.TrimSpace(c.PrincipalID)
+}
 
 const (
 	IdentityAbsent      = "absent"
