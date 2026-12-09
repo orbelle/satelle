@@ -474,11 +474,11 @@ nothing is appended.
   machine's ledger (`FAILED_PRECONDITION`, reason `NEEDS_CLI`), naming
   `satelle request answer` on a machine holding the chain as the path, and
   appends nothing.
-- It never pushes: `satelle ledger follow` and the sync timer push the
+- It never pushes: `satelle ledger follow --session <session>` and the sync timer push the
   appended event to satelle.dev.
 - The edit gate refuses any agent session's line that names the call or the
   key file, with every spelling it refuses for `satelle request answer`.
-  `satelle agents install claude` denies claude's Read of the key, and the
+  `satelle agents install claude --session <session>` denies claude's Read of the key, and the
   claude hook refuses a Grep or Glob rooted at the key or at any directory
   above it. The same known limits hold as for the verb, and these more: bytes
   that encode the name, a key reached by a relative glob after `cd`, claude's

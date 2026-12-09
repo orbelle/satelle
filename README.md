@@ -162,7 +162,7 @@ The session-start context names the session id. See `satelle help edit-gate --se
 
 `satelled` is a local web UI over this machine's projects, read-only except
 that it accepts request answers over gRPC and appends them to the local
-ledger, which `satelle ledger follow` and the sync timer push; it runs as a
+ledger, which `satelle ledger follow --session <session>` and the sync timer push; it runs as a
 per-user service beside a timer that syncs each project's ledger.
 `satelle service status --session <session>` reports the unit and whether satelled answers;
 `satelle service install --session <session>`, `satelle service refresh --session <session>` and

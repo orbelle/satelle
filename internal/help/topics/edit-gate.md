@@ -259,7 +259,7 @@ Always and never:
   inside data commands, quoted prose and commit messages, after quote joins,
   string-literal joins (`"a" "b"`, `+`, `.`, `..`), backslashes, `$'…'`,
   brace and curl-glob expansion and percent-decoding. `satelle agents install
-  claude` writes a `Read(~/.satelle/answer-key)` deny, which Claude Code
+  claude --session <session>` writes a `Read(~/.satelle/answer-key)` deny, which Claude Code
   applies best-effort to Read, Grep and Glob, as its permissions
   documentation states; Claude Code never matches a `Grep(path)` rule, and a
   Read rule does not cover a search rooted above the file, so the claude hook
