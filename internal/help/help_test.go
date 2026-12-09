@@ -623,7 +623,8 @@ func TestAgentsTopicDocumentsHerdrPanel(t *testing.T) {
 		"or the story title when there is none",
 		"filter box", "request id, story id, story title, class and question",
 		"count badge and the waiting on you and everyone counts show the filtered numbers",
-		"the tab's own count stays the unfiltered count of open requests waiting on you", "marked reworded"} {
+		"the tab's own count stays the unfiltered count of open requests waiting on you", "marked reworded",
+		"herdr's standard Herdr layout with the stories panel added"} {
 		if !strings.Contains(strings.Join(strings.Fields(sec), " "), want) {
 			t.Errorf("the herdr panel section lacks %q", want)
 		}
@@ -1338,6 +1339,27 @@ func TestWorkflowsDocumentsPanelStoriesInStoriesFilter(t *testing.T) {
 	for _, want := range []string{"they leave Stories", "`workflow:<name>`", "`workflow:all`", "search text matching one of their ids or titles"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("workflows topic lacks %q", want)
+		}
+	}
+}
+
+func TestEditGateTopicDocumentsStartStateProvision(t *testing.T) {
+	gate, ok := Get("edit-gate")
+	if !ok {
+		t.Fatal("no edit-gate topic")
+	}
+	body := strings.Join(strings.Fields(gate.Body), " ")
+	i := strings.Index(body, "`satelle repo provision <name> --session <session>`")
+	if i < 0 {
+		t.Fatal("edit-gate lacks the repo provision bullet")
+	}
+	bullet := body[i:]
+	if j := strings.Index(bullet, "While the configuration is invalid"); j >= 0 {
+		bullet = bullet[:j]
+	}
+	for _, want := range []string{"start state", "does not exist yet", "refresh", "tree-edit seat"} {
+		if !strings.Contains(bullet, want) {
+			t.Errorf("the repo provision bullet lacks %q", want)
 		}
 	}
 }
