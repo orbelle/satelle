@@ -808,6 +808,48 @@ func TestUnpushed(t *testing.T) {
 	}
 }
 
+func TestPublished(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	commitAll(t, dir, "one", map[string]string{"a.txt": "1\n"})
+	r := Repo{Dir: dir}
+	one, err := r.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pub, tracked, err := r.Published(one, "origin"); err != nil || !pub || tracked {
+		t.Errorf("no origin refs: Published(HEAD) = %v, %v, %v; want true, false", pub, tracked, err)
+	}
+	unknown := strings.Repeat("ab", 20)
+	if pub, _, err := r.Published(unknown, "origin"); err != nil || pub {
+		t.Errorf("no origin refs: Published(unknown) = %v, %v; want false", pub, err)
+	}
+	if pub, _, err := r.Published("--all", "origin"); err != nil || pub {
+		t.Errorf("Published(--all) = %v, %v; want false, not an option", pub, err)
+	}
+	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", one)
+	if pub, tracked, err := r.Published(one, "origin"); err != nil || !pub || !tracked {
+		t.Errorf("at origin/main: Published(HEAD) = %v, %v, %v; want true, true", pub, tracked, err)
+	}
+	commitAll(t, dir, "two", map[string]string{"a.txt": "2\n"})
+	two, err := r.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pub, tracked, err := r.Published(two, "origin"); err != nil || pub || !tracked {
+		t.Errorf("past origin/main: Published(HEAD) = %v, %v, %v; want false, true", pub, tracked, err)
+	}
+	if pub, _, err := r.Published(one, "origin"); err != nil || !pub {
+		t.Errorf("past origin/main: Published(parent) = %v, %v; want true", pub, err)
+	}
+	if pub, _, err := r.Published(unknown, "origin"); err != nil || pub {
+		t.Errorf("tracked: Published(unknown) = %v, %v; want false", pub, err)
+	}
+}
+
 func TestRefCommitExact(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
