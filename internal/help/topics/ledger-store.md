@@ -282,7 +282,11 @@ local and that follow is not connected for, it pushes the items this runtime is 
 store is ahead on, by the same rules as push and pull. An item in sync is not
 touched. One that moved to another project is skipped and does
 not fail the pass. One that diverged or was refused does not stop the pass for any
-other item; it is left on both sides and named, never merged, except a fork whose local events past the fork point are only a
+other item; it is left on both sides and named, never merged (an item that
+diverged in the last pass is not read from satelle.dev again while neither its
+local head nor the store's head has changed: the pass names it with the same
+state, fails as before and holds the wakes, and the first pass after either
+head changes pulls it again), except a fork whose local events past the fork point are only a
 queue file's mirror events: it is pulled, the store's chain replacing it, and its mirror event is
 pushed in the same pass. A fork past event 0 whose local events all commute with the store's newer
 events (see pull) is re-based onto the store's head and pushed in the same pass; so is a queue fork

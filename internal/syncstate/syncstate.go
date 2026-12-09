@@ -25,6 +25,7 @@ type State struct {
 	SyncPushed      int       `json:"sync_pushed,omitempty"`
 	SyncPulled      int       `json:"sync_pulled,omitempty"`
 	SyncForked      []string  `json:"sync_forked,omitempty"`
+	SyncForks       []Fork    `json:"sync_forks,omitempty"`
 	SyncUpgrade     string    `json:"sync_upgrade,omitempty"`
 
 	SnapshotLastSuccess time.Time `json:"snapshot_last_success,omitempty"`
@@ -138,7 +139,18 @@ type Pass struct {
 	Store, Reason  string
 	Pushed, Pulled int
 	Forked         []string
+	Forks          []Fork
 	Upgrade        string
+}
+
+type Fork struct {
+	Item    string `json:"item"`
+	Local   string `json:"local"`
+	Store   string `json:"store"`
+	State   string `json:"state"`
+	Seq     int    `json:"seq"`
+	Pulled  bool   `json:"pulled,omitempty"`
+	Skipped int    `json:"skipped,omitempty"`
 }
 
 func RecordPass(globalDir, repoPath string, p Pass, now time.Time) error {
@@ -147,13 +159,13 @@ func RecordPass(globalDir, repoPath string, p Pass, now time.Time) error {
 			s.SyncUpgrade = p.Upgrade
 			s.SyncLastAttempt = now
 			s.SyncStore, s.SyncReason, s.SyncPasses = "", "", 0
-			s.SyncPushed, s.SyncPulled, s.SyncForked = 0, 0, nil
+			s.SyncPushed, s.SyncPulled, s.SyncForked, s.SyncForks = 0, 0, nil, nil
 			return
 		}
 		s.SyncUpgrade = ""
 		s.SyncStore = p.Store
 		s.SyncLastAttempt = now
-		s.SyncPushed, s.SyncPulled, s.SyncForked = p.Pushed, p.Pulled, p.Forked
+		s.SyncPushed, s.SyncPulled, s.SyncForked, s.SyncForks = p.Pushed, p.Pulled, p.Forked, p.Forks
 		if p.Reason == "" || p.Store == LocalStore {
 			s.SyncLastSuccess = now
 			s.SyncReason = ""

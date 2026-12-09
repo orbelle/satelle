@@ -1204,3 +1204,181 @@ func TestAutosyncBacksOffAfterALongPass(t *testing.T) {
 	seed(time.Now().Add(-25*time.Second), time.Now().Add(-5*time.Second))
 	runsThePass(t, srv)
 }
+
+func readsOn(srv *fakeserver.Server, from int, item string) []string {
+	var out []string
+	for _, c := range srv.Calls()[from:] {
+		if c.Item == item && strings.Contains(c.Method, "Chain/Read") {
+			out = append(out, c.Method)
+		}
+	}
+	return out
+}
+
+func forkOf(t *testing.T, st syncstate.State, item string) syncstate.Fork {
+	t.Helper()
+	for _, f := range st.SyncForks {
+		if f.Item == item {
+			return f
+		}
+	}
+	t.Fatalf("the pass record holds no fork %s: %+v", item, st.SyncForks)
+	return syncstate.Fork{}
+}
+
+func workedForkOnB(t *testing.T, srv *fakeserver.Server) (a, b machine) {
+	t.Helper()
+	a, _, _ = legacyA(t, srv)
+	b, _ = mirrorOnB(t, srv, releaseFile)
+	mine := createID(t, "story", "create", "--title", "on b", "--criteria", "c")
+	must(t, "queue", "add", "release", mine)
+	return a, b
+}
+
+func TestAutosyncDoesNotRepullAnUnchangedFork(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		fork   func(t *testing.T, srv *fakeserver.Server) machine
+		pulled bool
+	}{
+		{"diverged at 0, never pulled", func(t *testing.T, srv *fakeserver.Server) machine {
+			_, b := workedForkOnB(t, srv)
+			return b
+		}, false},
+		{"conflict past 0, pulled", func(t *testing.T, srv *fakeserver.Server) machine {
+			b, _, _ := mirrorTailFork(t, srv)
+			mine := createID(t, "story", "create", "--title", "on b", "--criteria", "c")
+			must(t, "queue", "add", "release", mine)
+			return b
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := fakeserver.Start(t, testToken)
+			b := tc.fork(t, srv)
+			b.use(t)
+			path := runtimeLedger(t).Path("que_release")
+
+			mark := len(srv.Calls())
+			out1, err := run(t, "", "ledger", "autosync")
+			if err == nil {
+				t.Fatalf("the first pass over a fork succeeded:\n%s", out1)
+			}
+			if len(readsOn(srv, mark, "que_release")) == 0 {
+				t.Fatal("the first pass did not read que_release")
+			}
+			first := syncStateOf(t)
+			if tc.pulled {
+				if !strings.Contains(first.SyncReason, "pull: 1 item(s) diverged from the store: que_release") || !strings.Contains(first.SyncReason, "que_release (conflict at ") {
+					t.Fatalf("first pass reason: %q", first.SyncReason)
+				}
+			} else if !strings.Contains(first.SyncReason, "que_release (diverged at 0)") || strings.Contains(first.SyncReason, "pull:") {
+				t.Fatalf("first pass reason: %q", first.SyncReason)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stored := len(srv.Events("shared", "que_release"))
+
+			mark = len(srv.Calls())
+			out2, err := run(t, "", "ledger", "autosync")
+			if err == nil {
+				t.Fatalf("the skipped pass succeeded:\n%s", out2)
+			}
+			if got := readsOn(srv, mark, "que_release"); len(got) != 0 {
+				t.Errorf("the second pass read the unchanged fork: %v", got)
+			}
+			if !strings.Contains(out2, "sync failing: ") || !strings.Contains(out2, "que_release (") {
+				t.Errorf("the skipped pass did not name the fork:\n%s", out2)
+			}
+			st := syncStateOf(t)
+			if st.SyncReason != first.SyncReason || st.SyncPasses != 2 || !slices.Equal(st.SyncForked, first.SyncForked) {
+				t.Errorf("the skipped pass recorded %q x%d forked %v, the first %q forked %v",
+					st.SyncReason, st.SyncPasses, st.SyncForked, first.SyncReason, first.SyncForked)
+			}
+			if f := forkOf(t, st, "que_release"); f.Skipped != 1 || f.Pulled != tc.pulled {
+				t.Errorf("recorded fork %+v, want skipped 1 pulled %v", f, tc.pulled)
+			}
+			if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+				t.Error("b's que_release chain changed")
+			}
+			if n := len(srv.Events("shared", "que_release")); n != stored {
+				t.Errorf("satelle.dev holds %d events of que_release, was %d", n, stored)
+			}
+			doc, _ := run(t, "", "doctor")
+			if !strings.Contains(doc, "forked 1: que_release (") || !strings.Contains(doc, "not pulled again while neither head changed: que_release (1 pass(es))") {
+				t.Errorf("doctor does not report the held fork:\n%s", doc)
+			}
+		})
+	}
+}
+
+func TestAutosyncPullsAForkWhoseHeadMoved(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		move func(t *testing.T, srv *fakeserver.Server, a, b machine)
+	}{
+		{"local head", func(t *testing.T, _ *fakeserver.Server, _, b machine) {
+			b.use(t)
+			mine := createID(t, "story", "create", "--title", "again on b", "--criteria", "c")
+			must(t, "queue", "add", "release", mine)
+		}},
+		{"store head", func(t *testing.T, srv *fakeserver.Server, a, b machine) {
+			b.use(t)
+			before, err := os.ReadFile(runtimeLedger(t).Path("que_release"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			stored := len(srv.Events("shared", "que_release"))
+			a.use(t)
+			theirs := createID(t, "story", "create", "--title", "again on a", "--criteria", "c")
+			must(t, "queue", "add", "que_release", theirs)
+			autosync(t, a)
+			b.use(t)
+			if n := len(srv.Events("shared", "que_release")); n <= stored {
+				t.Fatalf("satelle.dev still holds %d events of que_release", n)
+			}
+			if after, _ := os.ReadFile(runtimeLedger(t).Path("que_release")); !bytes.Equal(before, after) {
+				t.Fatal("b's que_release chain changed with the store's head")
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := fakeserver.Start(t, testToken)
+			a, b := workedForkOnB(t, srv)
+			b.use(t)
+			_, _ = run(t, "", "ledger", "autosync")
+			mark := len(srv.Calls())
+			_, _ = run(t, "", "ledger", "autosync")
+			if got := readsOn(srv, mark, "que_release"); len(got) != 0 {
+				t.Fatalf("the control pass read the unchanged fork: %v", got)
+			}
+
+			tc.move(t, srv, a, b)
+
+			mark = len(srv.Calls())
+			out, err := run(t, "", "ledger", "autosync")
+			if err == nil || !strings.Contains(out, "que_release (") {
+				t.Fatalf("the pass after the move did not fail naming que_release (%v):\n%s", err, out)
+			}
+			if len(readsOn(srv, mark, "que_release")) == 0 {
+				t.Error("the fork whose head moved was not read again")
+			}
+			f := forkOf(t, syncStateOf(t), "que_release")
+			if f.Skipped != 0 {
+				t.Errorf("recorded fork %+v, want skipped 0", f)
+			}
+			switch tc.name {
+			case "local head":
+				if got := releaseChain(t); f.Local != got[len(got)-1].Hash {
+					t.Errorf("recorded local head %s, b's %s", f.Local, got[len(got)-1].Hash)
+				}
+			case "store head":
+				evs := srv.Events("shared", "que_release")
+				if h := evs[len(evs)-1].GetHash(); f.Store != h {
+					t.Errorf("recorded store head %s, the server's %s", f.Store, h)
+				}
+			}
+		})
+	}
+}

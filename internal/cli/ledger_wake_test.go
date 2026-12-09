@@ -315,12 +315,13 @@ func assertWakeHeldOutOfSync(t *testing.T, srv *fakeserver.Server, out string, f
 	}
 }
 
-func TestWakeHoldsOnDivergedMember(t *testing.T) {
-	srv := fakeserver.Start(t, testToken)
+func divergedMember(t *testing.T) (srv *fakeserver.Server, id string) {
+	t.Helper()
+	srv = fakeserver.Start(t, testToken)
 	a := newMachine(t)
 	must(t, "project", "create", "shared", "--bind", "--server", srv.URL)
 	wakeFixture(t, a.dir)
-	id := approvedStory(t, "one")
+	id = approvedStory(t, "one")
 	must(t, "project", "add")
 	must(t, "ledger", "autosync")
 	b := newMachine(t)
@@ -332,7 +333,24 @@ func TestWakeHoldsOnDivergedMember(t *testing.T) {
 	a.use(t)
 	must(t, "story", "set", id, "--title", "a's title")
 	enableWake(t, a.dir)
+	return srv, id
+}
+
+func TestWakeHoldsOnDivergedMember(t *testing.T) {
+	srv, _ := divergedMember(t)
 	out, _ := run(t, "", "ledger", "autosync")
+	assertWakeHeldOutOfSync(t, srv, out, 0, 0, 0)
+}
+
+func TestWakeHoldsOnUnchangedDivergedMember(t *testing.T) {
+	srv, id := divergedMember(t)
+	out, _ := run(t, "", "ledger", "autosync")
+	assertWakeHeldOutOfSync(t, srv, out, 0, 0, 0)
+	mark := len(srv.Calls())
+	out, _ = run(t, "", "ledger", "autosync")
+	if got := readsOn(srv, mark, id); len(got) != 0 {
+		t.Fatalf("the second pass read the unchanged diverged %s: %v", id, got)
+	}
 	assertWakeHeldOutOfSync(t, srv, out, 0, 0, 0)
 }
 

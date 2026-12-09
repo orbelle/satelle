@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,7 +43,11 @@ as skipped because follow is connected. For each other project
 (~/.satelle/config.toml [projects]) whose [ledger] store is not local, push
 the items this runtime is ahead on, then pull the items the store is ahead
 on, by the rules of satelle ledger push and pull. An item in sync is not
-touched; one that diverged or was refused is left on both sides and named. Each project's outcome is recorded for
+touched; one that diverged or was refused is left on both sides and named.
+An item that diverged in the last pass is not read from satelle.dev again
+while neither its local head nor the store's head has changed: the pass names
+it with the same state, fails as before and holds the wakes, and the first
+pass after either head changes pulls it again. Each project's outcome is recorded for
 satelled's project page, and this machine's satelled's mirror of every
 project visited, local store or not, is confirmed: marked fresh when
 unchanged, otherwise sent a full snapshot. A satelled that is not answering
@@ -310,6 +315,10 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 		refreshPrincipal(ctx, k, d.Client)
 	}
 	rp := newReplicator(k, s, io.Discard)
+	prev, _, _ := syncstate.Load(config.GlobalDir(), uiRepoRoot(r))
+	if prev.SyncStore == s.Describe() {
+		rp.Forks = knownForks(prev.SyncForks)
+	}
 	res, err := rp.Sync(ctx)
 	if err != nil {
 		return unreached(s.Describe(), err)
@@ -336,7 +345,38 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 	for _, u := range res.Unsynced {
 		forked = append(forked, u.Item+" ("+u.State+")")
 	}
-	return syncstate.Pass{Store: s.Describe(), Reason: joinReasons(reasons), Pushed: pushed.Items, Pulled: res.Pull.Items, Forked: forked}, summary
+	return syncstate.Pass{Store: s.Describe(), Reason: joinReasons(reasons), Pushed: pushed.Items, Pulled: res.Pull.Items, Forked: forked, Forks: recordForks(res, prev.SyncForks)}, summary
+}
+
+func knownForks(prev []syncstate.Fork) map[string]ledgerrepl.Fork {
+	if len(prev) == 0 {
+		return nil
+	}
+	out := make(map[string]ledgerrepl.Fork, len(prev))
+	for _, f := range prev {
+		out[f.Item] = ledgerrepl.Fork{Local: f.Local, Store: f.Store, State: f.State, Seq: f.Seq, Pulled: f.Pulled}
+	}
+	return out
+}
+
+func recordForks(res ledgerrepl.SyncResult, prev []syncstate.Fork) []syncstate.Fork {
+	pulled := res.Pull.DivergedItems()
+	var out []syncstate.Fork
+	for _, u := range res.Unsynced {
+		if !u.Forked() || u.LocalHead == "" || u.StoreHead == "" {
+			continue
+		}
+		f := syncstate.Fork{Item: u.Item, Local: u.LocalHead, Store: u.StoreHead, State: u.State, Seq: u.Fork, Pulled: slices.Contains(pulled, u.Item)}
+		if u.Known {
+			for _, p := range prev {
+				if p.Item == u.Item {
+					f.Skipped = p.Skipped + 1
+				}
+			}
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 func refreshPrincipal(ctx context.Context, k *kernel.Kernel, c *hosted.Client) {

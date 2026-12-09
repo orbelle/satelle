@@ -22,9 +22,18 @@ func (r *Replicator) Sync(ctx context.Context) (SyncResult, error) {
 		return res, err
 	}
 	var push, pull []string
-	var forked []ItemStatus
+	var forked, held []ItemStatus
 	for _, st := range sts {
 		if strings.HasPrefix(st.State, MovedPrefix) {
+			continue
+		}
+		if st.Known {
+			if r.Forks[st.Item].Pulled {
+				forked = append(forked, st)
+				held = append(held, st)
+			} else {
+				res.Unsynced = append(res.Unsynced, st)
+			}
 			continue
 		}
 		switch st.State {
@@ -60,6 +69,7 @@ func (r *Replicator) Sync(ctx context.Context) (SyncResult, error) {
 		}
 	}
 	res.Unsynced = append(res.Unsynced, unrebased(forked, res.Pull)...)
+	holdDiverged(&res.Pull, held)
 	if again := distinct(append(slices.Clone(res.Pull.Adopted), res.Pull.Rebased...)); len(again) > 0 {
 		pushed, err := r.Push(ctx, again...)
 		res.Push.add(pushed)
@@ -84,6 +94,10 @@ func (r *Replicator) adoptable(st ItemStatus) (bool, error) {
 func unrebased(forked []ItemStatus, pulled Result) []ItemStatus {
 	var out []ItemStatus
 	for _, st := range forked {
+		if st.Known {
+			out = append(out, st)
+			continue
+		}
 		if slices.Contains(pulled.Rebased, st.Item) || slices.Contains(pulled.Adopted, st.Item) {
 			continue
 		}
@@ -95,6 +109,16 @@ func unrebased(forked []ItemStatus, pulled Result) []ItemStatus {
 		out = append(out, st)
 	}
 	return out
+}
+
+func holdDiverged(pulled *Result, held []ItemStatus) {
+	if len(held) == 0 {
+		return
+	}
+	for _, st := range held {
+		pulled.Diverged = append(pulled.Diverged, Divergence{Item: st.Item, Seq: st.Fork})
+	}
+	slices.SortStableFunc(pulled.Diverged, func(a, b Divergence) int { return strings.Compare(a.Item, b.Item) })
 }
 
 func distinct(items []string) []string {

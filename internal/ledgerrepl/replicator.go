@@ -26,6 +26,21 @@ type Replicator struct {
 	Cache   *cache.Cache
 	Choose  Chooser
 	Mirrors FileMirrors
+	Forks   map[string]Fork
+}
+
+type Fork struct {
+	Local, Store, State string
+	Seq                 int
+	Pulled              bool
+}
+
+func (r *Replicator) known(id string, local []ledger.Event, c Chain) (Fork, bool) {
+	f, ok := r.Forks[id]
+	if !ok || c.Head == "" || f.Store != c.Head || len(local) == 0 || f.Local != local[len(local)-1].Hash {
+		return Fork{}, false
+	}
+	return f, true
 }
 
 type Chooser interface {
@@ -82,7 +97,7 @@ func (d Divergence) State() string {
 	if d.Conflict == nil {
 		return fmt.Sprintf("%s%d", divergedAt, d.Seq)
 	}
-	return fmt.Sprintf("conflict at %d: this runtime's %s, the store's %s", d.Seq, d.Conflict.local(), d.Conflict.store())
+	return fmt.Sprintf("%s%d: this runtime's %s, the store's %s", conflictAt, d.Seq, d.Conflict.local(), d.Conflict.store())
 }
 
 type Result struct {
