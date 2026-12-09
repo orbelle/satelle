@@ -389,6 +389,14 @@ per run:
   (`allowUnsandboxedCommands: false`, no excluded commands). agy, grok and
   cursor-agent are refused for a target writer: they cannot be kept from
   loading the checkout's instruction files.
+- When a target dispatch ends, by any outcome (clean exit, failure, timeout
+  or cancel), satelle removes a `config.lock` in the checkout's git dir or
+  common git dir that was absent before the dispatch and is now an empty file
+  without write bits: the claude Bash sandbox's mount placeholder. While
+  another target dispatch on the machine still uses the same git dir the
+  placeholder stays, and the last one to end removes it. A `config.lock` that
+  existed before or holds content is left alone. While a run is live, the
+  placeholder still blocks git config writes in that checkout.
 - A read-only planner or gate reviewer runs, on any harness, in an empty
   scratch folder outside both checkouts and reads the checkout by absolute
   path: claude through `--add-dir`, grok under its `--sandbox` that keeps writes to the scratch and temp folders, agy,

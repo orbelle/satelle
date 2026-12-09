@@ -40,6 +40,9 @@ func TestArgvTarget(t *testing.T) {
 	if i < 0 || argv[i+1] != TargetSandbox {
 		t.Fatalf("bash target argv %q", argv)
 	}
+	if want := `{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"excludedCommands":[]}}`; TargetSandbox != want {
+		t.Fatalf("TargetSandbox %s, want %s", TargetSandbox, want)
+	}
 	var doc struct {
 		Sandbox struct {
 			Enabled                  bool     `json:"enabled"`

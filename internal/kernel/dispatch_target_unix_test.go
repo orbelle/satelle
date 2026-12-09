@@ -5,6 +5,7 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/gate"
@@ -738,6 +740,67 @@ func TestTargetReadOnlyDispatchChangesNoRepository(t *testing.T) {
 				if _, err := os.Stat(filepath.Dir(pwd)); err == nil {
 					t.Fatalf("the temp parent %s outlived the run", filepath.Dir(pwd))
 				}
+			}
+		})
+	}
+}
+
+func TestTargetDispatchClearsConfigLockPlaceholder(t *testing.T) {
+	for _, mode := range []string{"exit", "timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("SATELLE_HOME", t.TempDir())
+			f, w, _ := linkedFix(t)
+			dirs := strings.Split(gittest.Git(t, w, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"), "\n")
+			var locks []string
+			for _, d := range dirs {
+				locks = append(locks, filepath.Join(d, "config.lock"))
+			}
+			for _, p := range locks {
+				if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("%s before dispatch: %v", p, err)
+				}
+			}
+			var extra strings.Builder
+			for _, p := range locks {
+				fmt.Fprintf(&extra, ": > '%s'\nchmod 0444 '%s'\n", p, p)
+			}
+			extra.WriteString(": > \"$d/locked\"\n")
+			if mode == "timeout" {
+				extra.WriteString("sleep 60\n")
+			}
+			coder := newShim(t, "claude", "done", extra.String())
+			k := f.openWith(t, agentDef{"coder", coder, coderTools}, agentDef{"rev", newShim(t, "claude", accept, ""), readTools})
+			it := targetItem(t, k, "web")
+			if _, err := k.Seat(it.ID, "s1", "local:"+w, "", "ada"); err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			if mode == "timeout" {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 3*time.Second)
+				defer cancel()
+			}
+			_, err := k.Perform(ctx, it.ID, "ada")
+			if (mode == "exit") != (err == nil) {
+				t.Fatalf("%s: perform err %v", mode, err)
+			}
+			if _, err := os.Stat(filepath.Join(coder.dir, "locked")); err != nil {
+				t.Fatalf("the stub never made the placeholder: %v", err)
+			}
+			if pwd := coder.file(t, "pwd"); pwd != w {
+				t.Fatalf("pwd %s, want %s", pwd, w)
+			}
+			if !strings.Contains(strings.Join(coder.argv(t), " "), "--settings "+claude.TargetSandbox) {
+				t.Fatalf("argv %q", coder.argv(t))
+			}
+			for _, p := range locks {
+				if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("%s after dispatch: %v", p, err)
+				}
+			}
+			gittest.Git(t, w, "config", "branch.sto_w.remote", "origin")
+			if got := gittest.Git(t, w, "config", "--get", "branch.sto_w.remote"); got != "origin" {
+				t.Fatalf("config write read back %q", got)
 			}
 		})
 	}
