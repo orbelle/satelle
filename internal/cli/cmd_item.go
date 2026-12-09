@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"os"
 	"path/filepath"
@@ -1115,7 +1116,7 @@ newest version of the name, or the version whose sha256 is --sha (the full
 sha256 or a unique hex prefix of at least 7 characters).`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			k, err := openReadKernel()
+			k, r, err := openReadRepo()
 			if err != nil {
 				return err
 			}
@@ -1124,6 +1125,9 @@ sha256 or a unique hex prefix of at least 7 characters).`,
 				return err
 			}
 			_, body, err := k.AttachmentBody(args[0], args[1], sha)
+			if errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("%w\n%s", err, r.runtimeOrigin())
+			}
 			if err != nil {
 				return err
 			}

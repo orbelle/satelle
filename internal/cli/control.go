@@ -91,28 +91,56 @@ type targetView struct {
 func resolveTarget(start string, nodeAware bool) (targetView, error) {
 	environ := os.Environ()
 	r, err := resolveRepo(start, environ, nodeAware)
+	nodeRun := envValue(environ, config.NodeRunEnv) != ""
 	if err == nil {
-		return targetView{control: r, Tree: r.Tree, Target: reporeg.Self}, nil
+		self := targetView{control: r, Tree: r.Tree, Target: reporeg.Self}
+		if r.Node != "" || nodeRun || hasSettings(r.DataDir) {
+			return self, nil
+		}
+		v, ok, merr := mappedView(start, environ)
+		if merr != nil {
+			return targetView{}, merr
+		}
+		if !ok {
+			return self, nil
+		}
+		return v, nil
 	}
-	if !errors.Is(err, errNotInitialised) || envValue(environ, config.NodeRunEnv) != "" {
+	if !errors.Is(err, errNotInitialised) || nodeRun {
 		return targetView{}, err
 	}
+	v, ok, merr := mappedView(start, environ)
+	if merr != nil {
+		return targetView{}, merr
+	}
+	if !ok {
+		return targetView{}, err
+	}
+	return v, nil
+}
+
+func hasSettings(dataDir string) bool {
+	fi, err := os.Stat(filepath.Join(dataDir, config.ConfigName))
+	return err == nil && !fi.IsDir()
+}
+
+func mappedView(start string, environ []string) (targetView, bool, error) {
 	gitEnv := config.GitLookupEnv(environ, config.WithheldNames(environ))
 	root, name, tree, cerr := controlFor(canonical(startDir(start)), gitEnv)
 	if cerr != nil {
 		if errors.Is(cerr, errNotInitialised) {
-			return targetView{}, err
+			return targetView{}, false, nil
 		}
-		return targetView{}, cerr
+		return targetView{}, false, cerr
 	}
 	ctl, rerr := resolveRepo(root, environ, false)
 	if rerr != nil {
-		return targetView{}, rerr
+		return targetView{}, false, rerr
 	}
 	if canonical(ctl.DataDir) != filepath.Join(root, config.DefaultDataDir) {
-		return targetView{}, err
+		return targetView{}, false, nil
 	}
-	return targetView{control: ctl, Tree: tree, Target: name}, nil
+	return targetView{control: ctl, Tree: tree, Target: name}, true, nil
 }
 
 func (v targetView) mapped() bool { return v.Target != reporeg.Self }
@@ -128,11 +156,17 @@ func (v targetView) open() (*kernel.Kernel, error) {
 }
 
 func openReadKernel() (*kernel.Kernel, error) {
+	k, _, err := openReadRepo()
+	return k, err
+}
+
+func openReadRepo() (*kernel.Kernel, repo, error) {
 	v, err := resolveTarget("", true)
 	if err != nil {
-		return nil, err
+		return nil, repo{}, err
 	}
-	return v.openRead()
+	k, err := v.openRead()
+	return k, v.control, err
 }
 
 func (v targetView) openRead() (*kernel.Kernel, error) {

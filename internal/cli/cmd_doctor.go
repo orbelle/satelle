@@ -73,7 +73,10 @@ Its checks:
              repository than repos.toml (both URLs named, never with
              credentials, query or fragment); a checkout that holds a path
              .satelle/satelle.toml [repo] provision_exclude lists (fix:
-             satelle repo provision <name> --session <session>); a checkout that another control
+             satelle repo provision <name> --session <session>); a checkout
+             whose .satelle/ holds no satelle.toml, leftover runtime from
+             before its substrate moved to this control repository (fix:
+             remove it; doctor removes nothing); a checkout that another control
              repository of this machine ([projects] paths) also maps, or that
              is either one's own root, naming both; more repositories than
              .satelle/doctor.toml [repos] max_count; and repos.local.toml not
