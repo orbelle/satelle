@@ -165,29 +165,6 @@ func (r Repo) Unpushed() (bool, error) {
 	return strings.TrimSpace(out) != "", err
 }
 
-func (r Repo) Published(commit, remote string) (published, tracked bool, err error) {
-	oid, ok, err := r.verifyRev(commit + "^{commit}")
-	if err != nil || !ok {
-		return false, false, err
-	}
-	if !objectID.MatchString(oid) {
-		return false, false, fmt.Errorf("unreadable commit %q for %s", oid, commit)
-	}
-	pattern := "refs/remotes/" + remote + "/"
-	refs, err := r.git("for-each-ref", "--count=1", "--format=%(refname)", pattern)
-	if err != nil {
-		return false, false, err
-	}
-	if strings.TrimSpace(refs) == "" {
-		return true, false, nil
-	}
-	out, err := r.git("for-each-ref", "--count=1", "--format=%(refname)", "--contains", oid, pattern)
-	if err != nil {
-		return false, true, err
-	}
-	return strings.TrimSpace(out) != "", true, nil
-}
-
 type IndexEntry struct {
 	Mode         string
 	OID          string

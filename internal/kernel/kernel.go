@@ -25,7 +25,6 @@ type Git interface {
 	Untracked() ([]string, error)
 	Diff(base string, paths []string) (string, error)
 	StatPaths(base string) ([]gitfacts.FileStat, error)
-	Published(commit, remote string) (published, tracked bool, err error)
 }
 
 type Kernel struct {
