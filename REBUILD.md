@@ -490,7 +490,7 @@ satelled serves **plain HTTP only**: no gRPC, no Connect. The surface is:
   - Flags: `--addr` (default `[service] addr`), `--port` (default `[service] port` or 8787), `--version` (prints `satelled <ver> (commit <c>, built <t>)`).
   - Behaviour: SIGINT/SIGTERM, then a 5s graceful stop.
   - Files: mirror DB at `~/.satelle/serve/`, log at `~/.satelle/serve/server.log`.
-  - Startup line: `satelled (push-fed mirror; request answers over gRPC) http://…`.
+  - Startup line: `satelled (push-fed mirror) http://…`.
 - **HTTP routes** (web/mirror_server.go:105–156, mirror/ingest.go:164–167, serve/serve.go)
   - `GET /static/`, `/favicon.ico`, `/healthz` (body `ok`, header `X-Satelle-Instance`), `/events` (SSE; topics stories/tasks/docs/logs), `/theme`, `/{$}`, `/fragment/projects` (the `/workspace` alias was removed, sto_b4fa76fe).
   - `GET /r/{slug}/{$}`.

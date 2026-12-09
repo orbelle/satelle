@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"slices"
 	"sort"
-	"strings"
 	"testing"
 	"time"
 
@@ -142,7 +141,7 @@ func TestRefreshAddsAndUpdatesSatelleEntries(t *testing.T) {
 
 	kept := []string{"echo hi", "npm test", "satelle doctor", "echo satelle is great", `sh -c "satelle reindex"`, "FOO=1 satelle reindex"}
 	for _, h := range []string{Claude, Cursor, Grok, Agy} {
-		path, changed, err := Refresh(root, h, lacksReindex, nil)
+		path, changed, err := Refresh(root, h, lacksReindex)
 		if err != nil || !changed {
 			t.Fatalf("Refresh(%s) = %v, %v; want changed", h, changed, err)
 		}
@@ -211,7 +210,7 @@ func TestInstallWritesNothingWhenHooksAreEqual(t *testing.T) {
 	for _, h := range []string{Claude, Grok, Cursor, Agy} {
 		t.Run(h, func(t *testing.T) {
 			root := t.TempDir()
-			path, changed, err := Install(root, h, nil, nil)
+			path, changed, err := Install(root, h, nil)
 			if err != nil || !changed {
 				t.Fatalf("first Install = %v, %v", changed, err)
 			}
@@ -238,10 +237,10 @@ func TestInstallWritesNothingWhenHooksAreEqual(t *testing.T) {
 			if err := os.Chtimes(path, old, old); err != nil {
 				t.Fatal(err)
 			}
-			for name, f := range map[string]func(string, string, func(string) bool, []string) (string, bool, error){
+			for name, f := range map[string]func(string, string, func(string) bool) (string, bool, error){
 				"Install": Install, "Refresh": Refresh, "Pending": Pending,
 			} {
-				_, changed, err := f(root, h, lacksReindex, nil)
+				_, changed, err := f(root, h, lacksReindex)
 				if err != nil || changed {
 					t.Errorf("%s = changed %v, %v; want unchanged", name, changed, err)
 				}
@@ -255,14 +254,14 @@ func TestInstallWritesNothingWhenHooksAreEqual(t *testing.T) {
 	}
 	t.Run(Pi, func(t *testing.T) {
 		root := t.TempDir()
-		path, _, err := Install(root, Pi, nil, nil)
+		path, _, err := Install(root, Pi, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chtimes(path, old, old); err != nil {
 			t.Fatal(err)
 		}
-		if _, changed, err := Install(root, Pi, nil, nil); err != nil || changed {
+		if _, changed, err := Install(root, Pi, nil); err != nil || changed {
 			t.Errorf("second Install = %v, %v; want unchanged", changed, err)
 		}
 		if st, _ := os.Stat(path); !st.ModTime().Equal(old) {
@@ -280,8 +279,8 @@ func TestRefreshLeavesAnUnownedPiExtension(t *testing.T) {
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
-	for name, f := range map[string]func(string, string, func(string) bool, []string) (string, bool, error){"Pending": Pending, "Refresh": Refresh} {
-		if _, _, err := f(root, Pi, nil, nil); !errors.Is(err, ErrNotOwned) {
+	for name, f := range map[string]func(string, string, func(string) bool) (string, bool, error){"Pending": Pending, "Refresh": Refresh} {
+		if _, _, err := f(root, Pi, nil); !errors.Is(err, ErrNotOwned) {
 			t.Errorf("%s = %v, want ErrNotOwned", name, err)
 		}
 		b, _ := os.ReadFile(path)
@@ -290,11 +289,11 @@ func TestRefreshLeavesAnUnownedPiExtension(t *testing.T) {
 			t.Errorf("%s touched the unowned extension", name)
 		}
 	}
-	if _, changed, err := Install(root, Pi, nil, nil); err != nil || !changed {
+	if _, changed, err := Install(root, Pi, nil); err != nil || !changed {
 		t.Fatalf("Install = %v, %v; want it replaced", changed, err)
 	}
 	writeFile(t, path, piint.OwnedMarker+" old\n")
-	if _, changed, err := Refresh(root, Pi, nil, nil); err != nil || !changed {
+	if _, changed, err := Refresh(root, Pi, nil); err != nil || !changed {
 		t.Fatalf("Refresh of a marked old file = %v, %v; want rewritten", changed, err)
 	}
 	if b, _ := os.ReadFile(path); !bytes.Equal(b, piint.Extension()) {
@@ -318,7 +317,7 @@ func TestCommandsListsEveryHandler(t *testing.T) {
 	if got, err := Commands(root, Grok); err != nil || got != nil {
 		t.Errorf("absent grok Commands = %q, %v", got, err)
 	}
-	if _, _, err := Install(root, Pi, nil, nil); err != nil {
+	if _, _, err := Install(root, Pi, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := Commands(root, Pi); err != nil || got != nil {
@@ -336,66 +335,5 @@ func TestForCLI(t *testing.T) {
 		if h, ok := ForCLI(cli); ok {
 			t.Errorf("ForCLI(%q) = %q; want no harness", cli, h)
 		}
-	}
-}
-
-func TestInstallWritesTheKeyReadDeny(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	key := filepath.Join(home, ".satelle", "answer-key")
-	const rule = "Read(~/.satelle/answer-key)"
-	const widened = "Edit|Write|MultiEdit|NotebookEdit|Bash|Grep|Glob"
-	read := func(path string) string {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-
-	dir := t.TempDir()
-	path, changed, err := Install(dir, Claude, nil, []string{key})
-	if err != nil || !changed {
-		t.Fatalf("Install = changed %v, %v", changed, err)
-	}
-	if got := read(path); !strings.Contains(got, rule) || !strings.Contains(got, widened) {
-		t.Fatalf("Install wrote no read deny or widened matcher:\n%s", got)
-	}
-
-	stale := t.TempDir()
-	if _, _, err := Install(stale, Claude, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	sp, _ := File(Claude)
-	sp = filepath.Join(stale, filepath.FromSlash(sp))
-	writeFile(t, sp, strings.Replace(read(sp), widened, "Edit|Write|MultiEdit|NotebookEdit|Bash", 1))
-	if _, changed, err := Pending(stale, Claude, nil, []string{key}); err != nil || !changed {
-		t.Fatalf("Pending = changed %v, %v; want changed", changed, err)
-	}
-	if _, changed, err := Refresh(stale, Claude, nil, []string{key}); err != nil || !changed {
-		t.Fatalf("Refresh = changed %v, %v; want changed", changed, err)
-	}
-	if got := read(sp); !strings.Contains(got, rule) || !strings.Contains(got, widened) {
-		t.Fatalf("Refresh wrote no read deny or widened matcher:\n%s", got)
-	}
-	if _, changed, err := Pending(stale, Claude, nil, []string{key}); err != nil || changed {
-		t.Fatalf("Pending after Refresh = changed %v, %v", changed, err)
-	}
-
-	cur := t.TempDir()
-	cp, _, err := Install(cur, Cursor, nil, []string{key})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := read(cp); strings.Contains(got, "permissions") || strings.Contains(got, "Grep") {
-		t.Fatalf("cursor got a read deny or search matcher:\n%s", got)
-	}
-
-	if _, err := Remove(dir, Claude); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(path); !strings.Contains(got, rule) {
-		t.Fatalf("Remove dropped the read deny:\n%s", got)
 	}
 }

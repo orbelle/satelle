@@ -83,15 +83,6 @@ func IsShellTool(tool string) bool {
 	return false
 }
 
-func IsSearchTool(tool string) bool {
-	for _, p := range providers {
-		if s, ok := p.hook.(common.SearchTooler); ok && slices.Contains(s.SearchTools(), tool) {
-			return true
-		}
-	}
-	return false
-}
-
 func Dispatches() []string {
 	var out []string
 	for _, d := range dispatches() {

@@ -61,7 +61,7 @@ func ScanBashWith(command, cwd, root string, isFile func(string) bool, data Data
 	scanBash(command, base, root, isFile, &st, 0, func(p string) { add(&t.Paths, &t.Raw, p) }, func(p string) { add(&t.Inline, &t.InlineRaw, p) })
 	pc := newProseCheck(data)
 	t.OperatorRecord = operatorCommand(command, 0, pc, recordVerb)
-	t.RequestAnswer = operatorCommand(command, 0, pc, answerVerb) || operatorCommand(command, 0, pc, answerCallVerb)
+	t.RequestAnswer = operatorCommand(command, 0, pc, answerVerb)
 	t.RequestRate = operatorCommand(command, 0, pc, rateVerb)
 	t.UnresolvedClose = operatorCommand(command, 0, pc, closeVerb)
 	segs, why := readPlainLine(command)
@@ -1675,20 +1675,16 @@ var unresolvedCloseText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s
 	`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + unresolvedCloseFlag + `|` + unresolvedCloseFlag + `(?:[\s'",\])=][^\n]*?)?[\s'",\[(]` + unresolvedCloseVerb +
 	`)(?:$|[\s'",\])=])`)
 
-type textMatcher interface{ MatchString(string) bool }
-
 type operatorVerb struct {
-	words  func([]bashTok) bool
-	text   textMatcher
-	always bool
+	words func([]bashTok) bool
+	text  *regexp.Regexp
 }
 
 var (
-	recordVerb     = operatorVerb{words: operatorRecordWords, text: operatorRecordText}
-	answerVerb     = operatorVerb{words: requestAnswerWords, text: requestAnswerText}
-	answerCallVerb = operatorVerb{words: answerCallWords, text: answerCallText{}, always: true}
-	rateVerb       = operatorVerb{words: requestRateWords, text: requestRateText}
-	closeVerb      = operatorVerb{words: unresolvedCloseWords, text: unresolvedCloseText}
+	recordVerb = operatorVerb{operatorRecordWords, operatorRecordText}
+	answerVerb = operatorVerb{requestAnswerWords, requestAnswerText}
+	rateVerb   = operatorVerb{requestRateWords, requestRateText}
+	closeVerb  = operatorVerb{unresolvedCloseWords, unresolvedCloseText}
 )
 
 var dataCommands = map[string]bool{
@@ -1757,7 +1753,6 @@ func operatorCommand(command string, depth int, pc proseCheck, v operatorVerb) b
 }
 
 func operatorSegment(toks []bashTok, data bool, depth int, pc proseCheck, v operatorVerb) bool {
-	data = data && !v.always
 	cmd := commandTokens(toks, leadingAssignments(wordsOnly(toks)))
 	for _, t := range toks[:len(toks)-len(cmd)] {
 		if t.Kind == "string" && v.text.MatchString(tokText(t)) {
@@ -1832,11 +1827,7 @@ func operatorDataToken(t bashTok, depth int, pc proseCheck, verb operatorVerb) b
 	return false
 }
 
-func shellArgWords(toks []bashTok) []string { return argWords(toks, quotedPart) }
-
-func literalArgWords(toks []bashTok) []string { return argWords(toks, quotedLiteral) }
-
-func argWords(toks []bashTok, quoted func(string) string) []string {
+func shellArgWords(toks []bashTok) []string {
 	var out []string
 	joined := false
 	for i, t := range toks {
@@ -1845,7 +1836,7 @@ func argWords(toks []bashTok, quoted func(string) string) []string {
 		case t.Kind == "word" && t.Value != "":
 			part = t.Value
 		case t.Kind == "string" && t.Value != "HEREDOC" && t.Raw == "":
-			part = quoted(t.Value)
+			part = quotedPart(t.Value)
 		default:
 			joined = false
 			continue
@@ -1881,19 +1872,13 @@ func bareWords(toks []bashTok) []string {
 	return out
 }
 
-func quotedPart(v string) string { return maskGlob(quotedLiteral(v)) }
-
-func quotedLiteral(v string) string {
+func quotedPart(v string) string {
 	s := unquoteTok(v)
 	if strings.HasPrefix(v, "$'") {
 		s = ansiC(s)
 	} else if strings.HasPrefix(v, "\"") || strings.HasPrefix(v, "$\"") {
 		s = dropExpansions(s)
 	}
-	return s
-}
-
-func maskGlob(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '{' || r == '}' || r == ',' || r == '*' || r == '?' || r == '[' {
 			return '\x00'
@@ -1944,11 +1929,6 @@ func ansiC(s string) string {
 }
 
 func braceWords(w string) []string {
-	out, _ := braceExpand(w, 64)
-	return out
-}
-
-func braceExpand(w string, max int) ([]string, bool) {
 	depth, open := 0, -1
 	for i := 0; i < len(w); i++ {
 		switch w[i] {
@@ -1991,19 +1971,16 @@ func braceExpand(w string, max int) ([]string, bool) {
 			alts = append(alts, w[from:i])
 			var out []string
 			for _, a := range alts {
-				words, over := braceExpand(w[:open]+a+w[i+1:], max-len(out))
-				out = append(out, words...)
-				if over {
-					return out, true
+				for _, x := range braceWords(w[:open] + a + w[i+1:]) {
+					if len(out) < 64 {
+						out = append(out, x)
+					}
 				}
 			}
-			return out, false
+			return out
 		}
 	}
-	if max < 1 {
-		return nil, true
-	}
-	return []string{w}, false
+	return []string{w}
 }
 
 func wordText(w string) string {
@@ -2101,144 +2078,6 @@ func operatorRecordWords(toks []bashTok) bool {
 }
 
 func requestAnswerWords(toks []bashTok) bool { return requestVerbWords(toks, requestAnswerVerb) }
-
-var answerCallNeedles = []string{"answerservice", "answer-key"}
-
-const (
-	answerKeyDir       = ".satelle"
-	answerKeyBase      = "answer-key"
-	anyChar            = '\x02'
-	answerCallBraceMax = 256
-)
-
-func answerCallWords(toks []bashTok) bool {
-	for _, words := range [][]string{literalArgWords(toks), bareWords(toks)} {
-		for _, w := range words {
-			if answerCallMatch(w) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func answerCallMatch(w string) bool {
-	w = strings.ReplaceAll(w, "\x01", "")
-	seen := map[string]bool{}
-	for _, base := range []string{wordText(w), ansiC(w), wordText(ansiC(w))} {
-		if seen[base] {
-			continue
-		}
-		seen[base] = true
-		forms, overflow := braceExpand(base, answerCallBraceMax)
-		if overflow {
-			return true
-		}
-		for _, f := range forms {
-			f = curlRanges(f)
-			for range 4 {
-				d := percentDecodeLoose(f)
-				if d == f {
-					break
-				}
-				f = d
-			}
-			if answerCallNeedle(strings.ToLower(f)) || answerKeyPath(f) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func answerCallNeedle(f string) bool {
-	for _, n := range answerCallNeedles {
-		if containsWild(f, n) {
-			return true
-		}
-	}
-	return false
-}
-
-func answerKeyPath(f string) bool {
-	elems := strings.FieldsFunc(f, func(r rune) bool { return r == '/' || r == '\\' })
-	for i := 0; i+1 < len(elems); i++ {
-		dir, err1 := path.Match(elems[i], answerKeyDir)
-		file, err2 := path.Match(elems[i+1], answerKeyBase)
-		if err1 == nil && err2 == nil && dir && file {
-			return true
-		}
-	}
-	return false
-}
-
-func curlRanges(f string) string {
-	var b strings.Builder
-	for i := 0; i < len(f); i++ {
-		if f[i] == '[' {
-			if k := strings.IndexByte(f[i+1:], ']'); k >= 0 {
-				b.WriteByte(anyChar)
-				i += k + 1
-				continue
-			}
-		}
-		b.WriteByte(f[i])
-	}
-	return b.String()
-}
-
-func percentDecodeLoose(f string) string {
-	var b strings.Builder
-	for i := 0; i < len(f); i++ {
-		if f[i] == '%' && i+2 < len(f) && hexOrAny(f[i+1]) && hexOrAny(f[i+2]) {
-			if f[i+1] == anyChar || f[i+2] == anyChar {
-				b.WriteByte(anyChar)
-			} else {
-				v, _ := strconv.ParseUint(f[i+1:i+3], 16, 8)
-				b.WriteByte(byte(v))
-			}
-			i += 2
-			continue
-		}
-		b.WriteByte(f[i])
-	}
-	return b.String()
-}
-
-func hexOrAny(c byte) bool {
-	return c == anyChar || strings.IndexByte("0123456789abcdefABCDEF", c) >= 0
-}
-
-func containsWild(s, needle string) bool {
-	for i := 0; i+len(needle) <= len(s); i++ {
-		j := 0
-		for j < len(needle) && (s[i+j] == needle[j] || s[i+j] == anyChar) {
-			j++
-		}
-		if j == len(needle) {
-			return true
-		}
-	}
-	return false
-}
-
-var literalJoin = regexp.MustCompile(`["']\s*(?:\+|\.\.?)?\s*["']`)
-
-var quoteChars = strings.NewReplacer(`'`, "", `"`, "")
-
-type answerCallText struct{}
-
-func (answerCallText) MatchString(s string) bool {
-	s = strings.ReplaceAll(s, "\\\n", "")
-	for _, form := range []string{s, quoteChars.Replace(s), quoteChars.Replace(literalJoin.ReplaceAllString(s, ""))} {
-		for _, run := range strings.Fields(form) {
-			if answerCallMatch(run) {
-				return true
-			}
-		}
-	}
-	return false
-}
 
 func requestRateWords(toks []bashTok) bool { return requestVerbWords(toks, requestRateVerb) }
 

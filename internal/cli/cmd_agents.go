@@ -320,7 +320,7 @@ func readRegularFile(path, rel, missing string) ([]byte, error) {
 
 func installHooks(out io.Writer, tree string, harnesses []string, stale func(string) bool) error {
 	for _, h := range harnesses {
-		path, changed, err := hook.Install(tree, h, stale, protectedReads())
+		path, changed, err := hook.Install(tree, h, stale)
 		if err != nil {
 			return err
 		}
@@ -410,7 +410,7 @@ func refreshProject(r repo, stale func(string) bool) projectRefresh {
 		return pr
 	}
 	for _, h := range harnessesInUse(r.Tree, repoCatalog(r)) {
-		path, changed, err := hook.Pending(r.Tree, h, stale, protectedReads())
+		path, changed, err := hook.Pending(r.Tree, h, stale)
 		switch {
 		case errors.Is(err, hook.ErrNotOwned):
 			pr.NotOwned = append(pr.NotOwned, harnessFile{h, path})
@@ -431,7 +431,7 @@ func refreshProject(r repo, stale func(string) bool) projectRefresh {
 			pr.Tracked = append(pr.Tracked, harnessFile{h, path})
 			continue
 		}
-		if _, changed, err := hook.Refresh(r.Tree, h, stale, protectedReads()); err != nil {
+		if _, changed, err := hook.Refresh(r.Tree, h, stale); err != nil {
 			pr.Failures = append(pr.Failures, refreshFailure{path, err.Error()})
 		} else if changed {
 			pr.Changed = append(pr.Changed, harnessFile{h, path})
@@ -584,5 +584,3 @@ func installAutoMode(out io.Writer, harness string, rules hook.AutoModeRules, pr
 	}
 	return 0
 }
-
-func protectedReads() []string { return []string{config.AnswerKeyPath(config.GlobalDir())} }

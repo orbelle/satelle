@@ -202,10 +202,7 @@ its `commands` key.
   Approvals tab   lists satelle request list (waiting on you or everyone, with an active or all
   switch beside them; everyone shows settled lines only under all); its writes are
   satelle request answer and satelle request note, run as the signed-in person
-  with `SATELLE_SESSION` unset; an answer may instead go through satelled's gRPC
-  answer call, which refuses [act], [review], terminal-proof and not-held
-  requests in favour of satelle request answer (`satelle help requests --session <session>`,
-  `satelle help agents --session <session>`). The satelle look is the one look
+  with `SATELLE_SESSION` unset (`satelle help agents --session <session>`). The satelle look is the one look
   `satelle herdr install --session <session>` writes; it removes the retired satelle board top and
   satelle board bottom looks it wrote unchanged.
 

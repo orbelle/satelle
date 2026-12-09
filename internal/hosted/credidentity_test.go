@@ -6,8 +6,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/bobmcallan/satelle/internal/config"
 )
 
 func identityCred(url string) Credential {
@@ -142,34 +140,5 @@ func TestIdentityTextRoundTrip(t *testing.T) {
 	var bad Identity
 	if err := bad.UnmarshalText([]byte("garbage\n")); err == nil {
 		t.Fatal("malformed snapshot must not decode")
-	}
-}
-
-func TestSignedInAccount(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("SATELLE_HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
-	t.Setenv(SessionTokenEnv, "")
-	gc := config.GlobalConfig{}
-	if _, ok := SignedInCredential(gc); ok {
-		t.Fatal("a credential with no login")
-	}
-	if id, p := SignedInAccount(gc); id != "" || p != "" {
-		t.Fatalf("signed out: SignedInAccount = %q, %q", id, p)
-	}
-	c := identityCred(ConfiguredServer(gc))
-	c.PrincipalID = " usr_1 "
-	if err := (FileStore{}).Save(c); err != nil {
-		t.Fatal(err)
-	}
-	if id, p := SignedInAccount(gc); id != "ada@example.com" || p != "usr_1" {
-		t.Fatalf("signed in: SignedInAccount = %q, %q", id, p)
-	}
-	c.Email = ""
-	if err := (FileStore{}).Save(c); err != nil {
-		t.Fatal(err)
-	}
-	if id, _ := SignedInAccount(gc); id != "Ada" {
-		t.Fatalf("no email: identity %q, want the display name", id)
 	}
 }

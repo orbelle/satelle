@@ -147,8 +147,17 @@ func actor() string {
 	if s := sessionFromEnv(); s != "" {
 		return s
 	}
-	if u := config.OSUser(); u != "" {
+	if u := osUser(); u != "" {
 		return u
 	}
 	return "cli"
+}
+
+func osUser() string {
+	for _, k := range []string{"USER", "USERNAME"} {
+		if u := strings.TrimSpace(os.Getenv(k)); u != "" {
+			return u
+		}
+	}
+	return ""
 }

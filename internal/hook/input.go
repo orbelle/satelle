@@ -45,9 +45,7 @@ func (in Input) IsShell() bool {
 	return integration.IsShellTool(in.Tool) || (in.Tool == "" && in.Command != "")
 }
 
-func (in Input) IsSearch() bool { return in.Tool != "" && integration.IsSearchTool(in.Tool) }
-
-func (in Input) IsEdit() bool { return !in.IsShell() && !in.IsSearch() && in.Path != "" }
+func (in Input) IsEdit() bool { return !in.IsShell() && in.Path != "" }
 
 func ParseInput(raw []byte) Input {
 	for _, a := range integration.Hooks() {

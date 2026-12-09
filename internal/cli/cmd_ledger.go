@@ -402,8 +402,7 @@ func ledgerAppendCmd() *cobra.Command {
 reads (its item, seat, attachment and request events, such as
 item.transitioned, attachment.added, request.opened, request.amended,
 request.withdrawn, request.noted, request.answered, request.actioned and
-request.assessed) are refused: only satelle's own verbs, and satelled's gRPC
-answer call, write them.
+request.assessed) are refused: only satelle's own verbs write them.
 
 Every event carries the writer's origin in its payload (machine id, worker
 role, harness when detected, worktree); satelle sets it, and a payload naming

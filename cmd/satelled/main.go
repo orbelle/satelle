@@ -9,8 +9,6 @@ import (
 	"syscall"
 
 	"github.com/bobmcallan/satelle/internal/buildinfo"
-	"github.com/bobmcallan/satelle/internal/config"
-	"github.com/bobmcallan/satelle/internal/localanswer"
 	"github.com/bobmcallan/satelle/internal/serve"
 )
 
@@ -28,13 +26,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	home := config.GlobalDir()
-	key, err := config.AnswerKey(home)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "satelled: the answer key:", err)
-		os.Exit(1)
-	}
-	if err := serve.Run(ctx, serve.Options{Addr: *addr, Port: *port, Answer: localanswer.New(home, key)}); err != nil {
+	if err := serve.Run(ctx, serve.Options{Addr: *addr, Port: *port}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

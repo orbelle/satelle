@@ -11,7 +11,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	ckout "github.com/bobmcallan/satelle/internal/checkout"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/hosted"
@@ -384,7 +383,7 @@ func refreshPrincipal(ctx context.Context, k *kernel.Kernel, c *hosted.Client) {
 	if _, err := c.SyncIdentity(ctx); err != nil {
 		return
 	}
-	k.Identity, k.Principal = ckout.SignedInAccount()
+	k.Identity, k.Principal = signedInAccount()
 	_ = k.SetOrigin(k.Machine, ledger.RoleSync, hook.Caller())
 }
 
