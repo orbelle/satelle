@@ -17,6 +17,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/ledgerrepl"
 	"github.com/bobmcallan/satelle/internal/ledgerstore"
+	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/syncstate"
 )
 
@@ -71,14 +72,21 @@ refused or unsynced item holds every wake), it fires
 the queue as satelle queue fire does (cause wake, by satelle-sync.service)
 when it has members and no open run, and pushes the fire in the same pass;
 the wake is off unless listed and never fails the pass. Exits 1 when any project's pass failed; a
-confirm or a prune that fails does not fail the pass.`,
+confirm or a prune that fails does not fail the pass.
+
+` + autosyncGuardHelp(),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			out := cmd.OutOrStdout()
+			release, err := autosyncGuard(out, time.Now())
+			if release == nil {
+				return err
+			}
+			defer release()
 			gc, err := config.LoadGlobal()
 			if err != nil {
 				return err
 			}
-			out := cmd.OutOrStdout()
 			gc = runProjectsFix(cmd.Context(), gc, out)
 			stale := staleHook(substrateTree(NewRootCmd()))
 			var failed []string
@@ -107,6 +115,46 @@ confirm or a prune that fails does not fail the pass.`,
 			return nil
 		},
 	}
+}
+
+func autosyncGuardHelp() string {
+	n := int(mirror.SyncPeriod / time.Second)
+	return fmt.Sprintf(`satelle-sync.timer (dev.satelle.sync on macOS) starts this pass every %[1]d
+seconds (%[1]d s). A pass that starts while another pass on this machine runs
+starts nothing: it prints that a pass is already running and exits 0. When the
+last finished pass took longer than %[1]d s, a pass that starts sooner after
+that pass ended than it took starts nothing, prints when the next pass may
+run, and exits 0. A pass that starts nothing contacts no store, makes no fix
+and records no pass.`, n)
+}
+
+func autosyncGuard(out io.Writer, now time.Time) (release func(), err error) {
+	dir := config.GlobalDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	unlock, ok, err := ledger.TryLock(syncstate.RunLockPath(dir))
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		fmt.Fprintln(out, "ledger autosync: another pass is already running on this machine; this one starts nothing")
+		return nil, nil
+	}
+	if last, ok, _ := syncstate.LastRun(dir); ok {
+		took := last.Took()
+		if next := last.EndedAt.Add(took); took > mirror.SyncPeriod && now.Before(next) {
+			unlock()
+			const stamp = "2006-01-02 15:04:05"
+			fmt.Fprintf(out, "ledger autosync: the last pass took %s and ended %s; the next pass may run at %s; this one starts nothing\n",
+				took.Round(time.Second), last.EndedAt.Local().Format(stamp), next.Local().Format(stamp))
+			return nil, nil
+		}
+	}
+	return func() {
+		_ = syncstate.RecordRun(dir, now, time.Now())
+		unlock()
+	}, nil
 }
 
 func runProjectsFix(ctx context.Context, gc config.GlobalConfig, out io.Writer) config.GlobalConfig {

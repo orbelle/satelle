@@ -34,7 +34,8 @@ by the same rules for every store. Installing or updating satelle starts
 satelle ledger follow (satelle-follow.service), which owns sync: it runs the
 same push, then pull, within seconds of a local write or a store change for
 each satelle.dev-bound project. satelle-sync.timer (or the dev.satelle.sync
-launch agent on macOS, every 30 seconds) is the fallback pass: it pushes and
+launch agent on macOS, every 30 seconds), where a pass that would overlap
+another or follow a long one too soon starts nothing, is the fallback pass: it pushes and
 pulls each project on this machine whose store is not local, and skips the
 store work of a project follow is connected for. A fork whose local events all commute with the store's newer events
 (seat releases, queue adds and request events, and any local event beside such

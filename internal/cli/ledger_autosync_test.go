@@ -1083,3 +1083,124 @@ func TestAutosyncSkipsAPreV1Project(t *testing.T) {
 		}
 	})
 }
+
+func boundSolo(t *testing.T) *fakeserver.Server {
+	t.Helper()
+	srv := fakeserver.Start(t, testToken)
+	newMachine(t)
+	must(t, "project", "create", "shared", "--bind", "--server", srv.URL)
+	return srv
+}
+
+func doctorLogSize(t *testing.T) int64 {
+	t.Helper()
+	fi, err := os.Stat(mirror.DoctorLogPath(config.GlobalDir()))
+	if os.IsNotExist(err) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi.Size()
+}
+
+func startsNothing(t *testing.T, srv *fakeserver.Server, want ...string) string {
+	t.Helper()
+	calls, logged := len(srv.Calls()), doctorLogSize(t)
+	before := syncStateOf(t)
+	lastBefore, hadRun, err := syncstate.LastRun(config.GlobalDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "", "ledger", "autosync")
+	if err != nil {
+		t.Fatalf("a pass that starts nothing exited non-zero: %v\n%s", err, out)
+	}
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+	if got := len(srv.Calls()); got != calls {
+		t.Errorf("the store got %d call(s) from a pass that starts nothing", got-calls)
+	}
+	if got := doctorLogSize(t); got != logged {
+		t.Errorf("a pass that starts nothing wrote %d byte(s) of fixes to the doctor log", got-logged)
+	}
+	after := syncStateOf(t)
+	if !after.SyncLastAttempt.Equal(before.SyncLastAttempt) || !after.TimerPassAt.Equal(before.TimerPassAt) {
+		t.Errorf("a pass that starts nothing recorded a pass: before %+v, after %+v", before, after)
+	}
+	lastAfter, hasRun, err := syncstate.LastRun(config.GlobalDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasRun != hadRun || !lastAfter.StartedAt.Equal(lastBefore.StartedAt) || !lastAfter.EndedAt.Equal(lastBefore.EndedAt) {
+		t.Errorf("a pass that starts nothing changed the run record: %+v -> %+v", lastBefore, lastAfter)
+	}
+	return out
+}
+
+func runsThePass(t *testing.T, srv *fakeserver.Server) {
+	t.Helper()
+	calls := len(srv.Calls())
+	out := must(t, "ledger", "autosync")
+	if strings.Contains(out, "starts nothing") {
+		t.Fatalf("the pass started nothing:\n%s", out)
+	}
+	if len(srv.Calls()) == calls {
+		t.Errorf("the pass contacted no store:\n%s", out)
+	}
+	if syncStateOf(t).SyncLastAttempt.IsZero() {
+		t.Errorf("the pass recorded no attempt")
+	}
+	if _, ok, _ := syncstate.LastRun(config.GlobalDir()); !ok {
+		t.Errorf("the pass recorded no run")
+	}
+}
+
+func TestAutosyncStartsNothingWhileAPassRuns(t *testing.T) {
+	srv := boundSolo(t)
+	unlock, ok, err := ledger.TryLock(syncstate.RunLockPath(config.GlobalDir()))
+	if err != nil || !ok {
+		t.Fatalf("holding the run lock: ok=%v err=%v", ok, err)
+	}
+	startsNothing(t, srv, "another pass is already running")
+	if st := syncStateOf(t); !st.SyncLastAttempt.IsZero() || !st.TimerPassAt.IsZero() {
+		t.Fatalf("a pass was recorded while another ran: %+v", st)
+	}
+	if _, ok, _ := syncstate.LastRun(config.GlobalDir()); ok {
+		t.Fatalf("a run was recorded while another ran")
+	}
+	unlock()
+	runsThePass(t, srv)
+}
+
+func TestAutosyncBacksOffAfterALongPass(t *testing.T) {
+	srv := boundSolo(t)
+	dir := config.GlobalDir()
+	seed := func(start, end time.Time) {
+		t.Helper()
+		if err := syncstate.RecordRun(dir, start, end); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+
+	seed(now.Add(-100*time.Second), now.Add(-10*time.Second))
+	next := now.Add(-10 * time.Second).Add(90 * time.Second).Local().Format("2006-01-02 15:04:05")
+	startsNothing(t, srv, "took 1m30s", "the next pass may run at "+next)
+	if st := syncStateOf(t); !st.SyncLastAttempt.IsZero() || !st.TimerPassAt.IsZero() {
+		t.Fatalf("a pass was recorded during the backoff: %+v", st)
+	}
+
+	ended := now.Add(-150 * time.Second)
+	seed(now.Add(-250*time.Second), ended)
+	runsThePass(t, srv)
+	if last, _, _ := syncstate.LastRun(dir); !last.EndedAt.After(ended) {
+		t.Fatalf("the run record was not renewed: %+v", last)
+	}
+
+	seed(time.Now().Add(-25*time.Second), time.Now().Add(-5*time.Second))
+	runsThePass(t, srv)
+}

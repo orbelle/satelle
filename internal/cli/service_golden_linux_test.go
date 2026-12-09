@@ -8,16 +8,19 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/mirror"
 )
 
 const (
 	goldenSVC      = "[Unit]\nDescription=satelled (satelle local web UI)\nAfter=network.target\n\n[Service]\nExecStart=%BIN% --addr %ADDR% --port %PORT%\nRestart=always\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n"
 	goldenSYNC     = "[Unit]\nDescription=satelle ledger sync fallback pass (push then pull each project satelle ledger follow is not connected for)\nAfter=network-online.target\n\n[Service]\nType=oneshot\nExecStart=%CLI% ledger autosync\nTimeoutStartSec=300\n"
-	goldenTIMER    = "[Unit]\nDescription=satelle ledger sync every 30 s\n\n[Timer]\nOnBootSec=30s\nOnUnitInactiveSec=30s\nAccuracySec=1s\nUnit=satelle-sync.service\n\n[Install]\nWantedBy=timers.target\n"
+	goldenTIMER    = "[Unit]\nDescription=satelle ledger sync every 30 s; a pass never overlaps another, and after a pass longer than 30 s the next waits as long as it took\n\n[Timer]\nOnBootSec=30s\nOnUnitInactiveSec=30s\nAccuracySec=1s\nUnit=satelle-sync.service\n\n[Install]\nWantedBy=timers.target\n"
 	goldenENABLED  = "satelle.service enabled and (re)started\n"
 	goldenTIMERON  = "satelle-sync.timer enabled and started: each project on this machine syncs every 30s\n"
 	goldenFOLLOW   = "[Unit]\nDescription=satelle ledger follow (push this machine's writes and pull other locations' changes within seconds)\nAfter=network-online.target\n\n[Service]\nType=simple\nExecStart=%CLI% ledger follow\nRestart=always\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n"
@@ -330,4 +333,51 @@ func TestLinuxServiceGolden(t *testing.T) {
 		_, calls := g.run(t, "doctor", "--resolve", "--json")
 		goldenCalls(t, "doctor --resolve", calls, []string{"--user is-active satelle-sync.timer"}, goldenApplyD)
 	})
+}
+
+func TestSyncUnitsAndAutosyncHelpStateTheRules(t *testing.T) {
+	n := strconv.Itoa(int(mirror.SyncPeriod / time.Second))
+	g := newGoldenEnv(t)
+	g.install(t)
+	b, err := os.ReadFile(g.tm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	timer := string(b)
+	if !strings.Contains(timer, "\nOnUnitInactiveSec="+n+"s\n") {
+		t.Errorf("satelle-sync.timer lacks OnUnitInactiveSec=%ss:\n%s", n, timer)
+	}
+	var desc string
+	for _, l := range strings.Split(timer, "\n") {
+		if d, ok := strings.CutPrefix(l, "Description="); ok {
+			desc = d
+		}
+	}
+	for _, w := range []string{"every " + n + " s", "never overlaps", "waits as long as it took"} {
+		if !strings.Contains(desc, w) {
+			t.Errorf("satelle-sync.timer Description lacks %q: %q", w, desc)
+		}
+	}
+	if plist := renderSyncPlist("/x/satelle"); !strings.Contains(plist, "<key>StartInterval</key>\n\t<integer>"+n+"</integer>") {
+		t.Errorf("dev.satelle.sync.plist lacks StartInterval %s:\n%s", n, plist)
+	}
+	help := must(t, "ledger", "autosync", "--help")
+	for _, w := range []string{
+		"every " + n + "\nseconds",
+		"another pass on this machine runs\nstarts nothing",
+		"took longer than " + n + " s",
+		"prints when the next pass may\nrun",
+	} {
+		if !strings.Contains(help, w) {
+			t.Errorf("ledger autosync --help lacks %q:\n%s", w, help)
+		}
+	}
+	for _, args := range [][]string{{"service", "--help"}, {"ledger", "--help"}, {"help", "queues"}, {"help", "ledger-store"}} {
+		if out := must(t, args...); !strings.Contains(strings.Join(strings.Fields(out), " "), "starts nothing") {
+			t.Errorf("satelle %s does not state that such a pass starts nothing", strings.Join(args, " "))
+		}
+	}
+	if out := must(t, "help", "ledger-store"); !strings.Contains(strings.Join(strings.Fields(out), " "), "after a pass longer than the period") {
+		t.Errorf("satelle help ledger-store lacks the longer reach bound")
+	}
 }

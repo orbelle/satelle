@@ -205,14 +205,57 @@ func writeLocked(globalDir, repoPath string, s State) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(s, "", "  ")
+	return writeJSON(pathFor(globalDir, repoPath), s)
+}
+
+func writeJSON(dst string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	dst := pathFor(globalDir, repoPath)
 	tmp := dst + ".tmp"
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, dst)
+}
+
+const (
+	runLockName = "autosync.lock"
+	runFileName = "autosync-run.json"
+)
+
+func RunLockPath(globalDir string) string { return filepath.Join(globalDir, runLockName) }
+
+type Run struct {
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at"`
+}
+
+func (r Run) Took() time.Duration { return r.EndedAt.Sub(r.StartedAt) }
+
+func RecordRun(globalDir string, start, end time.Time) error {
+	mu.Lock()
+	defer mu.Unlock()
+	if err := os.MkdirAll(globalDir, 0o755); err != nil {
+		return err
+	}
+	return writeJSON(filepath.Join(globalDir, runFileName), Run{StartedAt: start, EndedAt: end})
+}
+
+func LastRun(globalDir string) (Run, bool, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	b, err := os.ReadFile(filepath.Join(globalDir, runFileName))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return Run{}, false, nil
+		}
+		return Run{}, false, err
+	}
+	var r Run
+	if json.Unmarshal(b, &r) != nil {
+		return Run{}, false, nil
+	}
+	return r, true, nil
 }
