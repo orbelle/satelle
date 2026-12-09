@@ -212,7 +212,37 @@ func (c *Client) streamAuth(ctx context.Context, desc *grpc.StreamDesc, cc *grpc
 	if err != nil {
 		return nil, err
 	}
-	return streamer(context.WithValue(ctx, bearerKey{}, cred.AccessToken), desc, cc, method, opts...)
+	cs, err := streamer(context.WithValue(ctx, bearerKey{}, cred.AccessToken), desc, cc, method, opts...)
+	if !cred.IsAgent() {
+		return cs, err
+	}
+	if err != nil {
+		return nil, c.agentRefusal(cred, err)
+	}
+	return &refusingStream{ClientStream: cs, refuse: func(err error) error { return c.agentRefusal(cred, err) }}, nil
+}
+
+func (c *Client) agentRefusal(cred Credential, err error) error {
+	if status.Code(err) != codes.Unauthenticated {
+		return err
+	}
+	if refusal := c.refusal(cred, err); refusal != nil {
+		return refusal
+	}
+	return err
+}
+
+type refusingStream struct {
+	grpc.ClientStream
+	refuse func(error) error
+}
+
+func (s *refusingStream) RecvMsg(m any) error {
+	err := s.ClientStream.RecvMsg(m)
+	if err == nil {
+		return nil
+	}
+	return s.refuse(err)
 }
 
 func (c *Client) refusal(cred Credential, err error) error {
@@ -225,6 +255,9 @@ func (c *Client) refusal(cred Credential, err error) error {
 	}
 	if cred.IsNode() {
 		return ErrNodeTokenRefused
+	}
+	if cred.IsAgent() {
+		return &AgentTokenRefusedError{Server: c.server}
 	}
 	return nil
 }

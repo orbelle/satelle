@@ -40,6 +40,18 @@ func (c Credential) IsNode() bool { return c.TokenType == nodeTokenType }
 
 var ErrNodeTokenRefused = errors.New("hosted: the node token was refused: the node has ended or was killed")
 
+const agentTokenType = "agent"
+
+func (c Credential) IsAgent() bool { return c.TokenType == agentTokenType }
+
+type AgentTokenRefusedError struct{ Server string }
+
+func (e *AgentTokenRefusedError) Error() string {
+	return "the stored agent token for " + e.Server + " was rejected (revoked or expired) — sign in again: satelle login --token (or satelle login)"
+}
+
+func (e *AgentTokenRefusedError) Is(target error) bool { return target == ErrLoginRequired }
+
 type NodeTokenStore struct {
 	Server, Token string
 }
