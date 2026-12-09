@@ -40,6 +40,22 @@ func releasedSeatBase(events []ledger.Event) (commit, ref string) {
 	return "", ""
 }
 
+func existingSeatBase(g BranchGit, events []ledger.Event, missing, head string) string {
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind != item.KindSeatBound {
+			continue
+		}
+		var s item.Seat
+		if events[i].Decode(&s) != nil || s.Base == "" || s.Base == missing {
+			continue
+		}
+		if in, err := g.IsAncestor(s.Base, head); err == nil && in {
+			return s.Base
+		}
+	}
+	return ""
+}
+
 func (k *Kernel) judgedBase(git Git, it item.Item, events []ledger.Event) string {
 	recorded, ref := k.base(it, events)
 	g, ok := git.(BranchGit)
@@ -79,10 +95,15 @@ func beforeCode(w *workflow.Workflow, it item.Item) bool {
 
 type StaleBaseError struct {
 	Item, Kind, Base, Head string
+	SeatBase               string
 	Unknown                bool
 }
 
 func (e *StaleBaseError) Error() string {
+	if e.Unknown && e.SeatBase != "" {
+		return fmt.Sprintf("%s: its diff base %s is not a commit in this repository, so its gates would judge the wrong change. Its seats recorded base %s, which is in HEAD's history: re-seat on it with satelle %s seat %s --base %s, then present again",
+			e.Item, e.Base, e.SeatBase, e.Kind, e.Item, e.SeatBase)
+	}
 	what := fmt.Sprintf("its diff base %s is not in HEAD's history (HEAD is %s); the branch was rebased or reset since the base was recorded", e.Base, e.Head)
 	if e.Unknown {
 		what = fmt.Sprintf("its diff base %s is not a commit in this repository", e.Base)
