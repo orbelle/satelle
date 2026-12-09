@@ -3,10 +3,12 @@ package kernel
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -87,6 +89,41 @@ func (e *StaleBaseError) Error() string {
 	}
 	return fmt.Sprintf("%s: %s, so its gates would judge the wrong change. Re-seat on the commit the item's own change starts from: satelle %s seat %s --base <ref> (its parent branch, e.g. main, or the branch it is stacked on), then present again",
 		e.Item, what, e.Kind, e.Item)
+}
+
+type ForeignBaseError struct {
+	Target, Commit, Checkout, Remote string
+	Tracked                          bool
+}
+
+func (e *ForeignBaseError) Error() string {
+	target, checkout := reporeg.Literal(e.Target), reporeg.PathLiteral(e.Checkout)
+	if !e.Tracked {
+		return fmt.Sprintf("repository %s has no commit %s: it is HEAD of %s, which does not resolve it; run from a checkout whose HEAD %s has",
+			target, e.Commit, checkout, target)
+	}
+	return fmt.Sprintf("repository %s has no commit %s: it is HEAD of %s, and no ref of its remote %s contains it; push it (or fetch, if %s has it) and try again, or run from a checkout whose HEAD %s has",
+		target, e.Commit, checkout, e.Remote, e.Remote, target)
+}
+
+func (k *Kernel) itemBase(target string) (*string, error) {
+	wt, err := k.worktreeNamed(target)
+	if err != nil || wt.git == nil {
+		return nil, nil
+	}
+	head, err := wt.git.Head()
+	if err != nil {
+		return nil, nil
+	}
+	remote, _, _ := strings.Cut(DefaultBaseBranch, "/")
+	published, tracked, err := wt.git.Published(head, remote)
+	if err != nil {
+		return nil, fmt.Errorf("check that repository %s has commit %s: %w", reporeg.Literal(wt.target), head, err)
+	}
+	if !published {
+		return nil, &ForeignBaseError{Target: wt.target, Commit: head, Checkout: wt.dir, Remote: remote, Tracked: tracked}
+	}
+	return &head, nil
 }
 
 func (k *Kernel) staleBase(it item.Item, sp span) *StaleBaseError {

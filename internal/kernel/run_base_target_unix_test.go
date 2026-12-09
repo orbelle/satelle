@@ -131,6 +131,7 @@ func TestQueueFireChecksBaseInTargetBeforeClaim(t *testing.T) {
 func TestTaskRunResolvesBaseInTarget(t *testing.T) {
 	f, k := baseTargetKernel(t)
 	commitFile(t, f.tgt, "web/b.go", "package web\n")
+	pushHead(t, f.tgt)
 	tgtMain, ctlMain := revParse(t, f.tgt, "origin/main"), revParse(t, f.ctl, "origin/main")
 	task := webTask(t, k, "web")
 
@@ -155,6 +156,7 @@ func TestTaskRunResolvesBaseInTarget(t *testing.T) {
 func TestSelfTaskRunBaseUnchanged(t *testing.T) {
 	f, k := baseTargetKernel(t)
 	commitFile(t, f.ctl, "ctl/b.go", "package ctl\n")
+	pushHead(t, f.ctl)
 	ctlMain := revParse(t, f.ctl, "origin/main")
 	task := webTask(t, k, "")
 	run, rec, err := k.TaskRun(task.ID, "origin/main", "me")

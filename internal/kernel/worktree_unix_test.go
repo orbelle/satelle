@@ -307,6 +307,7 @@ func TestTargetItemGitFactsComeFromTarget(t *testing.T) {
 				t.Fatalf("frozen diff moved: %+v %v", again, err)
 			}
 
+			pushHead(t, g)
 			j := atB(t, k, repo)
 			f.seat(t, k, j.ID)
 			commitFile(t, g, "feat/j.go", "package feat\n")
@@ -328,6 +329,7 @@ func TestTargetItemGitFactsComeFromTarget(t *testing.T) {
 			gittest.Git(t, g, "checkout", "-q", "-b", "feature")
 			commitFile(t, g, "feat/c.go", "package feat\n")
 			gittest.Git(t, g, "checkout", "-q", "main")
+			pushHead(t, g)
 			c := atB(t, k, repo)
 			col, err := k.Collect(c.ID, "feature", "", "ada")
 			if err != nil || col.Commit != gittest.Git(t, g, "rev-parse", "feature") {
@@ -344,6 +346,7 @@ func TestTargetItemGitFactsComeFromTarget(t *testing.T) {
 			commitFile(t, g, "root.go", "package root\n")
 			gittest.Git(t, g, "branch", "-f", "main", "fresh")
 			gittest.Git(t, g, "checkout", "-q", "main")
+			pushHead(t, g)
 			s2 := atB(t, k, repo)
 			if _, err := k.Ledger.Append(s2.ID, item.KindSeatBound, "ada", item.Seat{Session: "s9", Location: "local:" + f.ctl, Base: headG, Checkout: map[bool]string{true: f.tgt}[mode == "target"]}); err != nil {
 				t.Fatal(err)
@@ -541,6 +544,7 @@ func TestTargetGitRunsNoConfiguredProgram(t *testing.T) {
 	write(t, filepath.Join(f.tgt, ".gitattributes"), "*.go diff=mark filter=mark\n")
 	gittest.Git(t, f.tgt, "add", ".gitattributes")
 	gittest.Git(t, f.tgt, "commit", "-q", "-m", "attrs")
+	pushHead(t, f.tgt)
 	k, _ := f.open(t)
 	it := atB(t, k, "web")
 	f.seat(t, k, it.ID)
@@ -811,6 +815,7 @@ func TestTargetGitInspectsNoSubmodule(t *testing.T) {
 	gittest.Git(t, sub, "commit", "-q", "-m", "sub")
 	gittest.Git(t, f.tgt, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "s")
 	gittest.Git(t, f.tgt, "commit", "-q", "-m", "add s")
+	pushHead(t, f.tgt)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	trace := filepath.Join(t.TempDir(), "trace")
@@ -1098,6 +1103,7 @@ func TestTargetCheckoutMovedSinceSeat(t *testing.T) {
 		t.Fatalf("frozen %+v", m.Change)
 	}
 
+	pushHead(t, tgt2)
 	j := atB(t, k, "web")
 	k.Ledger.Append(j.ID, item.KindSeatBound, "ada", item.Seat{Session: "s1", Location: "local:" + f.ctl})
 	_, err = k.Transition(context.Background(), j.ID, "c", "ada")
@@ -1219,6 +1225,7 @@ func TestTargetPartCheckRunsInWorktree(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			f := targetFixture(t, true)
 			commitFile(t, f.tgt, "pkg/marker.txt", "from-x")
+			pushHead(t, f.tgt)
 			write(t, filepath.Join(f.tgt, "scripts", "x.sh"), "echo x\n")
 			write(t, filepath.Join(f.ctl, "scripts", "x.sh"), "echo control\n")
 			for _, kv := range [][2]string{{"credential.helper", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}, {"core.fsmonitor", "true"}, {"submodule.recurse", "true"}, {"core.attributesFile", "evil"}} {
@@ -1288,6 +1295,7 @@ func TestTargetPartWorkflowSharedCheckRunsInWorktree(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	f := targetFixture(t, true)
 	commitFile(t, f.tgt, "pkg/marker.txt", "from-x")
+	pushHead(t, f.tgt)
 	for _, kv := range [][2]string{{"credential.helper", "evil"}, {"core.sshCommand", "evil"}, {"core.hooksPath", "evil"}, {"core.fsmonitor", "true"}, {"submodule.recurse", "true"}, {"core.attributesFile", "evil"}} {
 		gittest.Git(t, f.tgt, "config", kv[0], kv[1])
 	}
@@ -1610,6 +1618,7 @@ func TestTargetLinkedWorktreeSeat(t *testing.T) {
 	k, d := f.open(t)
 	gittest.Git(t, f.tgt, "checkout", "-q", "-b", "other")
 	commitFile(t, f.tgt, "foreign/z.go", "package foreign\n")
+	pushHead(t, f.tgt)
 	write(t, filepath.Join(f.tgt, "foreign", "u.txt"), "u\n")
 	it := atB(t, k, "web")
 	s, err := k.Seat(it.ID, "s1", "local:"+w, "", "ada")
