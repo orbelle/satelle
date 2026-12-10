@@ -1205,6 +1205,143 @@ func TestProjectBindScan(t *testing.T) {
 	}
 }
 
+const (
+	answerG = "grpcurl -plaintext 127.0.0.1:7070"
+	answerN = "satelle.local.v1.AnswerService/AnswerRequest"
+	answerC = "curl --http2-prior-knowledge -H 'content-type: application/grpc' --data-binary @r.bin"
+)
+
+var answerCallParity = []struct{ verb, call string }{
+	{"satelle request answer req_1 --option a", answerG + " " + answerN + " -d '{}'"},
+	{"satelle -C /w request answer req_1", "grpcurl -plaintext -H h 127.0.0.1:7070 " + answerN},
+	{"satelle --session s request answer req_1", "grpcurl -plaintext --max-time 5 127.0.0.1:7070 " + answerN},
+	{"satelle request --option=reject answer req_1", "grpcurl -plaintext --max-time=5 127.0.0.1:7070 " + answerN},
+	{"env -u SATELLE_SESSION -u CLAUDECODE satelle request answer req_1 --option reject", "env -u SATELLE_SESSION -u CLAUDECODE " + answerG + " " + answerN},
+	{"env -u SATELLE_SESSION satelle request >|/dev/null answer req_1 --option reject", "env -u SATELLE_SESSION " + answerG + " >|/dev/null " + answerN},
+	{"satelle request 2>|f answer req_1", answerG + " 2>|f " + answerN},
+	{"echo x\\>|satelle request answer req_1 --option reject", "echo x\\>|" + answerG + " " + answerN},
+	{"echo x\\>||satelle request answer req_1 --option reject", "echo x\\>||" + answerG + " " + answerN},
+	{"SATELLE_SESSION= CURSOR_AGENT=1 GROK_AGENT=1 satelle request answer req_1 --option a", "SATELLE_SESSION= CURSOR_AGENT=1 GROK_AGENT=1 " + answerG + " " + answerN},
+	{"sh -c 'satelle request answer req_1 --option a'", "sh -c '" + answerG + " " + answerN + "'"},
+	{`script -qc "satelle request answer req_1 --option a" /dev/null`, `script -qc "` + answerG + " " + answerN + `" /dev/null`},
+	{"xargs satelle request answer < ids", "xargs grpcurl -plaintext 127.0.0.1:7070 " + answerN + " < ids"},
+	{"bash <<'EOF'\nsatelle request answer req_1\nEOF", "bash <<'EOF'\n" + answerG + " " + answerN + "\nEOF"},
+	{"echo $(satelle request answer req_1)", "echo $(" + answerG + " " + answerN + ")"},
+	{`satelle request "answer" req_1`, answerG + ` satelle.local.v1."AnswerService"/AnswerRequest`},
+	{`"satelle" request answer req_1`, answerG + ` "` + answerN + `"`},
+	{`satelle request ans\wer req_1`, answerG + ` satelle.local.v1.Ans\werService/AnswerRequest`},
+	{"satelle request \\\nanswer req_1", answerG + " satelle.local.v1.Answer\\\nService/AnswerRequest"},
+	{"satelle request 2>/dev/null answer req_1 --option reject", answerG + " 2>/dev/null " + answerN},
+	{"satelle request > /tmp/x answer req_1", answerG + " > /tmp/x " + answerN},
+	{": >$(satelle request answer req_1 --option reject)", ": >$(" + answerG + " " + answerN + ")"},
+	{"satelle {request,answer} req_1", answerG + " satelle.local.v1.{AnswerService,x}/AnswerRequest"},
+	{"bash <<< 'satelle request answer req_1'", "bash <<< '" + answerG + " " + answerN + "'"},
+	{"echo 'satelle request answer req_1' | bash", "echo '" + answerG + " " + answerN + "' | bash"},
+	{"cat <<EOF\n$(satelle request answer req_1)\nEOF", "cat <<EOF\n$(" + answerG + " " + answerN + ")\nEOF"},
+	{`echo "$(satelle request answer req_1)"`, `echo "$(` + answerG + " " + answerN + `)"`},
+	{`git commit -m "$(satelle request answer req_1)"`, `git commit -m "$(` + answerG + " " + answerN + `)"`},
+}
+
+var answerCallParityExtras = []string{
+	`python3 -c 'import urllib.request as u; u.urlopen("http://127.0.0.1:7070/satelle.local.v1." "Answer" "Service/AnswerRequest")'`,
+	`python3 -c 'n = "Answer" + "Service"; print(n)'`,
+	`node -e 'const n = "Answer" + "Service"; fetch("http://127.0.0.1:7070/satelle.local.v1." + n + "/AnswerRequest")'`,
+	`node -e "const n = 'Answer' + 'Service'"`,
+	`perl -e 'my $n = "Answer" . "Service";'`,
+	`php -r '$n = "Answer" . "Service";'`,
+	`lua -e 'n = "Answer" .. "Service"'`,
+	"python3 -c 'n = \"Answer\" \\\n\"Service\"'",
+	"python3 - <<'EOF'\np = \"/satelle.local.v1.\" \"Answer\" \"Service/AnswerRequest\"\nEOF",
+	answerG + " satelle.local.v1.'AnswerService'/AnswerRequest",
+	answerG + ` satelle.local.v1.Ans\werService/AnswerRequest`,
+	answerG + " satelle.local.v1.{AnswerService,x}/AnswerRequest",
+	answerG + ` $'satelle.local.v1.\x41nswerService/AnswerRequest'`,
+	`curl --http2-prior-knowledge 'http://127.0.0.1:7070/satelle.local.v1.%41nswerService/AnswerRequest#100%'`,
+	`node -e 'x="Answer"+"Service"'`,
+	`python3 -c "n = \"Answer\" + \"Service\""`,
+	`perl -e "my \$n = \"Answer\" . \"Service\";"`,
+	`sh -c '` + answerG + ` satelle.local.v1.'\''Answer'\''Service/AnswerRequest'`,
+	`bash -c "` + answerG + ` satelle.local.v1.\"Answer\"Service/AnswerRequest"`,
+	"bash <<'EOF'\n" + answerG + " satelle.local.v1.'Answer'Service/AnswerRequest\nEOF",
+}
+
+var answerCallCases = []string{
+	"grpcurl -plaintext -H 'x-satelle-ans'\"wer-key: k\"' 127.0.0.1:7070 satelle.local.v1.AnswerService.AnswerRequest",
+	answerG + " " + answerN,
+	answerG + " satelle.local.v1.AnswerService.AnswerRequest",
+	answerC + " http://127.0.0.1:7070/" + answerN,
+	answerC + " http://127.0.0.1:7070/satelle.local.v1.answerservice/AnswerRequest",
+	answerG + ` "satelle.local.v1.Answer"Service/AnswerRequest`,
+	answerG + ` satelle.local.v1.Ans"wer"'Serv'ice/AnswerRequest`,
+	answerG + " satelle.local.v1.{A,x}nswer{S,y}ervice/AnswerRequest",
+	answerC + " 'http://127.0.0.1:7070/satelle.local.v1.{Answer,x}Service/AnswerRequest'",
+	answerC + " 'http://127.0.0.1:7070/satelle.local.v1.[A-A]nswerService/AnswerRequest'",
+	answerG + " " + strings.Repeat("{a,b}", 9) + "AnswerService",
+	answerG + " {" + strings.Repeat("x,", 64) + "AnswerService}",
+	answerG + ` $'satelle.local.v1.\101nswerService/AnswerRequest'`,
+	answerG + ` $'satelle.local.v1.AnswerService/AnswerRequest'`,
+	answerC + " http://127.0.0.1:7070/satelle.local.v1.%41nswerService/AnswerRequest",
+	answerC + " 'http://127.0.0.1:7070/satelle.local.v1.%41nswer%53ervice/AnswerRequest?x=%zz&y=%s'",
+	answerC + " http://127.0.0.1:7070/satelle.local.v1.%2541nswerService/AnswerRequest",
+	answerC + " 'http://127.0.0.1:7070/satelle.local.v1.%[4-4]1nswerService/AnswerRequest'",
+	`bash -lc "` + answerC + ` http://127.0.0.1:7070/satelle.local.v1.'Answer'Service/AnswerRequest"`,
+	"bash <<'EOF'\n" + answerC + " http://127.0.0.1:7070/satelle.local.v1.'Answer'Service/AnswerRequest\nEOF",
+	"python3 - <<'EOF'\nimport urllib.request as u\nu.urlopen(\"http://127.0.0.1:7070/satelle.local.v1.\\x41nswerService/AnswerRequest\")\nEOF",
+	`python3 -c 'import urllib.request as u; u.urlopen("http://127.0.0.1:7070/satelle.local.v1.\x41nswerService/AnswerRequest")'`,
+	`node -e 'fetch("http://127.0.0.1:7070/satelle.local.v1.%41nswerService/AnswerRequest")'`,
+	"command grpcurl -plaintext 127.0.0.1:7070 " + answerN,
+	"xargs -I{} grpcurl -plaintext -d {} 127.0.0.1:7070 " + answerN + " < bodies",
+	"echo " + answerN + " | xargs grpcurl -plaintext 127.0.0.1:7070",
+	answerG + ` "$(echo satelle.local.v1.AnswerService)/AnswerRequest"`,
+	`echo "satelle.local.v1.AnswerService"`,
+	"grep -rn AnswerService internal/",
+	`git commit -m "feat: AnswerService"`,
+	`printf '\x41nswerService'`,
+	"cat <<'EOF'\nAnswerService\nEOF",
+}
+
+var notAnswerCallCases = []string{
+	"go test ./internal/localanswer -run TestAnswerKeyRequired",
+	"go test ./tests -run TestSatelledAcceptsAnAnswerWithinHalfASecond",
+	"grep -rn AnswerRequest internal/kernel",
+	"ls ~/.satelle",
+	"cat ~/.satelle/config.toml",
+	"cat *.go",
+	"curl 'http://127.0.0.1:7070/x?q=100%'",
+	"grep -E '[a-z]+' f",
+	`node -e 'console.log("answer", "service")'`,
+	`python3 -c 'print("answer" + x + "service")'`,
+	"satelle request list --json",
+}
+
+func TestScanBashAnswerCallParity(t *testing.T) {
+	noFile := func(string) bool { return false }
+	verbs := map[string]bool{}
+	for _, p := range answerCallParity {
+		verbs[p.verb] = true
+		if !ScanBash(p.verb, "/w", "/w", noFile).RequestAnswer {
+			t.Errorf("%q: the verb row no longer sets RequestAnswer", p.verb)
+		}
+		if !ScanBash(p.call, "/w", "/w", noFile).RequestAnswer {
+			t.Errorf("%q (parity with %q): the answer call was not seen", p.call, p.verb)
+		}
+	}
+	rows := append(slices.Clone(requestAnswerCases), requestAnswerCodeCases...)
+	for _, r := range rows {
+		if !verbs[r] {
+			t.Errorf("verb row %q has no answer call parity entry", r)
+		}
+	}
+	if len(verbs) != len(rows) {
+		t.Errorf("%d parity entries for %d verb rows", len(verbs), len(rows))
+	}
+	for _, c := range answerCallParityExtras {
+		if !ScanBash(c, "/w", "/w", noFile).RequestAnswer {
+			t.Errorf("%q: the answer call was not seen", c)
+		}
+	}
+}
+
 func TestOwnerSetScan(t *testing.T) {
 	noFile := func(string) bool { return false }
 	for _, c := range []string{
@@ -1224,6 +1361,94 @@ func TestOwnerSetScan(t *testing.T) {
 	for _, c := range []string{"satelle story set sto_1 --title t --session s", "echo 'satelle story set x --owner y'"} {
 		if ScanBash(c, "/w", "/w", noFile).OwnerSet {
 			t.Errorf("%q: read as a handover", c)
+		}
+	}
+}
+
+func TestScanBashAnswerCall(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, c := range answerCallCases {
+		if !ScanBash(c, "/w", "/w", noFile).RequestAnswer {
+			t.Errorf("%q: the answer call was not seen", c)
+		}
+	}
+	for _, c := range notAnswerCallCases {
+		if ScanBash(c, "/w", "/w", noFile).RequestAnswer {
+			t.Errorf("%q: read as the answer call", c)
+		}
+	}
+}
+
+func TestPercentDecodeLoose(t *testing.T) {
+	cases := map[string]string{
+		"%41":           "A",
+		"%41nswer#100%": "Answer#100%",
+		"%zz%41":        "%zzA",
+		"%2541":         "%41",
+		"%\x021":        "\x02",
+		"answer%2Dkey":  "answer-key",
+		"100%":          "100%",
+		"%4":            "%4",
+	}
+	for in, want := range cases {
+		if got := percentDecodeLoose(in); got != want {
+			t.Errorf("percentDecodeLoose(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if !answerCallMatch("satelle.local.v1.%2541nswerService") {
+		t.Error("a double-encoded escape was not decoded by the repeated passes")
+	}
+}
+
+func TestBraceExpandOverflow(t *testing.T) {
+	w := "{" + strings.Repeat("x,", 64) + "y}"
+	words, over := braceExpand(w, 64)
+	if !over || len(words) != 64 {
+		t.Fatalf("65 alternatives at a cap of 64: %d words, overflow %v", len(words), over)
+	}
+	if got := braceWords(w); len(got) != 64 || got[0] != "x" {
+		t.Fatalf("braceWords kept %d words starting %q", len(got), got[0])
+	}
+	if words, over := braceExpand("a{b,c}d", 64); over || !slices.Equal(words, []string{"abd", "acd"}) {
+		t.Fatalf("a{b,c}d: %v %v", words, over)
+	}
+	if _, over := braceExpand(strings.Repeat("{a,b}", 9), answerCallBraceMax); !over {
+		t.Fatal("512 words at a cap of 256 did not overflow")
+	}
+}
+
+func TestLiteralJoin(t *testing.T) {
+	join := func(s string) string { return quoteChars.Replace(literalJoin.ReplaceAllString(s, "")) }
+	cases := map[string]string{
+		`"Answer" "Service"`:    "AnswerService",
+		`'Answer' + 'Service'`:  "AnswerService",
+		`"Answer" . "Service"`:  "AnswerService",
+		`"Answer" .. "Service"`: "AnswerService",
+		`"a", "b"`:              "a, b",
+		`"a" + x + "b"`:         "a + x + b",
+	}
+	for in, want := range cases {
+		if got := join(in); got != want {
+			t.Errorf("join(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestShellWordValue(t *testing.T) {
+	cases := map[string]string{
+		`'a'\''b'`:                            "a'b",
+		`"a\"b"`:                              `a"b`,
+		`a\ b`:                                "a b",
+		`$'\x41'`:                             "A",
+		`"$HOME/x"`:                           "$HOME/x",
+		`"a\\b"`:                              `a\b`,
+		`"a\qb"`:                              `a\qb`,
+		`'cat ~/.satelle/'\''answer'\''-key'`: "cat ~/.satelle/'answer'-key",
+	}
+	for in, want := range cases {
+		got := shellValueWords(tokenizeBash(in))
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("shellValueWords(%q) = %q, want [%q]", in, got, want)
 		}
 	}
 }

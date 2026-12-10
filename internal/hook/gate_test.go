@@ -1191,3 +1191,21 @@ func TestOwnerAndRebindArePersonsVerbs(t *testing.T) {
 		t.Error("the refusals do not say why")
 	}
 }
+
+func TestGateRefusesTheAnswerCall(t *testing.T) {
+	root := newRepo(t)
+	g := Gate{Root: root, Grant: func(string) Grant { return Grant{Tree: true} }}
+	var lines []string
+	for _, p := range answerCallParity {
+		lines = append(lines, p.call)
+	}
+	lines = slices.Concat(lines, answerCallParityExtras, answerCallCases)
+	for _, c := range lines {
+		if v := g.Bash(c, root); v.Allow || v.Reason != RequestAnswerDenied {
+			t.Errorf("%q: %+v", c, v)
+		}
+	}
+	if !strings.Contains(RequestAnswerDenied, "satelle.local.v1.AnswerService") {
+		t.Error("RequestAnswerDenied does not name satelle.local.v1.AnswerService")
+	}
+}

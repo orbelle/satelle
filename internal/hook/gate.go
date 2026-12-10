@@ -63,8 +63,10 @@ var allow = Verdict{Allow: true}
 const OperatorRecordDenied = "satelle: recording the operator's word is the operator's alone; an agent session may not run `satelle <kind> record`. " +
 	"Ask the operator to run it in their own terminal. (Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
 
-const RequestAnswerDenied = "satelle: answering a request is a person's word; an agent session may not run `satelle request answer`. " +
+const RequestAnswerDenied = "satelle: answering a request is a person's word; an agent session may not run `satelle request answer`, " +
+	"or call satelled's answer call (satelle.local.v1.AnswerService). " +
 	"Ask the person to answer from their own terminal, outside any agent session, or from the herdr Approvals tab. " +
+	"That name is refused even as data (a grep, an echo, a commit -m): use the harness's own search tool inside the repository, or pass a commit message with -F <file>. " +
 	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
 
 const RequestRateDenied = "satelle: rating a request's risk is a person's word; an agent session may not run `satelle request rate`. " +

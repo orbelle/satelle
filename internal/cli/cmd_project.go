@@ -12,6 +12,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/spf13/cobra"
 
+	ckout "github.com/bobmcallan/satelle/internal/checkout"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hosted"
 	"github.com/bobmcallan/satelle/internal/kernel"
@@ -74,7 +75,7 @@ func refreshWorkspace(ctx context.Context, r repo, c *hosted.Client) {
 	}
 	next := prev
 	id, kind, confirmed := workspaceOf(ctx, c, p)
-	stampBinding(&next, prev, id, kind, confirmed, signedInIdentity())
+	stampBinding(&next, prev, id, kind, confirmed, ckout.SignedInIdentity())
 	if next != prev {
 		_ = saveBinding(r, next)
 	}
@@ -158,7 +159,7 @@ on satelle.dev (satelle workspace list). See satelle help projects.`,
 		}
 		b := binding{Server: hosted.Normalize(srv), Project: p.GetId(), Slug: p.GetSlug()}
 		id, kind, ok := workspaceOf(cmd.Context(), c, p)
-		stampBinding(&b, prev, id, kind, ok, signedInIdentity())
+		stampBinding(&b, prev, id, kind, ok, ckout.SignedInIdentity())
 		if prev.WorkspaceKind == kernel.WorkspaceTeam && b.WorkspaceKind != kernel.WorkspaceTeam {
 			if s := sessionFromEnv(); s != "" {
 				return fmt.Errorf("this repo's binding records a team workspace; an agent session (%s) may not rebind it to a project outside one: run satelle project bind from your own terminal", s)

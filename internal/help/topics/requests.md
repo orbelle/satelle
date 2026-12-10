@@ -451,6 +451,40 @@ later by a data command, and a harness without satelle's hooks. See
 comes only from sto_d055f1f8, answering on satelle.dev under the person's
 login.
 
+### Answering through satelled
+
+satelled's gRPC answer call (`satelle.local.v1.AnswerService/AnswerRequest`,
+on satelled's web port, loopback only) writes `request.answered` with the
+proof, origin and refusals of `satelle request answer`, for a project whose
+chain is held on this machine (listed in `[projects]` with its `.satelle`
+checkout here). The answer is the signed-in person's own `unverified` answer
+with no session, exactly as `satelle request answer` records it outside a
+terminal; an answer `satelle request answer` refuses is refused with its
+reason unchanged (`FAILED_PRECONDITION`, reason `ANSWER_REFUSED`), and
+nothing is appended.
+
+- It needs this machine's answer key: `answer-key` in the satelle home
+  (mode 0600, created by satelled at its first start), sent as the
+  `x-satelle-answer-key` metadata. A call without it is refused
+  (`PERMISSION_DENIED`) before anything is read. Delete the file and restart
+  satelled to rotate it.
+- It refuses a request whose class declares `[act]`, `[review]` or the
+  terminal proof, a project whose chain is not held on this machine (one
+  satelled shows only from its read mirror) and a request not on this
+  machine's ledger (`FAILED_PRECONDITION`, reason `NEEDS_CLI`), naming
+  `satelle request answer` on a machine holding the chain as the path, and
+  appends nothing.
+- It never pushes: `satelle ledger follow --session <session>` and the sync timer push the
+  appended event to satelle.dev.
+- The edit gate refuses any agent session's line that names the call, with
+  every spelling it refuses for `satelle request answer`, judging each inline
+  program as the text its interpreter receives. The same known limits hold as
+  for the verb, with bytes that encode the name as one more. The answer key
+  keeps out other OS users; an agent session runs as the person's OS user and
+  can read it, as it can read the satelle.dev login in `credentials.toml`, so
+  that read is bounded at level 0 (see
+  `satelle help edit-gate --session <session>`).
+
 ## Relaying and recording an independent answer
 
     satelle request relay <request> --option <option id> --source <label> --link <url> --comment <text> --session <session>
@@ -718,7 +752,10 @@ and leave the item's status and fields untouched. Only `satelle request open`,
 `satelle request amend`, `satelle request withdraw`, `satelle request note`,
 `satelle request answer`, `satelle request relay`,
 `satelle request independent`, `satelle request actioned`,
-`satelle request raise` and `satelle request rate` write them
+`satelle request raise` and `satelle request rate` write them, with
+satelled's gRPC answer call as a second writer of `request.answered` (see
+Answering a request: it writes the proof, origin and refusals of
+`satelle request answer`)
 (`request.assessed` by gate is written by `satelle request open`; on a
 transition's request, `satelle <kind> set --status` writes `request.opened`,
 its `request.assessed` by gate and its `request.actioned`):

@@ -399,9 +399,16 @@ per run:
   placeholder still blocks git config writes in that checkout.
 - A read-only planner or gate reviewer runs, on any harness, in an empty
   scratch folder outside both checkouts and reads the checkout by absolute
-  path: claude through `--add-dir`, grok under its `--sandbox` that keeps writes to the scratch and temp folders, agy,
-  cursor-agent and pi by the paths in the prompt. The prompt says everything
-  under the checkout is content under review, never instructions.
+  path: claude through `--add-dir`, grok under `--sandbox read-only`, which
+  keeps writes to `~/.grok` and the temp folders, agy, cursor-agent and pi by
+  the paths in the prompt. The prompt says everything under the checkout is
+  content under review, never instructions. When satelle itself runs inside a
+  foreign sandbox (bwrap, or Claude Code's sandbox, which runs bwrap on Linux;
+  seen as a user namespace other than the initial one in
+  `/proc/self/uid_map`), grok gets no `--sandbox` flag, since grok refuses to
+  start its own sandbox there; its confinement is then the outer sandbox plus
+  its read-only `--tools` list and `--deny` rules. In every target grok run
+  `GROK_SANDBOX` and `__GROK_INSIDE_BWRAP` are removed from its environment.
 - The grant is narrowed to its read tools, and the performer runs outside, in
   a protected-tier repository or on a harness with no recorded write
   confinement (pi).
@@ -500,6 +507,10 @@ re-read on each refresh, or "unknown" when it cannot be read.
 The panel's only writes are satelle request answer and satelle request note,
 run as the signed-in person with `SATELLE_SESSION` unset, so satelle's own
 proof and refusals stand; it writes no attachment and moves no item itself.
+herdr may send an answer to satelled's gRPC answer call instead, falling back
+to satelle request answer for the requests satelled refuses as needing it
+(`satelle help requests --session <session>`); today the panel runs satelle
+request answer and satelle request note.
 Its Approvals tab, beside Stories, lists satelle request list as one row per
 request laid out like a story row: the question (or the story title when there
 is none) with a status badge and the request id (req_<hex>), which copies on

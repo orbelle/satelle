@@ -20,6 +20,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/buildinfo"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hosted"
+	"github.com/bobmcallan/satelle/internal/readmodel"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
 	"github.com/bobmcallan/satelle/internal/wire/localpb"
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
@@ -209,7 +210,7 @@ func TestInstalledBuilds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	read := installedBuilds(home, daemon, nil)
+	read := installedBuilds(home, daemon, nil, false)
 	got := read()
 	if got.Daemon != buildinfo.Resolve().String() {
 		t.Errorf("Daemon = %q, want this build %q", got.Daemon, buildinfo.Resolve().String())
@@ -230,7 +231,13 @@ func TestInstalledBuilds(t *testing.T) {
 	if got := read(); !strings.Contains(got.Daemon, "changed since it last ran") {
 		t.Errorf("Daemon after replacement = %q", got.Daemon)
 	}
-	if got := installedBuilds(home, "", errors.New("no exe"))(); !strings.HasPrefix(got.CLI, "unknown (") || !strings.HasPrefix(got.Daemon, "unknown (") {
+	if got.External {
+		t.Errorf("External without an external supervisor: %+v", got)
+	}
+	if got := installedBuilds(home, daemon, nil, true)(); !got.External {
+		t.Errorf("External not carried: %+v", got)
+	}
+	if got := installedBuilds(home, "", errors.New("no exe"), true)(); !strings.HasPrefix(got.CLI, "unknown (") || !strings.HasPrefix(got.Daemon, "unknown (") || !got.External {
 		t.Errorf("no executable: %+v", got)
 	}
 }
@@ -283,5 +290,51 @@ func TestServeAnswersReadServiceOnServicePort(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || resp.ProtoMajor != 1 {
 		t.Fatalf("GET / on the same port: %s (HTTP/%d)", resp.Status, resp.ProtoMajor)
+	}
+}
+
+type stubAnswer struct {
+	localpb.UnimplementedAnswerServiceServer
+}
+
+func (stubAnswer) AnswerRequest(context.Context, *localpb.AnswerRequestRequest) (*localpb.AnswerRequestResponse, error) {
+	return &localpb.AnswerRequestResponse{RequestId: "req_stub", Status: "answered"}, nil
+}
+
+func TestAnswerCallRegisteredBehindLoopback(t *testing.T) {
+	g := readmodel.NewGRPCServer(&readmodel.Service{})
+	registerAnswer(g, nil)
+	if _, ok := g.GetServiceInfo()[localpb.AnswerService_ServiceDesc.ServiceName]; ok {
+		t.Fatal("the answer service is registered with no Answer")
+	}
+	registerAnswer(g, stubAnswer{})
+	info := g.GetServiceInfo()
+	for _, name := range []string{localpb.AnswerService_ServiceDesc.ServiceName, localpb.ReadService_ServiceDesc.ServiceName} {
+		if _, ok := info[name]; !ok {
+			t.Errorf("%s is not registered: %v", name, info)
+		}
+	}
+	for name := range info {
+		if strings.Contains(name, "reflection") {
+			t.Errorf("a reflection service is registered: %s", name)
+		}
+	}
+
+	isolateHome(t)
+	t.Setenv(hosted.SessionTokenEnv, "")
+	port := freePort(t)
+	if err := config.SaveGlobal(config.GlobalConfig{Service: config.ServiceConfig{Port: port, Addr: "127.0.0.1"}}); err != nil {
+		t.Fatal(err)
+	}
+	stop := serveHeld(t, port, Options{Answer: stubAnswer{}})
+	defer stop()
+	conn, err := grpc.NewClient(fmt.Sprintf("127.0.0.1:%d", port), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	resp, err := localpb.NewAnswerServiceClient(conn).AnswerRequest(context.Background(), &localpb.AnswerRequestRequest{RequestId: "req_1"})
+	if err != nil || resp.GetRequestId() != "req_stub" {
+		t.Fatalf("the answer call on the service port: %+v %v", resp, err)
 	}
 }

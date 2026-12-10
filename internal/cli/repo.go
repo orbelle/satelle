@@ -8,14 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	ckout "github.com/bobmcallan/satelle/internal/checkout"
 	"github.com/bobmcallan/satelle/internal/config"
-	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/kernel"
-	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/remote/provider"
 	"github.com/bobmcallan/satelle/internal/remotenode"
-	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/seatlife"
 )
 
@@ -95,11 +93,7 @@ func resolveRepo(start string, environ []string, nodeAware bool) (repo, error) {
 	if node != nil {
 		return governRepo(substrate, node.stamp.Tree, node, gitEnv)
 	}
-	tree := filepath.Dir(substrate)
-	if top, err := (gitfacts.Repo{Dir: canonical(tree), Env: gitEnv}).TopLevel(); err == nil && top != "" {
-		tree = top
-	}
-	r, err := governRepo(substrate, tree, nil, gitEnv)
+	r, err := governRepo(substrate, ckout.TopLevel(filepath.Dir(substrate), gitEnv), nil, gitEnv)
 	if err == nil && checkRunProject(start, environ) != "" {
 		r.view = readOnlyAtTarget
 	}
@@ -108,10 +102,8 @@ func resolveRepo(start string, environ []string, nodeAware bool) (repo, error) {
 
 func governRepo(substrate, tree string, node *nodeRun, gitEnv []string) (repo, error) {
 	if node == nil {
-		keyRoot := filepath.Dir(substrate)
-		runtime, common := config.RuntimeIdentityEnv(keyRoot, gitEnv)
-		reporeg.Pin(substrate, common)
-		return repo{DataDir: substrate, Tree: canonical(tree), Runtime: runtime, gitEnv: gitEnv, keyRoot: keyRoot, keyCommon: common}, nil
+		c := ckout.LocateTree(substrate, tree, gitEnv)
+		return repo{DataDir: c.DataDir, Tree: c.Tree, Runtime: c.Runtime, gitEnv: c.GitEnv, keyRoot: c.KeyRoot, keyCommon: c.KeyCommon}, nil
 	}
 	if err := checkNodeSubstrate(node.stamp); err != nil {
 		return repo{}, err
@@ -177,16 +169,12 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 	if readOnly == "" {
 		readOnly = r.view
 	}
-	if err := os.MkdirAll(r.Runtime, 0o755); err != nil {
-		return nil, err
-	}
-	if r.Node == "" {
-		_ = config.WriteRepoPathMarker(r.Runtime, filepath.Dir(r.DataDir), r.gitEnv)
-		_ = config.MarkMachineRuntime(r.Runtime)
-	}
-	k, err := kernel.Open(kernel.Options{Root: r.DataDir, Runtime: r.Runtime, Dir: r.Tree, ReadOnly: readOnly})
+	home := config.GlobalDir()
+	harness, _ := sessionMeta(home, sessionFromEnv())
+	k, err := ckout.Open(ckout.Repo{DataDir: r.DataDir, Tree: r.Tree, Runtime: r.Runtime, GitEnv: r.gitEnv},
+		ckout.Options{ReadOnly: readOnly, Harness: harness, Node: r.Node != ""})
 	if err != nil {
-		return nil, fmt.Errorf("%w\nrun `satelle validate` for every problem", err)
+		return nil, err
 	}
 	sprites := remotenode.ServerSprites{Placer: func(context.Context) (remotenode.NodePlacer, func(), error) {
 		p, closeFn, ok, err := hostedPlacer(k, r)
@@ -198,24 +186,11 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 		}
 		return p, closeFn, nil
 	}}
-	home := config.GlobalDir()
-	k.Machine, _ = config.MachineID(home)
-	k.Host, _ = os.Hostname()
-	if gc, err := config.LoadGlobal(); err == nil {
-		k.CapacityCooldown, _ = gc.Judge.Cooldown()
-	}
-	harness, _ := sessionMeta(home, sessionFromEnv())
-	k.Identity, k.Principal = signedInAccount()
 	if r.Node == "" {
 		if b, ok, err := loadBinding(r); err == nil && ok {
 			k.WorkspaceKind, k.BindingIdentity = b.WorkspaceKind, b.Identity
 		}
 	}
-	if err := k.SetOrigin(k.Machine, ledger.EnvRole(config.WorkerFromEnv()), harness); err != nil {
-		k.Close()
-		return nil, err
-	}
-	k.User = func() string { return seatUser(k.Host) }
 	k.Sessions = seatlife.Recorder{Home: home}
 	k.SessionMeta = func(session string) (string, string) { return sessionMeta(home, session) }
 	k.RemoteChecks = remotenode.GateChecker{Tree: r.Tree, DataDir: r.DataDir, Docker: provider.DockerLocal{Egress: firingBinary()}, Sprites: sprites, Out: os.Stderr}
@@ -226,15 +201,7 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 	return k, nil
 }
 
-func canonical(p string) string {
-	if abs, err := filepath.Abs(p); err == nil {
-		p = abs
-	}
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		p = r
-	}
-	return filepath.Clean(p)
-}
+func canonical(p string) string { return ckout.Canonical(p) }
 
 func sessionFromEnv() string { return config.SessionFromEnv() }
 
@@ -246,15 +213,4 @@ func sessionMeta(home, session string) (harness, model string) {
 		harness = hook.Caller()
 	}
 	return harness, model
-}
-
-func seatUser(host string) string {
-	if id := signedInIdentity(); id != "" {
-		return id
-	}
-	u := osUser()
-	if u == "" {
-		return ""
-	}
-	return u + "@" + host
 }

@@ -8,12 +8,21 @@ type Mismatch struct {
 	Lines  []string
 }
 
-func Drift(cli, running, installed string) []Mismatch {
+const (
+	RestartService    = "satelle service restart"
+	RestartSupervisor = "restart satelled through its supervisor"
+)
+
+func Drift(cli, running, installed string, external bool) []Mismatch {
 	var out []Mismatch
 	if running != "" && installed != "" && running != installed {
+		remedy := RestartService
+		if external {
+			remedy = RestartSupervisor
+		}
 		out = append(out, Mismatch{
 			Text:   fmt.Sprintf("the running satelled (%s) differs from the installed one (%s)", running, installed),
-			Remedy: "satelle service restart",
+			Remedy: remedy,
 			Lines:  []string{"running", "installed"},
 		})
 	}

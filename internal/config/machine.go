@@ -22,30 +22,12 @@ func MachineID(home string) (string, error) {
 	if strings.TrimSpace(home) == "" {
 		return "", errors.New("no satelle home for the machine id")
 	}
-	if err := os.MkdirAll(home, 0o755); err != nil {
-		return "", err
-	}
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
 	}
-	tmp, err := os.CreateTemp(home, MachineIDFile+".*")
-	if err != nil {
+	if err := createOnce(home, MachineIDFile, hex.EncodeToString(buf)+"\n"); err != nil {
 		return "", err
-	}
-	_, werr := tmp.WriteString(hex.EncodeToString(buf) + "\n")
-	cerr := tmp.Close()
-	if werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		if err := os.Link(tmp.Name(), filepath.Join(home, MachineIDFile)); err != nil && !errors.Is(err, os.ErrExist) {
-			werr = err
-		}
-	}
-	_ = os.Remove(tmp.Name())
-	if werr != nil {
-		return "", werr
 	}
 	if id, ok := ReadMachineID(home); ok {
 		return id, nil

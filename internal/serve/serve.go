@@ -20,11 +20,13 @@ import (
 	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/readmodel"
 	"github.com/bobmcallan/satelle/internal/web"
+	"github.com/bobmcallan/satelle/internal/wire/localpb"
 )
 
 type Options struct {
-	Addr string
-	Port int
+	Addr   string
+	Port   int
+	Answer localpb.AnswerServiceServer
 }
 
 func Run(ctx context.Context, opts Options) error {
@@ -54,7 +56,7 @@ func Run(ctx context.Context, opts Options) error {
 		}
 	})
 	exe, exeErr := os.Executable()
-	web.SetInstalledBuilds(installedBuilds(config.GlobalDir(), exe, exeErr))
+	web.SetInstalledBuilds(installedBuilds(config.GlobalDir(), exe, exeErr, gc.Service.External()))
 	webSrv := web.NewMirrorHooks(ms, config.SafeCurrentInstanceID(), nil)
 	webSrv.Ingest.Log = logLine
 	publishLogs = func() { webSrv.Publish("logs") }
@@ -62,6 +64,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	replica := &readmodel.Replica{Store: ms, Creds: hosted.DefaultStore(), Log: logLine}
 	grpcSrv := readmodel.NewGRPCServer(&readmodel.Service{Store: ms, Replica: replica})
+	registerAnswer(grpcSrv, opts.Answer)
 	rctx, stopReplica := context.WithCancel(ctx)
 	defer stopReplica()
 	go replica.Run(rctx)
@@ -83,7 +86,11 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	fmt.Printf("satelled (push-fed mirror) http://%s  mirror=%s  grpc ReadService on the same address (loopback only)  (Ctrl-C to stop)\n", listenAddr, mirrorPath)
+	services := "ReadService"
+	if opts.Answer != nil {
+		services += " and AnswerService"
+	}
+	fmt.Printf("satelled (push-fed mirror; request answers over gRPC) http://%s  mirror=%s  grpc %s on the same address (loopback only)  (Ctrl-C to stop)\n", listenAddr, mirrorPath, services)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -123,6 +130,12 @@ func pprofLocal(next http.Handler) http.Handler {
 	})
 }
 
+func registerAnswer(g *grpc.Server, answer localpb.AnswerServiceServer) {
+	if answer != nil {
+		localpb.RegisterAnswerServiceServer(g, answer)
+	}
+}
+
 func grpcOr(grpcSrv http.Handler, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
@@ -143,14 +156,14 @@ func stopGRPC(g *grpc.Server) {
 	}
 }
 
-func installedBuilds(home, exe string, exeErr error) func() web.InstalledBuilds {
+func installedBuilds(home, exe string, exeErr error, external bool) func() web.InstalledBuilds {
 	if exeErr != nil {
 		u := fmt.Sprintf("unknown (%v)", exeErr)
-		return func() web.InstalledBuilds { return web.InstalledBuilds{CLI: u, Daemon: u} }
+		return func() web.InstalledBuilds { return web.InstalledBuilds{CLI: u, Daemon: u, External: external} }
 	}
 	_ = buildinfo.Record(home, exe, buildinfo.Resolve().String())
 	cli := buildinfo.CLIBeside(exe)
 	return func() web.InstalledBuilds {
-		return web.InstalledBuilds{CLI: buildinfo.Lookup(home, cli), Daemon: buildinfo.Lookup(home, exe)}
+		return web.InstalledBuilds{CLI: buildinfo.Lookup(home, cli), Daemon: buildinfo.Lookup(home, exe), External: external}
 	}
 }
