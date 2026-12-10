@@ -28,7 +28,10 @@ list', and the requests waiting on a person from 'satelle request list' and
 'satelle request get'. Its only writes are 'satelle request answer' and
 'satelle request note', run as the signed-in person with SATELLE_SESSION unset,
 so satelle's own proof and refusals stand; it writes no attachment and moves
-no item itself.
+no item itself. herdr may send an answer to satelled's gRPC answer call
+instead, falling back to 'satelle request answer' for the requests satelled
+refuses as needing it; today the panel runs 'satelle request answer' and
+'satelle request note'.
 
 The panel shows the focused folder's project while that folder is governed or
 mapped (a satelle repo, or a checkout a control repository maps, or a linked

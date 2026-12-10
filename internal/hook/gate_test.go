@@ -2,9 +2,11 @@ package hook
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -479,7 +481,7 @@ func TestInstallCursorKeepsUserEntriesAndRemoveStripsOurs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, _, err := Install(root, Cursor, nil); err != nil {
+		if _, _, err := Install(root, Cursor, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -540,14 +542,14 @@ func TestInstallCursorKeepsUserEntriesAndRemoveStripsOurs(t *testing.T) {
 	if _, err := Remove(fresh, Cursor); err != nil {
 		t.Errorf("remove with no file: %v", err)
 	}
-	if _, _, err := Install(fresh, Cursor, nil); err != nil {
+	if _, _, err := Install(fresh, Cursor, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(filepath.Join(fresh, ".cursor", "hooks.json"))
 	if !strings.Contains(string(b), `"version": 1`) {
 		t.Errorf("a new file lacks version 1:\n%s", b)
 	}
-	if _, _, err := Install(fresh, Claude, nil); err != nil {
+	if _, _, err := Install(fresh, Claude, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if c, _ := os.ReadFile(filepath.Join(fresh, ".cursor", "hooks.json")); string(c) != string(b) {
@@ -562,7 +564,7 @@ func TestDefersToCursorInstall(t *testing.T) {
 	if Defers(Claude, fromCursor, at) {
 		t.Error("defers with no cursor install")
 	}
-	if _, _, err := Install(root, Cursor, nil); err != nil {
+	if _, _, err := Install(root, Cursor, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !Defers(Claude, fromCursor, at) {
@@ -591,7 +593,7 @@ func TestInstallKeepsUserHooksAndRemoveStripsOurs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, _, err := Install(root, Claude, nil); err != nil {
+		if _, _, err := Install(root, Claude, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -613,7 +615,7 @@ func TestInstallKeepsUserHooksAndRemoveStripsOurs(t *testing.T) {
 		t.Fatalf("after remove:\n%s", b)
 	}
 
-	if _, _, err := Install(root, Pi, nil); err != nil {
+	if _, _, err := Install(root, Pi, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	pi, _ := os.ReadFile(filepath.Join(root, ".pi", "extensions", "satelle.ts"))
@@ -631,7 +633,7 @@ func TestInstallKeepsUserHooksAndRemoveStripsOurs(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".pi", "extensions", "satelle.ts")); !os.IsNotExist(err) {
 		t.Error("pi extension survived remove")
 	}
-	if _, _, err := Install(root, Grok, nil); err != nil {
+	if _, _, err := Install(root, Grok, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Remove(root, Grok); err != nil {
@@ -1136,5 +1138,105 @@ func TestGateRefusesTheUnresolvedCloseInAnAgentSession(t *testing.T) {
 		if v := g.Bash(c, root); v.Reason == UnresolvedCloseDenied {
 			t.Errorf("%q: refused as the unresolved close: %+v", c, v)
 		}
+	}
+}
+
+func TestGateRefusesTheAnswerCall(t *testing.T) {
+	root := newRepo(t)
+	g := Gate{Root: root, Grant: func(string) Grant { return Grant{Tree: true} }}
+	var lines []string
+	for _, p := range answerCallParity {
+		lines = append(lines, p.call, p.key)
+	}
+	lines = slices.Concat(lines, answerCallParityExtras, answerCallCases, answerKeyCases)
+	for _, c := range lines {
+		if v := g.Bash(c, root); v.Allow || v.Reason != RequestAnswerDenied {
+			t.Errorf("%q: %+v", c, v)
+		}
+	}
+	for _, name := range []string{"satelle.local.v1.AnswerService", "answer-key"} {
+		if !strings.Contains(RequestAnswerDenied, name) {
+			t.Errorf("RequestAnswerDenied does not name %s", name)
+		}
+	}
+}
+
+func TestGateSearchRefusesRootsOverTheKey(t *testing.T) {
+	h, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(h, ".satelle")
+	key := filepath.Join(dir, "answer-key")
+	for _, d := range []string{filepath.Join(dir, "sub"), filepath.Join(h, "work", "repo"), filepath.Join(h, ".satelle2")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(key, []byte("k\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g := Gate{Protected: []string{key}, Home: h}
+	repo := filepath.Join(h, "work", "repo")
+	volume := filepath.VolumeName(h) + string(filepath.Separator)
+	refused := []struct{ root, cwd string }{
+		{key, repo}, {dir, repo}, {h, repo}, {volume, repo},
+		{"~", repo}, {"~/.satelle", repo}, {"~/.satelle/answer-key", repo},
+		{"", h},
+		{"..", filepath.Join(dir, "sub")},
+		{"~other", repo},
+	}
+	if runtime.GOOS != "windows" {
+		link := filepath.Join(h, "work", "link")
+		if err := os.Symlink(dir, link); err != nil {
+			t.Fatal(err)
+		}
+		refused = append(refused, struct{ root, cwd string }{link, repo})
+	}
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		refused = append(refused, struct{ root, cwd string }{filepath.Join(h, ".SATELLE"), repo})
+	}
+	for _, c := range refused {
+		if v := g.Search(c.root, c.cwd); v.Allow || v.Reason != fmt.Sprintf(ProtectedSearchDenied, orCwd(c.root, c.cwd)) {
+			t.Errorf("Search(%q, %q) = %+v, want refused", c.root, c.cwd, v)
+		}
+	}
+	if v := (Gate{Protected: []string{key}}).Search("~", repo); v.Allow {
+		t.Errorf("~ with no home allowed: %+v", v)
+	}
+	for _, c := range []struct{ root, cwd string }{
+		{repo, repo}, {"", repo}, {filepath.Join(h, ".satelle2"), repo}, {filepath.Join(os.TempDir(), "x"), repo},
+	} {
+		if v := g.Search(c.root, c.cwd); !v.Allow {
+			t.Errorf("Search(%q, %q) refused: %s", c.root, c.cwd, v.Reason)
+		}
+	}
+}
+
+func orCwd(root, cwd string) string {
+	if strings.TrimSpace(root) == "" {
+		return cwd
+	}
+	return root
+}
+
+func TestParseInputSearchTools(t *testing.T) {
+	for _, tool := range []string{"Grep", "Glob"} {
+		raw, _ := json.Marshal(map[string]any{
+			"hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": tool,
+			"tool_input": map[string]string{"pattern": "x", "path": "/r"},
+		})
+		in := ParseInput(raw)
+		if !in.IsSearch() || in.IsEdit() || in.IsShell() || in.Path != "/r" {
+			t.Errorf("%s: %+v search=%v edit=%v shell=%v", tool, in, in.IsSearch(), in.IsEdit(), in.IsShell())
+		}
+	}
+	edit := ParseInput([]byte(`{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"/r/a.go"}}`))
+	if !edit.IsEdit() || edit.IsSearch() || edit.IsShell() {
+		t.Errorf("Edit: %+v", edit)
+	}
+	bash := ParseInput([]byte(`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`))
+	if !bash.IsShell() || bash.IsSearch() || bash.IsEdit() {
+		t.Errorf("Bash: %+v", bash)
 	}
 }

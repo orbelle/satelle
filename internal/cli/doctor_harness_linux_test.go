@@ -305,7 +305,7 @@ func TestDoctorReportsInUseHarnessesThatDiffer(t *testing.T) {
 		dir := isolate(t)
 		must(t, "init", "--hooks=claude")
 		b := readString(t, settings(dir))
-		putFile(t, settings(dir), strings.Replace(b, `"Edit|Write|MultiEdit|NotebookEdit|Bash"`, `"Edit|Write"`, 1))
+		putFile(t, settings(dir), strings.Replace(b, `"Edit|Write|MultiEdit|NotebookEdit|Bash|Grep|Glob"`, `"Edit|Write"`, 1))
 		issues := harnessIssuesOf(t, hook.Claude)
 		if len(issues) != 1 || !strings.Contains(issues[0].Problem, ".claude/settings.json's satelle hooks are not this binary's current set") {
 			t.Fatalf("issues %+v", issues)

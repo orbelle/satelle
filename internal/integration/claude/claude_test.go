@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -185,5 +186,91 @@ func TestClaudeAssessAutoMode(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "x.sh:1") {
 			t.Errorf("command %q: err = %v, want one naming x.sh:1", bad, err)
 		}
+	}
+}
+
+func TestDenyReadsKeepsOperatorRules(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	key := filepath.Join(home, ".satelle", "answer-key")
+	prev := []byte(`{"theme":"dark","permissions":{"allow":["Bash(ls)"],"deny":["Bash(rm -rf *)"],"defaultMode":"plan"},"hooks":{}}`)
+	body, changed, err := Hook{}.DenyReads(prev, []string{key})
+	if err != nil || !changed {
+		t.Fatalf("DenyReads = changed %v, %v", changed, err)
+	}
+	var doc struct {
+		Theme       string `json:"theme"`
+		Permissions struct {
+			Allow       []string `json:"allow"`
+			Deny        []string `json:"deny"`
+			DefaultMode string   `json:"defaultMode"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Theme != "dark" || doc.Permissions.DefaultMode != "plan" || !slices.Equal(doc.Permissions.Allow, []string{"Bash(ls)"}) ||
+		!slices.Equal(doc.Permissions.Deny, []string{"Bash(rm -rf *)", "Read(~/.satelle/answer-key)"}) {
+		t.Fatalf("DenyReads lost or misplaced a rule:\n%s", body)
+	}
+	again, changed, err := Hook{}.DenyReads(body, []string{key})
+	if err != nil || changed || string(again) != string(body) {
+		t.Fatalf("second DenyReads = changed %v, %v\n%s", changed, err, again)
+	}
+	outside := filepath.Join(filepath.Dir(home), "elsewhere", "answer-key")
+	b, _, err := Hook{}.DenyReads(nil, []string{outside})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Read(//" + strings.TrimPrefix(filepath.ToSlash(outside), "/") + ")"
+	if !strings.Contains(string(b), want) {
+		t.Fatalf("outside home: want %s in\n%s", want, b)
+	}
+	var only map[string]any
+	if err := json.Unmarshal(b, &only); err != nil || len(only) != 1 || only["permissions"] == nil {
+		t.Fatalf("nil prev: want only permissions, got %s", b)
+	}
+}
+
+func TestPlanWidensTheGateMatcher(t *testing.T) {
+	old := `{"hooks":{"PreToolUse":[` +
+		`{"matcher":"Read","hooks":[{"type":"command","command":"my-audit"}]},` +
+		`{"matcher":"Edit|Write|MultiEdit|NotebookEdit|Bash","hooks":[{"type":"command","command":"` + common.Command(common.VerbGate, Name) + `"}]}]}}`
+	body, changed, err := Hook{}.Plan([]byte(old), false, nil, true)
+	if err != nil || !changed {
+		t.Fatalf("Plan = changed %v, %v", changed, err)
+	}
+	var doc struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var mine, operator int
+	for _, e := range doc.Hooks[common.EventPreToolUse] {
+		switch {
+		case len(e.Hooks) == 1 && e.Hooks[0].Command == "my-audit":
+			operator++
+			if e.Matcher != "Read" {
+				t.Errorf("operator entry changed: %+v", e)
+			}
+		case len(e.Hooks) == 1 && e.Hooks[0].Command == common.Command(common.VerbGate, Name):
+			mine++
+			if e.Matcher != "Edit|Write|MultiEdit|NotebookEdit|Bash|Grep|Glob" {
+				t.Errorf("gate matcher %q", e.Matcher)
+			}
+		}
+	}
+	if mine != 1 || operator != 1 {
+		t.Fatalf("PreToolUse entries: satelle %d, operator %d\n%s", mine, operator, body)
+	}
+	if _, changed, err := (Hook{}).Plan(body, false, nil, true); err != nil || changed {
+		t.Fatalf("second Plan = changed %v, %v", changed, err)
 	}
 }

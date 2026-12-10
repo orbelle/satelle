@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/bobmcallan/satelle/internal/cache"
+	ckout "github.com/bobmcallan/satelle/internal/checkout"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/item"
@@ -598,7 +599,7 @@ func mineFlag(cmd *cobra.Command) func() (string, error) {
 		if !on {
 			return "", nil
 		}
-		identity, principal := signedInAccount()
+		identity, principal := ckout.SignedInAccount()
 		if principal != "" {
 			return principal, nil
 		}

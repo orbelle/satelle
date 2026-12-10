@@ -500,6 +500,10 @@ re-read on each refresh, or "unknown" when it cannot be read.
 The panel's only writes are satelle request answer and satelle request note,
 run as the signed-in person with `SATELLE_SESSION` unset, so satelle's own
 proof and refusals stand; it writes no attachment and moves no item itself.
+herdr may send an answer to satelled's gRPC answer call instead, falling back
+to satelle request answer for the requests satelled refuses as needing it
+(`satelle help requests --session <session>`); today the panel runs satelle
+request answer and satelle request note.
 Its Approvals tab, beside Stories, lists satelle request list as one row per
 request laid out like a story row: the question (or the story title when there
 is none) with a status badge and the request id (req_<hex>), which copies on
