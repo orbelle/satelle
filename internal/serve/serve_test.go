@@ -7,10 +7,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -229,25 +231,38 @@ func TestWaitServingReturnsRunError(t *testing.T) {
 	}
 }
 
-type heldCreds struct {
-	loading     chan struct{}
-	release     chan struct{}
-	loadingOnce sync.Once
+func replicaLoadingCredentials() bool {
+	for _, g := range replicaGoroutines() {
+		if strings.Contains(g, "internal/hosted.FileStore.read") {
+			return true
+		}
+	}
+	return false
 }
-
-func (c *heldCreds) Load(string) (hosted.Credential, error) {
-	c.loadingOnce.Do(func() { close(c.loading) })
-	<-c.release
-	return hosted.Credential{}, hosted.ErrLoginRequired
-}
-
-func (c *heldCreds) Save(hosted.Credential) error { return nil }
-
-func (c *heldCreds) Delete(string) error { return nil }
 
 func TestRunWaitsForReplicaOnListenError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("holds the replica in its credential load with a named pipe")
+	}
 	isolateHome(t)
+	t.Setenv(hosted.SessionTokenEnv, "")
 	fake := fakeserver.Start(t, "tok")
+	credPath, err := hosted.CredentialsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(credPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("mkfifo", credPath).CombinedOutput(); err != nil {
+		t.Fatalf("mkfifo %s: %v %s", credPath, err, out)
+	}
+	release := sync.OnceFunc(func() {
+		if w, err := os.OpenFile(credPath, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = w.Close()
+		}
+	})
+	t.Cleanup(release)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -259,19 +274,19 @@ func TestRunWaitsForReplicaOnListenError(t *testing.T) {
 	if err := config.SaveGlobal(gc); err != nil {
 		t.Fatal(err)
 	}
-	creds := &heldCreds{loading: make(chan struct{}), release: make(chan struct{})}
-	release := sync.OnceFunc(func() { close(creds.release) })
-	t.Cleanup(release)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	errc := make(chan error, 1)
-	go func() { errc <- Run(ctx, Options{Creds: creds}) }()
-	select {
-	case <-creds.loading:
-	case err := <-errc:
-		t.Fatalf("Run returned %v before its replica loaded credentials", err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("the replica never loaded credentials")
+	go func() { errc <- Run(ctx, Options{}) }()
+	deadline := time.After(10 * time.Second)
+	for !replicaLoadingCredentials() {
+		select {
+		case err := <-errc:
+			t.Fatalf("Run returned %v before its replica loaded credentials", err)
+		case <-deadline:
+			t.Fatal("the replica never loaded credentials")
+		case <-time.After(5 * time.Millisecond):
+		}
 	}
 	select {
 	case err := <-errc:
