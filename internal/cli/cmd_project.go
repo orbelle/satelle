@@ -191,7 +191,8 @@ on satelle.dev (satelle workspace list). See satelle help projects.`,
 on this machine and adds the repo to this machine's projects, then returns. It
 contacts no ledger store itself: satelle ledger follow (satelle-follow.service)
 syncs the bound repo within seconds, and satelle-sync.timer's pass is the
-fallback that skips a project follow is connected for (see satelle help
+fallback that skips a project follow is connected for, or whose server
+follow records in backoff until that backoff period ends (see satelle help
 ledger-store). With [ledger] store = "local" nothing replicates.`,
 		Args: cobra.ExactArgs(1),
 		RunE: withClient(func(cmd *cobra.Command, args []string, srv string, c *hosted.Client) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/procgroup"
@@ -11,9 +12,10 @@ import (
 )
 
 const (
-	followSkipReason = "satelle ledger follow is connected"
-	followUnproven   = "a local write since follow's last good pass"
-	followNoProof    = "no good follow pass since its last failed one"
+	followSkipReason    = "satelle ledger follow is connected"
+	followBackoffReason = "satelle ledger follow backs off from a failing satelle.dev"
+	followUnproven      = "a local write since follow's last good pass"
+	followNoProof       = "no good follow pass since its last failed one"
 )
 
 func followCovers(r repo, st syncstate.State, now time.Time) bool {
@@ -27,14 +29,26 @@ func followCovers(r repo, st syncstate.State, now time.Time) bool {
 	return ok
 }
 
-func syncFollowed(ctx context.Context, r repo, fix seatFix, wake queueWake, st syncstate.State) string {
+func followBackoffUntil(r repo, now time.Time) (time.Time, bool) {
+	b, ok := followTarget(r)
+	if !ok {
+		return time.Time{}, false
+	}
+	rec, found, err := syncstate.LoadServerBackoff(config.GlobalDir(), b.Server)
+	if err != nil || !found {
+		return time.Time{}, false
+	}
+	return rec.Until, now.Before(rec.Until)
+}
+
+func syncFollowed(ctx context.Context, r repo, fix seatFix, wake queueWake, st syncstate.State, reason string) string {
 	ctx, cancel := context.WithTimeout(ctx, autosyncRepoTimeout)
 	defer cancel()
 	defer confirmUI(ctx, r)
 	k, err := r.open()
 	if err != nil {
 		fix(nil, err.Error(), nil)
-		return "skipped sync: " + followSkipReason
+		return "skipped sync: " + reason
 	}
 	defer k.Close()
 	held := func(why string) {
@@ -43,12 +57,12 @@ func syncFollowed(ctx context.Context, r repo, fix seatFix, wake queueWake, st s
 	}
 	if err := k.SetOrigin(k.Machine, ledger.RoleSync, hook.Caller()); err != nil {
 		held(err.Error())
-		return "skipped sync: " + followSkipReason
+		return "skipped sync: " + reason
 	}
 	unlock, err := k.Ledger.LockPass()
 	if err != nil {
 		held(err.Error())
-		return "skipped sync: " + followSkipReason
+		return "skipped sync: " + reason
 	}
 	defer unlock()
 	marks, err := k.Ledger.Marks()
@@ -61,5 +75,5 @@ func syncFollowed(ctx context.Context, r repo, fix seatFix, wake queueWake, st s
 	default:
 		held(followUnproven)
 	}
-	return "skipped sync: " + followSkipReason
+	return "skipped sync: " + reason
 }

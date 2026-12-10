@@ -37,7 +37,8 @@ each satelle.dev-bound project. satelle-sync.timer (or the dev.satelle.sync
 launch agent on macOS, every 30 seconds), where a pass that would overlap
 another or follow a long one too soon starts nothing, is the fallback pass: it pushes and
 pulls each project on this machine whose store is not local, and skips the
-store work of a project follow is connected for. A fork whose local events all commute with the store's newer events
+store work of a project follow is connected for, or whose server follow
+records in backoff until that backoff period ends. A fork whose local events all commute with the store's newer events
 (seat releases, queue adds and request events, and any local event beside such
 an attachment) is re-based onto the store's head (a queue add passes a fire
 only when the fire did not claim or keep its item; a request event, opened,

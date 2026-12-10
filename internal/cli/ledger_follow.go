@@ -47,12 +47,22 @@ func ledgerFollowCmd() *cobra.Command {
 (~/.satelle/config.toml [projects], reloaded every 30 seconds) whose ledger
 store is satelle.dev and which is bound to a project, keep a subscription to
 the store's Chain.Subscribe open and watch the local ledger for writes. A
-local write, a streamed event this location does not already hold, and each
-(re)connect of the subscription run one sync pass: the same push, then pull,
-that satelle ledger autosync runs, recorded and confirmed to satelled the same
-way. Streamed events are never applied directly. A dropped subscription is
-re-dialled with a backoff of at most 2 seconds; a server that does not serve
-Chain.Subscribe is retried every 30 seconds while local writes still push.
+local write, a streamed event this location does not already hold, and the
+first successful probe after each (re)connect of the subscription run one
+sync pass: the same push, then pull, that satelle ledger autosync runs,
+recorded and confirmed to satelled the same way. A reconnect alone no longer
+runs a sync pass: the pass runs on the first successful probe after it, and
+on local writes and streamed events as before. Streamed events are never
+applied directly. A dropped subscription or failed probe against a server
+answering Unavailable, DeadlineExceeded or ResourceExhausted is re-dialled
+after a wait that doubles from the first failure (10 seconds) to a cap of 5
+minutes, with random jitter of up to half the wait added, shared by every
+project this machine follows on that server, and reset only by a successful
+probe: while that server is in backoff this machine sends it at most one
+probe per backoff period, and satelle-sync.timer skips its projects' store
+work until the period ends. Any other drop keeps the short re-dial, within 2
+seconds; a server that does not serve Chain.Subscribe is retried every 30
+seconds while local writes still push.
 satelle ledger follow owns sync for each project it covers: while its
 subscription is open and satelle.dev answers its probe (every 10 seconds, on
 the same connection), it records the project as connected and
@@ -89,6 +99,7 @@ type followWatch struct {
 
 func followProjects(ctx context.Context, w io.Writer) error {
 	out := &followOut{w: w}
+	backoffs := newServerBackoffs(config.GlobalDir())
 	watches := map[string]*followWatch{}
 	stopAll := func() {
 		for path, fw := range watches {
@@ -101,7 +112,7 @@ func followProjects(ctx context.Context, w io.Writer) error {
 	tick := time.NewTicker(mirror.SyncPeriod)
 	defer tick.Stop()
 	for {
-		reconcileFollows(ctx, out, watches)
+		reconcileFollows(ctx, out, backoffs, watches)
 		select {
 		case <-ctx.Done():
 			return nil
@@ -110,7 +121,7 @@ func followProjects(ctx context.Context, w io.Writer) error {
 	}
 }
 
-func reconcileFollows(ctx context.Context, out *followOut, watches map[string]*followWatch) {
+func reconcileFollows(ctx context.Context, out *followOut, backoffs *serverBackoffs, watches map[string]*followWatch) {
 	want := map[string]followRepo{}
 	if gc, err := config.LoadGlobal(); err == nil {
 		for _, path := range gc.Projects.Paths {
@@ -138,7 +149,7 @@ func reconcileFollows(ctx context.Context, out *followOut, watches map[string]*f
 		watches[path] = fw
 		go func() {
 			defer close(fw.done)
-			followRepoLoop(wctx, out, path, fr)
+			followRepoLoop(wctx, out, path, fr, backoffs)
 		}()
 	}
 }
@@ -183,12 +194,13 @@ type follower struct {
 	r       repo
 	b       binding
 	trigger chan struct{}
+	backoff *serverBackoff
 	mu      sync.Mutex
 	base    map[string]ledger.Mark
 }
 
-func followRepoLoop(ctx context.Context, out *followOut, path string, fr followRepo) {
-	f := &follower{out: out, path: path, r: fr.r, b: fr.b, trigger: make(chan struct{}, 1)}
+func followRepoLoop(ctx context.Context, out *followOut, path string, fr followRepo, backoffs *serverBackoffs) {
+	f := &follower{out: out, path: path, r: fr.r, b: fr.b, trigger: make(chan struct{}, 1), backoff: backoffs.get(fr.b.Server)}
 	f.base = f.marks()
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -300,6 +312,28 @@ func (f *follower) subscribeLoop(ctx context.Context) {
 	delay := mirror.FollowRetryMin
 	unimplemented := false
 	for {
+		probe, wake, at := f.backoff.turn(time.Now())
+		if wake != nil {
+			if !f.waitTurn(ctx, wake, at) {
+				return
+			}
+			continue
+		}
+		if probe {
+			err := f.probeOnce(ctx)
+			switch {
+			case ctx.Err() != nil:
+				f.backoff.release()
+				return
+			case err == nil:
+				f.backoff.succeed()
+			case serverFailing(err):
+				f.backingOff(err)
+				continue
+			default:
+				f.backoff.release()
+			}
+		}
 		steady, err := f.subscribeOnce(ctx)
 		if ctx.Err() != nil {
 			return
@@ -312,6 +346,11 @@ func (f *follower) subscribeLoop(ctx context.Context) {
 			}
 			unimplemented = true
 			wait = mirror.SyncPeriod
+		case serverFailing(err):
+			unimplemented = false
+			delay = mirror.FollowRetryMin
+			f.backingOff(err)
+			continue
 		default:
 			unimplemented = false
 			if steady {
@@ -329,6 +368,39 @@ func (f *follower) subscribeLoop(ctx context.Context) {
 	}
 }
 
+func (f *follower) waitTurn(ctx context.Context, wake <-chan struct{}, at time.Time) bool {
+	var timer <-chan time.Time
+	if !at.IsZero() {
+		t := time.NewTimer(time.Until(at))
+		defer t.Stop()
+		timer = t.C
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-wake:
+	case <-timer:
+	}
+	return true
+}
+
+func (f *follower) backingOff(err error) {
+	until, _ := f.backoff.fail(time.Now())
+	f.out.printf("%s: satelle.dev %s failing: %v; backing off until %s (shared by every project this machine follows on %s)", f.path, f.b.Server, err, until.Format(time.TimeOnly), f.b.Server)
+}
+
+func (f *follower) probeOnce(ctx context.Context) error {
+	c, err := dial(f.b.Server)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	pctx, cancel := context.WithTimeout(ctx, mirror.FollowProbeTimeout)
+	defer cancel()
+	_, err = c.Chain.Heads(pctx, &chainpb.HeadsRequest{Project: f.b.Project, PageSize: 1})
+	return err
+}
+
 func (f *follower) subscribeOnce(ctx context.Context) (bool, error) {
 	c, err := dial(f.b.Server)
 	if err != nil {
@@ -342,15 +414,18 @@ func (f *follower) subscribeOnce(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	f.out.printf("%s: subscribed to satelle.dev project %s at %s", f.path, f.b.Project, f.b.Server)
-	f.fire()
 	var steady atomic.Bool
+	var probeErr error
 	var wg sync.WaitGroup
 	wg.Add(1)
-	go func() { defer wg.Done(); f.beat(sctx, cancel, c.Chain, &steady) }()
+	go func() { defer wg.Done(); probeErr = f.beat(sctx, cancel, c.Chain, &steady) }()
 	end := func(err error) (bool, error) {
 		cancel()
 		wg.Wait()
 		f.recordFollow(false)
+		if probeErr != nil {
+			err = probeErr
+		}
 		return steady.Load(), err
 	}
 	for {
@@ -367,12 +442,12 @@ func (f *follower) subscribeOnce(ctx context.Context) (bool, error) {
 	}
 }
 
-func (f *follower) beat(sctx context.Context, cancel context.CancelFunc, chain chainpb.ChainClient, steady *atomic.Bool) {
+func (f *follower) beat(sctx context.Context, cancel context.CancelFunc, chain chainpb.ChainClient, steady *atomic.Bool) error {
 	wait := followSteady
 	for {
 		select {
 		case <-sctx.Done():
-			return
+			return nil
 		case <-time.After(wait):
 		}
 		wait = mirror.FollowBeat
@@ -380,17 +455,19 @@ func (f *follower) beat(sctx context.Context, cancel context.CancelFunc, chain c
 		_, err := chain.Heads(pctx, &chainpb.HeadsRequest{Project: f.b.Project, PageSize: 1})
 		pcancel()
 		if sctx.Err() != nil {
-			return
+			return nil
 		}
 		if err != nil {
 			f.recordFollow(false)
 			f.out.printf("%s: liveness probe failed: %v; re-subscribing", f.path, err)
 			cancel()
-			return
+			return err
 		}
+		f.backoff.succeed()
 		f.recordFollow(true)
 		if !steady.Swap(true) {
 			f.out.printf("%s: connected: satelle.dev answered (timer skips this project's store work)", f.path)
+			f.fire()
 		}
 	}
 }

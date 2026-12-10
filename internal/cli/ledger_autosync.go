@@ -40,7 +40,12 @@ subscription is open, and satelle.dev answered follow's probe within the last
 confirmation, the seat fixes and the wakes below; a release or wake there
 needs follow's last good pass with no local write after it (a failed follow
 pass drops that proof), otherwise it is held with the reason, and follow pushes what it writes. That pass is recorded
-as skipped because follow is connected. For each other project
+as skipped because follow is connected. A project whose satelle.dev server
+follow records in backoff (follow backs off from a server answering
+Unavailable, DeadlineExceeded or ResourceExhausted, see satelle ledger follow
+--help) is skipped the same way, under the same proof rule, until the backoff
+period ends, and its pass is recorded as skipped because follow backs off
+from a failing satelle.dev. For each other project
 (~/.satelle/config.toml [projects]) whose [ledger] store is not local, push
 the items this runtime is ahead on, then pull the items the store is ahead
 on, by the rules of satelle ledger push and pull. An item in sync is not
@@ -243,9 +248,16 @@ func autosyncProject(ctx context.Context, out io.Writer, path string, stale func
 	}
 	root := uiRepoRoot(r)
 	if st, _, err := syncstate.Load(config.GlobalDir(), root); err == nil && followCovers(r, st, time.Now()) {
-		summary := syncFollowed(ctx, r, fix, wake, st)
+		summary := syncFollowed(ctx, r, fix, wake, st, followSkipReason)
 		_ = syncstate.RecordTimerPass(config.GlobalDir(), root, followSkipReason, time.Now())
 		fmt.Fprintf(out, "%s: %s\n", path, summary)
+		return true, pf
+	}
+	if until, ok := followBackoffUntil(r, time.Now()); ok {
+		st, _, _ := syncstate.Load(config.GlobalDir(), root)
+		summary := syncFollowed(ctx, r, fix, wake, st, followBackoffReason)
+		_ = syncstate.RecordTimerPass(config.GlobalDir(), root, followBackoffReason, time.Now())
+		fmt.Fprintf(out, "%s: %s until %s\n", path, summary, until.Format(time.TimeOnly))
 		return true, pf
 	}
 	pass, summary := syncPass(ctx, r, fix, wake)

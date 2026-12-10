@@ -14,6 +14,8 @@ var (
 	FollowRetryMax     = 2 * time.Second
 	FollowBeat         = 10 * time.Second
 	FollowProbeTimeout = 5 * time.Second
+	FollowBackoffMin   = 10 * time.Second
+	FollowBackoffMax   = 5 * time.Minute
 )
 
 func (p Partition) LastIngest() (time.Time, bool) {

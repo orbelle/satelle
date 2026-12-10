@@ -265,7 +265,8 @@ lists.
 `satelle ledger follow --session <session>` (`satelle-follow.service`, below)
 owns sync: it pushes and pulls each project it covers within seconds. `satelle-sync.timer` is the
 fallback pass, and makes no push, pull or other store call for a project
-follow is connected for.
+follow is connected for, or whose server follow records in backoff until that
+backoff period ends.
 
 Installing or updating satelle (`scripts/install.sh`, `satelle update --session <session>`)
 installs and starts `satelle-sync.timer`, a systemd user timer, so syncing is
@@ -278,7 +279,8 @@ than its own length ago: such a pass starts nothing, contacts no store,
 records no pass, and prints when the next pass may run. A pass that runs
 goes over this machine's projects (`~/.satelle/config.toml [projects]`;
 `satelle project bind` adds the repo): for each project whose store is not
-local and that follow is not connected for, it pushes the items this runtime is ahead on, then pulls the items the
+local, that follow is not connected for and whose server follow does not
+record in backoff, it pushes the items this runtime is ahead on, then pulls the items the
 store is ahead on, by the same rules as push and pull. An item in sync is not
 touched. One that moved to another project is skipped and does
 not fail the pass. One that diverged or was refused does not stop the pass for any
@@ -312,12 +314,19 @@ The same commands also install `satelle-follow.service` (on macOS the
 `dev.satelle.follow` launch agent), which keeps `satelle ledger follow --session <session>`
 running. For each project on this machine whose store is satelle.dev and which
 is bound, it keeps a subscription to the store open and watches the local
-ledger: a local write, an event another location appended, and each
-reconnect run the same pass, so a story created, updated or moved at one
-location reaches every other online, bound location within seconds, and a
-location coming back online catches up within seconds of reconnecting. It
-never applies a streamed event itself, and leaves seat releases and queue
-wakes to the timer. A dropped subscription is re-dialled within 2 seconds.
+ledger: a local write, an event another location appended, and the first
+successful probe after each reconnect start the same pass, so a story created,
+updated or moved at one location reaches every other online, bound location
+within seconds, and a location coming back online catches up within seconds
+of its first answered probe. A reconnect alone runs no pass. It never applies
+a streamed event itself, and leaves seat releases and queue wakes to the
+timer. A dropped subscription or failed probe against a server answering
+Unavailable, DeadlineExceeded or ResourceExhausted is re-dialled after a wait
+that doubles from the first failure (10 seconds) to a cap of 5 minutes, with
+random jitter of up to half the wait added, shared by every project this
+machine follows on that server, and reset only by a successful probe: the
+machine sends that server at most one probe per backoff period. Any other
+drop keeps the short re-dial, within 2 seconds.
 
 Follow records a project as connected only while its subscription is open and
 satelle.dev answers its probe (one `Chain.Heads` call every 10 seconds, on the
@@ -328,6 +337,11 @@ alive, its last answered probe is at most 30 seconds old, and the project is
 still satelle.dev-bound. Such a project still gets its hook refresh, mirror
 confirmation, seat fixes and wakes; its pass is recorded as skipped because
 follow is connected, and `satelle doctor --session <session>` notes it so.
+The timer also skips a project's store work while follow records that
+project's server in backoff (in `~/.satelle/follow-backoff.json`), until the
+backoff period ends, under the same proof rule for seat releases and wakes,
+and records the pass as skipped for that reason
+("satelle ledger follow backs off from a failing satelle.dev").
 `satelle-sync.timer` stays the fallback for every other project: it pushes and
 pulls a project follow is not running for, not connected for, or does not
 cover, and so catches up whatever the follower missed.

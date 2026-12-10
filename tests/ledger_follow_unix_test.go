@@ -500,7 +500,7 @@ func TestFollowCatchesUpAfterOutage(t *testing.T) {
 	fb := startFollow(t, b)
 
 	proxy.Cut()
-	fb.await(t, "subscription dropped", 10*time.Second)
+	fb.await(t, followBackingOff, 10*time.Second)
 
 	id := a.s.create("story", "--title", "made while b was off", "--criteria", "catches up").ID
 	a.s.must("story", "set", id, "--title", "renamed while b was off")
@@ -597,12 +597,22 @@ func TestTimerPassRecoversWhenFollowIsDown(t *testing.T) {
 
 const followConnected = "connected: satelle.dev answered"
 
+func awaitFollowPass(t *testing.T, l *followLoc) {
+	t.Helper()
+	var doc string
+	within(t, "follow's first sync pass is recorded", func() bool {
+		doc = l.s.run("doctor").out
+		return strings.Contains(doc, "sync: last pass")
+	}, func() string { return "doctor:\n" + doc })
+}
+
 func TestTimerSkipsWhileFollowIsConnected(t *testing.T) {
 	t.Parallel()
 	srv := fakeserver.Start(t, devToken)
 	a, _ := followPair(t, srv, srv.URL)
 	fa := startFollow(t, a)
 	fa.await(t, followConnected, 15*time.Second)
+	awaitFollowPass(t, a)
 
 	r := a.s.run("ledger", "autosync")
 	if r.code != 0 {
@@ -625,11 +635,35 @@ func TestTimerSyncsWhileFollowIsDisconnected(t *testing.T) {
 	fb := startFollow(t, b)
 	fb.await(t, followConnected, 15*time.Second)
 
+	fb.kill()
 	proxy.Cut()
-	fb.await(t, "subscription dropped", 10*time.Second)
 
 	r := b.s.run("ledger", "autosync")
 	if strings.Contains(r.out, "skipped sync") || !strings.Contains(r.out, "sync failing") {
 		t.Fatalf("the timer pass on B with follow disconnected did not go to the store:\n%s%s", r.out, r.err)
+	}
+}
+
+const followBackingOff = "backing off until"
+
+func TestTimerSkipsWhileFollowBacksOff(t *testing.T) {
+	t.Parallel()
+	srv := fakeserver.Start(t, devToken)
+	proxy := newCutProxy(t, strings.TrimPrefix(srv.URL, "http://"))
+	_, b := followPair(t, srv, proxy.URL())
+	fb := startFollow(t, b)
+	fb.await(t, followConnected, 15*time.Second)
+	awaitFollowPass(t, b)
+
+	proxy.Cut()
+	fb.await(t, followBackingOff, 10*time.Second)
+
+	r := b.s.run("ledger", "autosync")
+	if !strings.Contains(r.out, "skipped sync: satelle ledger follow backs off from a failing satelle.dev until") || strings.Contains(r.out, "sync failing") {
+		t.Fatalf("the timer pass on B did not skip a server in follow backoff:\n%s%s", r.out, r.err)
+	}
+	doc := b.s.run("doctor")
+	if !strings.Contains(doc.out, "skipped: satelle ledger follow backs off from a failing satelle.dev") {
+		t.Errorf("satelle doctor on B lacks the backoff skip note:\n%s%s", doc.out, doc.err)
 	}
 }
