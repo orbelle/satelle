@@ -426,3 +426,50 @@ func TestPartRejectsTraversalAndSymlinkEscapes(t *testing.T) {
 		t.Fatalf("traversal wrote outside overlay root: %v", err)
 	}
 }
+
+func TestOutsideFamilies(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(ModuleRoot(t), "internal", "kernel", "template", "skills", "satelle-judge-differs-from-performer-check.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := string(b)
+	want, err := OutsideFamilies(tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const table = "\ngrok grok'"
+	if !strings.Contains(tmpl, table) {
+		t.Fatalf("the template's FAMILIES table does not end with %q", table)
+	}
+	t.Run("a family added to the table", func(t *testing.T) {
+		got, err := OutsideFamilies(strings.Replace(tmpl, table, "\ngrok grok\nfixturefam fixturefam'", 1))
+		if err != nil || got != want {
+			t.Fatalf("a copy whose FAMILIES adds a family does not match the template (err %v)", err)
+		}
+	})
+	t.Run("a byte changed outside the table", func(t *testing.T) {
+		const line = "set -uo pipefail\n"
+		if !strings.Contains(tmpl, line) {
+			t.Fatalf("the template has no %q line", line)
+		}
+		got, err := OutsideFamilies(strings.Replace(tmpl, line, "set -uo pipefail \n", 1))
+		if err != nil || got == want {
+			t.Fatalf("a copy that differs outside FAMILIES matches the template (err %v)", err)
+		}
+	})
+	t.Run("no table", func(t *testing.T) {
+		if _, err := OutsideFamilies(strings.Replace(tmpl, "FAMILIES='", "TABLE='", 1)); err == nil {
+			t.Fatal("a body with no FAMILIES table gave no error")
+		}
+	})
+	t.Run("two tables", func(t *testing.T) {
+		if _, err := OutsideFamilies(tmpl + "\nFAMILIES='x x'\n"); err == nil {
+			t.Fatal("a body with two FAMILIES tables gave no error")
+		}
+	})
+	t.Run("no closing quote", func(t *testing.T) {
+		if _, err := OutsideFamilies("FAMILIES='claude claude\n"); err == nil {
+			t.Fatal("a FAMILIES table with no closing quote gave no error")
+		}
+	})
+}

@@ -357,6 +357,42 @@ func Glob(t testing.TB, pattern string) []string {
 	return matches
 }
 
+const familiesOpen = "FAMILIES='"
+
+func OutsideFamilies(body string) (string, error) {
+	start := -1
+	for off := 0; off < len(body); {
+		line, _, _ := strings.Cut(body[off:], "\n")
+		if strings.HasPrefix(line, familiesOpen) {
+			if start >= 0 {
+				return "", fmt.Errorf("more than one line starts with %s", familiesOpen)
+			}
+			start = off + len(familiesOpen)
+		}
+		off += len(line) + 1
+	}
+	if start < 0 {
+		return "", fmt.Errorf("no line starts with %s", familiesOpen)
+	}
+	end := strings.IndexByte(body[start:], '\'')
+	if end < 0 {
+		return "", fmt.Errorf("the %s table has no closing quote", familiesOpen)
+	}
+	return body[:start] + body[start+end:], nil
+}
+
+func MatchOutsideFamilies(a, b string) (bool, error) {
+	x, err := OutsideFamilies(a)
+	if err != nil {
+		return false, err
+	}
+	y, err := OutsideFamilies(b)
+	if err != nil {
+		return false, err
+	}
+	return x == y, nil
+}
+
 func validSkillName(name string) bool {
 	return name != "" && name != "README" && name != "testdata" && validSkillPat.MatchString(name)
 }

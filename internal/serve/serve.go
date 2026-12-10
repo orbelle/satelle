@@ -68,8 +68,15 @@ func Run(ctx context.Context, opts Options) error {
 	registerAnswer(grpcSrv, opts.Answer)
 	localchain.Register(grpcSrv, &localchain.Service{Store: ms, OnChange: webSrv.Publish, Log: logLine})
 	rctx, stopReplica := context.WithCancel(ctx)
-	defer stopReplica()
-	go replica.Run(rctx)
+	replicaDone := make(chan struct{})
+	go func() {
+		defer close(replicaDone)
+		replica.Run(rctx)
+	}()
+	defer func() {
+		stopReplica()
+		<-replicaDone
+	}()
 
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
