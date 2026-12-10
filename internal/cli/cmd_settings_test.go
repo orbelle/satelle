@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -37,5 +39,39 @@ func TestSettingsPrintAndSet(t *testing.T) {
 		if _, err := run(t, "", append([]string{"settings", "set"}, args...)...); err == nil {
 			t.Errorf("settings set %v was accepted", args)
 		}
+	}
+}
+
+func TestSettingsServiceSupervisor(t *testing.T) {
+	isolate(t)
+	if out := must(t, "settings"); !strings.Contains(out, "service.supervisor") {
+		t.Errorf("settings does not list service.supervisor:\n%s", out)
+	}
+	must(t, "settings", "set", "service.supervisor", "external")
+	g, err := config.LoadGlobal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !g.Service.External() {
+		t.Fatalf("service.supervisor external saved %+v", g.Service)
+	}
+	before, err := os.ReadFile(config.GlobalConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = run(t, "", "settings", "set", "service.supervisor", "bogus")
+	if err == nil || !strings.Contains(err.Error(), "systemd, launchd, external") {
+		t.Fatalf("settings set service.supervisor bogus: %v", err)
+	}
+	if after, _ := os.ReadFile(config.GlobalConfigPath()); string(after) != string(before) {
+		t.Errorf("a refused value rewrote config.toml:\n%s", after)
+	}
+	must(t, "settings", "set", "service.supervisor", "")
+	b, err := os.ReadFile(config.GlobalConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regexp.MustCompile(`(?m)^supervisor\s*=`).Match(b) || !strings.Contains(string(b), `# supervisor = "external"`) {
+		t.Errorf("a cleared supervisor left a live line:\n%s", b)
 	}
 }

@@ -887,3 +887,13 @@ Runtime state — the ledger, attachment blobs, the sqlite cache and logs — li
 under `~/.satelle/<repo-key>/` (`satelle runtime path --session <session>`), shared by every
 worktree of the repository. `~/.satelle/config.toml` holds machine settings:
 satelled's port and address, this machine's projects (`satelle help projects --session <session>`) and the hosted server.
+
+`[service] supervisor` names who runs satelled and the sync on this machine:
+`systemd`, `launchd` or `external` (another supervisor, such as a container's).
+Unset, satelle detects systemd or launchd as before; `systemd` and `launchd`
+name the manager doctor checks, as detection would. Under `external` doctor
+reads no unit, launch agent or timer: versions checks that satelled answers on
+`/healthz` at the `[service]` port, sync checks that the project's last
+automatic sync pass is under 2 minutes old, and `doctor --resolve` installs and
+restarts nothing, saying the supervisor runs satelled and the sync. Set it with
+`satelle settings set service.supervisor external --session <session>`; any other value is refused.

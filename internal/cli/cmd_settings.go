@@ -66,6 +66,16 @@ var machineSettings = []machineSetting{
 			g.Service.Endpoint = v
 			return nil
 		}},
+	{"service.supervisor", "who runs satelled and the sync: systemd, launchd or external; empty detects",
+		func(g config.GlobalConfig) (string, string) { return g.Service.Supervisor, "" },
+		func(g *config.GlobalConfig, v string) error {
+			v = strings.TrimSpace(v)
+			if err := config.CheckSupervisor(v); err != nil {
+				return err
+			}
+			g.Service.Supervisor = v
+			return nil
+		}},
 	{"herdr.home", "herdr-app's home folder; empty is $" + herdr.EnvHome + ", else herdr's default",
 		func(g config.GlobalConfig) (string, string) {
 			eff, _ := herdr.Home(g.Herdr.Home)

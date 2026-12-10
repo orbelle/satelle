@@ -106,6 +106,8 @@ func unattendedMachine(ctx context.Context) resolveReport {
 			rep.leave(is, "", leftStopped)
 		case is.Resolve == resolveInstallService:
 			rep.leave(is, "", leftInstall)
+		case is.Resolve == resolveSupervisor:
+			rep.leave(is, "", leftSupervisor)
 		default:
 			rep.leave(is, "", leftNoFix)
 		}

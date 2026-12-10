@@ -3,8 +3,9 @@ package web
 import "github.com/bobmcallan/satelle/internal/buildinfo"
 
 type InstalledBuilds struct {
-	CLI    string
-	Daemon string
+	CLI      string
+	Daemon   string
+	External bool
 }
 
 var installedBuilds func() InstalledBuilds
@@ -21,11 +22,12 @@ type buildsVM struct {
 
 func newBuilds() buildsVM {
 	b := buildsVM{Running: buildinfo.Resolve().String(), Mark: map[string]bool{}}
+	external := false
 	if installedBuilds != nil {
 		ib := installedBuilds()
-		b.CLI, b.Installed = ib.CLI, ib.Daemon
+		b.CLI, b.Installed, external = ib.CLI, ib.Daemon, ib.External
 	}
-	b.Warnings = buildinfo.Drift(b.CLI, b.Running, b.Installed)
+	b.Warnings = buildinfo.Drift(b.CLI, b.Running, b.Installed, external)
 	for _, m := range b.Warnings {
 		for _, l := range m.Lines {
 			b.Mark[l] = true
