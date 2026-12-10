@@ -400,7 +400,7 @@ func TestAutosyncLeavesSeatsOnUnsyncedItems(t *testing.T) {
 	autosync(t, a)
 	autosync(t, b)
 	runOn(t, a, "story", "set", x, "--title", "edited on a")
-	runOn(t, b, "story", "set", x, "--status", "done")
+	runOn(t, b, "story", "set", x, "--title", "edited on b", "--status", "done")
 	machine, host := thisMachine(t)
 	staleSeat(t, x, "s-x", machine, host)
 	autosync(t, a)

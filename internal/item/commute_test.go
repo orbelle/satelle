@@ -205,6 +205,15 @@ func TestCommutesRefuses(t *testing.T) {
 		{"add past add of another cause", l, added(t, "id", "c2"), false},
 		{"add past remove of it", l, removed(t, "id"), false},
 		{"release past bind of the session", released(t, "S"), bound(t, "S"), false},
+		{"transition past an update setting workflow", moved(t, "plan", "in_progress"), ev(t, KindUpdated, Fields{Workflow: new(string)}), false},
+		{"transition past an update setting status", moved(t, "plan", "in_progress"), ev(t, KindUpdated, Fields{Status: new(string)}), false},
+		{"transition past an update setting repo", moved(t, "plan", "in_progress"), ev(t, KindUpdated, Fields{Repo: new(string)}), false},
+		{"transition past an update setting a title and inputs", moved(t, "plan", "in_progress"), ev(t, KindUpdated, Fields{Title: new(string), Inputs: &Selection{}}), false},
+		{"transition past a migration setting a title", moved(t, "plan", "in_progress"), ev(t, KindUpdated, map[string]string{"title": "t", "moved_state": "build"}), false},
+		{"transition past a queue-file rewrite", moved(t, "plan", "in_progress"), mirrored(t, "q", Selection{}, Trigger{Workflow: "triage"}), false},
+		{"transition past a queue-file title rewrite", moved(t, "plan", "in_progress"), titleRewrite(t), false},
+		{"update past an update of the same field", ev(t, KindUpdated, Fields{Title: new(string)}), ev(t, KindUpdated, Fields{Title: new(string), Body: new(string)}), false},
+		{"undecodable update past a descriptive update", raw(KindUpdated, `{"title":1}`), ev(t, KindUpdated, Fields{Title: new(string)}), true},
 		{"undecodable release", raw(KindSeatReleased, `{"session":1}`), store, true},
 		{"undecodable store add", l, raw(KindQueueAdded, `{"item":1}`), true},
 	} {
@@ -785,5 +794,110 @@ func TestCommutesAnActionedPastARepeatedStoreAnswer(t *testing.T) {
 	}
 	if ok, err := Commutes(prefix, len(prefix), raw(KindRequestActioned, `{"request":"r1","answer":1}`), a2); ok || err == nil {
 		t.Errorf("an undecodable actioned beside a store repeat: %v %v, want false with an error", ok, err)
+	}
+}
+
+func titleRewrite(t *testing.T) ledger.Event {
+	title := "q"
+	e := ev(t, KindUpdated, rewrite{Fields: Fields{Title: &title}, Cause: QueueFileCause + ".satelle/queues/q.toml"})
+	e.Actor = QueueFileActor
+	return e
+}
+
+func descriptiveUpdates(t *testing.T) map[string]ledger.Event {
+	text, list := "s", []string{"s"}
+	return map[string]ledger.Event{
+		"title": ev(t, KindUpdated, Fields{Title: &text}), "body": ev(t, KindUpdated, Fields{Body: &text}),
+		"criteria": ev(t, KindUpdated, Fields{Criteria: &list}), "tags": ev(t, KindUpdated, Fields{Tags: &list}),
+		"category": ev(t, KindUpdated, Fields{Category: &text}), "parent": ev(t, KindUpdated, Fields{Parent: &text}),
+		"assignees": ev(t, KindUpdated, Fields{Assignees: &list}), "assignee": ev(t, KindUpdated, Fields{Assignee: &text}),
+	}
+}
+
+func TestCommutesPastADescriptiveUpdate(t *testing.T) {
+	prefix := storyPrefix(t, requestEvents(t, "r1")[KindRequestOpened])
+	queuePrefix := one(queueCreated(t, nil), bound(t, "S"), added(t, "x", "c0"))
+	local := "l"
+	for field, s := range descriptiveUpdates(t) {
+		other := ev(t, KindUpdated, Fields{Owner: &local})
+		if field != "body" {
+			other = ev(t, KindUpdated, Fields{Body: &local})
+		}
+		locals := map[string]ledger.Event{
+			"transition":          moved(t, "plan", "in_progress"),
+			"bind":                bound(t, "T"),
+			"release":             released(t, "S"),
+			"gate.start":          ev(t, "gate.start", map[string]string{"gate": "g"}),
+			"gate.run":            ev(t, "gate.run", map[string]string{"gate": "g", "verdict": "accept"}),
+			"attachment":          attached(t, "m", false),
+			"operator attachment": attached(t, "m", true),
+			"collect":             ev(t, "branch.collected", map[string]string{}),
+			"update of another":   other,
+		}
+		for k, e := range requestEvents(t, "r1") {
+			locals[k+" r1"] = e
+		}
+		for lname, l := range locals {
+			name := lname + " beside a store update of " + field
+			ok, err := Commutes(prefix, len(prefix), l, s)
+			if err != nil || !ok {
+				t.Errorf("%s: %v %v", name, ok, err)
+				continue
+			}
+			ab, ba := cat(prefix, one(l, s)), cat(prefix, one(s, l))
+			x, errA := Fold(ab)
+			y, errB := Fold(ba)
+			if errA != nil || errB != nil || !reflect.DeepEqual(x, y) {
+				t.Errorf("%s folds %+v (%v) one way and %+v (%v) the other", name, x, errA, y, errB)
+			}
+			if a, b := FoldSeats(ab), FoldSeats(ba); !slices.Equal(a, b) {
+				t.Errorf("%s folds the seats %v one way and %v the other", name, a, b)
+			}
+		}
+		l := added(t, "id", "c")
+		ok, err := Commutes(queuePrefix, len(queuePrefix), l, s)
+		if err != nil || !ok {
+			t.Errorf("queue.added beside a store update of %s: %v %v", field, ok, err)
+			continue
+		}
+		if a, b := FoldQueue(cat(queuePrefix, one(l, s))), FoldQueue(cat(queuePrefix, one(s, l))); !sameQueue(a, b) {
+			t.Errorf("queue.added beside a store update of %s folds %+v one way and %+v the other", field, a, b)
+		}
+	}
+}
+
+func withProvenance(t *testing.T, e ledger.Event) ledger.Event {
+	t.Helper()
+	p, err := ledger.WithOrigin(e.Payload, &ledger.Origin{Machine: "m", Role: ledger.RoleSession, Worktree: "/w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Payload = p
+	return e
+}
+
+func TestCommutesPastAnUpdateCarryingProvenance(t *testing.T) {
+	prefix := storyPrefix(t)
+	crit, title := []string{"c"}, "t"
+	s := withProvenance(t, ev(t, KindUpdated, Fields{Criteria: &crit}))
+	fields, err := UpdatedFields(s)
+	if err != nil || !slices.Equal(fields, []string{"criteria"}) {
+		t.Fatalf("the store update sets %v (%v), want criteria alone", fields, err)
+	}
+	for name, tc := range map[string]struct {
+		local ledger.Event
+		want  bool
+	}{
+		"transition":             {moved(t, "plan", "in_progress"), true},
+		"update of another":      {withProvenance(t, ev(t, KindUpdated, Fields{Title: &title})), true},
+		"update of the same one": {withProvenance(t, ev(t, KindUpdated, Fields{Criteria: &crit})), false},
+	} {
+		ok, err := Commutes(prefix, len(prefix), tc.local, s)
+		if err != nil || ok != tc.want {
+			t.Errorf("%s: %v %v, want %v", name, ok, err, tc.want)
+		}
+	}
+	if got := SharedFields(one(withProvenance(t, ev(t, KindUpdated, Fields{Criteria: &crit, Title: &title}))), one(s)); !slices.Equal(got, []string{"criteria"}) {
+		t.Errorf("shared fields %v, want criteria", got)
 	}
 }
