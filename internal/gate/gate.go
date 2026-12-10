@@ -78,6 +78,8 @@ type Result struct {
 
 	dispatchFailed bool
 
+	unasked string
+
 	dispatched time.Duration
 }
 
@@ -755,12 +757,19 @@ func (r Run) judge(ctx context.Context, gateName string, g workflow.Gate, skill 
 	}
 	wg.Wait()
 	if len(members) == 1 {
-		return members[0]
+		m := members[0]
+		if m.unasked != "" {
+			m.Notes = joinNotes(m.unasked, m.Notes)
+		}
+		return m
 	}
 	out := Result{Binding: strings.Join(names, ","), verdict: true}
 	accepts, rejects := 0, 0
-	var notes []string
+	var notes, unasked []string
 	for _, m := range members {
+		if m.unasked != "" {
+			unasked = append(unasked, m.unasked)
+		}
 		switch m.Result {
 		case Accept:
 			accepts++
@@ -789,6 +798,8 @@ func (r Run) judge(ctx context.Context, gateName string, g workflow.Gate, skill 
 		pass = accepts == len(members)
 	}
 	switch {
+	case len(unasked) > 0:
+		out.Result = Error
 	case pass:
 		out.Result = Accept
 	case rejects > 0:
@@ -797,7 +808,22 @@ func (r Run) judge(ctx context.Context, gateName string, g workflow.Gate, skill 
 		out.Result = Error
 	}
 	out.Notes = fmt.Sprintf("panel (%s): %d of %d accept\n%s", g.Combine, accepts, len(members), strings.Join(notes, "\n"))
+	if len(unasked) > 0 {
+		out.Notes = joinNotes(strings.Join(unasked, "\n"), out.Notes)
+	}
 	return out
+}
+
+func advise(name string, res Result) string {
+	model := res.Model
+	if model == "" {
+		model = "unset"
+	}
+	cause := strings.Join(strings.Fields(res.Notes), " ")
+	return fmt.Sprintf("%s (model %s, command %s) could not be asked and no fallback stands in: %s; "+
+		"fix: run %s once by hand on this machine to sign it in or see why it fails (not signed in, quota or rate limit, model withdrawn, harness start), "+
+		"or set agents.%s.command or model in .satelle/agents.local.toml; then satelle doctor, and present the move again",
+		name, model, res.Command, cause, res.Command, name)
 }
 
 func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, rest string) Result {
@@ -826,7 +852,13 @@ func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, re
 		}
 	}
 	res := r.ask(ctx, b, skill, prompt)
-	if ctx.Err() != nil || b.Fallback == "" {
+	if ctx.Err() != nil {
+		return res
+	}
+	if b.Fallback == "" {
+		if res.dispatchFailed {
+			res.unasked = advise(name, res)
+		}
 		return res
 	}
 	if !res.dispatchFailed {
@@ -836,6 +868,7 @@ func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, re
 		return res
 	}
 	if !hasFallback {
+		res.unasked = advise(name, res)
 		res.Notes = joinNotes(res.Notes, fmt.Sprintf("fallback %q is not in the agents catalog", b.Fallback))
 		return res
 	}
