@@ -12,14 +12,19 @@ import (
 	"net/url"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/uipush"
+	"github.com/bobmcallan/satelle/internal/wire/chainpb"
 )
 
 const (
@@ -250,6 +255,34 @@ groups = [{ gates = ["has-ok"] }]
 		if !strings.Contains(page, want) {
 			t.Errorf("story page lacks %q", want)
 		}
+	}
+
+	conn, err := grpc.NewClient(strings.TrimPrefix(url, "http://"), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	read, err := chainpb.NewChainClient(conn).Read(ctx, &chainpb.ReadRequest{Project: key, ItemId: id})
+	if err != nil {
+		t.Fatalf("Chain.Read on satelled: %v", err)
+	}
+	var got []string
+	for _, e := range read.GetEvents() {
+		got = append(got, e.GetHash())
+	}
+	if want := s.hashes()[id]; len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("satelled's chain for %s = %v, want the ledger's %v", id, got, want)
+	}
+
+	resp, err := http.Post(url+"/ingest/change", "application/json", strings.NewReader(`{"repo_key":"`+key+`","topic":"stories"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("POST /ingest/change: %s, want 404", resp.Status)
 	}
 }
 

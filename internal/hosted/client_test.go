@@ -180,6 +180,24 @@ func TestNoCredentialSendsNothing(t *testing.T) {
 	}
 }
 
+func TestAnonymousDialSendsNoBearerAndNeedsNoCredential(t *testing.T) {
+	isolateHome(t)
+	t.Setenv(SessionTokenEnv, "session-token")
+	srv := fakeserver.Start(t, "access-1")
+	c, err := Dial(srv.URL, nil, Options{HTTP: guardedClient(t), Anonymous: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	_, err = c.Account.GetMe(context.Background(), &satellepb.GetMeRequest{})
+	if errors.Is(err, ErrLoginRequired) {
+		t.Fatalf("an anonymous call looked for a stored credential: %v", err)
+	}
+	if got := authsOf(srv); len(got) != 1 || got[0] != "" {
+		t.Errorf("bearers = %q, want one call with none", got)
+	}
+}
+
 func TestGRPCTarget(t *testing.T) {
 	for in, want := range map[string]struct {
 		addr   string

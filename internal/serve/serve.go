@@ -16,6 +16,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/buildinfo"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hosted"
+	"github.com/bobmcallan/satelle/internal/localchain"
 	"github.com/bobmcallan/satelle/internal/logfile"
 	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/readmodel"
@@ -65,6 +66,7 @@ func Run(ctx context.Context, opts Options) error {
 	replica := &readmodel.Replica{Store: ms, Creds: hosted.DefaultStore(), Log: logLine}
 	grpcSrv := readmodel.NewGRPCServer(&readmodel.Service{Store: ms, Replica: replica})
 	registerAnswer(grpcSrv, opts.Answer)
+	localchain.Register(grpcSrv, &localchain.Service{Store: ms, OnChange: webSrv.Publish, Log: logLine})
 	rctx, stopReplica := context.WithCancel(ctx)
 	defer stopReplica()
 	go replica.Run(rctx)
@@ -72,7 +74,7 @@ func Run(ctx context.Context, opts Options) error {
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
-	srv := &http.Server{Addr: listenAddr, Handler: grpcOr(grpcSrv, handler), Protocols: protocols}
+	srv := &http.Server{Addr: listenAddr, Handler: localchain.Dispatch(grpcSrv, handler), Protocols: protocols}
 	go func() {
 		<-ctx.Done()
 		stopGRPC(grpcSrv)
@@ -86,9 +88,9 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	services := "ReadService"
+	services := "ReadService, Chain, ItemService and AttachmentService"
 	if opts.Answer != nil {
-		services += " and AnswerService"
+		services = "ReadService, Chain, ItemService, AttachmentService and AnswerService"
 	}
 	fmt.Printf("satelled (push-fed mirror; request answers over gRPC) http://%s  mirror=%s  grpc %s on the same address (loopback only)  (Ctrl-C to stop)\n", listenAddr, mirrorPath, services)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -134,16 +136,6 @@ func registerAnswer(g *grpc.Server, answer localpb.AnswerServiceServer) {
 	if answer != nil {
 		localpb.RegisterAnswerServiceServer(g, answer)
 	}
-}
-
-func grpcOr(grpcSrv http.Handler, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
-			grpcSrv.ServeHTTP(w, r)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 func stopGRPC(g *grpc.Server) {

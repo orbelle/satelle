@@ -447,7 +447,7 @@ func (r *Replica) syncItem(ctx context.Context, chain chainpb.ChainClient, key, 
 	if len(streamed) > 0 && len(fresh) == 0 {
 		return nil
 	}
-	if len(fresh) > 0 && links(itemID, stored, fresh) {
+	if len(fresh) > 0 && ledger.Links(itemID, stored, fresh) {
 		return r.applyItem(ctx, key, projectID, itemID, append(stored, fresh...))
 	}
 	after := ""
@@ -463,7 +463,7 @@ func (r *Replica) syncItem(ctx context.Context, chain chainpb.ChainClient, key, 
 		return err
 	}
 	read := wire.FromProtos(resp.GetEvents())
-	if links(itemID, stored, read) {
+	if ledger.Links(itemID, stored, read) {
 		if len(read) == 0 {
 			return nil
 		}
@@ -474,29 +474,12 @@ func (r *Replica) syncItem(ctx context.Context, chain chainpb.ChainClient, key, 
 		if err != nil {
 			return err
 		}
-		if read = wire.FromProtos(full.GetEvents()); len(read) > 0 && links(itemID, nil, read) {
+		if read = wire.FromProtos(full.GetEvents()); len(read) > 0 && ledger.Links(itemID, nil, read) {
 			return r.applyItem(ctx, key, projectID, itemID, read)
 		}
 	}
 	r.Log("readmodel: %s/%s: chain does not verify; kept as stored", projectID, itemID)
 	return nil
-}
-
-func links(itemID string, base, events []ledger.Event) bool {
-	prev := ""
-	if len(base) > 0 {
-		prev = base[len(base)-1].Hash
-	}
-	for _, e := range events {
-		if e.Item != itemID || e.Prev != prev {
-			return false
-		}
-		if h, err := ledger.HashOf(e); err != nil || h != e.Hash {
-			return false
-		}
-		prev = e.Hash
-	}
-	return true
 }
 
 func (r *Replica) loadChain(ctx context.Context, key, itemID string) ([]ledger.Event, error) {

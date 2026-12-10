@@ -186,6 +186,17 @@ CREATE TABLE IF NOT EXISTS kind_digests (
   sum      TEXT NOT NULL,
   PRIMARY KEY (repo_key, kind)
 );
+CREATE TABLE IF NOT EXISTS attachments (
+  repo_key   TEXT NOT NULL,
+  item       TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  sha256     TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  media_type TEXT NOT NULL DEFAULT '',
+  body       BLOB NOT NULL,
+  stored_at  TEXT NOT NULL,
+  PRIMARY KEY (repo_key, item, name, sha256)
+);
 `)
 	return err
 }
@@ -353,41 +364,45 @@ func (s *Store) applyPrepared(ctx context.Context, repoKey string, prep prepared
 		}
 	}
 	err := s.write(ctx, func(tx *writeTx) error {
-		var prev, source string
-		if err := tx.QueryRowContext(ctx, `SELECT snap_hash, source FROM partitions WHERE repo_key = ?`, repoKey).Scan(&prev, &source); err != nil && err != sql.ErrNoRows {
-			return err
-		}
-		if source != "" {
-			return ErrReadModelPartition
-		}
-		valid := prev != ""
-		at := now.UTC().Format(time.RFC3339Nano)
-		for _, kr := range prep.replace {
-			if err := replaceKind(ctx, tx, repoKey, kr, valid, at, &stats); err != nil {
-				return err
-			}
-			if kr.Kind == "story" {
-				if _, err := tx.ExecContext(ctx, `UPDATE partitions SET seeded = 1 WHERE repo_key = ?`, repoKey); err != nil {
-					return err
-				}
-			}
-		}
-		for _, kr := range prep.merge {
-			if err := mergeKind(ctx, tx, repoKey, kr, valid, at, &stats); err != nil {
-				return err
-			}
-		}
-		hash, err := partitionDigest(ctx, tx, repoKey, valid)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE partitions SET snap_hash = ? WHERE repo_key = ?`, hash, repoKey); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE partitions SET pushed_loopback = `+pushedLoopbackAfter(prep.replaceKinds(), loopback)+` WHERE repo_key = ?`, repoKey)
-		return err
+		return applyInTx(ctx, tx, repoKey, prep, now, loopback, &stats)
 	})
 	return stats, err
+}
+
+func applyInTx(ctx context.Context, tx *writeTx, repoKey string, prep prepared, now time.Time, loopback bool, stats *applyStats) error {
+	var prev, source string
+	if err := tx.QueryRowContext(ctx, `SELECT snap_hash, source FROM partitions WHERE repo_key = ?`, repoKey).Scan(&prev, &source); err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if source != "" {
+		return ErrReadModelPartition
+	}
+	valid := prev != ""
+	at := now.UTC().Format(time.RFC3339Nano)
+	for _, kr := range prep.replace {
+		if err := replaceKind(ctx, tx, repoKey, kr, valid, at, stats); err != nil {
+			return err
+		}
+		if kr.Kind == "story" {
+			if _, err := tx.ExecContext(ctx, `UPDATE partitions SET seeded = 1 WHERE repo_key = ?`, repoKey); err != nil {
+				return err
+			}
+		}
+	}
+	for _, kr := range prep.merge {
+		if err := mergeKind(ctx, tx, repoKey, kr, valid, at, stats); err != nil {
+			return err
+		}
+	}
+	hash, err := partitionDigest(ctx, tx, repoKey, valid)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE partitions SET snap_hash = ? WHERE repo_key = ?`, hash, repoKey); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE partitions SET pushed_loopback = `+pushedLoopbackAfter(prep.replaceKinds(), loopback)+` WHERE repo_key = ?`, repoKey)
+	return err
 }
 
 func replaceKind(ctx context.Context, tx *writeTx, repoKey string, kr preparedKind, valid bool, at string, stats *applyStats) error {
@@ -588,6 +603,7 @@ func (s *Store) deletePartition(ctx context.Context, repoKey string) error {
 			`DELETE FROM items WHERE repo_key = ?`,
 			`DELETE FROM docs WHERE repo_key = ?`,
 			`DELETE FROM kind_digests WHERE repo_key = ?`,
+			`DELETE FROM attachments WHERE repo_key = ?`,
 			`DELETE FROM partitions WHERE repo_key = ?`,
 		} {
 			if _, err := tx.ExecContext(ctx, q, repoKey); err != nil {
@@ -647,10 +663,6 @@ ORDER BY updated_at DESC LIMIT 1`).Scan(&payload)
 		return nil
 	}
 	return meta.User
-}
-
-func (s *Store) ApplyChange(ctx context.Context, repoKey, topic string, now time.Time, loopback bool) (seq int64, err error) {
-	return s.TouchPush(ctx, repoKey, "", now, loopback)
 }
 
 const ReadModelKeyPrefix = "dev:"

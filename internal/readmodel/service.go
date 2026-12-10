@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/bobmcallan/satelle/internal/hosted"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/wire/localpb"
@@ -29,7 +30,8 @@ type Service struct {
 }
 
 func NewGRPCServer(svc *Service) *grpc.Server {
-	g := grpc.NewServer(grpc.UnaryInterceptor(UnaryLoopbackOnly), grpc.StreamInterceptor(StreamLoopbackOnly))
+	g := grpc.NewServer(grpc.UnaryInterceptor(UnaryLoopbackOnly), grpc.StreamInterceptor(StreamLoopbackOnly),
+		grpc.MaxRecvMsgSize(hosted.MaxMessageBytes), grpc.MaxSendMsgSize(hosted.MaxMessageBytes))
 	localpb.RegisterReadServiceServer(g, svc)
 	return g
 }

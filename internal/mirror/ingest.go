@@ -29,13 +29,7 @@ const (
 
 const EnvIngestOrigin = "SATELLE_INGEST_ORIGIN"
 
-type ChangeEvent struct {
-	RepoKey string       `json:"repo_key"`
-	Topic   string       `json:"topic"`
-	Entity  string       `json:"entity"`
-	At      string       `json:"at"`
-	Origin  IngestOrigin `json:"origin,omitempty"`
-}
+var ChangedTopics = []string{"stories", "tasks", "queues", "docs", "projects"}
 
 type ConfirmEvent struct {
 	RepoKey string `json:"repo_key"`
@@ -160,7 +154,6 @@ func writeStoreError(w http.ResponseWriter, err error) {
 }
 
 func (h *IngestHandler) Mount(mux *http.ServeMux) {
-	mux.HandleFunc("/ingest/change", h.handleChange)
 	mux.HandleFunc("/ingest/snapshot", h.handleSnapshot)
 	mux.HandleFunc("/ingest/remove", h.handleRemove)
 	mux.HandleFunc("/ingest/confirm", h.handleConfirm)
@@ -243,39 +236,6 @@ func (h *IngestHandler) handleRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
-}
-
-func (h *IngestHandler) handleChange(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var ev ChangeEvent
-	if err := json.NewDecoder(r.Body).Decode(&ev); err != nil {
-		http.Error(w, "bad json", http.StatusBadRequest)
-		return
-	}
-	if strings.TrimSpace(ev.RepoKey) == "" {
-		http.Error(w, "repo_key required", http.StatusBadRequest)
-		return
-	}
-	if refuseReadModel(w, ev.RepoKey) {
-		return
-	}
-	seq, err := h.Store.ApplyChange(r.Context(), ev.RepoKey, ev.Topic, time.Now(), LoopbackRemote(r.RemoteAddr))
-	if err != nil {
-		writeStoreError(w, err)
-		return
-	}
-	if h.OnChange != nil {
-		h.OnChange(ev.Topic)
-		h.OnChange("projects")
-	}
-	if h.OnIngest != nil {
-		h.OnIngest(ev.RepoKey, ev.Origin)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "seq": seq})
 }
 
 const applySnapshotTimeout = 2 * time.Minute
@@ -375,7 +335,7 @@ func (h *IngestHandler) runJob(j *applyJob) applyOutcome {
 			return fail(err.Error(), http.StatusInternalServerError)
 		}
 		if !seeded {
-			return fail(CodePartitionUnknown+": partition "+snap.RepoKey+" has no full snapshot; post one", http.StatusConflict)
+			return fail(PartitionUnknown(snap.RepoKey).Error(), http.StatusConflict)
 		}
 	}
 	if slug := strings.TrimSpace(snap.Slug); slug != "" {
@@ -398,11 +358,9 @@ func (h *IngestHandler) runJob(j *applyJob) applyOutcome {
 	}
 	lap(&tm.apply)
 	if h.OnChange != nil {
-		h.OnChange("stories")
-		h.OnChange("tasks")
-		h.OnChange("queues")
-		h.OnChange("docs")
-		h.OnChange("projects")
+		for _, topic := range ChangedTopics {
+			h.OnChange(topic)
+		}
 	}
 	return ingested(map[string]any{"ok": true})
 }
