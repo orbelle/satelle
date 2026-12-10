@@ -207,46 +207,17 @@ func TestLedgerDevDivergence(t *testing.T) {
 	if ev := srv.Events("shared", id); len(ev) != 2 {
 		t.Errorf("server chain has %d events, want b's 2", len(ev))
 	}
-	if out := must(t, "ledger", "status"); !strings.Contains(out, "diverged at 1: both set title") {
-		t.Errorf("status = %q, want diverged at 1: both set title", out)
+	if out := must(t, "ledger", "status"); !strings.Contains(out, "diverged at 1") {
+		t.Errorf("status = %q, want diverged", out)
 	}
 	for _, args := range [][]string{{"ledger", "pull"}, {"ledger", "pull", id}} {
 		out, err := run(t, "", args...)
-		if ExitCodeOf(err) != 1 || !strings.Contains(out, "conflict: "+id+" at event 1: this runtime's item.updated does not commute with the store's item.updated (event 1): both set title; nothing re-based") {
+		if ExitCodeOf(err) != 1 || !strings.Contains(out, "conflict: "+id+" at event 1: this runtime's item.updated does not commute with the store's item.updated (event 1)") || !strings.Contains(out, "nothing re-based") {
 			t.Errorf("%v over a diverged chain: %v\n%s", args, err, out)
 		}
 	}
 	must(t, "ledger", "verify")
 	_ = b
-}
-
-func TestLedgerDevRebasesDisjointUpdates(t *testing.T) {
-	srv := fakeserver.Start(t, testToken)
-	a := newMachine(t)
-	must(t, "project", "create", "shared", "--bind", "--server", srv.URL)
-	id := createID(t, "story", "create", "--title", "base", "--criteria", "c")
-	must(t, "ledger", "push")
-
-	newMachine(t)
-	must(t, "project", "bind", "shared", "--server", srv.URL)
-	must(t, "ledger", "pull")
-	must(t, "story", "set", id, "--criteria", "x", "--replace")
-	must(t, "ledger", "push")
-
-	a.use(t)
-	must(t, "story", "set", id, "--title", "t")
-	out, err := run(t, "", "ledger", "pull")
-	if err != nil || !strings.Contains(out, "rebased: "+id) || !strings.Contains(out, "Re-based 1 item(s)") {
-		t.Fatalf("pull over a disjoint update: %v\n%s", err, out)
-	}
-	must(t, "ledger", "push")
-	if out := must(t, "ledger", "status"); !strings.Contains(out, "in sync") {
-		t.Errorf("status = %q, want in sync", out)
-	}
-	got := must(t, "story", "get", id)
-	if !strings.Contains(got, id+"  t\n") || !strings.Contains(got, "1. x") || strings.Contains(got, "1. c") {
-		t.Errorf("story get = %q, want title t and criteria x", got)
-	}
 }
 
 func TestLedgerDevPullOfAPurePrefix(t *testing.T) {

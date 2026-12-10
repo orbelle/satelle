@@ -51,11 +51,7 @@ already on the chain up to the fork, such as a per-machine sweep result
 re-attached on each run, passes every local event but a gate.start or a
 gate.run, so it re-bases when no local gate ran past the fork and is a conflict
 beside one; and one of a name a local event past the fork also attaches is
-always a conflict; a store item.updated setting only title, body, criteria,
-tags, category, parent, assignees or assignee passes every local event, a
-status transition and a seat bind included, except a local item.updated
-setting one of the same fields, which is a conflict whose line ends ": both
-set <fields>"). A store request.answered or request.noted moves no status, seat or gate
+always a conflict). A store request.answered or request.noted moves no status, seat or gate
 outcome, so every local event but a queue add passes it, a status transition
 and a gate run included, except a request event of the same request. Beside a
 store request.answered, a local request.noted, a request.withdrawn timestamped
@@ -218,8 +214,8 @@ and every local event, a status transition included, beside a store
 attachment.added by another session (as every store event past the fork is)
 whose name is neither on the shared chain up to the fork nor attached by a
 local event past it; a transition re-based past such attachments, answers or
-notes, or past such a store item.updated, keeps a from that matches the
-store's fold, since none of them moves a status. A store request.answered or request.noted moves no status, seat or gate
+notes keeps a from that matches the store's fold, since none of them moves a
+status. A store request.answered or request.noted moves no status, seat or gate
 outcome, so every local event but a queue add passes it, a status transition
 and a gate run included, except a request event of the same request. Beside a
 store request.answered, a local request.noted, a request.withdrawn timestamped
@@ -243,20 +239,13 @@ local gate judged or is judging: it is a conflict when a local event past the
 fork is a gate.start or a gate.run, and is re-based past every other local
 event when no local gate ran past the fork. One of a name a local event past
 the fork also attaches is always a conflict.
-A store item.updated setting only title, body, criteria, tags, category,
-parent, assignees or assignee (not a migration's or a queue file's) moves no
-status, seat or gate outcome, so every local event passes it, a status
-transition, a seat bind and a gate run included, except a local item.updated
-setting one of the same fields: that is a conflict, and its line ends
-"(event <seq>): both set <fields>; nothing re-based, ...", naming the fields
-both set.
 A queue fork whose store side holds only setting rewrites
 already on the local chain (the queue file's mirror item.updated events, each
 setting a title, inputs and trigger this runtime's chain already held) is
 re-based too, whatever this runtime's events past the fork, a status
 transition excepted. Its events keep their ids, are re-linked onto the store's
 head, and the next push writes them. Any other fork, a status transition past any other store
-event (save such an attachment, answer, note or item.updated) and every other store request event of the same request included, is a conflict: pull names the item and both sides, re-bases nothing,
+event and every other store request event of the same request included, is a conflict: pull names the item and both sides, re-bases nothing,
 keeps this runtime's events for 'satelle ledger adopt', and exits 1. A fork at
 event 0, or a chain that does not fold as an item, is refused with nothing
 appended. A store chain that is a prefix of the local one is not a conflict: pull imports
@@ -323,9 +312,7 @@ func ledgerStatusCmd() *cobra.Command {
 		Short: "Compare each item's chain with the ledger store's",
 		Long: `Compare every local chain and every chain the [ledger] store holds, by the
 rules push and pull use, and print one row per item: in sync, ahead (push
-appends), behind (pull appends), diverged at <seq> (followed by ": both set
-<fields>" when an item.updated on each side past the fork sets the same field),
-local only or store only.
+appends), behind (pull appends), diverged at <seq>, local only or store only.
 It writes nothing and exits 0. With the local store it says so and makes no
 store or network call.`,
 		Args: cobra.NoArgs,

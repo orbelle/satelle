@@ -158,15 +158,8 @@ The rules are the same for every store:
   a status transition included, beside a store `attachment.added` by another
   session (as every store event past the fork is) whose name is neither on the
   shared chain up to the fork nor attached by a local event past it; a
-  transition re-based past such attachments, answers or notes, or past such a
-  store `item.updated`, keeps a `from` that matches the store's fold, since
-  none of them moves a status.
-  A store `item.updated` setting only title, body, criteria, tags, category,
-  parent, assignees or assignee (not a migration's, carrying `moved_state`, or
-  a queue file's) moves no status, seat or gate outcome, so every local event
-  passes it, a status transition, a seat bind and a gate run included, except
-  a local `item.updated` setting one of the same fields: that is a conflict
-  whose line names the fields both set (below).
+  transition re-based past such attachments, answers or notes keeps a `from`
+  that matches the store's fold, since none of them moves a status.
   A store `request.answered` or `request.noted` moves no status, seat or gate
   outcome, so every local event but a queue add passes it, a status transition
   and a gate run included, except a request event of the same request. Beside a
@@ -199,14 +192,11 @@ The rules are the same for every store:
   `item.updated` (actor `satelle`, cause `queue file <path>`) setting the
   title, inputs and trigger to values this runtime's chain already held after
   one of its own events. Any other fork, a status
-  transition past any other store event (save such an attachment, answer,
-  note or `item.updated`) and every other store request event
+  transition past any other store event and every other store request event
   of the same request included, is a
   conflict, `conflict: <item> at event <seq>: this
   runtime's <kind or transition> does not commute with the store's <kind or
-  transition> (event <seq>); nothing re-based, ...`, or, for two
-  `item.updated` events setting one field, `... the store's item.updated
-  (event <seq>): both set <fields>; nothing re-based, ...`: one such event leaves the
+  transition> (event <seq>); nothing re-based, ...`: one such event leaves the
   whole tail un-re-based, this runtime's events are kept for adopt (below), and
   pull exits 1. A fork at event 0, or a chain that does not fold as
   an item, is refused, `diverged: <item> at event <seq>: ...; nothing
@@ -250,9 +240,7 @@ The rules are the same for every store:
   workflow this repo's rules choose for that repository, or a later pull
   places it once the repository is registered.
 - Status prints one row per item, `ITEM LOCAL STORE STATE`, the event counts
-  and `in sync`, `ahead`, `behind`, `diverged at <seq>` (followed by
-  `: both set <fields>` when an `item.updated` on each side past the fork sets
-  the same field), `local only`,
+  and `in sync`, `ahead`, `behind`, `diverged at <seq>`, `local only`,
   `store only` or `moved to project <slug> as <item>`. It writes nothing and exits 0.
 - Adopt, `satelle ledger adopt <item>... --session <session>`, resolves a fork pull refuses or
   reports as a conflict, for the named items only. For each named item whose chain diverged it writes this

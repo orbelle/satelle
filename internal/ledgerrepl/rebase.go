@@ -59,10 +59,6 @@ func (r *Replicator) rebase(ctx context.Context, res *Result, c Chain, local []l
 }
 
 func conflict(l ledger.Event, lseq int, s ledger.Event, sseq int, newer []ledger.Event, fork int) *Conflict {
-	var fields []string
-	if l.Kind == item.KindUpdated && s.Kind == item.KindUpdated {
-		fields = item.SharedFields([]ledger.Event{l}, []ledger.Event{s})
-	}
 	if l.Kind == item.KindTransitioned {
 		for k := len(newer) - 1; k >= 0; k-- {
 			if newer[k].Kind == item.KindTransitioned {
@@ -71,7 +67,7 @@ func conflict(l ledger.Event, lseq int, s ledger.Event, sseq int, newer []ledger
 			}
 		}
 	}
-	c := &Conflict{LocalSeq: lseq, StoreSeq: sseq, Fields: fields}
+	c := &Conflict{LocalSeq: lseq, StoreSeq: sseq}
 	c.LocalKind, c.Local = moveOf(l)
 	c.StoreKind, c.Store = moveOf(s)
 	return c

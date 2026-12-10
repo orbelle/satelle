@@ -374,7 +374,7 @@ func TestWakeHoldsOnDivergedLastRun(t *testing.T) {
 	must(t, "execution", "set", runs[0].ID, "--title", "b's title")
 	must(t, "ledger", "push")
 	a.use(t)
-	must(t, "execution", "set", runs[0].ID, "--title", "a's title", "--status", "cancelled")
+	must(t, "execution", "set", runs[0].ID, "--status", "cancelled")
 	out, _ := run(t, "", "ledger", "autosync")
 	assertWakeHeldOutOfSync(t, srv, out, 1, 1, 1)
 }
