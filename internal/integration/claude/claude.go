@@ -40,6 +40,9 @@ func (Dispatch) Argv(req common.Request) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if slices.Contains(b.Tools, common.ToolCodemode) {
+		return nil, common.CannotExpress(CLI, common.ToolCodemode)
+	}
 	var offered []string
 	for _, t := range b.Tools {
 		base := t

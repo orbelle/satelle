@@ -144,6 +144,25 @@ func TestLedgerStoreChoiceDocumented(t *testing.T) {
 	}
 }
 
+func TestNoFallbackMemberIsAnErrorDocumented(t *testing.T) {
+	bodies := map[string]string{}
+	for _, top := range List() {
+		if top.Name == "workflows" || top.Name == "agents" {
+			bodies[top.Name] = strings.Join(strings.Fields(top.Body), " ")
+		}
+	}
+	for _, name := range []string{"workflows", "agents"} {
+		for _, want := range []string{"no fallback that could not be asked makes the gate an error", "whatever its `combine`"} {
+			if !strings.Contains(bodies[name], want) {
+				t.Errorf("%s topic lacks %q", name, want)
+			}
+		}
+	}
+	if strings.Contains(bodies["workflows"], "carry never carries over it. A panel that does not pass is a reject") {
+		t.Errorf("workflows topic still states the old panel rule")
+	}
+}
+
 func TestAgentsTopicDocumentsAgy(t *testing.T) {
 	var agents string
 	for _, top := range List() {

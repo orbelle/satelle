@@ -208,9 +208,13 @@ no answer). An error is not the judge's verdict: `story set` lists it under
 `could not judge (error)`, not `rejected by`, and the web shows it in the
 warning colour. It still refuses the move (exit 2), but it is not a rejected
 round toward a hold, is not dissent, and is not handed to a re-run as a
-finding; carry never carries over it. A panel that does not pass is a reject
-when any member rejected, else an error. Other failures (a missing skill or
-agent, an answer with no verdict) stay rejects. A judge whose binding names a
+finding; carry never carries over it. A judge or panel member with no fallback
+that could not be asked makes the gate an error, whatever its `combine` and
+whatever the other members answered; the notes open with the binding, its
+model and command, the cause read from the harness output and the fix.
+Otherwise a panel that does not pass is a reject when any member rejected,
+else an error. Other failures (a missing skill or agent, an answer with no
+verdict) stay rejects. A judge whose binding names a
 `fallback` (`satelle help agents --session <session>`) is not an error when
 its dispatch fails and the fallback answers: the fallback is asked with the
 same prompt and its verdict is the judge's result. An answer with no verdict

@@ -218,8 +218,8 @@ jobs:
           Install:
           \`\`\`
           curl -fsSL https://github.com/bobmcallan/satelle/releases/latest/download/install.sh | sh
-          \`\`\`" \
-            artifacts/*
+          \`\`\`"
+          scripts/release-upload.sh "$TAG" artifacts/*
 
   release-serve:
     name: tag + publish serve release
@@ -268,5 +268,5 @@ jobs:
             --draft \
             --title "$TAG" \
             --latest=false \
-            --notes "satelled v${VER} (local-tier daemon — push-fed mirror UI)" \
-            artifacts/*
+            --notes "satelled v${VER} (local-tier daemon — push-fed mirror UI)"
+          scripts/release-upload.sh "$TAG" artifacts/*
