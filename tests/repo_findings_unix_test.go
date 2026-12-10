@@ -11,10 +11,15 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/gittest"
+	"github.com/bobmcallan/satelle/internal/hook"
+	"github.com/bobmcallan/satelle/internal/integration"
+	"github.com/bobmcallan/satelle/internal/kernel"
 	sub "github.com/bobmcallan/satelle/internal/substrate"
 	"github.com/bobmcallan/satelle/internal/substratetest"
 )
@@ -52,63 +57,83 @@ func TestRepoFindingsMatchTheRecordedBase(t *testing.T) {
 	standInAgents(t, s)
 
 	got := repoFindings(t, s, bin)
+	derived := substrateFindings(t, s)
 	if write {
 		head := gittest.Git(t, tree, "rev-parse", "HEAD")
-		body := "# base: " + head + "\n# captured by: " + findingsCaptureCommand + "\n" + strings.Join(got, "\n") + "\n"
+		recorded := withoutLines(got, derived)
+		body := "# base: " + head + "\n# captured by: " + findingsCaptureCommand + "\n" + strings.Join(recorded, "\n") + "\n"
 		if err := os.WriteFile(repoFindingsGolden, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		t.Logf("wrote %s: %d lines", repoFindingsGolden, len(got))
+		t.Logf("wrote %s: %d lines (%d derived from the substrate left out)", repoFindingsGolden, len(recorded), len(got)-len(recorded))
 		return
 	}
 	golden := readGolden(t)
-	want := declaredAgentNotes(golden, declaredAgents(t, s))
-	if !slices.Equal(got, want) {
-		t.Fatalf("this repo's findings differ from %s:\n%s", repoFindingsGolden, lineDiff(want, got))
-	}
+	want := append(slices.Clone(golden), derived...)
+	assertFindings(t, got, want, "this repo's findings")
 
 	t.Run("a part's cancel reviewer is compared", func(t *testing.T) {
-		agents := filepath.Join(s.dir, ".satelle", "agents.toml")
-		own, err := os.ReadFile(agents)
-		if err != nil {
-			t.Fatal(err)
+		if _, ok := sandboxConfig(t, s).Agents[partCancelAgent]; !ok {
+			appendAgents(t, s, "\n[agents.\""+partCancelAgent+"\"]\ncommand = \"agy\"\nmodel = \"fixture-model\"\ntools = [\"Read\", \"Grep\", \"Glob\"]\n")
 		}
-		defer s.write(".satelle/agents.toml", string(own))
-		names := declaredAgents(t, s)
-		if !slices.Contains(names, partCancelAgent) {
-			s.write(".satelle/agents.toml", string(own)+"\n[agents.\""+partCancelAgent+"\"]\ncommand = \"agy\"\nmodel = \"gemini-4-hydrogen-medium\"\ntools = [\"Read\", \"Grep\", \"Glob\"]\n")
+		setCancelPanel(t, s, partCancelAgent)
+		standInAgents(t, s)
+		derived := substrateFindings(t, s)
+		if !slices.ContainsFunc(derived, func(l string) bool { return strings.HasPrefix(l, "doctor note agents: "+partCancelAgent+" resolves ") }) {
+			t.Fatalf("the derived findings carry no agents note for %s:\n%s", partCancelAgent, strings.Join(derived, "\n"))
 		}
-		flows, err := filepath.Glob(filepath.Join(s.dir, ".satelle", "workflows", "*.toml"))
-		if err != nil {
-			t.Fatal(err)
+		assertFindings(t, repoFindings(t, s, bin), append(slices.Clone(golden), derived...), "with "+partCancelAgent+" on the cancel panel the findings")
+	})
+
+	t.Run("a substrate with other reviewers and another harness", func(t *testing.T) {
+		inUse := sandboxHarnesses(t, s, sandboxConfig(t, s))
+		if len(inUse) == 0 {
+			t.Fatal("no harness is in use in this substrate")
 		}
-		for _, f := range flows {
-			b, err := os.ReadFile(f)
-			if err != nil {
-				t.Fatal(err)
+		other := ""
+		for _, h := range hook.Harnesses {
+			if !slices.Contains(inUse, h) {
+				other = h
+				break
 			}
-			rel, err := filepath.Rel(s.dir, f)
-			if err != nil {
-				t.Fatal(err)
+		}
+		const extra, otherAgent = "fixture-extra-reviewer", "fixture-other-harness"
+		binding := func(name, cli string) string {
+			return "\n[agents.\"" + name + "\"]\ncommand = \"" + cli + "\"\nmodel = \"fixture-model\"\ntools = [\"Read\", \"Grep\", \"Glob\"]\n"
+		}
+		added := []string{extra}
+		bindings := binding(extra, harnessCLI(t, inUse[0]))
+		if other != "" {
+			added = append(added, otherAgent)
+			bindings += binding(otherAgent, harnessCLI(t, other))
+		}
+		appendAgents(t, s, bindings)
+		setCancelPanel(t, s, added...)
+		standInAgents(t, s)
+		derived := substrateFindings(t, s)
+		for _, name := range added {
+			if !slices.ContainsFunc(derived, func(l string) bool { return strings.HasPrefix(l, "doctor note agents: "+name+" resolves ") }) {
+				t.Errorf("the derived findings carry no agents note for %s", name)
 			}
-			defer s.write(rel, string(b))
-			s.write(rel, cancelPanel.ReplaceAllString(string(b), "${1}panel = [\""+partCancelAgent+"\"]"))
 		}
-		want := declaredAgentNotes(golden, declaredAgents(t, s))
-		if !slices.Contains(want, "doctor note agents: "+partCancelAgent+" resolves (<home>/agents/agy); not probed (--no-probe)") {
-			t.Fatalf("%s carries no agents note for %s", repoFindingsGolden, partCancelAgent)
+		if other != "" && !slices.ContainsFunc(derived, func(l string) bool { return strings.HasPrefix(l, "doctor issue harness | "+other+": ") }) {
+			t.Errorf("the derived findings carry no harness issue for %s, now in use", other)
 		}
-		if got := repoFindings(t, s, bin); !slices.Equal(got, want) {
-			t.Fatalf("with %s declared the findings differ from %s:\n%s", partCancelAgent, repoFindingsGolden, lineDiff(want, got))
+		for _, l := range derived {
+			if list, ok := strings.CutPrefix(l, "doctor note harness: not wired: "); ok && other != "" && slices.Contains(strings.Split(strings.SplitN(list, " (", 2)[0], ", "), other) {
+				t.Errorf("the derived not-wired note still names %s: %s", other, l)
+			}
 		}
+		if t.Failed() {
+			t.Fatalf("derived findings:\n%s", strings.Join(derived, "\n"))
+		}
+		assertFindings(t, repoFindings(t, s, bin), append(slices.Clone(golden), derived...), "with "+strings.Join(added, " and ")+" on the cancel panel the findings")
 	})
 
 	t.Run("dated key is live", func(t *testing.T) {
 		const probe = ".satelle/skills/zz-dated-probe.md"
 		s.write(probe, "---\nname: zz-dated-probe\ntype: skill\ndescription: A dated history line.\n---\n\n- 2026-11-08: released v1.0.57\n")
-		if got := repoFindings(t, s, bin); !slices.Equal(got, want) {
-			t.Fatalf("with this repo's volatile.toml the dated probe changed the findings:\n%s", lineDiff(want, got))
-		}
+		assertFindings(t, repoFindings(t, s, bin), want, "with this repo's volatile.toml and the dated probe the findings")
 		vt := filepath.Join(s.dir, ".satelle", "volatile.toml")
 		b, err := os.ReadFile(vt)
 		if err != nil {
@@ -319,52 +344,146 @@ func repoFindings(t *testing.T, s *sandbox, bin string) []string {
 	return out
 }
 
-const partCancelAgent = "reviewer-cancel-gemini-4-hydrogen-medium"
-
-var agentTable = regexp.MustCompile(`(?m)^\[agents\.(?:"([^"]+)"|([^\]\s]+))\]`)
+const partCancelAgent = "fixture-cancel-reviewer"
 
 var cancelPanel = regexp.MustCompile(`(?m)(^skill = "satelle-story-cancel-review"\n)panel = \[[^\]]*\]`)
 
-var agentNote = regexp.MustCompile(`^doctor note agents: (\S+) resolves `)
-
-func declaredAgents(t *testing.T, s *sandbox) []string {
+func sandboxConfig(t *testing.T, s *sandbox) *kernel.Config {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(s.dir, ".satelle", "agents.toml"))
+	cfg, err := kernel.LoadConfig(filepath.Join(s.dir, ".satelle"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return cfg
+}
+
+func substrateFindings(t *testing.T, s *sandbox) []string {
+	t.Helper()
+	cfg := sandboxConfig(t, s)
 	var out []string
-	for _, m := range agentTable.FindAllStringSubmatch(string(b), -1) {
-		out = append(out, m[1]+m[2])
+	for _, name := range slices.Sorted(maps.Keys(cfg.AgentUses())) {
+		b, ok := cfg.Agents[name]
+		if !ok || agent.IsSession(b) {
+			continue
+		}
+		if p := b.Placement; p != "" && p != agent.PlaceLocal {
+			t.Fatalf("binding %s is placed %s: the findings derivation covers local bindings only", name, p)
+		}
+		bin := b.Command
+		if f := strings.Fields(b.Command); len(f) > 0 {
+			bin = f[0]
+		}
+		out = append(out, fmt.Sprintf("doctor note agents: %s resolves (<home>/agents/%s); not probed (--no-probe)", name, bin))
+	}
+	inUse := sandboxHarnesses(t, s, cfg)
+	if len(inUse) == 0 {
+		t.Fatal("the derivation needs at least one harness in use")
+	}
+	var unwired []string
+	for _, h := range hook.Harnesses {
+		file, err := hook.File(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(filepath.Join(s.dir, filepath.FromSlash(file))); !os.IsNotExist(err) {
+			t.Fatalf("%s is in the checkout (%v): the derivation assumes no harness hook file in the checkout", file, err)
+		}
+		if !slices.Contains(inUse, h) {
+			unwired = append(unwired, h)
+			continue
+		}
+		out = append(out, fmt.Sprintf("doctor issue harness | %s: %s is absent | fix: satelle agents install %s | resolve: ", h, file, h))
+	}
+	if len(unwired) > 0 {
+		out = append(out, fmt.Sprintf("doctor note harness: not wired: %s (satelle agents install <harness>)", strings.Join(unwired, ", ")))
 	}
 	return out
 }
 
-func declaredAgentNotes(golden, declared []string) []string {
-	out := make([]string, 0, len(golden))
-	for _, l := range golden {
-		if m := agentNote.FindStringSubmatch(l); m != nil && !slices.Contains(declared, m[1]) {
+func sandboxHarnesses(t *testing.T, s *sandbox, cfg *kernel.Config) []string {
+	t.Helper()
+	var out []string
+	for _, h := range hook.Harnesses {
+		run := false
+		for _, b := range cfg.Agents {
+			if got, ok := hook.ForCLI(agent.Preset(b)); ok && got == h {
+				run = true
+				break
+			}
+		}
+		if st, err := os.Stat(filepath.Join(s.dir, hook.ConfigDir(h))); run || err == nil && st.IsDir() {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func harnessCLI(t *testing.T, harness string) string {
+	t.Helper()
+	for _, a := range integration.Hooks() {
+		if a.Name() == harness {
+			return a.CLI()
+		}
+	}
+	t.Fatalf("no hook adapter is named %s", harness)
+	return ""
+}
+
+func appendAgents(t *testing.T, s *sandbox, tables string) {
+	t.Helper()
+	own := readSandbox(t, s, ".satelle/agents.toml")
+	t.Cleanup(func() { s.write(".satelle/agents.toml", own) })
+	s.write(".satelle/agents.toml", own+tables)
+}
+
+func setCancelPanel(t *testing.T, s *sandbox, names ...string) {
+	t.Helper()
+	flows, err := filepath.Glob(filepath.Join(s.dir, ".satelle", "workflows", "*.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := make([]string, len(names))
+	for i, n := range names {
+		q[i] = strconv.Quote(n)
+	}
+	panel := "${1}panel = [" + strings.Join(q, ", ") + "]"
+	matched := 0
+	for _, f := range flows {
+		rel, err := filepath.Rel(s.dir, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := readSandbox(t, s, rel)
+		if !cancelPanel.MatchString(b) {
+			continue
+		}
+		matched++
+		t.Cleanup(func() { s.write(rel, b) })
+		s.write(rel, cancelPanel.ReplaceAllString(b, panel))
+	}
+	if matched == 0 {
+		t.Fatal("no workflow has a satelle-story-cancel-review panel to set")
+	}
+}
+
+func assertFindings(t *testing.T, got, want []string, what string) {
+	t.Helper()
+	if g, w := slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want)); !slices.Equal(g, w) {
+		t.Fatalf("%s differ from %s plus the lines derived from the substrate:\n%s", what, repoFindingsGolden, lineDiff(w, g))
+	}
+}
+
+func withoutLines(lines, drop []string) []string {
+	left := slices.Clone(drop)
+	var out []string
+	for _, l := range lines {
+		if i := slices.Index(left, l); i >= 0 {
+			left = slices.Delete(left, i, i+1)
 			continue
 		}
 		out = append(out, l)
 	}
 	return out
-}
-
-func TestDeclaredAgentNotesKeepsEveryDeclaredAgent(t *testing.T) {
-	golden := []string{
-		"doctor note agents: a resolves (<home>/agents/x); not probed (--no-probe)",
-		"doctor note agents: b resolves (<home>/agents/x); not probed (--no-probe)",
-		"doctor note hooks: fine",
-	}
-	got := declaredAgentNotes(golden, []string{"a"})
-	want := []string{golden[0], golden[2]}
-	if !slices.Equal(got, want) {
-		t.Fatalf("declaredAgentNotes = %q, want %q", got, want)
-	}
-	if !slices.Equal(declaredAgentNotes(golden, []string{"a", "b"}), golden) {
-		t.Fatal("a golden note of a declared agent was dropped")
-	}
 }
 
 var agentCommand = regexp.MustCompile(`(?m)^command\s*=\s*"([^"]+)"`)

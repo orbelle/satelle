@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/gate"
+	"github.com/bobmcallan/satelle/internal/substratetest"
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
@@ -82,8 +83,8 @@ func TestJudgeDiffersCheck(t *testing.T) {
 	if template := repoText(t, "internal/kernel/template/skills/"+judgeDiffersSkill+".md"); installed != template {
 		t.Fatal("satelle init's copy of the check differs from the template")
 	}
-	if repo := repoText(t, rel); installed != repo {
-		t.Fatal("this repo's copy of the check differs from the template")
+	if same, err := substratetest.MatchOutsideFamilies(installed, repoText(t, rel)); err != nil || !same {
+		t.Fatalf("this repo's copy of the check differs from the template outside FAMILIES (err %v)", err)
 	}
 	skills, err := workflow.LoadSkills(filepath.Join(s.dir, ".satelle", "skills"))
 	if err != nil {
@@ -225,6 +226,36 @@ func TestJudgeDiffersCheck(t *testing.T) {
 	_ = os.Remove(filepath.Join(s.dir, ".satelle", "agents.local.toml"))
 	_ = os.Remove(filepath.Join(s.dir, ".satelle", "workflows", "other.toml"))
 	s.write(".satelle/satelle.toml", baseToml)
+
+	t.Run("a family the repo adds to FAMILIES is honoured", func(t *testing.T) {
+		const table = "\ngrok grok'"
+		if !strings.Contains(installed, table) {
+			t.Fatalf("the installed check's FAMILIES table does not end with %q", table)
+		}
+		defer s.write(rel, installed)
+		s.write(rel, strings.Replace(installed, table, "\ngrok grok\nfixturefam fixturefam'", 1))
+		extended, err := workflow.LoadSkills(filepath.Join(s.dir, ".satelle", "skills"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		extendedFile := filepath.Join(t.TempDir(), "check")
+		writeFile(t, extendedFile, extended[judgeDiffersSkill].Script, 0o755)
+		defer s.write(".satelle/agents.toml", readSandbox(t, s, ".satelle/agents.toml"))
+		defer s.write(".satelle/workflows/default.toml", readSandbox(t, s, ".satelle/workflows/default.toml"))
+		s.write(".satelle/agents.toml", judgeDiffersAgents+"\n[agents.famj]\ncommand = \"cursor-agent\"\nmodel = \"fixturefam-1\"\ntools = [\"Read\", \"Grep\", \"Glob\"]\n")
+		s.write(".satelle/workflows/default.toml", judgeDiffersFlow(look("famj"), `"look"`, "", ""))
+		if r := s.run("validate"); r.code != 0 {
+			t.Fatalf("validate: exit %d\n%s%s", r.code, r.out, r.err)
+		}
+		r := s.exec(argv[0], "", append(argv[1:], extendedFile)...)
+		if out := r.out + r.err; r.code != 0 || !strings.Contains(out, "1 gates compared") {
+			t.Fatalf("with fixturefam added to FAMILIES: exit %d, want 0 and 1 gates compared\n%s", r.code, out)
+		}
+		r = s.exec(argv[0], "", append(argv[1:], scriptFile)...)
+		if out := r.out + r.err; r.code != 1 || !strings.Contains(out, "famj (unknown)") {
+			t.Fatalf("with the template's FAMILIES: exit %d, want 1 and famj (unknown)\n%s", r.code, out)
+		}
+	})
 
 	t.Run("no jq", func(t *testing.T) {
 		bash, err := exec.LookPath("bash")

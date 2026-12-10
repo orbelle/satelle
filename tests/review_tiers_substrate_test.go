@@ -3,9 +3,12 @@
 package tests
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,53 +18,114 @@ import (
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
-var (
-	lowTier  = []string{"reviewer-gemini-4-hydrogen-high"}
-	highTier = []string{"reviewer-gemini-4-hydrogen-high", "reviewer-grok-4.7"}
-)
-
 func TestAnUntieredItemIsJudgedByTheHighTierPanel(t *testing.T) {
+	t.Run("this substrate", func(t *testing.T) {
+		assertUntieredIsHigh(t, substratetest.Root(t))
+	})
+	t.Run("fixture: distinct panels per gate", func(t *testing.T) {
+		a, b := judges("code-ac", "high", 2), judges("security", "high", 3)
+		assertUntieredIsHigh(t, writeTierFixture(t, "fixture-tier", map[string]map[string][]string{
+			"code-ac":  {"low": a[:1], "high": a},
+			"security": {"low": judges("security", "low", 1), "high": b},
+		}))
+	})
+	t.Run("fixture: other names and sizes", func(t *testing.T) {
+		assertUntieredIsHigh(t, writeTierFixture(t, "fixture-grade", map[string]map[string][]string{
+			"code-ac":  {"high": judges("code-ac", "top", 1), "medium": judges("code-ac", "medium", 1)},
+			"security": {"high": judges("security", "top", 1), "low": judges("security", "low", 2)},
+		}))
+	})
+}
+
+func judges(gate, tier string, n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("judge-%s-%s-%d", gate, tier, i)
+	}
+	return out
+}
+
+func assertUntieredIsHigh(t *testing.T, root string) {
+	t.Helper()
 	var cfg struct {
 		Review workflow.Review `toml:"review"`
 	}
-	if _, err := toml.DecodeFile(filepath.Join(substratetest.Root(t), "satelle.toml"), &cfg); err != nil {
+	if _, err := toml.DecodeFile(filepath.Join(root, "satelle.toml"), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Review.TierTag != "risk" {
-		t.Fatalf("[review] tier_tag = %q, want risk", cfg.Review.TierTag)
+	if cfg.Review.TierTag == "" {
+		t.Fatal("[review] declares no tier_tag")
 	}
-	routes, err := workflow.Load(filepath.Join(substratetest.Root(t), "workflows"))
+	routes, err := workflow.Load(filepath.Join(root, "workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, gate := range []string{"security", "code-ac"} {
-		if got := cfg.Review.Panels[gate]["low"]; !slices.Equal(got, lowTier) {
-			t.Errorf("[review.panels.%s] low = %v, want %v", gate, got, lowTier)
+	var gates []string
+	for _, gate := range slices.Sorted(maps.Keys(cfg.Review.Panels)) {
+		if len(cfg.Review.Panels[gate]["high"]) > 0 {
+			gates = append(gates, gate)
 		}
-		if got := cfg.Review.Panels[gate]["high"]; !slices.Equal(got, highTier) {
-			t.Errorf("[review.panels.%s] high = %v, want %v", gate, got, highTier)
-		}
-		for _, wf := range []string{"delivery", "chore"} {
+	}
+	if len(gates) == 0 {
+		t.Fatal("[review.panels] declares no gate with a high tier")
+	}
+	tag := cfg.Review.TierTag
+	for _, gate := range gates {
+		tiers := cfg.Review.Panels[gate]
+		high := tiers["high"]
+		judged := 0
+		for _, wf := range slices.Sorted(maps.Keys(routes)) {
 			g, ok := routes[wf].Gates[gate]
-			if !ok {
-				t.Errorf("%s has no gate %s", wf, gate)
+			if !ok || len(g.Judges()) == 0 {
 				continue
 			}
-			if !slices.Equal(g.Judges(), highTier) {
-				t.Errorf("%s gates.%s judges %v, want %v so an item with no risk tag is never judged more lightly", wf, gate, g.Judges(), highTier)
+			judged++
+			if !slices.Equal(g.Judges(), high) {
+				t.Errorf("%s gates.%s judges %v, want %v so an item with no %s tag is never judged more lightly", wf, gate, g.Judges(), high, tag)
 			}
 			resolved, tier, err := cfg.Review.Resolve(gate, g, nil)
-			if err != nil || tier != "" || !slices.Equal(resolved.Judges(), highTier) {
-				t.Errorf("%s gates.%s with no risk tag resolves to %v (tier %q, err %v), want %v", wf, gate, resolved.Judges(), tier, err, highTier)
+			if err != nil || tier != "" || !slices.Equal(resolved.Judges(), high) {
+				t.Errorf("%s gates.%s with no %s tag resolves to %v (tier %q, err %v), want %v", wf, gate, tag, resolved.Judges(), tier, err, high)
 			}
-			for tag, want := range map[string][]string{"low": lowTier, "high": highTier} {
-				resolved, tier, err := cfg.Review.Resolve(gate, g, []string{tag})
-				if err != nil || tier != tag || !slices.Equal(resolved.Judges(), want) {
-					t.Errorf("%s gates.%s at risk:%s resolves to %v (tier %q, err %v), want %v", wf, gate, tag, resolved.Judges(), tier, err, want)
+			for _, name := range slices.Sorted(maps.Keys(tiers)) {
+				want := tiers[name]
+				resolved, tier, err := cfg.Review.Resolve(gate, g, []string{name})
+				if err != nil || tier != name || !slices.Equal(resolved.Judges(), want) {
+					t.Errorf("%s gates.%s at %s:%s resolves to %v (tier %q, err %v), want %v", wf, gate, tag, name, resolved.Judges(), tier, err, want)
 				}
 			}
 		}
+		if judged == 0 {
+			t.Errorf("no workflow judges gate %s, which [review.panels.%s] declares", gate, gate)
+		}
 	}
+}
+
+func writeTierFixture(t *testing.T, tag string, panels map[string]map[string][]string) string {
+	t.Helper()
+	root := t.TempDir()
+	quoted := func(names []string) string {
+		q := make([]string, len(names))
+		for i, n := range names {
+			q[i] = strconv.Quote(n)
+		}
+		return "[" + strings.Join(q, ", ") + "]"
+	}
+	var cfg, flow strings.Builder
+	fmt.Fprintf(&cfg, "[review]\ntier_tag = %q\n", tag)
+	flow.WriteString("name = \"flow\"\n[states.work]\nstart = true\nperformer = { agent = \"fixture-performer\", skill = \"look\" }\n[states.done]\nterminal = true\n")
+	gates := slices.Sorted(maps.Keys(panels))
+	for _, gate := range gates {
+		fmt.Fprintf(&cfg, "\n[review.panels.%s]\n", gate)
+		for _, tier := range slices.Sorted(maps.Keys(panels[gate])) {
+			fmt.Fprintf(&cfg, "%s = %s\n", tier, quoted(panels[gate][tier]))
+		}
+		fmt.Fprintf(&flow, "\n[gates.%s]\nskill = \"look\"\npanel = %s\ncombine = \"all\"\n", gate, quoted(panels[gate]["high"]))
+	}
+	fmt.Fprintf(&flow, "\n[[transition]]\nfrom = [\"work\"]\nto = \"done\"\ngroups = [{ gates = %s }]\n", quoted(gates))
+	writeFile(t, filepath.Join(root, "satelle.toml"), cfg.String(), 0o644)
+	writeFile(t, filepath.Join(root, "workflows", "flow.toml"), flow.String(), 0o644)
+	return root
 }
 
 func TestRiskAssessRatesBeforeTheJudgesItPicks(t *testing.T) {

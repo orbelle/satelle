@@ -341,7 +341,27 @@ func TestJudgeDiffersCopiesMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(repo) != string(tmpl) {
-		t.Errorf(".satelle/skills/%s and internal/kernel/template/skills/%s differ", name, name)
+	if ok, err := substratetest.MatchOutsideFamilies(string(repo), string(tmpl)); err != nil || !ok {
+		t.Errorf(".satelle/skills/%s and internal/kernel/template/skills/%s differ outside FAMILIES (err %v)", name, name, err)
 	}
+	const table = "\ngrok grok'"
+	if !strings.Contains(string(tmpl), table) {
+		t.Fatalf("the template's FAMILIES table does not end with %q", table)
+	}
+	t.Run("a copy whose FAMILIES adds a family matches", func(t *testing.T) {
+		body := strings.Replace(string(tmpl), table, "\ngrok grok\nfixturefam fixturefam'", 1)
+		if ok, err := substratetest.MatchOutsideFamilies(body, string(tmpl)); err != nil || !ok {
+			t.Fatalf("a copy whose FAMILIES adds a family does not match the template (err %v)", err)
+		}
+	})
+	t.Run("a copy that differs outside FAMILIES does not match", func(t *testing.T) {
+		const line = "set -uo pipefail\n"
+		if !strings.Contains(string(tmpl), line) {
+			t.Fatalf("the template has no %q line", line)
+		}
+		body := strings.Replace(string(tmpl), line, line+"# a repo's own line\n", 1)
+		if ok, err := substratetest.MatchOutsideFamilies(body, string(tmpl)); err != nil || ok {
+			t.Fatalf("a copy that differs outside FAMILIES matches the template (err %v)", err)
+		}
+	})
 }
