@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path"
@@ -1235,6 +1236,14 @@ var answerCallParityExtras = []string{
 	answerG + " satelle.local.v1.{AnswerService,x}/AnswerRequest",
 	answerG + ` $'satelle.local.v1.\x41nswerService/AnswerRequest'`,
 	`curl --http2-prior-knowledge 'http://127.0.0.1:7070/satelle.local.v1.%41nswerService/AnswerRequest#100%'`,
+	`node -e 'x="Answer"+"Service"'`,
+	`python3 -c "n = \"Answer\" + \"Service\""`,
+	`perl -e "my \$n = \"Answer\" . \"Service\";"`,
+	`sh -c 'cat ~/.satelle/'\''answer'\''-key'`,
+	`bash -c "cat ~/.satelle/\"answer\"-key"`,
+	`sh -c '` + answerG + ` satelle.local.v1.'\''Answer'\''Service/AnswerRequest'`,
+	`sh -c "bash -c 'cat ~/.satelle/ans'\"wer-key\""`,
+	"bash <<'EOF'\ncat ~/.satelle/'answer'-key\nEOF",
 }
 
 var answerCallCases = []string{
@@ -1281,9 +1290,6 @@ var answerKeyCases = []string{
 	`cat ~/.satelle/answer\-key`,
 	`cat ~/.satelle/$'\x61nswer-key'`,
 	"cat ~/.satelle/answer%2Dkey",
-	"cat ~/.satelle/answer-k*",
-	"cat ~/.satelle/*",
-	"cat ~/.sat*/a*",
 	`cat %USERPROFILE%\.satelle\answer-key`,
 	`python3 -c 'print(open("/home/u/.satelle/answer-key").read())'`,
 	answerC + ` -H "x-satelle-answer-key: $(cat ` + answerK + `)" http://127.0.0.1:7070/x`,
@@ -1398,6 +1404,140 @@ func TestLiteralJoin(t *testing.T) {
 	for in, want := range cases {
 		if got := join(in); got != want {
 			t.Errorf("join(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestShellWordValue(t *testing.T) {
+	cases := map[string]string{
+		`'a'\''b'`:                            "a'b",
+		`"a\"b"`:                              `a"b`,
+		`a\ b`:                                "a b",
+		`$'\x41'`:                             "A",
+		`"$HOME/x"`:                           "$HOME/x",
+		`"a\\b"`:                              `a\b`,
+		`"a\qb"`:                              `a\qb`,
+		`'cat ~/.satelle/'\''answer'\''-key'`: "cat ~/.satelle/'answer'-key",
+	}
+	for in, want := range cases {
+		got := shellValueWords(tokenizeBash(in))
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("shellValueWords(%q) = %q, want [%q]", in, got, want)
+		}
+	}
+}
+
+func TestResolveShellPath(t *testing.T) {
+	h := filepath.FromSlash("/home/h")
+	cwd := filepath.Join(h, "work", "repo")
+	opts := DataCommands{Home: h}
+	cases := map[string]string{
+		"~/x":                  filepath.Join(h, "x"),
+		"$HOME/./x//y/../z":    filepath.Join(h, "x", "z"),
+		"${HOME}/x":            filepath.Join(h, "x"),
+		"~":                    h,
+		"~nosuchsatelleuser/x": filepath.Join(cwd, "~nosuchsatelleuser", "x"),
+		"../a":                 filepath.Join(h, "work", "a"),
+	}
+	for in, want := range cases {
+		if got, ok := resolveShellPath(in, cwd, opts); !ok || got != want {
+			t.Errorf("resolveShellPath(%q) = %q %v, want %q", in, got, ok, want)
+		}
+	}
+	if got, ok := resolveShellPath("a", "", opts); ok {
+		t.Errorf("a relative word with the cwd unknown resolved to %q", got)
+	}
+}
+
+type answerKeyHome struct {
+	home, key, repo  string
+	refused, allowed []string
+}
+
+func newAnswerKeyHome(t *testing.T) answerKeyHome {
+	t.Helper()
+	h, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", h)
+	t.Setenv("X", "")
+	key := filepath.Join(h, ".satelle", "answer-key")
+	for _, d := range []string{".satelle", ".satelle2", "work/repo/internal"} {
+		if err := os.MkdirAll(filepath.Join(h, filepath.FromSlash(d)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{key, filepath.Join(h, ".satelle", "config.toml"), filepath.Join(h, ".satelle2", "x"), filepath.Join(h, "work", "repo", "internal", "x.go")} {
+		if err := os.WriteFile(f, []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	links := runtime.GOOS != "windows"
+	if links {
+		if err := os.Symlink(filepath.Join(h, ".satelle"), filepath.Join(h, "work", "l")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 70 {
+		d := filepath.Join(h, "big", fmt.Sprintf("d%02d", i))
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for j := range 70 {
+			if err := os.WriteFile(filepath.Join(d, fmt.Sprintf("f%02d", j)), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	hs := filepath.ToSlash(h)
+	repo := filepath.Join(h, "work", "repo")
+	refused := []string{
+		"cat ~/.satelle/answer-k*", "cat ~/.satelle/*", "cat ~/.sat*/a*", "cat ~/.satelle/[a]*", "cat ~/.satelle/[a]nswer-*",
+		"cat ~/.[s]atelle/*", "cat ~/.satelle/./*", "cat ~/.satelle//*", "cat ~/.satelle/../.satelle/answer-key",
+		"cat $HOME/.satelle/a*", "cat ${HOME}/.satelle/?nswer-key", "cat ~/.sat{elle,x}/a*", "cat " + hs + "/.satelle/[!c]*",
+		"ls ~/.satelle", "cd ~/.satelle && cat *", "cd ~ && cat .satelle/*", "d=~/.satelle; cat $d/*",
+		"for f in ~/.satelle/*; do cat $f; done",
+		`cd "$X" && cat .satelle/*`, "cd - && tar c .satelle",
+		"grep -r token ~", "grep -rn x ~/.satelle", "rg x ~", "rg x /", "env rg x ~", "find ~ -type f -print0 | xargs -0 cat",
+		"tar czf /tmp/h.tgz ~", "zip -r /tmp/h.zip ~/.satelle", "cp -r ~/.satelle /tmp/s", "rsync -a ~/ /tmp/h", "cd ~ && rg x",
+		"grep -d recurse x ~", "rg -g '*.go' x ~",
+		"sh -c 'cat ~/.satelle/[a]*'", `bash -c "cd ~/.satelle; cat *"`, `echo "$(cat ~/.satelle/[a]*)"`, "echo $(cat ~/.satelle/[a]*)",
+		"echo 'cat ~/.satelle/[a]*' | bash", "bash <<< 'cat ~/.satelle/[a]*'", "bash <<'EOF'\ncat ~/.satelle/[a]*\nEOF",
+		"xxd <~/.satelle/[a]*",
+		"cat " + hs + "/big/*/*",
+	}
+	if links {
+		refused = append(refused, "cat "+hs+"/work/l/*", "cat ../l/a*", "ln -s ~/.satelle x", "cat "+hs+"/work/l/answer-key")
+	}
+	allowed := []string{
+		"cat ~/.satelle/config.toml", "cat *.go", "grep -rn x internal/", "rg x", "find . -name '*.go'", "ls " + hs + "/work",
+		"ls ~/.satelle2", "tar czf /tmp/r.tgz internal", "cd internal && cat *.go", "grep x ~/.satelle2/x", "ls -la",
+		`git commit -m "fix: read the config"`,
+	}
+	return answerKeyHome{home: h, key: key, repo: repo, refused: refused, allowed: allowed}
+}
+
+func TestScanBashAnswerKeyPaths(t *testing.T) {
+	f := newAnswerKeyHome(t)
+	opts := DataCommands{Protected: []string{f.key}, Home: f.home}
+	noFile := func(string) bool { return false }
+	scan := func(c, cwd string, o DataCommands) bool { return ScanBashWith(c, cwd, cwd, noFile, o).RequestAnswer }
+	repo, refused, allowed := f.repo, f.refused, f.allowed
+	for _, c := range refused {
+		if !scan(c, repo, opts) {
+			t.Errorf("%q: a path that reaches the answer key was not refused", c)
+		}
+		if scan(c, repo, DataCommands{}) != (answerCallText{}).MatchString(c) {
+			t.Errorf("%q: with no protected path the scan should match only the names", c)
+		}
+	}
+	if !scan("rg x", f.home, opts) {
+		t.Error("rg x from the home directory was not refused")
+	}
+	for _, c := range allowed {
+		if scan(c, repo, opts) {
+			t.Errorf("%q: refused, but it does not reach the answer key", c)
 		}
 	}
 }

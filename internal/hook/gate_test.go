@@ -1154,6 +1154,13 @@ func TestGateRefusesTheAnswerCall(t *testing.T) {
 			t.Errorf("%q: %+v", c, v)
 		}
 	}
+	f := newAnswerKeyHome(t)
+	gh := Gate{Root: f.repo, Grant: func(string) Grant { return Grant{Tree: true} }, Protected: []string{f.key}, Home: f.home}
+	for _, c := range f.refused {
+		if v := gh.Bash(c, f.repo); v.Allow || v.Reason != RequestAnswerDenied {
+			t.Errorf("%q: %+v", c, v)
+		}
+	}
 	for _, name := range []string{"satelle.local.v1.AnswerService", "answer-key"} {
 		if !strings.Contains(RequestAnswerDenied, name) {
 			t.Errorf("RequestAnswerDenied does not name %s", name)

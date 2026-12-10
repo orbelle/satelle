@@ -65,7 +65,8 @@ const OperatorRecordDenied = "satelle: recording the operator's word is the oper
 	"Ask the operator to run it in their own terminal. (Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
 
 const RequestAnswerDenied = "satelle: answering a request is a person's word; an agent session may not run `satelle request answer`, " +
-	"or call satelled's answer call (satelle.local.v1.AnswerService) or read this machine's answer key (answer-key under the satelle home). " +
+	"or call satelled's answer call (satelle.local.v1.AnswerService), or read this machine's answer key (answer-key under the satelle home) " +
+	"through any path, glob, link or recursive read that reaches it or its directory. " +
 	"Ask the person to answer from their own terminal, outside any agent session, or from the herdr Approvals tab. " +
 	"Those two names are refused even as data (a grep, an echo, a commit -m): use the harness's own search tool inside the repository, or pass a commit message with -F <file>. " +
 	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
@@ -114,19 +115,33 @@ func (g Gate) Search(root, cwd string) Verdict {
 	if !filepath.IsAbs(root) {
 		root = JoinLiteral(cwd, root)
 	}
+	keys, _ := protectedForms(g.Protected)
 	for _, r := range pathForms(root) {
-		for _, p := range g.Protected {
-			if strings.TrimSpace(p) == "" {
-				continue
-			}
-			for _, pf := range []string{filepath.Clean(p), CanonicalPath(p)} {
-				if pathWithin(pf, r) {
-					return Verdict{Reason: fmt.Sprintf(ProtectedSearchDenied, shown)}
-				}
+		for _, pf := range keys {
+			if pathWithin(pf, r) {
+				return Verdict{Reason: fmt.Sprintf(ProtectedSearchDenied, shown)}
 			}
 		}
 	}
 	return allow
+}
+
+func protectedForms(paths []string) (keys, dirs []string) {
+	add := func(dst *[]string, p string) {
+		for _, f := range []string{filepath.Clean(p), CanonicalPath(p)} {
+			if !slices.Contains(*dst, f) {
+				*dst = append(*dst, f)
+			}
+		}
+	}
+	for _, p := range paths {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		add(&keys, p)
+		add(&dirs, filepath.Dir(filepath.Clean(p)))
+	}
+	return keys, dirs
 }
 
 func pathWithin(p, root string) bool {
@@ -190,7 +205,7 @@ func (g Gate) Bash(command, cwd string) Verdict {
 		isFile = isRegularFile
 	}
 	t := ScanBashWith(command, cwd, g.Root, func(p string) bool { return isFile(native(p)) },
-		DataCommands{Names: g.DataCommands, IsProgram: g.IsProgram})
+		DataCommands{Names: g.DataCommands, IsProgram: g.IsProgram, Protected: g.Protected, Home: g.Home})
 	if t.OperatorRecord {
 		return Verdict{Reason: OperatorRecordDenied}
 	}

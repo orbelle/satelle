@@ -477,12 +477,14 @@ nothing is appended.
 - It never pushes: `satelle ledger follow --session <session>` and the sync timer push the
   appended event to satelle.dev.
 - The edit gate refuses any agent session's line that names the call or the
-  key file, with every spelling it refuses for `satelle request answer`.
+  key file, with every spelling it refuses for `satelle request answer`, or
+  that reaches the key or its directory through any path, glob, link or
+  recursive read, judging each word as the path the shell resolves and each
+  inline program as the text its interpreter receives.
   `satelle agents install claude --session <session>` denies claude's Read of the key, and the
   claude hook refuses a Grep or Glob rooted at the key or at any directory
   above it. The same known limits hold as for the verb, and these more: bytes
-  that encode the name, a key reached by a relative glob after `cd`, claude's
-  best-effort Read deny, and the file-read and search tools of cursor, agy,
+  that encode the name, claude's best-effort Read deny, and the file-read and search tools of cursor, agy,
   grok and pi, which no satelle-written rule denies the key (see
   `satelle help edit-gate --session <session>`).
 

@@ -146,7 +146,8 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 	if session != "" {
 		_ = seatlife.ObserveMeta(config.GlobalDir(), session, hookMeta(harness, in))
 	}
-	g := hook.Gate{Root: r.Tree, TempRoots: tempRootsOverride}
+	home, _ := os.UserHomeDir()
+	g := hook.Gate{Root: r.Tree, TempRoots: tempRootsOverride, Protected: protectedReads(), Home: home}
 	k, err := r.open()
 	if err != nil {
 		rel, _ := filepath.Rel(r.Tree, r.DataDir)

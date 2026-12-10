@@ -42,6 +42,11 @@ func TestHookGateRefusesSearchOverTheKey(t *testing.T) {
 			t.Errorf("%s %q from %s: reason %q, want the answer key refusal", c.tool, c.path, c.cwd, got)
 		}
 	}
+	for _, line := range []string{"cat ~/.satelle/[a]*", "rg x ~"} {
+		if got := claudeDenyReason(t, claudePayload("s-1", dir, "Bash", "", line)); !strings.Contains(got, "answer-key") {
+			t.Errorf("Bash %q: reason %q, want the answer key refusal", line, got)
+		}
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "internal"), 0o755); err != nil {
 		t.Fatal(err)
 	}
