@@ -166,6 +166,10 @@ func TestDispatchPiCodemode(t *testing.T) {
 	for i, k := range keys {
 		t.Setenv(k, fmt.Sprintf("sign-in-value-%04d", i))
 	}
+	others := []string{"XAI_API_KEY", "HF_TOKEN", "AWS_SECRET_ACCESS_KEY", "GOOGLE_APPLICATION_CREDENTIALS"}
+	for _, k := range others {
+		t.Setenv(k, "other-sign-in-value")
+	}
 	run := func(model string, tools ...string) map[string]string {
 		t.Helper()
 		b := Binding{Name: "r", Command: bin, Model: model, Tools: tools}
@@ -184,6 +188,14 @@ func TestDispatchPiCodemode(t *testing.T) {
 			t.Errorf("model anthropic/m: %s passed = %v", k, ok)
 		}
 	}
+	for _, k := range others {
+		if _, ok := env[k]; ok {
+			t.Errorf("a codemode run outside a target keeps %s", k)
+		}
+	}
+	if env[config.WorkerEnv] != "judge" || env["HOME"] == "" {
+		t.Errorf("a codemode run lost its worker role or HOME: %v", env)
+	}
 	dir := env["TMPDIR"]
 	if filepath.Dir(dir) != tmp || !strings.HasPrefix(filepath.Base(dir), "satelle-pi-codemode-") {
 		t.Fatalf("TMPDIR %q, want a satelle-pi-codemode-* dir under %s", dir, tmp)
@@ -200,7 +212,7 @@ func TestDispatchPiCodemode(t *testing.T) {
 	}
 
 	env = run("anthropic/m", "Read", "Grep", "Glob")
-	for _, k := range keys {
+	for _, k := range append(keys, others...) {
 		if _, ok := env[k]; !ok {
 			t.Errorf("a grant without Codemode lost %s", k)
 		}

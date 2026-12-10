@@ -2,6 +2,7 @@ package pi
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -87,28 +88,56 @@ func TestProviderAuthMatchesAuthEnv(t *testing.T) {
 func TestCodemodeRunScopesTheEnvironment(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
-	req := common.Request{Binding: common.Binding{Command: "pi", Model: "openai/gpt-x", Tools: []string{"Read", "Codemode"}}, DropEnv: []string{"KEEP_DROPPED"}}
-	out, env, cleanup, err := codemodeRun(req)
+	for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "XAI_API_KEY", "HF_TOKEN", "AWS_SECRET_ACCESS_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "PLAIN_EXTRA"} {
+		t.Setenv(k, "value-of-"+k)
+	}
+	has := func(env []string, name string) bool {
+		return slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
+	}
+	req := common.Request{Binding: common.Binding{Command: "pi", Model: "openai/gpt-x", Tools: []string{"Read", "Codemode"}}, Env: []string{"PI_OFFLINE=1"}, DropEnv: []string{"PATH"}}
+	env, cleanup, err := codemodeRun(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(env) != 1 || !strings.HasPrefix(env[0], "TMPDIR="+tmp+"/"+codemodeTempDir) {
-		t.Fatalf("env %v, want a per-run TMPDIR under %s", env, tmp)
+	var dir string
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "TMPDIR="); ok {
+			if dir != "" {
+				t.Fatalf("two TMPDIR entries: %v", env)
+			}
+			dir = v
+		}
 	}
-	want := []string{"KEEP_DROPPED", "TMPDIR", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"}
-	if !slices.Equal(out.DropEnv, want) {
-		t.Fatalf("DropEnv %v, want %v", out.DropEnv, want)
+	if filepath.Dir(dir) != tmp || !strings.HasPrefix(filepath.Base(dir), codemodeTempDir) {
+		t.Fatalf("TMPDIR %q, want a per-run dir under %s", dir, tmp)
 	}
-	if !slices.Equal(req.DropEnv, []string{"KEEP_DROPPED"}) {
+	if !has(env, "OPENAI_API_KEY") || !has(env, "HOME") || !has(env, "PI_OFFLINE") {
+		t.Errorf("the run lost what it needs: %v", env)
+	}
+	for _, name := range []string{"ANTHROPIC_API_KEY", "XAI_API_KEY", "HF_TOKEN", "AWS_SECRET_ACCESS_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "PLAIN_EXTRA", "PATH"} {
+		if has(env, name) {
+			t.Errorf("a codemode run outside a target keeps %s", name)
+		}
+	}
+	if !slices.Equal(req.DropEnv, []string{"PATH"}) {
 		t.Fatalf("the caller's DropEnv changed: %v", req.DropEnv)
 	}
 	cleanup()
-	if _, err := os.Stat(strings.TrimPrefix(env[0], "TMPDIR=")); !os.IsNotExist(err) {
-		t.Fatalf("%s left behind: %v", env[0], err)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("%s left behind: %v", dir, err)
 	}
-	bare, env, cleanup, err := codemodeRun(common.Request{Binding: common.Binding{Command: "pi", Tools: []string{"Read"}}})
+	target := req
+	target.Binding.Model = "subq/savant"
+	target.Target = &common.Target{Environ: []string{"HOME=/h", "TMPDIR=/t", "ANTHROPIC_API_KEY=a", "OPENAI_API_KEY=o", "LANG=C"}}
+	env, cleanup, err = codemodeRun(target)
 	cleanup()
-	if err != nil || env != nil || bare.DropEnv != nil {
-		t.Fatalf("a grant without Codemode: %v %v %v", env, bare.DropEnv, err)
+	if err != nil || has(env, "ANTHROPIC_API_KEY") || has(env, "OPENAI_API_KEY") || !has(env, "LANG") || slices.Contains(env, "TMPDIR=/t") {
+		t.Fatalf("a target codemode run for a provider with no sign-in variable: %v %v", env, err)
+	}
+	bare := common.Request{Binding: common.Binding{Command: "pi", Tools: []string{"Read"}}}
+	env, cleanup, err = codemodeRun(bare)
+	cleanup()
+	if err != nil || !slices.Equal(env, common.Environ(bare)) {
+		t.Fatalf("a grant without Codemode changed its environment: %v", err)
 	}
 }

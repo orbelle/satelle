@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/integration/common"
 	"github.com/bobmcallan/satelle/internal/procgroup"
 )
@@ -134,28 +135,33 @@ func guardedArgv(req common.Request) (argv []string, cleanup func(), err error) 
 	return argv, cleanup, nil
 }
 
-func codemodeRun(req common.Request) (common.Request, []string, func(), error) {
+func codemodeRun(req common.Request) ([]string, func(), error) {
 	b := req.Binding
 	plain, _ := common.SplitDenies(b.Tools, req.Denies())
 	if !slices.Contains(common.Granted(b, plain), common.ToolCodemode) {
-		return req, nil, func() {}, nil
+		return common.Environ(req), func() {}, nil
 	}
 	dir, err := os.MkdirTemp("", codemodeTempDir)
 	if err != nil {
-		return req, nil, nil, fmt.Errorf("pi codemode: %w", err)
+		return nil, nil, fmt.Errorf("pi codemode: %w", err)
 	}
 	provider, _, found := strings.Cut(b.Model, "/")
-	if !found {
-		provider = ""
+	var keep []string
+	if name := piProviderAuth[provider]; found && name != "" {
+		keep = []string{name}
 	}
 	drop := []string{"TMPDIR"}
 	for _, name := range piAuthEnv {
-		if name != piProviderAuth[provider] {
+		if !slices.Contains(keep, name) {
 			drop = append(drop, name)
 		}
 	}
-	req.DropEnv = append(slices.Clone(req.DropEnv), drop...)
-	return req, []string{"TMPDIR=" + dir}, func() { _ = os.RemoveAll(dir) }, nil
+	scoped := common.Request{Target: req.Target, Env: req.Env, DropEnv: append(slices.Clone(req.DropEnv), drop...)}
+	if req.Target == nil {
+		allowed, _ := config.TargetAgentEnv(os.Environ(), keep, nil)
+		scoped.Target = &common.Target{Environ: allowed}
+	}
+	return append(common.Environ(scoped), "TMPDIR="+dir), func() { _ = os.RemoveAll(dir) }, nil
 }
 
 type piRecord struct {
@@ -221,7 +227,7 @@ func (p Dispatch) Run(ctx context.Context, req common.Request) (common.Result, e
 		return common.Result{}, err
 	}
 	defer cleanup()
-	req, codemodeEnv, codemodeCleanup, err := codemodeRun(req)
+	env, codemodeCleanup, err := codemodeRun(req)
 	if err != nil {
 		return common.Result{}, err
 	}
@@ -229,7 +235,7 @@ func (p Dispatch) Run(ctx context.Context, req common.Request) (common.Result, e
 	req.Trace.Argv(argv)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = req.Dir
-	cmd.Env = append(common.Environ(req), codemodeEnv...)
+	cmd.Env = env
 	procgroup.Set(cmd)
 	cmd.WaitDelay = piGrace
 	stdin, err := cmd.StdinPipe()

@@ -422,8 +422,10 @@ Edit, Write and Bash can be a dispatched performer.
 - A codemode script also holds pi's `models` and `image` globals, which
   satelle cannot withhold. So a run with Codemode gets its own `TMPDIR`,
   outside the work tree and removed when the run ends, where pi writes the
-  images and over-long output a script makes. It is passed only the sign-in
-  variable of its model's provider (`ANTHROPIC_API_KEY` for `anthropic/...`,
+  images and over-long output a script makes. Even outside a target it gets
+  the target dispatch environment (Target items, below): no credential-named
+  variable but one, the sign-in variable of its model's provider
+  (`ANTHROPIC_API_KEY` for `anthropic/...`,
   `OPENAI_API_KEY` for `openai/...`, `GEMINI_API_KEY` for `google/...`,
   `OPENROUTER_API_KEY` for `openrouter/...`), so name its model as
   `provider/id`. pi's own sign-ins under `HOME` stay reachable to `models`,
