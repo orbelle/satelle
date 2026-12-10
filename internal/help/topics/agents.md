@@ -39,8 +39,11 @@ used when it stands in), and the fallback's verdict is that judge's result.
 A judge that answered, even with no verdict, is never re-asked, and an
 interrupted run does not fall back. The fallback is one level: its own
 `fallback` is never followed. In a panel each member falls back on its own,
-and `combine` runs over the members as they answered. The field takes effect
-only when the binding judges a gate; a performer ignores it. `satelle
+and `combine` runs over the members as they answered; but a member with no
+fallback that could not be asked makes the gate an error whatever its
+`combine`, and the notes name the binding, its model, the cause and the fix.
+The field takes effect only when the binding judges a gate; a performer
+ignores it. `satelle
 validate --session <session>` refuses a fallback that is not in the catalog,
 that names the agent itself, that names a fallback of its own, that cannot
 judge (the same rule as a judge's grant), that is a judge of the same

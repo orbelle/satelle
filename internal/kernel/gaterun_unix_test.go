@@ -244,6 +244,50 @@ func TestGateDryRecordsNothing(t *testing.T) {
 	}
 }
 
+func TestNoFallbackPanelMemberStopsTheMove(t *testing.T) {
+	k, d, _ := dryFixture(t)
+	it := newThing(t, k)
+	moveTo(t, k, it.ID, "work")
+	d.mu.Lock()
+	d.answers["r1"] = reject
+	delete(d.answers, "r2")
+	d.mu.Unlock()
+	ctx := context.Background()
+	for i := range 3 {
+		res, err := k.Transition(ctx, it.ID, "closed", "me")
+		if err != nil || res.Moved || res.Held != nil || res.Item.Status != "work" {
+			t.Fatalf("attempt %d: %v moved=%v held=%+v status=%s", i+1, err, res.Moved, res.Held, res.Item.Status)
+		}
+		if len(res.Rejects()) != 0 || len(res.Errors()) != 1 || res.Errors()[0].Gate != "panel" {
+			t.Fatalf("attempt %d: rejects %+v errors %+v", i+1, res.Rejects(), res.Errors())
+		}
+	}
+	ev, err := k.Ledger.Read(it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded []string
+	for _, e := range ev {
+		var r gate.Result
+		if e.Kind != gate.KindRun || e.Decode(&r) != nil || r.Gate != "panel" {
+			continue
+		}
+		recorded = append(recorded, r.Gate+"="+r.Result)
+		first, _, _ := strings.Cut(r.Notes, "\n")
+		for _, want := range []string{"r2 (model ", "no fallback stands in", "no answer", "fix:"} {
+			if !strings.Contains(first, want) {
+				t.Fatalf("first line %q lacks %q", first, want)
+			}
+		}
+	}
+	if strings.Join(recorded, " ") != "panel=error panel=error panel=error" {
+		t.Fatalf("recorded %v", recorded)
+	}
+	if h, err := k.HoldOf(it.ID); err != nil || h != nil {
+		t.Fatalf("a panel with an unasked member held: %+v %v", h, err)
+	}
+}
+
 func TestGateDrySelectsTheTransition(t *testing.T) {
 	k, d, dumps := dryFixture(t)
 	opened := newThing(t, k)
