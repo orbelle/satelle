@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -588,5 +589,84 @@ func TestReleaseNodePublishFailsAWatchThatReturnsBeforeTheRunConcludes(t *testin
 	b.mainStays(t, oldMain)
 	if strings.Contains(b.fakeLog("gh.log"), "release edit ") {
 		t.Fatalf("a failed publish published a release:\n%s", b.fakeLog("gh.log"))
+	}
+}
+
+func publishFixture(t *testing.T, b *binarySandbox, n int) (string, string) {
+	t.Helper()
+	b.story("x", "### Fixed\n- X fixes the source\n", [2]string{"internal/a/b.go", "package a\n\nfunc B() { _ = " + strconv.Itoa(n) + " }\n"})
+	b.tested()
+	b.decide()
+	b.mustNode("bump", "guard")
+	bump := strings.TrimSpace(b.git("-C", b.work(), "rev-parse", "HEAD"))
+	branch := ""
+	for _, l := range strings.Split(b.nodeFile("in/run"), "\n") {
+		if v, ok := strings.CutPrefix(l, "branch: "); ok {
+			branch = strings.TrimSpace(v)
+		}
+	}
+	if branch == "" {
+		t.Fatalf("the node's input names no branch:\n%s", b.nodeFile("in/run"))
+	}
+	return bump, branch
+}
+
+func seedRuns(t *testing.T, b *binarySandbox, bump, branch string, runs ...[4]string) {
+	t.Helper()
+	var rows []string
+	for _, r := range runs {
+		rows = append(rows, `{"databaseId":`+r[0]+`,"headSha":"`+bump+`","headBranch":"`+branch+`","event":"`+r[1]+`","createdAt":"`+r[2]+`","status":"completed","conclusion":"`+r[3]+`","url":"https://ci.example/`+r[0]+`"}`)
+	}
+	writeFile(t, filepath.Join(b.fake, "runs.json"), "["+strings.Join(rows, ",")+"]\n", 0o644)
+}
+
+func TestReleaseNodePublishFollowsTheRunItsDispatchCreated(t *testing.T) {
+	b := newBinarySandbox(t)
+	oldMain := b.rev("origin/main")
+	bump, branch := publishFixture(t, b, 11)
+	writeFile(t, filepath.Join(b.fake, "dispatch-created"), "2098-01-01T00:00:00Z", 0o644)
+	seedRuns(t, b, bump, branch,
+		[4]string{"4", "workflow_dispatch", "2020-01-01T00:00:00Z", "success"},
+		[4]string{"5", "push", "2097-01-01T00:00:00Z", "success"},
+		[4]string{"6", "workflow_dispatch", "2099-01-01T00:00:00Z", "success"},
+	)
+	writeFile(t, filepath.Join(b.fake, "fail-release"), "", 0o644)
+	r := b.nodeSteps("publish")
+	b.failedAt(t, r, "publish", "release.yml run https://ci.example/7 concluded failure")
+	log := b.fakeLog("gh.log")
+	if !strings.Contains(log, "run list --workflow release.yml --branch "+branch+" --event workflow_dispatch") || !strings.Contains(log, "run watch 7 ") {
+		t.Fatalf("publish did not list workflow_dispatch runs and follow run 7:\n%s", log)
+	}
+	for _, id := range []string{"4", "5", "6"} {
+		if strings.Contains(log, "run watch "+id+" ") {
+			t.Fatalf("publish followed run %s, not the run its dispatch created:\n%s", id, log)
+		}
+	}
+	b.mainStays(t, oldMain)
+}
+
+func TestReleaseNodeResumedPublishIgnoresAnEarlierFailedRunAtTheHeadSha(t *testing.T) {
+	b := newBinarySandbox(t)
+	bump, branch := publishFixture(t, b, 12)
+	seedRuns(t, b, bump, branch, [4]string{"5", "workflow_dispatch", "2020-01-01T00:00:00Z", "failure"})
+	writeFile(t, filepath.Join(b.fake, "list-lag"), "1\n", 0o644)
+	b.mustNode("publish")
+	result := b.nodeFile("out/result")
+	if !strings.Contains(result, "release-yml https://ci.example/7 "+bump+" success\n") || strings.Contains(result, "ci.example/5") || strings.Contains(result, "failed step ") {
+		t.Fatalf("publish did not take its conclusion from the new run 7:\n%s", result)
+	}
+	log := b.fakeLog("gh.log")
+	if n := strings.Count(log, "run list --workflow release.yml"); n < 2 {
+		t.Fatalf("%d run lists, want publish to have listed again after the lagging list:\n%s", n, log)
+	}
+	if !strings.Contains(log, "run watch 7 ") || !strings.Contains(log, "run view 7 ") || strings.Contains(log, "run watch 5 ") || strings.Contains(log, "run view 5 ") {
+		t.Fatalf("publish read the earlier failed run 5, or not the new run 7:\n%s", log)
+	}
+	if got := strings.TrimSpace(b.fakeLog("list-lag")); got != "0" {
+		t.Fatalf("list-lag %q, want the lagging list to have been read", got)
+	}
+	b.mustNode("push", "release")
+	if result := b.nodeFile("out/result"); !strings.Contains(result, "published v1.0.1\n") {
+		t.Fatalf("the new run's success did not carry the release:\n%s", result)
 	}
 }
