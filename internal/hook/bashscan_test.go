@@ -1536,9 +1536,6 @@ func newAnswerKeyHome(t *testing.T) answerKeyHome {
 		"ls ~/.satelle2", "tar czf /tmp/r.tgz internal", "cd internal && cat *.go", "grep x ~/.satelle2/x", "ls -la",
 		`git commit -m "fix: read the config"`, "echo {1..3}", "echo {a..c}", "[ -f x ] && echo y", "[[ -n x ]]",
 	}
-	// syntax is bash glob and brace syntax beyond the plain forms: sequence
-	// braces, POSIX classes, equivalence classes, and syntax the matcher fails
-	// closed on (an extglob group, an unbalanced bracket, an unknown class).
 	syntax := []string{
 		"cat ~/.satelle/{a..z}nswer-key", "cat ~/.satelle/{a..b}*", "cat ~/.satelle/{z..a..5}nswer-key",
 		"cat ~/.satelle/[[:alpha:]]nswer-key", "cat ~/.satelle/[[:lower:]]*", "cat ~/.satelle/[[=a=]]nswer-key",

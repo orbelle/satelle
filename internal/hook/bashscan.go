@@ -2025,11 +2025,6 @@ func braceExpand(w string, max int) ([]string, bool) {
 
 var braceSeqInt = regexp.MustCompile(`^[-+]?[0-9]+$`)
 
-// braceSequence expands bash's sequence expression {x..y[..step]} over
-// integers (zero-padded when an end has a leading zero) or single
-// characters. It returns at most max+1 items, so braceExpand's cap sees an
-// overflow without walking a huge range; ok is false when body is not a
-// sequence, which bash leaves literal.
 func braceSequence(body string, max int) ([]string, bool) {
 	parts := strings.Split(body, "..")
 	if len(parts) != 2 && len(parts) != 3 {
@@ -2197,9 +2192,6 @@ func globMatches(pattern, name string) bool {
 	return ok && m
 }
 
-// globSegMatches matches one path element the way globMatches does, but
-// fails closed: an element whose glob syntax the matcher does not implement
-// is taken to match every name.
 func globSegMatches(el, name string) bool {
 	m, ok := globMatch(el, name)
 	return m || !ok
@@ -2211,11 +2203,6 @@ type globTok struct {
 	set  func(rune) bool
 }
 
-// globMatch matches name against a bash glob: *, ?, backslash escapes and
-// bracket expressions with ranges, ! or ^ negation, POSIX classes and the
-// [=c=] and [.c.] forms. ok is false when the pattern holds syntax this
-// matcher does not implement: an extglob group, an unbalanced bracket, an
-// unknown class or a multi-character collating name.
 func globMatch(pattern, name string) (matched, ok bool) {
 	toks, ok := globCompile(pattern)
 	if !ok {
@@ -2267,8 +2254,6 @@ var posixClasses = map[string]func(rune) bool{
 	"word":   func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) },
 }
 
-// globBracket parses a bracket expression from just after its '['. n is
-// the count of runes it used, its closing ']' included.
 func globBracket(rs []rune) (set func(rune) bool, n int, ok bool) {
 	j, neg := 0, false
 	if j < len(rs) && (rs[j] == '!' || rs[j] == '^') {
@@ -2671,8 +2656,6 @@ func hasPathPrefix(w string, prefixes ...string) bool {
 	return false
 }
 
-// hasGlob reports a word the path scan must expand: any glob character,
-// or an extglob group, which globSegMatches fails closed on.
 func hasGlob(w string) bool {
 	return strings.ContainsAny(w, "*?[") || strings.Contains(w, "@(") || strings.Contains(w, "+(") || strings.Contains(w, "!(")
 }
