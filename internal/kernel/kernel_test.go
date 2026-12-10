@@ -96,7 +96,7 @@ tools = ["Read"]
 command = "session"
 [agents.pishell]
 command = "pi"
-tools = ["Bash"]
+tools = ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]
 [agents.cursorjudge]
 command = "cursor-agent"
 model = "cj"
@@ -149,7 +149,6 @@ to = "z"
 	for _, want := range []string{
 		`agent "writer" may not judge`,
 		`agent "unenforced" may not judge`,
-		`performer "pishell": pi adapter cannot express the scoped deny`,
 		`agent "cursorwriter" may not judge`,
 		`agents.cursorshell: cursor-agent cannot hold a shell`,
 		`grant no Bash`,
@@ -160,6 +159,9 @@ to = "z"
 	}
 	if strings.Contains(joined, "cursorjudge") {
 		t.Errorf("a read-only cursor-agent judge was refused:\n%s", joined)
+	}
+	if strings.Contains(joined, "pishell") {
+		t.Errorf("a pi shell performer was refused:\n%s", joined)
 	}
 	if strings.Contains(joined, "runs model") {
 		t.Errorf("validate compared a judge's model with its performer's:\n%s", joined)

@@ -13,6 +13,7 @@ const (
 	VerbContext   = "context"
 	VerbPrompt    = "prompt"
 	VerbStopcheck = "stopcheck"
+	VerbDeny      = "deny"
 )
 
 var Verbs = []string{VerbGate, VerbContext, VerbPrompt, VerbStopcheck}

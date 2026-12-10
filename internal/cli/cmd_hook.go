@@ -78,6 +78,30 @@ satelle's own (see satelle help edit-gate).`,
 			},
 		})
 	}
+	var rules []string
+	deny := &cobra.Command{
+		Use:    hook.VerbDeny,
+		Short:  "Judge a dispatched performer's shell command against its deny rules",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			raw, err := io.ReadAll(cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			in := hook.ParseInput(raw)
+			if !in.IsShell() {
+				return nil
+			}
+			if reason, denied := hook.DeniedShell(in.Command, rules); denied {
+				_, err := cmd.OutOrStdout().Write(hook.Deny(harness, reason))
+				return err
+			}
+			return nil
+		},
+	}
+	deny.Flags().StringArrayVar(&rules, "rule", nil, "a deny rule, Bash(satelle <noun> <verb>:*); repeat for each")
+	cmd.AddCommand(deny)
 	return cmd
 }
 

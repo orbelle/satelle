@@ -1658,13 +1658,13 @@ const (
 )
 
 var (
-	requestAnswerText = requestVerbText(requestAnswerVerb)
-	requestRateText   = requestVerbText(requestRateVerb)
+	requestAnswerText = nounVerbText(requestAnswerNoun, requestAnswerVerb)
+	requestRateText   = nounVerbText(requestAnswerNoun, requestRateVerb)
 )
 
-func requestVerbText(verb string) *regexp.Regexp {
-	return regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + requestAnswerNoun +
-		`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + verb + `(?:$|[\s'",\])])`)
+func nounVerbText(noun, verb string) *regexp.Regexp {
+	return regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + regexp.QuoteMeta(noun) +
+		`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + regexp.QuoteMeta(verb) + `(?:$|[\s'",\])])`)
 }
 
 const (
@@ -2106,7 +2106,9 @@ func operatorRecordWords(toks []bashTok) bool {
 	return recordVerbIn(expandedWords(shellArgWords(toks))) || recordVerbIn(expandedWords(bareWords(toks)))
 }
 
-func requestAnswerWords(toks []bashTok) bool { return requestVerbWords(toks, requestAnswerVerb) }
+func requestAnswerWords(toks []bashTok) bool {
+	return nounVerbWords(toks, requestAnswerNoun, requestAnswerVerb)
+}
 
 var answerCallNeedles = []string{"answerservice"}
 
@@ -2345,10 +2347,12 @@ func shellWordValue(t bashTok) string {
 	return b.String()
 }
 
-func requestRateWords(toks []bashTok) bool { return requestVerbWords(toks, requestRateVerb) }
+func requestRateWords(toks []bashTok) bool {
+	return nounVerbWords(toks, requestAnswerNoun, requestRateVerb)
+}
 
-func requestVerbWords(toks []bashTok, verb string) bool {
-	return requestVerbIn(expandedWords(shellArgWords(toks)), verb) || requestVerbIn(expandedWords(bareWords(toks)), verb)
+func nounVerbWords(toks []bashTok, noun, verb string) bool {
+	return nounVerbIn(expandedWords(shellArgWords(toks)), noun, verb) || nounVerbIn(expandedWords(bareWords(toks)), noun, verb)
 }
 
 func unresolvedCloseWords(toks []bashTok) bool {
@@ -2396,13 +2400,13 @@ func recordVerbIn(words []string) bool {
 	return false
 }
 
-func requestVerbIn(words []string, verb string) bool {
+func nounVerbIn(words []string, noun, verb string) bool {
 	for i, w := range words {
 		if !globMatches(path.Base(commandName(w)), "satelle") {
 			continue
 		}
 		for j := i + 1; j < len(words); j++ {
-			if !globMatches(verbWord(words[j]), requestAnswerNoun) || takesSeparateValue(words[j-1]) {
+			if !globMatches(verbWord(words[j]), noun) || takesSeparateValue(words[j-1]) {
 				continue
 			}
 			for k := j + 1; k < len(words); k++ {

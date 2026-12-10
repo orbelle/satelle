@@ -158,6 +158,23 @@ func TestAgentsTopicDocumentsAgy(t *testing.T) {
 	}
 }
 
+func TestAgentsTopicDocumentsPiGuard(t *testing.T) {
+	var agents string
+	for _, top := range List() {
+		if top.Name == "agents" {
+			agents = top.Body
+		}
+	}
+	for _, want := range []string{"## pi", "--extension", "hidden hook deny verb", "tool_call", "fails closed", `CMD="satelle story"; $CMD set`} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("agents topic lacks %q", want)
+		}
+	}
+	if strings.Contains(agents, "pi | --tools | plain denies removed from the grant; a scoped deny on a shell grant is refused") {
+		t.Error("agents topic still says pi refuses every scoped deny on a shell grant")
+	}
+}
+
 func TestAgentsTopicDocumentsTargetItems(t *testing.T) {
 	var agents string
 	for _, top := range List() {
