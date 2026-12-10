@@ -7,9 +7,14 @@
     model = "..."
     tools = ["Read", "Grep", "Glob"]
 
-Permissions are tool grants, declared up front and enforced by the adapter. A
-binding that judges a gate must have a read-only grant on an adapter that
-enforces grants, and its grant must be one the adapter can express, or
+Permissions are tool grants, declared up front and enforced by the adapter.
+The tools are Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, a scoped
+`Bash(<prefix>:*)`, and Codemode. Codemode runs scripts that call only the
+other granted tools, so Read, Grep, Glob and Codemode is a read-only grant;
+only the pi adapter expresses it (see pi below), and every other adapter
+refuses a grant that holds it. A binding that judges a gate must have a
+read-only grant on an adapter that enforces grants, and its grant must be
+one the adapter can express, or
 `satelle validate --session <session>` refuses the configuration. Reviewer
 independence (a judge of another model family than the performer) is the
 repo's configuration, a check skill on the gates it chooses: see
@@ -276,11 +281,11 @@ The adapter is chosen by the basename of the command's first word.
 
 | adapter | grant | denies | may judge |
 |---|---|---|---|
-| claude | --tools / --allowedTools | --disallowedTools, scoped Bash denies included | read-only grants |
-| pi | --tools | plain denies removed from the grant; satelle's scoped denies on a shell grant held by a per-run guard extension (below); any other scoped deny on a shell grant is refused | read-only grants |
-| grok | --tools | --deny; a scoped deny on a shell grant is refused | read-only grants |
-| cursor-agent | ask or force mode (below) | every shell command, in the run's own Cursor config | read-only grants |
-| agy | per-run --settings permissions (read_file, write_file) plus a default-deny PreToolUse guard | every other rule action and every tool outside the grant | read-only grants |
+| claude | --tools / --allowedTools; Codemode is refused | --disallowedTools, scoped Bash denies included | read-only grants |
+| pi | --tools (Codemode adds codemode and --extension builtin:codemode) | plain denies removed from the grant; satelle's scoped denies on a shell grant held by a per-run guard extension (below); any other scoped deny on a shell grant is refused | read-only grants |
+| grok | --tools; Codemode is refused | --deny; a scoped deny on a shell grant is refused | read-only grants |
+| cursor-agent | ask or force mode (below); Codemode is refused | every shell command, in the run's own Cursor config | read-only grants |
+| agy | per-run --settings permissions (read_file, write_file) plus a default-deny PreToolUse guard; Codemode is refused | every other rule action and every tool outside the grant | read-only grants |
 | session | not dispatched: the interactive session performs | the edit gate | never |
 
 When a seated interactive session moves an item out of a state whose performer
@@ -316,7 +321,7 @@ stream, every tool call included, is in its dispatch log.
   denies. A Cursor performer with a shell waits on Cursor running under
   satelle's own hooks.
 - Read, Grep and Glob are granted together, Edit and Write together.
-  NotebookEdit is refused.
+  NotebookEdit and Codemode are refused.
 - Effort goes in the model id (e.g. `claude-opus-5-5-high`); a binding with
   `effort` is refused.
 - A `.cursor/cli.json` in the run's directory or any directory above it that
@@ -358,7 +363,7 @@ stream is in its dispatch log.
   (`CMD="satelle story"; $CMD set ...`) escapes them, and they cannot hold a
   shell to the performer denies.
 - Read, Grep and Glob are granted together, Edit and Write together.
-  NotebookEdit is refused.
+  NotebookEdit and Codemode are refused.
 - `effort` is one of low, medium, high, xhigh, max; a model id that already
   ends in an effort (e.g. `gemini-4-hydrogen-high`) with `effort` set is
   refused.
@@ -412,6 +417,23 @@ Edit, Write and Bash can be a dispatched performer.
 - The guard expresses only `satelle <noun> <verb>` denies. Any other scoped
   deny on a pi shell grant (`Bash(git push:*)`) is refused at `satelle
   validate --session <session>`, and so is a scoped grant (`Bash(go test:*)`).
+- A grant with Codemode adds `codemode` to `--tools` and `--extension
+  builtin:codemode`, because `--no-extensions` also turns off pi's built-in
+  extensions. A codemode script reaches only the granted tools, and its bash
+  calls go through the same guard. `satelle doctor --session <session>`
+  probes such a binding with codemode on.
+- A codemode script also holds pi's `models` and `image` globals, which
+  satelle cannot withhold. So a run with Codemode gets its own `TMPDIR`,
+  outside the work tree and removed when the run ends, where pi writes the
+  images and over-long output a script makes. Even outside a target it gets
+  the target dispatch environment (Target items, below): no credential-named
+  variable but one, the sign-in variable of its model's provider
+  (`ANTHROPIC_API_KEY` for `anthropic/...`,
+  `OPENAI_API_KEY` for `openai/...`, `GEMINI_API_KEY` for `google/...`,
+  `OPENROUTER_API_KEY` for `openrouter/...`), so name its model as
+  `provider/id`. pi's own sign-ins under `HOME` stay reachable to `models`,
+  at the endpoints pi's registry names: grant Codemode only to a binding whose
+  pi sign-ins you accept a script calling.
 
 ## Target items
 
@@ -444,9 +466,9 @@ per run:
   claude, agy and cursor-agent no sandbox profile of their own. In every grok
   run `GROK_SANDBOX` and `__GROK_INSIDE_BWRAP` are removed from its
   environment.
-- The grant is narrowed to its read tools, and the performer runs outside, in
-  a protected-tier repository or on a harness with no recorded write
-  confinement (pi).
+- The grant is narrowed to Read, Grep and Glob (Codemode is dropped), and
+  the performer runs outside, in a protected-tier repository or on a harness
+  with no recorded write confinement (pi).
 - A performer with a write grant is refused, naming the file, when the
   checkout holds a harness settings, hook or MCP file (`.claude/settings.json`,
   `.claude/settings.local.json`, `.mcp.json`, `.agents/hooks.json`,
