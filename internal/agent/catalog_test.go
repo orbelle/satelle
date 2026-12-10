@@ -10,6 +10,31 @@ import (
 	"testing"
 )
 
+func TestCodemodeRefusedOffPi(t *testing.T) {
+	grant := []string{"Read", "Grep", "Glob", "Codemode"}
+	for _, adapter := range []string{"claude", "grok", "cursor-agent", "agy", "session"} {
+		c := Catalog{"x": {Name: "x", Command: adapter, Model: "m", Tools: grant}}
+		errs := c.Validate()
+		want := adapter + ` adapter cannot express tool "Codemode"`
+		if len(errs) != 1 || !strings.Contains(errs[0].Error(), "agents.x") || !strings.Contains(errs[0].Error(), want) {
+			t.Errorf("%s: %v, want one error naming %q", adapter, errs, want)
+		}
+	}
+	c := Catalog{"x": {Name: "x", Command: "pi", Model: "m", Tools: grant}}
+	if errs := c.Validate(); len(errs) != 0 {
+		t.Fatalf("a pi codemode judge: %v", errs)
+	}
+	if err := CheckJudge(c["x"]); err != nil {
+		t.Fatalf("a pi codemode judge may judge: %v", err)
+	}
+	if err := CheckJudge(Binding{Name: "w", Command: "pi", Tools: []string{"Read", "Edit", "Codemode"}}); err == nil || !strings.Contains(err.Error(), "Read Grep Glob Codemode") {
+		t.Fatalf("an Edit-granted pi codemode binding: %v", err)
+	}
+	if !IsReadOnly(grant) {
+		t.Fatal("Read, Grep, Glob and Codemode is not read-only")
+	}
+}
+
 func TestCatalogAndGrants(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "agents.toml")

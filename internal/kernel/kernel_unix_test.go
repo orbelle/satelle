@@ -708,7 +708,8 @@ func TestDispatchErrorRefusesButIsNotARound(t *testing.T) {
 		t.Fatalf("error-only attempts hold: %+v %v", h, err)
 	}
 	dr, err := k.Drive(ctx, it.ID, "me")
-	if err != nil || dr.Verdict != VerdictReject || !strings.Contains(dr.Notes, "scope: error: dispatch failed: no answer") {
+	if err != nil || dr.Verdict != VerdictReject || !strings.Contains(dr.Notes, "scope: error: r1 (model ") ||
+		!strings.Contains(dr.Notes, "no fallback stands in: dispatch failed: no answer") || !strings.Contains(dr.Notes, "fix:") {
 		t.Fatalf("drive: %v %+v", err, dr)
 	}
 }

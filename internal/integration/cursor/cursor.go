@@ -52,6 +52,9 @@ func cursorFor(b common.Binding, denies []string) (cursorGrant, error) {
 	if has(common.ToolNotebookEdit) {
 		return cursorGrant{}, fmt.Errorf("cursor-agent cannot express the grant %s", common.ToolNotebookEdit)
 	}
+	if has(common.ToolCodemode) {
+		return cursorGrant{}, common.CannotExpress(CLI, common.ToolCodemode)
+	}
 	if !(has(common.ToolRead) && has(common.ToolGrep) && has(common.ToolGlob)) {
 		return cursorGrant{}, errors.New("cursor-agent grants Read, Grep and Glob together")
 	}
