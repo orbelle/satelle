@@ -279,42 +279,7 @@ Always and never:
   any agent session, and every agent session is refused, by this scan and by
   the kernel, which refuses the move whenever a session is named.
   `satelle request answer` and `satelle request rate` stay refused for every
-  session. So are satelled's answer call (`satelle.local.v1.AnswerService`)
-  and this machine's answer key (`answer-key` in the satelle home; see
-  `satelle help requests --session <session>`), refused for every agent
-  session by the same scan as `satelle request answer`, and refused even
-  inside data commands, quoted prose and commit messages, after quote joins,
-  string-literal joins (`"a" "b"`, `+`, `.`, `..`), backslashes, `$'…'`,
-  brace and curl-glob expansion and percent-decoding. The scan judges what
-  such a line does, not how it is written: every word as the path the shell
-  resolves it to (`~` and `$HOME`, `./`, `//` and `..`, braces and globs
-  expanded against the filesystem, symlinks, and `cd` within the line), and a
-  line is refused when any resolved path is the key or its directory; a
-  recursive reader (`grep`, `egrep` and `fgrep` with `-r`, `-R` or `-d
-  recurse`, `ls -R`, `cp -r` or `-a`, `scp -r`, and always `rg`, `ag`, `ack`,
-  `fd`, `find`, `tree`, `du`, `tar`, `zip`, `7z` and `rsync`) is refused when
-  its root, or the cwd when it names none, is the key's directory or any
-  directory above it; every inline program (`sh`/`bash -c`, `python3 -c`,
-  `node -e`, `perl -e`, `ruby -e`, heredocs, and any quoted string, which
-  is also judged as a shell would run it) is judged as the text its
-  interpreter receives. Braces are expanded as bash does, comma lists and
-  sequences (`{a..z}`, `{01..10..2}`) alike, and globs are matched with
-  bash's bracket expressions in full: ranges, `!` and `^` negation, POSIX
-  classes (`[[:alpha:]]`, `[[:lower:]]` and the rest) and the `[=c=]` and
-  `[.c.]` forms. Glob syntax the scan does not implement (an extglob group
-  such as `@(…)`, an unbalanced bracket, an unknown class) is taken to match
-  every name, so such a word is refused wherever it could reach the key or
-  its directory. A glob that walks more than 4096 directory entries,
-  and a relative glob or reader root after a `cd` the scan cannot follow, is
-  refused. `satelle agents install
-  claude --session <session>` writes a `Read(~/.satelle/answer-key)` deny, which Claude Code
-  applies best-effort to Read, Grep and Glob, as its permissions
-  documentation states; Claude Code never matches a `Grep(path)` rule, and a
-  Read rule does not cover a search rooted above the file, so the claude hook
-  also gates Grep and Glob: it refuses a search whose root, or the session's
-  cwd when no path is given, is the key or any directory above it, symlinks
-  resolved. Every other search is allowed, at the cost of one hook process
-  per search. `satelle request relay`, `satelle request independent` and
+  session; `satelle request relay`, `satelle request independent` and
   `satelle request raise` are agent verbs the gate does not refuse, and whether such an answer is accepted is decided by the request's
   stamped kinds (its class's `accept`), not by the gate. Each verb is refused as a command word behind any
   wrapper, and in text a shell or interpreter runs: `-c` programs, heredocs and
@@ -383,29 +348,6 @@ complete. Known forms it does not follow, for each verb:
 5. A script file written and then run.
 6. Text handed to a data command and run later.
 7. An agent harness without satelle's hooks installed.
-
-For satelled's answer call and the answer key the bar is the verb's: the
-call's scan catches every spelling the verb's scan catches for `satelle
-request answer`, and a test holds the two scans to that; it also judges
-resolved paths and interpreter-received program text. What neither catches
-(a name computed at run time, such as `chr` codes or a reversed or base64
-string, or a script written to a file and then run) is this scan's shared
-limit, which already holds for the verb, because an agent can strip
-`SATELLE_SESSION` as herdr does. Known forms particular to the call and the
-key, each of which still needs the other half (the key or the call's name):
-
-- bytes that encode the name (a hand-built HTTP/2 frame);
-- claude's Read deny is best-effort, as Claude Code's documentation states;
-- the search gate judges a Grep or Glob root, not symlinks below it, so it
-  relies on Claude's Grep not following links (ripgrep's default);
-- claude's Read tool given a path through a link relies on Claude
-  resolving the link against the Read deny; a line that makes such a link
-  names the key or its directory and is refused, so only a link made outside
-  an agent line is left;
-- the file-read and search tools of cursor, agy, grok and pi, for which
-  satelle writes no read deny;
-- sessions in a project without satelle's claude hooks and Read deny, which
-  are project settings, as the verb's guard is.
 
 Redirections and substitutions placed between or around the words are scanned
 like any other word. Because the scan is best-effort, an answer it lets

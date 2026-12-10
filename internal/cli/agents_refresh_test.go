@@ -70,7 +70,7 @@ func staleHarness(t *testing.T, dir, h string) string {
 	default:
 		putFile(t, path, staleSessionStart)
 	}
-	if _, _, err := hook.Install(dir, h, nil, nil); err != nil {
+	if _, _, err := hook.Install(dir, h, nil); err != nil {
 		t.Fatal(err)
 	}
 	return path

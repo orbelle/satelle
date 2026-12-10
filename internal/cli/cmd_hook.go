@@ -114,24 +114,9 @@ func hookDefers(harness string, in hook.Input) bool {
 	})
 }
 
-func searchVerdict(in hook.Input) hook.Verdict {
-	home, _ := os.UserHomeDir()
-	cwd := strings.TrimSpace(in.Cwd)
-	if cwd == "" {
-		cwd = hookDir(in)
-	}
-	return hook.Gate{Protected: protectedReads(), Home: home}.Search(in.Path, cwd)
-}
-
 var tempRootsOverride []string
 
 func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
-	if in.IsSearch() {
-		if hookDefers(harness, in) {
-			return nil
-		}
-		return writeVerdict(cmd, harness, searchVerdict(in))
-	}
 	if !in.IsEdit() && !in.IsShell() {
 		return nil
 	}
@@ -146,8 +131,7 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 	if session != "" {
 		_ = seatlife.ObserveMeta(config.GlobalDir(), session, hookMeta(harness, in))
 	}
-	home, _ := os.UserHomeDir()
-	g := hook.Gate{Root: r.Tree, TempRoots: tempRootsOverride, Protected: protectedReads(), Home: home}
+	g := hook.Gate{Root: r.Tree, TempRoots: tempRootsOverride}
 	k, err := r.open()
 	if err != nil {
 		rel, _ := filepath.Rel(r.Tree, r.DataDir)

@@ -9,29 +9,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-
-	"github.com/bobmcallan/satelle/internal/config"
 )
-
-func SignedInCredential(gc config.GlobalConfig) (Credential, bool) {
-	c, err := FileStore{}.Load(ConfiguredServer(gc))
-	if err != nil {
-		return Credential{}, false
-	}
-	return c, true
-}
-
-func SignedInAccount(gc config.GlobalConfig) (identity, principal string) {
-	c, ok := SignedInCredential(gc)
-	if !ok {
-		return "", ""
-	}
-	identity = c.Email
-	if identity == "" {
-		identity = c.DisplayName
-	}
-	return identity, strings.TrimSpace(c.PrincipalID)
-}
 
 const (
 	IdentityAbsent      = "absent"

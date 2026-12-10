@@ -17,10 +17,9 @@ func TestServeBinaryImportIsolation(t *testing.T) {
 		"github.com/bobmcallan/satelle/internal/store",
 		"github.com/bobmcallan/satelle/internal/agentstep",
 		"github.com/bobmcallan/satelle/internal/cli",
+		"github.com/bobmcallan/satelle/internal/kernel",
 		"github.com/bobmcallan/satelle/internal/uipush",
 		"github.com/bobmcallan/satelle/internal/capacity",
-		"github.com/bobmcallan/satelle/internal/ledgerrepl",
-		"github.com/bobmcallan/satelle/internal/remotenode",
 	}
 	deps := string(out)
 	for _, f := range forbidden {

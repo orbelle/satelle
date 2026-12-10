@@ -71,14 +71,6 @@ type HookAdapter interface {
 	AssessAutoMode(in AssessInput) (Assessment, error)
 }
 
-type SearchTooler interface {
-	SearchTools() []string
-}
-
-type ReadDenier interface {
-	DenyReads(body []byte, paths []string) ([]byte, bool, error)
-}
-
 type AutoModeMerge struct {
 	Body    []byte
 	Changed bool

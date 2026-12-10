@@ -181,7 +181,7 @@ func TestOriginIsNotReadOutsideItsWriters(t *testing.T) {
 		"ledger/origin.go":       true,
 		"ledger/store.go":        true,
 		"kernel/origin.go":       true,
-		"checkout/checkout.go":   true,
+		"cli/repo.go":            true,
 		"cli/ledger_autosync.go": true,
 		"cli/cmd_ledger.go":      true,
 		"remotenode/join.go":     true,

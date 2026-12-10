@@ -642,7 +642,7 @@ func unwiredProblem(in *doctorInput, w hook.Wiring) string {
 }
 
 func inUseHarnessProblems(in *doctorInput, w hook.Wiring, tree substrate.Tree, stale func(string) bool) []string {
-	_, changed, err := hook.Pending(in.r.Tree, w.Harness, stale, protectedReads())
+	_, changed, err := hook.Pending(in.r.Tree, w.Harness, stale)
 	switch {
 	case errors.Is(err, hook.ErrNotOwned):
 		return []string{fmt.Sprintf("%s: %s is not satelle's file, so %s sessions here get no satelle hooks", w.Harness, w.File, w.Harness)}

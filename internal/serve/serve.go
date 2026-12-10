@@ -20,13 +20,11 @@ import (
 	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/readmodel"
 	"github.com/bobmcallan/satelle/internal/web"
-	"github.com/bobmcallan/satelle/internal/wire/localpb"
 )
 
 type Options struct {
-	Addr   string
-	Port   int
-	Answer localpb.AnswerServiceServer
+	Addr string
+	Port int
 }
 
 func Run(ctx context.Context, opts Options) error {
@@ -64,7 +62,6 @@ func Run(ctx context.Context, opts Options) error {
 
 	replica := &readmodel.Replica{Store: ms, Creds: hosted.DefaultStore(), Log: logLine}
 	grpcSrv := readmodel.NewGRPCServer(&readmodel.Service{Store: ms, Replica: replica})
-	registerAnswer(grpcSrv, opts.Answer)
 	rctx, stopReplica := context.WithCancel(ctx)
 	defer stopReplica()
 	go replica.Run(rctx)
@@ -86,11 +83,7 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	services := "ReadService"
-	if opts.Answer != nil {
-		services += " and AnswerService"
-	}
-	fmt.Printf("satelled (push-fed mirror; request answers over gRPC) http://%s  mirror=%s  grpc %s on the same address (loopback only)  (Ctrl-C to stop)\n", listenAddr, mirrorPath, services)
+	fmt.Printf("satelled (push-fed mirror) http://%s  mirror=%s  grpc ReadService on the same address (loopback only)  (Ctrl-C to stop)\n", listenAddr, mirrorPath)
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -128,12 +121,6 @@ func pprofLocal(next http.Handler) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
-}
-
-func registerAnswer(g *grpc.Server, answer localpb.AnswerServiceServer) {
-	if answer != nil {
-		localpb.RegisterAnswerServiceServer(g, answer)
-	}
 }
 
 func grpcOr(grpcSrv http.Handler, next http.Handler) http.Handler {

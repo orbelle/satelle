@@ -52,7 +52,7 @@ func hookPath(root string, a common.HookAdapter) string {
 	return filepath.Join(root, filepath.FromSlash(a.File()))
 }
 
-func plan(root, harness string, stale func(string) bool, ownedOnly bool, reads []string) (p string, body []byte, changed bool, err error) {
+func plan(root, harness string, stale func(string) bool, ownedOnly bool) (p string, body []byte, changed bool, err error) {
 	a, err := known(harness)
 	if err != nil {
 		return "", nil, false, err
@@ -64,20 +64,10 @@ func plan(root, harness string, stale func(string) bool, ownedOnly bool, reads [
 		return p, nil, false, err
 	}
 	body, changed, err = a.Plan(prev, absent, stale, ownedOnly)
-	if err != nil {
-		if !errors.Is(err, ErrNotOwned) {
-			err = fmt.Errorf("%s: %w", p, err)
-		}
-		return p, body, changed, err
+	if err != nil && !errors.Is(err, ErrNotOwned) {
+		err = fmt.Errorf("%s: %w", p, err)
 	}
-	if d, ok := a.(common.ReadDenier); ok && len(reads) > 0 {
-		denied, added, derr := d.DenyReads(body, reads)
-		if derr != nil {
-			return p, nil, false, fmt.Errorf("%s: %w", p, derr)
-		}
-		body, changed = denied, changed || added
-	}
-	return p, body, changed, nil
+	return p, body, changed, err
 }
 
 func writePlanned(path string, body []byte) error {
@@ -87,24 +77,24 @@ func writePlanned(path string, body []byte) error {
 	return os.WriteFile(path, body, 0o644)
 }
 
-func Install(root, harness string, stale func(string) bool, reads []string) (string, bool, error) {
-	path, body, changed, err := plan(root, harness, stale, false, reads)
+func Install(root, harness string, stale func(string) bool) (string, bool, error) {
+	path, body, changed, err := plan(root, harness, stale, false)
 	if err != nil || !changed {
 		return path, false, err
 	}
 	return path, true, writePlanned(path, body)
 }
 
-func Refresh(root, harness string, stale func(string) bool, reads []string) (string, bool, error) {
-	path, body, changed, err := plan(root, harness, stale, true, reads)
+func Refresh(root, harness string, stale func(string) bool) (string, bool, error) {
+	path, body, changed, err := plan(root, harness, stale, true)
 	if err != nil || !changed {
 		return path, false, err
 	}
 	return path, true, writePlanned(path, body)
 }
 
-func Pending(root, harness string, stale func(string) bool, reads []string) (string, bool, error) {
-	path, _, changed, err := plan(root, harness, stale, true, reads)
+func Pending(root, harness string, stale func(string) bool) (string, bool, error) {
+	path, _, changed, err := plan(root, harness, stale, true)
 	return path, changed, err
 }
 

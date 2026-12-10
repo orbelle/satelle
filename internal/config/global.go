@@ -243,15 +243,6 @@ func (s ServiceConfig) ResolveEndpoint() string {
 	return fmt.Sprintf("http://127.0.0.1:%d", s.ResolvePort())
 }
 
-func OSUser() string {
-	for _, k := range []string{"USER", "USERNAME"} {
-		if u := strings.TrimSpace(os.Getenv(k)); u != "" {
-			return u
-		}
-	}
-	return ""
-}
-
 func GlobalDir() string {
 	if v := strings.TrimSpace(os.Getenv("SATELLE_HOME")); v != "" {
 		return v
