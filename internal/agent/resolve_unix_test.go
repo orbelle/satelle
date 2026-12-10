@@ -42,6 +42,28 @@ func TestProbeDispatchesReadOnlyInATemporaryDirectory(t *testing.T) {
 	}
 }
 
+func TestProbeKeepsCodemode(t *testing.T) {
+	bin, argvFile, _ := fake(t, "pi", recordPiEnv+fakePi)
+	envFile := filepath.Join(filepath.Dir(bin), "env")
+	if _, err := Probe(context.Background(), Binding{Name: "j", Command: bin, Tools: []string{"Read", "Grep", "Glob", "Codemode"}}, 10*time.Second, nil); err != nil {
+		t.Fatal(err)
+	}
+	argv := read(t, argvFile)
+	if !strings.Contains(argv, "--tools\nread,grep,find,ls,codemode\n") || !strings.Contains(argv, "--extension\nbuiltin:codemode\n") {
+		t.Fatalf("a codemode judge's probe argv:\n%s", argv)
+	}
+	if dir := recordedEnv(t, envFile)["TMPDIR"]; !strings.HasPrefix(filepath.Base(dir), "satelle-pi-codemode-") {
+		t.Fatalf("probe TMPDIR %q, want a per-run codemode dir", dir)
+	}
+	if _, err := Probe(context.Background(), Binding{Name: "c", Command: bin, Tools: []string{"Read", "Edit", "Write", "Bash", "Codemode"}}, 10*time.Second, nil); err != nil {
+		t.Fatal(err)
+	}
+	argv = read(t, argvFile)
+	if !strings.Contains(argv, "--tools\nread,grep,find,ls,codemode\n") || strings.Contains(argv, "satelle-pi-guard") || strings.Count(argv, "--extension\n") != 1 {
+		t.Fatalf("a codemode performer's probe argv:\n%s", argv)
+	}
+}
+
 func TestProbeRefusesABlankAnswerAndAFailure(t *testing.T) {
 	blank, _, _ := fake(t, "claude", "echo '{\"result\":\"  \"}'\n")
 	if _, err := Probe(context.Background(), Binding{Name: "b", Command: blank, Tools: []string{"Read"}}, 10*time.Second, nil); err == nil || !strings.Contains(err.Error(), "answered with nothing") {
