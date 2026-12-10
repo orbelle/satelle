@@ -825,7 +825,7 @@ func bringBack(ctx context.Context, k *kernel.Kernel, h provider.Handle, chains 
 		return unsealed(err), nil
 	}
 	res, err := importBack(k, back, chains, node, secrets.Values)
-	if out, ok := rejectImport(err); ok {
+	if out, ok := rejectImport(err, secrets.Redact); ok {
 		return out, nil
 	}
 	if err != nil {
@@ -834,18 +834,18 @@ func bringBack(ctx context.Context, k *kernel.Kernel, h provider.Handle, chains 
 	return concludeImport(out, res), nil
 }
 
-func rejectImport(err error) (LocalOutcome, bool) {
+func rejectImport(err error, secrets []string) (LocalOutcome, bool) {
+	var notes string
 	if broken := (*ledger.BrokenLink)(nil); errors.As(err, &broken) {
-		return LocalOutcome{Verdict: kernel.VerdictReject,
-			Notes: fmt.Sprintf("the node's chain of %s does not verify: %s; nothing of the run was imported", broken.Item, broken.Reason)}, true
+		notes = fmt.Sprintf("the node's chain of %s does not verify: %s", broken.Item, broken.Reason)
+	} else if leak := (*SecretInRecord)(nil); errors.As(err, &leak) {
+		notes = leak.Error()
+	} else if seat := (*SeatInRecord)(nil); errors.As(err, &seat) {
+		notes = seat.Error()
+	} else {
+		return LocalOutcome{}, false
 	}
-	if leak := (*SecretInRecord)(nil); errors.As(err, &leak) {
-		return LocalOutcome{Verdict: kernel.VerdictReject, Notes: leak.Error() + "; nothing of the run was imported"}, true
-	}
-	if seat := (*SeatInRecord)(nil); errors.As(err, &seat) {
-		return LocalOutcome{Verdict: kernel.VerdictReject, Notes: seat.Error() + "; nothing of the run was imported"}, true
-	}
-	return LocalOutcome{}, false
+	return LocalOutcome{Verdict: kernel.VerdictReject, Notes: redact(notes, secrets) + "; nothing of the run was imported"}, true
 }
 
 func unsealed(why error) LocalOutcome {
@@ -1354,10 +1354,10 @@ func importBack(k *kernel.Kernel, dir string, sent []string, node string, values
 		}
 		chains = append(chains, events)
 	}
-	if err := ownerInRecord(k, chains); err != nil {
+	if err := secretInRecord(k, chains, filepath.Join(dir, "blobs"), values); err != nil {
 		return res, err
 	}
-	if err := secretInRecord(k, chains, filepath.Join(dir, "blobs"), values); err != nil {
+	if err := ownerInRecord(k, chains); err != nil {
 		return res, err
 	}
 	if err := copyBlobs(k.Ledger, filepath.Join(dir, "blobs")); err != nil {

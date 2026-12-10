@@ -8,21 +8,12 @@ import (
 	"github.com/bobmcallan/satelle/internal/item"
 )
 
-// WorkspaceTeam is the workspace kind, recorded in the project binding, that
-// turns the owner rule on: only a team workspace has more than one member,
-// so only there can two signed-in people meet on one story.
 const WorkspaceTeam = "team"
 
-// OwnerRefused is the owner rule's refusal: in a team workspace a session
-// seats or performs only a story its own person owns, or an unowned one.
 type OwnerRefused struct {
 	Item, Owner, Identity string
-	// FromBinding is set when the session had no satelle login and was judged
-	// as the person this repo's team binding records.
-	FromBinding bool
-	// Session names the seat a provision rebind left without a base; empty
-	// for a refused new seat.
-	Session string
+	FromBinding           bool
+	Session               string
 }
 
 func (e *OwnerRefused) Error() string {
@@ -34,9 +25,6 @@ func (e *OwnerRefused) Error() string {
 	return msg
 }
 
-// seatIdentity is the person a seat is judged as: the signed-in identity,
-// or, with no login, the identity the team binding recorded when it was
-// confirmed. Signing out therefore does not lift the rule.
 func (k *Kernel) seatIdentity() (string, bool) {
 	if id := strings.TrimSpace(k.Identity); id != "" {
 		return id, false
@@ -44,10 +32,6 @@ func (k *Kernel) seatIdentity() (string, bool) {
 	return strings.TrimSpace(k.BindingIdentity), true
 }
 
-// SeatOwner is the single owner predicate. It refuses only when the binding
-// records a team workspace, the story has an owner, the session is judged as
-// a person, and that person is not the owner. Every other case seats as
-// before the rule existed.
 func (k *Kernel) SeatOwner(it item.Item) error {
 	if k.WorkspaceKind != WorkspaceTeam || it.Owner == "" {
 		return nil
@@ -59,7 +43,6 @@ func (k *Kernel) SeatOwner(it item.Item) error {
 	return &OwnerRefused{Item: it.ID, Owner: it.Owner, Identity: me, FromBinding: fromBinding}
 }
 
-// seatOwnerOf applies SeatOwner to each item by id.
 func (k *Kernel) seatOwnerOf(ids ...string) error {
 	for _, id := range ids {
 		it, err := k.Get(id)
@@ -73,8 +56,6 @@ func (k *Kernel) seatOwnerOf(ids ...string) error {
 	return nil
 }
 
-// OwnerSession refuses a handover from an agent session: handing a story
-// over is a person's verb.
 func OwnerSession(session string) error {
 	if session != "" {
 		return fmt.Errorf("handing a story over is a person's verb: an agent session (%s) may not; run satelle story set <id> --owner <identity> from your own terminal with no session named (SATELLE_SESSION unset, no --session)", session)
@@ -82,10 +63,6 @@ func OwnerSession(session string) error {
 	return nil
 }
 
-// SetOwner hands a story over. It is accepted from the story's owner, or
-// from any signed-in person on an unowned story, run outside any agent
-// session; the handover is an owner.changed event naming who made it.
-// Nothing is appended on any refusal.
 func (k *Kernel) SetOwner(id, to, actor, session string) (item.Item, error) {
 	if err := OwnerSession(session); err != nil {
 		return item.Item{}, err

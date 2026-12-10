@@ -14,8 +14,6 @@ import (
 
 const adaID, bobID = "ada@example.com", "bob@example.com"
 
-// nodeRecord copies the control's chain of id into a node ledger and lets
-// add append what the node run "did" there, as node n1.
 func nodeRecord(t *testing.T, k *kernel.Kernel, id string, add func(st *ledger.Store)) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -111,7 +109,7 @@ func TestImportBackRefusesSeatOnAnotherPersonsStory(t *testing.T) {
 			if ids, _ := k.Ledger.Items(); len(ids) != 2 {
 				t.Fatalf("a refused import created items: %v", ids)
 			}
-			out, ok := rejectImport(err)
+			out, ok := rejectImport(err, nil)
 			if !ok || out.Verdict != kernel.VerdictReject || !strings.Contains(out.Notes, "nothing of the run was imported") {
 				t.Fatalf("rejectImport = %+v %v", out, ok)
 			}
@@ -120,12 +118,39 @@ func TestImportBackRefusesSeatOnAnotherPersonsStory(t *testing.T) {
 }
 
 func TestBringBackRejectsRefusedSeat(t *testing.T) {
-	out, ok := rejectImport(&SeatInRecord{Item: "sto_1", Reason: "story sto_1 is owned by " + adaID})
+	out, ok := rejectImport(&SeatInRecord{Item: "sto_1", Reason: "story sto_1 is owned by " + adaID}, nil)
 	if !ok || out.Verdict != kernel.VerdictReject || !strings.Contains(out.Notes, "owned by "+adaID) ||
 		!strings.Contains(out.Notes, "nothing of the run was imported") {
 		t.Fatalf("rejectImport = %+v %v", out, ok)
 	}
-	if _, ok := rejectImport(errors.New("other")); ok {
+	if _, ok := rejectImport(errors.New("other"), nil); ok {
 		t.Fatal("an unrelated error became a reject")
+	}
+}
+
+func TestImportBackChecksSecretsBeforeTheOwner(t *testing.T) {
+	const secret = "s3cr3t-token-value"
+	_, k, _ := localFixture(t, "1.0.0")
+	k.WorkspaceKind, k.Identity = kernel.WorkspaceTeam, adaID
+	dir := nodeRecord(t, k, "", func(st *ledger.Store) {
+		appendNode(t, st, "sto_0000beef", item.KindCreated, item.Fields{Kind: ptr("story"), Title: ptr("x"), Owner: ptr(secret)})
+	})
+	_, err := importBack(k, dir, nil, "n1", map[string]string{"TOKEN": secret})
+	var leak *SecretInRecord
+	if !errors.As(err, &leak) {
+		t.Fatalf("importBack = %v, want *SecretInRecord", err)
+	}
+	out, ok := rejectImport(err, []string{secret})
+	if !ok || strings.Contains(out.Notes, secret) {
+		t.Fatalf("rejectImport = %+v %v", out, ok)
+	}
+}
+
+func TestRejectImportRedactsTheNodesReason(t *testing.T) {
+	const secret = "s3cr3t-token-value"
+	out, ok := rejectImport(&SeatInRecord{Item: "sto_1", Reason: "a node run created an item owned by " + secret}, []string{secret})
+	if !ok || out.Verdict != kernel.VerdictReject || strings.Contains(out.Notes, secret) ||
+		!strings.Contains(out.Notes, "nothing of the run was imported") {
+		t.Fatalf("rejectImport = %+v %v", out, ok)
 	}
 }

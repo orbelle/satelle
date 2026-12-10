@@ -8,19 +8,12 @@ import (
 	"github.com/bobmcallan/satelle/internal/ledger"
 )
 
-// SeatInRecord refuses a node's record whose added events break the owner
-// rule: a handover, a newly created owned item, or a seat the rule refuses.
-// Like SecretInRecord, it rejects the whole run with nothing taken in.
 type SeatInRecord struct{ Item, Reason string }
 
 func (e *SeatInRecord) Error() string {
 	return fmt.Sprintf("the node's record of %s breaks the owner rule: %s", e.Item, e.Reason)
 }
 
-// ownerAdded walks the events a node added to one chain (events[p:]). A node
-// kernel has no identity and no binding, so a legitimate run never hands a
-// story over and never creates an owned item; each seat it bound is put to
-// seat, which decides with the deciding side's own state.
 func ownerAdded(id string, events []ledger.Event, p int, seat func(it item.Item) error) error {
 	for i := p; i < len(events); i++ {
 		switch events[i].Kind {
@@ -47,11 +40,6 @@ func ownerAdded(id string, events []ledger.Event, p int, seat func(it item.Item)
 	return nil
 }
 
-// ownerInRecord is the control's owner check over a docker-local or command
-// node's record, run before anything of it is imported. A seat is judged
-// with the control's own fold of the story where it holds one (so a node
-// cannot rewrite the owner it reports) and with the control's kind and
-// identity.
 func ownerInRecord(k *kernel.Kernel, chains [][]ledger.Event) error {
 	for _, events := range chains {
 		id := events[0].Item
@@ -80,8 +68,6 @@ func ownerInRecord(k *kernel.Kernel, chains [][]ledger.Event) error {
 	return nil
 }
 
-// pulledHashes snapshots the hash of every event the node's ledger holds,
-// per item, so that nodeOwnerCheck sees only what the run added.
 func pulledHashes(st *ledger.Store) (map[string][]string, error) {
 	ids, err := st.Items()
 	if err != nil {
@@ -102,12 +88,6 @@ func pulledHashes(st *ledger.Store) (map[string][]string, error) {
 	return out, nil
 }
 
-// nodeOwnerCheck is the hosted joiner's owner check, run after the run and
-// before anything is pushed. The control's CheckFire already judged the
-// fired item and every task input (judged); the run must add nothing else:
-// no handover, no owned item, no rewrite of what it pulled (every pulled
-// hash is compared and the chain verified), and no seat on an owned item
-// outside the judged set.
 func nodeOwnerCheck(st *ledger.Store, pulled map[string][]string, judged map[string]bool) error {
 	ids, err := st.Items()
 	if err != nil {

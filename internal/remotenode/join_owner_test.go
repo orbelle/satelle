@@ -18,8 +18,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
 )
 
-// forgeLedger lets a node run write into its own ledger while it performs,
-// as an agent on the node could.
 type forgeLedger struct {
 	inner agent.Dispatcher
 	dir   string
