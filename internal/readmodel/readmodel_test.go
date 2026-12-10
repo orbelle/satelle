@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -152,6 +153,48 @@ func (h *harness) waitConnected() {
 
 func (h *harness) devKey() string {
 	return mirror.ReadModelKey(hosted.Normalize(h.fake.URL), h.project.GetId())
+}
+
+func goroutinesIn(frame string) []string {
+	buf := make([]byte, 1<<16)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	var found []string
+	for _, g := range strings.Split(string(buf), "\n\n") {
+		if strings.Contains(g, frame) {
+			found = append(found, g)
+		}
+	}
+	return found
+}
+
+func TestRunJoinsFollowGoroutines(t *testing.T) {
+	h := newHarness(t, true)
+	h.rep.init()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); h.rep.Run(ctx) }()
+	h.waitFor("follow connected", 10*time.Second, func() bool {
+		h.rep.mu.Lock()
+		defer h.rep.mu.Unlock()
+		return h.rep.states[h.devKey()].connected
+	})
+	const follow = "internal/readmodel.(*Replica).follow"
+	if len(goroutinesIn(follow)) == 0 {
+		t.Fatal("no follow goroutine while the replica is connected")
+	}
+	cancel()
+	<-done
+	if left := goroutinesIn(follow); len(left) > 0 {
+		t.Fatalf("follow goroutine still running after Replica.Run returned:\n%s", strings.Join(left, "\n\n"))
+	}
 }
 
 func decodeRows[T any](t *testing.T, rows [][]byte) []T {

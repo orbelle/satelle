@@ -47,6 +47,7 @@ type Replica struct {
 	watches map[string]*projectWatch
 	notify  *notifier
 	passes  chan struct{}
+	follows sync.WaitGroup
 }
 
 type connState struct {
@@ -77,7 +78,10 @@ func (r *Replica) init() {
 
 func (r *Replica) Run(ctx context.Context) {
 	r.init()
-	defer r.stopAll()
+	defer func() {
+		r.stopAll()
+		r.follows.Wait()
+	}()
 	for {
 		r.listPass(ctx)
 		select {
@@ -172,7 +176,9 @@ func (r *Replica) ensureWatch(ctx context.Context, server, key, projectID string
 	wctx, cancel := context.WithCancel(ctx)
 	w := &projectWatch{cancel: cancel, done: make(chan struct{})}
 	r.watches[key] = w
+	r.follows.Add(1)
 	go func() {
+		defer r.follows.Done()
 		defer close(w.done)
 		r.follow(wctx, server, key, projectID)
 	}()
