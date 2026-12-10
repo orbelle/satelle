@@ -20,7 +20,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/integration/claude"
-	"github.com/bobmcallan/satelle/internal/integration/grok"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 )
@@ -566,12 +565,7 @@ func TestTargetInstructionFilesAreContent(t *testing.T) {
 			argv := rev.argv(t)
 			switch cli {
 			case "grok":
-				joined := strings.Join(argv, " ")
-				sandboxed := strings.Contains(joined, "--sandbox read-only") && !strings.Contains(joined, "workspace")
-				if grok.ForeignSandbox() {
-					sandboxed = !slices.Contains(argv, "--sandbox")
-				}
-				if !sandboxed || slices.Contains(argv, tgt) {
+				if slices.Contains(argv, "--sandbox") || slices.Contains(argv, tgt) {
 					t.Fatalf("grok argv %q", argv)
 				}
 			case "agy":

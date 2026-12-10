@@ -52,6 +52,18 @@ func TestEnvironTarget(t *testing.T) {
 	if e := Environ(Request{Target: &Target{Environ: []string{}}}); e == nil || len(e) != 0 {
 		t.Fatalf("empty target environ %#v", e)
 	}
+	t.Setenv("X", "caller")
+	dropSelf := Environ(Request{Env: []string{"A=1", "X=2"}, DropEnv: []string{"X"}})
+	if !slices.Contains(dropSelf, "A=1") || slices.ContainsFunc(dropSelf, func(kv string) bool { return strings.HasPrefix(kv, "X=") }) {
+		t.Fatalf("self environ with DropEnv %q", dropSelf)
+	}
+	dropTgt := Environ(Request{Env: []string{"A=1", "X=2"}, DropEnv: []string{"X"}, Target: &Target{Environ: []string{"PATH=/bin", "X=1"}}})
+	if strings.Join(dropTgt, " ") != "PATH=/bin A=1" {
+		t.Fatalf("target environ with DropEnv %q", dropTgt)
+	}
+	if e := Environ(Request{Target: &Target{Environ: []string{}}, DropEnv: []string{"X"}}); e == nil || len(e) != 0 {
+		t.Fatalf("empty target environ with DropEnv %#v", e)
+	}
 	_, err := RunOnce(context.Background(), []string{"true"}, "", Request{Target: &Target{}})
 	if err != ErrUnconfined {
 		t.Fatalf("unconfined target ran: %v", err)
@@ -62,5 +74,24 @@ func TestEnvironTarget(t *testing.T) {
 	}
 	if ValueRedactor(nil) != nil || Chain(nil, nil) != nil {
 		t.Fatal("empty redactor is not nil")
+	}
+}
+
+func TestWithoutEnv(t *testing.T) {
+	names := []string{"GROK_SANDBOX", "__GROK_INSIDE_BWRAP"}
+	if got := withoutEnv(nil, names...); got != nil {
+		t.Fatalf("nil in: %q", got)
+	}
+	if got := withoutEnv([]string{"GROK_SANDBOX=x"}, names...); got == nil || len(got) != 0 {
+		t.Fatalf("only dropped vars: %#v", got)
+	}
+	in := []string{"GROK_SANDBOX=a", "GROK_SANDBOXX=1", "__GROK_INSIDE_BWRAP=1", "MY__GROK_INSIDE_BWRAP=1", "KEEP"}
+	orig := slices.Clone(in)
+	got := withoutEnv(in, names...)
+	if !slices.Equal(got, []string{"GROK_SANDBOXX=1", "MY__GROK_INSIDE_BWRAP=1", "KEEP"}) {
+		t.Fatalf("filtered %q", got)
+	}
+	if !slices.Equal(in, orig) {
+		t.Fatalf("input changed %q", in)
 	}
 }

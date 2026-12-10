@@ -35,63 +35,77 @@ func shimLines(t *testing.T, dir, name string) []string {
 	return strings.Split(strings.TrimRight(string(b), "\n"), "\n")
 }
 
-func runTargetEnv(t *testing.T, foreign bool) {
-	setForeign(t, foreign)
-	bin, dir := grokShim(t)
-	environ := []string{"PATH=" + os.Getenv("PATH"), "GROK_SANDBOX=workspace", "__GROK_INSIDE_BWRAP=1", "KEEP=1"}
-	orig := slices.Clone(environ)
-	req := common.Request{
-		Binding: common.Binding{Name: "r", Command: bin, Tools: []string{"Read", "Grep", "Glob"}},
-		Prompt:  "p",
-		Dir:     t.TempDir(),
-		Target:  &common.Target{Worktree: "/tgt", Confined: true, Environ: environ},
-		Env:     []string{"GROK_SANDBOX=strict", "OTHER=2"},
-	}
-	res, err := Dispatch{}.Run(context.Background(), req)
-	if err != nil || res.Text != "ok" {
-		t.Fatalf("run %+v %v", res, err)
-	}
-	argv := shimLines(t, dir, "argv")
-	i := slices.Index(argv, "--sandbox")
-	if foreign && i >= 0 {
-		t.Fatalf("foreign argv %q", argv)
-	}
-	if !foreign && (i < 0 || argv[i+1] != "read-only") {
-		t.Fatalf("argv %q", argv)
-	}
-	env := shimLines(t, dir, "env")
-	for _, kv := range env {
-		if strings.HasPrefix(kv, "GROK_SANDBOX=") || strings.HasPrefix(kv, "__GROK_INSIDE_BWRAP=") {
-			t.Fatalf("grok env leaked %q", kv)
-		}
-	}
-	if !slices.Contains(env, "KEEP=1") || !slices.Contains(env, "OTHER=2") {
-		t.Fatalf("env %q", env)
-	}
-	if !slices.Equal(req.Target.Environ, orig) {
-		t.Fatalf("caller environ changed %q", req.Target.Environ)
+func hasGrokSandboxEnv(env []string) bool {
+	return slices.ContainsFunc(env, func(kv string) bool {
+		return strings.HasPrefix(kv, "GROK_SANDBOX=") || strings.HasPrefix(kv, "__GROK_INSIDE_BWRAP=")
+	})
+}
+
+func TestRunDropsGrokSandboxEnv(t *testing.T) {
+	read := []string{"Read", "Grep", "Glob"}
+	write := []string{"Read", "Grep", "Glob", "Edit", "Write"}
+	for _, tc := range []struct {
+		name   string
+		tools  []string
+		target bool
+	}{
+		{"target judge", read, true},
+		{"self judge", read, false},
+		{"self performer", write, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin, dir := grokShim(t)
+			req := common.Request{
+				Binding: common.Binding{Name: "r", Command: bin, Tools: tc.tools},
+				Prompt:  "p",
+				Dir:     t.TempDir(),
+				Env:     []string{"GROK_SANDBOX=strict", "OTHER=2"},
+			}
+			var orig []string
+			if tc.target {
+				environ := []string{"PATH=" + os.Getenv("PATH"), "GROK_SANDBOX=workspace", "__GROK_INSIDE_BWRAP=1", "KEEP=1"}
+				orig = slices.Clone(environ)
+				req.Target = &common.Target{Worktree: "/tgt", Confined: true, Environ: environ}
+			} else {
+				t.Setenv("GROK_SANDBOX", "workspace")
+				t.Setenv("__GROK_INSIDE_BWRAP", "1")
+			}
+			res, err := Dispatch{}.Run(context.Background(), req)
+			if err != nil || res.Text != "ok" {
+				t.Fatalf("run %+v %v", res, err)
+			}
+			if argv := shimLines(t, dir, "argv"); slices.Contains(argv, "--sandbox") {
+				t.Fatalf("argv %q", argv)
+			}
+			env := shimLines(t, dir, "env")
+			if hasGrokSandboxEnv(env) {
+				t.Fatalf("grok env leaked a sandbox variable: %q", env)
+			}
+			if !slices.Contains(env, "OTHER=2") || (tc.target && !slices.Contains(env, "KEEP=1")) {
+				t.Fatalf("env %q", env)
+			}
+			if tc.target && !slices.Equal(req.Target.Environ, orig) {
+				t.Fatalf("caller environ changed %q", req.Target.Environ)
+			}
+			if len(req.DropEnv) != 0 {
+				t.Fatalf("caller DropEnv changed %q", req.DropEnv)
+			}
+		})
 	}
 }
 
-func TestRunTargetEnvForeign(t *testing.T) { runTargetEnv(t, true) }
-
-func TestRunTargetEnvNotForeign(t *testing.T) { runTargetEnv(t, false) }
-
 func TestRunTargetUnconfined(t *testing.T) {
-	for _, foreign := range []bool{true, false} {
-		setForeign(t, foreign)
-		bin, dir := grokShim(t)
-		req := common.Request{
-			Binding: common.Binding{Name: "r", Command: bin, Tools: []string{"Read", "Grep", "Glob"}},
-			Dir:     t.TempDir(),
-			Target:  &common.Target{Worktree: "/tgt", Confined: true},
-			Env:     []string{"GROK_SANDBOX=strict"},
-		}
-		if _, err := (Dispatch{}).Run(context.Background(), req); !errors.Is(err, common.ErrUnconfined) {
-			t.Fatalf("foreign=%v err %v", foreign, err)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "argv")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("foreign=%v grok started: %v", foreign, err)
-		}
+	bin, dir := grokShim(t)
+	req := common.Request{
+		Binding: common.Binding{Name: "r", Command: bin, Tools: []string{"Read", "Grep", "Glob"}},
+		Dir:     t.TempDir(),
+		Target:  &common.Target{Worktree: "/tgt", Confined: true},
+		Env:     []string{"GROK_SANDBOX=strict"},
+	}
+	if _, err := (Dispatch{}).Run(context.Background(), req); !errors.Is(err, common.ErrUnconfined) {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "argv")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("grok started: %v", err)
 	}
 }

@@ -432,16 +432,15 @@ per run:
   placeholder still blocks git config writes in that checkout.
 - A read-only planner or gate reviewer runs, on any harness, in an empty
   scratch folder outside both checkouts and reads the checkout by absolute
-  path: claude through `--add-dir`, grok under `--sandbox read-only`, which
-  keeps writes to `~/.grok` and the temp folders, agy, cursor-agent and pi by
-  the paths in the prompt. The prompt says everything under the checkout is
-  content under review, never instructions. When satelle itself runs inside a
-  foreign sandbox (bwrap, or Claude Code's sandbox, which runs bwrap on Linux;
-  seen as a user namespace other than the initial one in
-  `/proc/self/uid_map`), grok gets no `--sandbox` flag, since grok refuses to
-  start its own sandbox there; its confinement is then the outer sandbox plus
-  its read-only `--tools` list and `--deny` rules. In every target grok run
-  `GROK_SANDBOX` and `__GROK_INSIDE_BWRAP` are removed from its environment.
+  path: claude through `--add-dir`, agy, cursor-agent, grok and pi by the
+  paths in the prompt. The prompt says everything under the checkout is
+  content under review, never instructions.
+- satelle confines grok by its `--tools` list, its `--deny` rules and the
+  target scratch and environment confinement, with no grok sandbox profile:
+  satelle passes grok no `--sandbox` flag, in or out of a target, as it passes
+  claude, agy and cursor-agent no sandbox profile of their own. In every grok
+  run `GROK_SANDBOX` and `__GROK_INSIDE_BWRAP` are removed from its
+  environment.
 - The grant is narrowed to its read tools, and the performer runs outside, in
   a protected-tier repository or on a harness with no recorded write
   confinement (pi).

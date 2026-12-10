@@ -7,63 +7,37 @@ import (
 	"github.com/bobmcallan/satelle/internal/integration/common"
 )
 
-func setForeign(t *testing.T, v bool) {
-	t.Helper()
-	prev := foreignSandbox
-	foreignSandbox = func() bool { return v }
-	t.Cleanup(func() { foreignSandbox = prev })
-}
-
-func TestArgvTargetSandbox(t *testing.T) {
-	for _, foreign := range []bool{false, true} {
-		setForeign(t, foreign)
-		req := common.Request{Binding: common.Binding{Name: "r", Command: "grok", Tools: []string{"Read", "Grep", "Glob"}, Deny: []string{"Edit"}}}
-		argv, err := Dispatch{}.Argv(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if slices.Contains(argv, "--sandbox") {
-			t.Fatalf("foreign=%v self argv %q", foreign, argv)
-		}
-		req.Target = &common.Target{Worktree: "/tgt"}
-		argv, err = Dispatch{}.Argv(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if slices.Contains(argv, "/tgt") || slices.Contains(argv, "workspace") {
-			t.Fatalf("foreign=%v target argv %q", foreign, argv)
-		}
-		if i := slices.Index(argv, "--tools"); i < 0 || argv[i+1] != "read_file,grep,list_dir" {
-			t.Fatalf("foreign=%v tools argv %q", foreign, argv)
-		}
-		if i := slices.Index(argv, "--deny"); i < 0 || argv[i+1] != "search_replace" {
-			t.Fatalf("foreign=%v deny argv %q", foreign, argv)
-		}
-		i := slices.Index(argv, "--sandbox")
-		if foreign && i >= 0 {
-			t.Fatalf("foreign target argv %q", argv)
-		}
-		if !foreign && (i < 0 || argv[i+1] != "read-only") {
-			t.Fatalf("target argv %q", argv)
-		}
+func TestArgvHasNoSandbox(t *testing.T) {
+	bindings := map[string]common.Binding{
+		"judge":     {Name: "r", Command: "grok", Tools: []string{"Read", "Grep", "Glob"}, Deny: []string{"Edit"}},
+		"performer": {Name: "w", Command: "grok", Tools: []string{"Read", "Grep", "Glob", "Edit", "Write"}},
 	}
-}
-
-func TestWithoutEnv(t *testing.T) {
-	if got := withoutEnv(nil, grokSandboxEnv...); got != nil {
-		t.Fatalf("nil in: %q", got)
+	wantTools := map[string]string{
+		"judge":     "read_file,grep,list_dir",
+		"performer": "read_file,grep,list_dir,search_replace,write_file",
 	}
-	if got := withoutEnv([]string{"GROK_SANDBOX=x"}, grokSandboxEnv...); got == nil || len(got) != 0 {
-		t.Fatalf("only grok vars: %#v", got)
-	}
-	in := []string{"GROK_SANDBOX=a", "GROK_SANDBOXX=1", "__GROK_INSIDE_BWRAP=1", "MY__GROK_INSIDE_BWRAP=1", "KEEP"}
-	orig := slices.Clone(in)
-	got := withoutEnv(in, grokSandboxEnv...)
-	if !slices.Equal(got, []string{"GROK_SANDBOXX=1", "MY__GROK_INSIDE_BWRAP=1", "KEEP"}) {
-		t.Fatalf("filtered %q", got)
-	}
-	if !slices.Equal(in, orig) {
-		t.Fatalf("input changed %q", in)
+	for name, b := range bindings {
+		for _, target := range []*common.Target{nil, {Worktree: "/tgt"}} {
+			argv, err := Dispatch{}.Argv(common.Request{Binding: b, Target: target})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, banned := range []string{"--sandbox", "read-only", "workspace", "/tgt"} {
+				if slices.Contains(argv, banned) {
+					t.Fatalf("%s target=%v argv has %q: %q", name, target != nil, banned, argv)
+				}
+			}
+			if i := slices.Index(argv, "--tools"); i < 0 || argv[i+1] != wantTools[name] {
+				t.Fatalf("%s target=%v tools argv %q", name, target != nil, argv)
+			}
+			i := slices.Index(argv, "--deny")
+			if name == "judge" && (i < 0 || argv[i+1] != "search_replace") {
+				t.Fatalf("judge target=%v deny argv %q", target != nil, argv)
+			}
+			if name == "performer" && i >= 0 {
+				t.Fatalf("performer target=%v deny argv %q", target != nil, argv)
+			}
+		}
 	}
 }
 

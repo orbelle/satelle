@@ -39,6 +39,7 @@ type Request struct {
 	Trace   *Log
 	Redact  func(string) string
 	Target  *Target
+	DropEnv []string
 }
 
 type Target struct {
@@ -73,12 +74,32 @@ type OnRead struct {
 var ErrUnconfined = errors.New("target dispatch was not confined")
 
 func Environ(req Request) []string {
+	var out []string
 	if req.Target == nil {
-		return append(os.Environ(), req.Env...)
+		out = append(os.Environ(), req.Env...)
+	} else {
+		out = make([]string, 0, len(req.Target.Environ)+len(req.Env))
+		out = append(out, req.Target.Environ...)
+		out = append(out, req.Env...)
 	}
-	out := make([]string, 0, len(req.Target.Environ)+len(req.Env))
-	out = append(out, req.Target.Environ...)
-	return append(out, req.Env...)
+	if len(req.DropEnv) == 0 {
+		return out
+	}
+	return withoutEnv(out, req.DropEnv...)
+}
+
+func withoutEnv(environ []string, names ...string) []string {
+	if environ == nil {
+		return nil
+	}
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(names, name) {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 func CheckConfined(req Request) error {
