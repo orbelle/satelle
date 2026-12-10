@@ -35,6 +35,7 @@ type Dev struct {
 	Ledger  *ledger.Store
 	Cache   *cache.Cache
 	Home    string
+	Shape   func(*item.Item)
 
 	chains map[string][]ledger.Event
 	atts   map[string]bool
@@ -296,6 +297,9 @@ func (d *Dev) PutSummaries(ctx context.Context, ids []string) error {
 		}
 		if !ok {
 			continue
+		}
+		if d.Shape != nil {
+			d.Shape(&it)
 		}
 		h, err := d.Ledger.Head(id)
 		if err != nil {

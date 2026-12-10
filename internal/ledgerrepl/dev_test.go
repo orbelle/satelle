@@ -675,3 +675,50 @@ func TestOtherRefusalsStillFail(t *testing.T) {
 		})
 	}
 }
+
+func TestPutSummariesSendsTheShapedItem(t *testing.T) {
+	w := newWorld(t)
+	h := w.home(t, nil)
+	title, kind, status := "as recorded", "story", "backlog"
+	if _, err := h.Ledger.Append("sto_shape", item.KindCreated, "me", item.Fields{Kind: &kind, Title: &title, Status: &status}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.cache.Sync(h.Ledger); err != nil {
+		t.Fatal(err)
+	}
+	d := w.dev()
+	d.Ledger, d.Cache = h.Ledger, h.cache
+	d.Shape = func(it *item.Item) { it.Title = "shaped: " + it.Title }
+	if err := d.PutSummaries(ctx, []string{"sto_shape"}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.srv.Items(w.project)
+	if len(got) != 1 {
+		t.Fatalf("summaries = %d, want 1", len(got))
+	}
+	var rec item.Item
+	if err := json.Unmarshal(got[0].GetRecord(), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Title != "shaped: as recorded" || got[0].GetTitle() != "shaped: as recorded" {
+		t.Errorf("record title %q, summary title %q, want the shaped title", rec.Title, got[0].GetTitle())
+	}
+}
+
+func TestBehindNamesItemsWhoseStoreHeadDiffers(t *testing.T) {
+	w := newWorld(t)
+	s := newStore(t)
+	add(t, s, "same", "s", 2)
+	add(t, s, "ahead", "a", 2)
+	pushOn(t, s, w.dev())
+	add(t, s, "ahead", "b", 1)
+	add(t, s, "absent", "c", 1)
+	got, err := replOn(s, w.dev(), nil).Behind(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	if want := []string{"absent", "ahead"}; !slices.Equal(got, want) {
+		t.Errorf("Behind = %v, want %v", got, want)
+	}
+}

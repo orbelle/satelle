@@ -125,7 +125,7 @@ branches merge together.
 **All communication with satelle-server is gRPC, never REST.** Every call the
 CLI, satelled or a remote node makes to satelle.dev goes through a service
 defined in `api/*.proto`. Each REST/plain-HTTP call that exists today (in
-`internal/hosted`, `internal/cli`, `internal/remotenode`, `internal/push` and
+`internal/hosted`, `internal/cli`, `internal/remotenode` and
 elsewhere) is replaced by a gRPC method, and each one is recorded as a wire change
 (the endpoint today → the proto service and method that replaces it).
 
@@ -261,8 +261,8 @@ merges into another package.
 | `tasktrigger` (0.1k) | deleted | Schedule/count triggers that create and drive task executions. Not kernel (but see the tasks question). |
 | `hosted` (7.5k) | kept, rewritten onto gRPC | **8/9**. Single client for satelle.dev: client.go, client_sync.go (gRPC Sync), client_chain.go (gRPC Chain), oauth/discovery/credstore (login), session.go (`SATELLE_TOKEN`), location.go, client_apierror.go (`SignedDo`, node transport). Every REST method becomes gRPC (see Wire changes). |
 | `hosted/boardpb` | deleted | Generated stubs for `api/board.proto`. No client code calls them. |
-| `push` (0.14k) | kept | **8**. CLI→satelled change doorbell (`POST /ingest/change`, fire-and-forget, 500ms). |
-| `mirror` (1.1k) | kept | **8**. satelled's store (sqlite partitions/items/docs under `~/.satelle/serve`) and ingest (`/ingest/change`, `/ingest/snapshot`, `/ingest/remove`). |
+| `push` (0.14k) | deleted | The CLI→satelled change doorbell (`POST /ingest/change`). The CLI writes items to satelled over gRPC instead (`internal/localchain`, sto_a35e58c8). |
+| `mirror` (1.1k) | kept | **8**. satelled's store (sqlite partitions/items/docs under `~/.satelle/serve`) and ingest (`/ingest/snapshot`, `/ingest/remove`). Item writes arrive over gRPC through `internal/localchain` (satelle.chain.v2 Chain, satelle.v1 ItemService and AttachmentService on satelled's local port, sto_a35e58c8). |
 | `serve` (1.8k) | kept | **8**. satelled runtime: `Run`, `Pusher` (hostedpush.go), `Reconciler`, `children.go` (execs sibling `satelle` verbs). |
 | `web` (4.5k) | kept | **8**. satelled web UI; its interface is maintained (see the boundary list). |
 | `board` (0.3k) | deleted | Folds `agent_message`/`message_mark` rows into message states. It is on the bloat list, and agent messaging is not kernel. |
@@ -345,7 +345,7 @@ merges into another package.
 | substratelock.go, fixlane_*.go, tool_trace.go, command_rules.go, policy_advisory.go, release_advisory.go, drift.go, scaffold_drift.go, embedded_provenance.go, substrate_*.go, principle_heal.go, init_analysis.go, init_foreign_tools.go, validate_injected.go, wikilink.go, placement.go, adoptions.go, team_writedown.go, local_binary.go, project_seed.go (embedded seed), cmd_sync_tier.go, workstate_unpushed.go, workstate_reconcile.go, reworkloop.go, sessionledger.go, advisor_prompt.go, gatexrepo.go, gateresume.go | deleted | Each is process, compat or embedded defaults. substratelock hard-codes the categories `"substrate"`/`"agents-repair"` (:24, :30). advisor_prompt names `satelle-workflow-advisor`. workstate_unpushed is a hold-until-on-remote policy. workstate_reconcile matches trunk commit subjects. |
 | gatecaller.go, gatedeliver.go, gate_detach_*.go, child_*.go, dispatch.go | kept, shrunk | **3**. Synchronous gate call and its CLI result. Harness-timed detach (grok 15s) goes with gatehandle. |
 | remote_placement.go, remote_run.go | kept, Q-team-remote | **9**. FireRemote, StartPerformerNode, the run-standing poll. |
-| uipush.go, uisnapshot.go, middispatchpush.go, web_availability.go, server_endpoint.go | kept | **8**. The satelled ingest client. |
+| uipush.go, localpush.go, uisnapshot.go, middispatchpush.go, web_availability.go, server_endpoint.go | kept | **8**. The satelled client: item writes over gRPC (localpush.go), views and seeds through ingest. |
 
 ### Cuts inside kept packages
 
@@ -501,12 +501,12 @@ satelled serves **plain HTTP only**: no gRPC, no Connect. The surface is:
   - `GET /logs`, `GET /fragment/logs`.
   - `/debug/pprof/*` (loopback only).
 - **Ingest** (POST only; anything else gets 405)
-  - `POST /ingest/change`: `{repo_key, topic, entity, at, origin}`.
   - `POST /ingest/snapshot`: `{repo_key, slug, stories, tasks, executions, docs, ledger_events, story_docs, seats, waves, settings, identity, kinds, merge_kinds, origin}`. `story_docs` carries one row per `<item>/<name>`: the newest version, with `versions` counting them (sto_e2490f1f). Answers 409 `partition_unknown`, or 409 on a slug conflict.
   - `POST /ingest/remove`: `{repo_key}`.
-  - Callers: push/publisher.go, cli/uisnapshot.go, cli/cmd_workspace.go.
+  - `/ingest/change` is gone (404). Item writes reach satelled over gRPC on the same port: satelle.chain.v2 Chain, satelle.v1 ItemService and satelle.v1 AttachmentService (`internal/localchain`, loopback only, sto_a35e58c8).
+  - Callers: cli/uisnapshot.go, cli/cmd_workspace.go, cli/localpush.go (views snapshot after an item write).
   - The endpoint comes from `[service] endpoint` (default `http://127.0.0.1:8787`); `SATELLE_SERVER_ENDPOINT` overrides it, and `none` disables it.
-- **satelled → CLI exec contract: none in v1.** The pre-rebuild satelled ran the sibling `satelle` (serve/children.go) for `sync workstate push|rechain|snapshot|follow|fetch`, `workspace add`, `sync documents push` and `sync pull`. v1's satelled runs no CLI command: it is fed only by the CLI's pushes (`/ingest/change`, `/ingest/snapshot`, `/ingest/remove`), and `serve/deps_test.go` enforces that it never links the CLI (sto_1f2f6964).
+- **satelled → CLI exec contract: none in v1.** The pre-rebuild satelled ran the sibling `satelle` (serve/children.go) for `sync workstate push|rechain|snapshot|follow|fetch`, `workspace add`, `sync documents push` and `sync pull`. v1's satelled runs no CLI command: it is fed only by the CLI's pushes (`/ingest/snapshot`, `/ingest/remove`, and item writes over the local gRPC Chain, ItemService and AttachmentService), and `serve/deps_test.go` enforces that it never links the CLI (sto_1f2f6964).
 - **CLI entry points**
   - `satelle service install|uninstall|status|restart`. Install flags: `--port`, `--addr`, `--repo`, `--serve-bin`, `--system`. The unit is `satelle.service` with `ExecStart=<satelled> --addr A --port P`, falling back to `satelle serve`.
   - `satelle serve` (`--addr`, `--port`; hidden `--no-watch`, `--base-path`).

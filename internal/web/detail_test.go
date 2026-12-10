@@ -252,7 +252,7 @@ func TestRoutesAllAnswer(t *testing.T) {
 			t.Errorf("GET %s: %d, want %d\n%.300s", path, resp.StatusCode, code, b)
 		}
 	}
-	for _, path := range []string{"/ingest/change", "/ingest/snapshot", "/ingest/remove"} {
+	for _, path := range []string{"/ingest/snapshot", "/ingest/remove"} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -260,6 +260,20 @@ func TestRoutesAllAnswer(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusMethodNotAllowed {
 			t.Errorf("GET %s: %d, want 405", path, resp.StatusCode)
+		}
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		req, err := http.NewRequest(method, srv.URL+"/ingest/change", strings.NewReader(`{"repo_key":"rk","topic":"stories"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s /ingest/change: %d, want 404", method, resp.StatusCode)
 		}
 	}
 }

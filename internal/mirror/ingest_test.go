@@ -40,8 +40,8 @@ func TestIngestMergeOnlyNeedsSeededPartition(t *testing.T) {
 		return resp.StatusCode, string(b)
 	}
 
-	if code, _ := post("/ingest/change", mirror.ChangeEvent{RepoKey: "rk-new", Topic: "stories"}); code != 200 {
-		t.Fatalf("change event: %d", code)
+	if code, _ := post("/ingest/snapshot", mirror.Snapshot{RepoKey: "rk-new", Kinds: []string{"seat"}}); code != 200 {
+		t.Fatalf("views snapshot: %d", code)
 	}
 	delta := mirror.Snapshot{
 		RepoKey:    "rk-new",
@@ -129,7 +129,7 @@ func TestIngestRemove(t *testing.T) {
 	}
 }
 
-func TestIngestChangeAndSnapshot(t *testing.T) {
+func TestIngestSnapshot(t *testing.T) {
 	s, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -143,16 +143,6 @@ func TestIngestChangeAndSnapshot(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	body, _ := json.Marshal(mirror.ChangeEvent{RepoKey: "rk1", Topic: "stories", Entity: "story", At: "t"})
-	resp, err := http.Post(srv.URL+"/ingest/change", "application/json", bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatalf("change status %d", resp.StatusCode)
-	}
-
 	snap := mirror.Snapshot{
 		RepoKey:      "rk1",
 		Slug:         "demo",
@@ -164,8 +154,8 @@ func TestIngestChangeAndSnapshot(t *testing.T) {
 		Identity:     json.RawMessage(`{"project_name":"demo","repo_root":"/tmp/demo","footer_email":"op@example.com"}`),
 		Settings:     json.RawMessage(`{"repo_root":"/tmp/demo","rows":[]}`),
 	}
-	body, _ = json.Marshal(snap)
-	resp, err = http.Post(srv.URL+"/ingest/snapshot", "application/json", bytes.NewReader(body))
+	body, _ := json.Marshal(snap)
+	resp, err := http.Post(srv.URL+"/ingest/snapshot", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,19 +229,12 @@ func TestIngestFiresOnIngest(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	body, _ := json.Marshal(mirror.ChangeEvent{RepoKey: "rk1", Topic: "stories", Entity: "story", At: "t"})
-	resp, err := http.Post(srv.URL+"/ingest/change", "application/json", bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-
 	snap := mirror.Snapshot{
 		RepoKey: "rk1",
 		Stories: []json.RawMessage{[]byte(`{"id":"sty_a","title":"Hello"}`)},
 	}
-	body, _ = json.Marshal(snap)
-	resp, err = http.Post(srv.URL+"/ingest/snapshot", "application/json", bytes.NewReader(body))
+	body, _ := json.Marshal(snap)
+	resp, err := http.Post(srv.URL+"/ingest/snapshot", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,8 +245,8 @@ func TestIngestFiresOnIngest(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	if len(keys) != 3 {
-		t.Fatalf("OnIngest calls = %d, want 3 (change+snapshot+unchanged): %v", len(keys), keys)
+	if len(keys) != 2 {
+		t.Fatalf("OnIngest calls = %d, want 2 (snapshot+unchanged): %v", len(keys), keys)
 	}
 	for i, k := range keys {
 		if k != "rk1" {
@@ -281,7 +264,7 @@ func TestIngestRejectsNonPOST(t *testing.T) {
 	h := &mirror.IngestHandler{Store: s}
 	mux := http.NewServeMux()
 	h.Mount(mux)
-	req := httptest.NewRequest(http.MethodGet, "/ingest/change", nil)
+	req := httptest.NewRequest(http.MethodGet, "/ingest/snapshot", nil)
 	rr := httptest.NewRecorder()
 	mux.ServeHTTP(rr, req)
 	if rr.Code != http.StatusMethodNotAllowed {
@@ -663,11 +646,6 @@ func TestIngestQueues(t *testing.T) {
 	if got := ids(); len(got) != 1 || got[0] != "que_z" {
 		t.Fatalf("full replace: %v", got)
 	}
-	doorbells = nil
-	post("/ingest/change", mirror.ChangeEvent{RepoKey: "rk1", Topic: "queues", Entity: "queue", At: "t"})
-	if !slices.Contains(doorbells, "queues") {
-		t.Fatalf("change doorbells %v", doorbells)
-	}
 }
 
 const (
@@ -749,7 +727,6 @@ func TestIngestRefusesReadModelPartition(t *testing.T) {
 		{"partial snapshot", "/ingest/snapshot", func(key string) any {
 			return mirror.Snapshot{RepoKey: key, Kinds: []string{"story"}, Stories: []json.RawMessage{json.RawMessage(`{"id":"sty_x"}`)}}
 		}},
-		{"change", "/ingest/change", func(key string) any { return mirror.ChangeEvent{RepoKey: key, Topic: "stories"} }},
 		{"remove", "/ingest/remove", func(key string) any { return mirror.RemoveEvent{RepoKey: key} }},
 		{"confirm", "/ingest/confirm", func(key string) any { return mirror.ConfirmEvent{RepoKey: key, Digest: "d"} }},
 	} {
@@ -818,11 +795,6 @@ func TestPushLoopbackClearedByRemoteWrite(t *testing.T) {
 		{"remote full snapshot", func(p *peerIngest) { p.snap(remotePeer, boardSnap(key, "remote")) }},
 		{"remote partial snapshot", func(p *peerIngest) {
 			p.snap(remotePeer, mirror.Snapshot{RepoKey: key, Kinds: []string{"story"}, Stories: []json.RawMessage{json.RawMessage(`{"id":"sty_r"}`)}})
-		}},
-		{"remote change", func(p *peerIngest) {
-			if code, body := p.post(remotePeer, "/ingest/change", mirror.ChangeEvent{RepoKey: key, Topic: "stories"}); code != http.StatusOK {
-				t.Fatalf("change: %d %s", code, body)
-			}
 		}},
 		{"remote remove", func(p *peerIngest) {
 			if code, body := p.post(remotePeer, "/ingest/remove", mirror.RemoveEvent{RepoKey: key}); code != http.StatusOK {

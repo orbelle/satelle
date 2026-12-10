@@ -62,8 +62,9 @@ type Client struct {
 }
 
 type Options struct {
-	HTTP   *http.Client
-	Dialer func(ctx context.Context, addr string) (net.Conn, error)
+	HTTP      *http.Client
+	Dialer    func(ctx context.Context, addr string) (net.Conn, error)
+	Anonymous bool
 }
 
 func Dial(server string, store Store, o Options) (*Client, error) {
@@ -82,10 +83,14 @@ func Dial(server string, store Store, o Options) (*Client, error) {
 	}
 	dopts := []grpc.DialOption{
 		grpc.WithTransportCredentials(tc),
-		grpc.WithPerRPCCredentials(bearerCreds{}),
-		grpc.WithUnaryInterceptor(c.unaryAuth),
-		grpc.WithStreamInterceptor(c.streamAuth),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(MaxMessageBytes), grpc.MaxCallSendMsgSize(MaxMessageBytes)),
+	}
+	if !o.Anonymous {
+		dopts = append(dopts,
+			grpc.WithPerRPCCredentials(bearerCreds{}),
+			grpc.WithUnaryInterceptor(c.unaryAuth),
+			grpc.WithStreamInterceptor(c.streamAuth),
+		)
 	}
 	if o.Dialer != nil {
 		dopts = append(dopts, grpc.WithContextDialer(o.Dialer))

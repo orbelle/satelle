@@ -165,7 +165,7 @@ func get(t *testing.T, url string) string {
 	return string(b)
 }
 
-func TestPushRoundTrip(t *testing.T) {
+func TestSeedRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, store := satelled(t, "inst")
@@ -190,11 +190,11 @@ func TestPushRoundTrip(t *testing.T) {
 	if _, err := k.Seat(it.ID, "sess", "local:/x", "", "ann"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if seeded, _ := store.PartitionSeeded(ctx, "rk-test"); !seeded {
-		t.Fatal("the fallback full snapshot did not seed the partition")
+		t.Fatal("the seed did not seed the partition")
 	}
 
 	page := get(t, srv.URL+"/r/proj/story/"+it.ID)
@@ -230,13 +230,13 @@ func TestPushRoundTrip(t *testing.T) {
 	if err := k.Release(it.ID, "sess", "ann"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Push(ctx, src, []string{other.ID, it.ID}); err != nil {
+	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if list := get(t, srv.URL+"/r/proj/fragment/stories"); !strings.Contains(list, "Renamed") {
 		t.Error("the edit did not merge")
 	}
-	if list := get(t, srv.URL+"/r/proj/fragment/tasks"); !strings.Contains(list, "Second item") {
+	if list := get(t, srv.URL+"/r/proj/fragment/tasks"); !strings.Contains(list, other.Title) {
 		t.Error("the new item did not merge")
 	}
 	if home := get(t, srv.URL+"/r/proj/"); strings.Contains(home, "engaged") {
@@ -267,8 +267,8 @@ func TestSeedInstanceAndRemove(t *testing.T) {
 	if _, ok, _ := store.GetPartition(ctx, "rk-test"); ok {
 		t.Error("partition survived remove")
 	}
-	if err := (uipush.Client{Endpoint: "http://127.0.0.1:1"}).Push(ctx, src, nil); err == nil {
-		t.Error("a push to nothing listening reported success")
+	if err := (uipush.Client{Endpoint: "http://127.0.0.1:1"}).Views(ctx, src); err == nil {
+		t.Error("views to nothing listening reported success")
 	}
 }
 
@@ -277,7 +277,7 @@ func TestPushCarriesTheSignedInUser(t *testing.T) {
 	_, src := fixture(t)
 	srv, store := satelled(t, "inst")
 	src.User = &mirror.User{Name: "Ada", Email: "ada@example.com"}
-	if err := (uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}).Push(ctx, src, nil); err != nil {
+	if err := (uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}).Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if u := store.SignedIn(ctx); u == nil || *u != *src.User {
@@ -288,47 +288,40 @@ func TestPushCarriesTheSignedInUser(t *testing.T) {
 	}
 }
 
-func TestDeltaPushCarriesTheSignedInUser(t *testing.T) {
+func TestViewsCarryTheSignedInUser(t *testing.T) {
 	ctx := context.Background()
-	k, src := fixture(t)
+	_, src := fixture(t)
 	srv, store := satelled(t, "inst")
 	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
-	if err := c.Push(ctx, src, nil); err != nil {
+	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if seeded, _ := store.PartitionSeeded(ctx, "rk-test"); !seeded || store.SignedIn(ctx) != nil {
 		t.Fatalf("seeded %v, signed in %+v", seeded, store.SignedIn(ctx))
 	}
-	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("After sign-in")}, "ann")
-	if err != nil {
-		t.Fatal(err)
-	}
 	src.User = &mirror.User{Name: "Ada", Email: "ada@example.com"}
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	if err := c.Views(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if u := store.SignedIn(ctx); u == nil || *u != *src.User {
-		t.Fatalf("after the delta, signed in = %+v", u)
+		t.Fatalf("after the views, signed in = %+v", u)
 	}
 	if page := get(t, srv.URL+"/"); !strings.Contains(page, `aria-label="Signed in as Ada (ada@example.com)">A</span>`) {
-		t.Error("the top bar does not show Ada after a delta push")
-	}
-	if rows := get(t, srv.URL+"/r/proj/fragment/stories"); !strings.Contains(rows, "After sign-in") {
-		t.Error("the delta's change did not merge")
+		t.Error("the top bar does not show Ada after a views push")
 	}
 	src.User = nil
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	if err := c.Views(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if u := store.SignedIn(ctx); u != nil {
-		t.Fatalf("after a signed-out delta, signed in = %+v", u)
+		t.Fatalf("after signed-out views, signed in = %+v", u)
 	}
 }
 
-func TestDeltaListsIdentityAndWorkflows(t *testing.T) {
+func TestViewsListIdentityAndWorkflows(t *testing.T) {
 	_, src := fixture(t)
 	src.User = &mirror.User{Name: "Ada", Email: "ada@example.com"}
-	snap, err := uipush.Delta(src, nil)
+	snap, err := uipush.ViewsSnapshot(src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +348,7 @@ func TestDeltaListsIdentityAndWorkflows(t *testing.T) {
 	}
 }
 
-func TestDeltaCarriesBoard(t *testing.T) {
+func TestViewsCarryBoard(t *testing.T) {
 	k, src := fixture(t)
 	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("on the board")}, "me")
 	if err != nil {
@@ -371,7 +364,7 @@ func TestDeltaCarriesBoard(t *testing.T) {
 		}
 		return mirror.Board{Columns: []mirror.BoardColumn{col}}
 	}
-	snap, err := uipush.Delta(src, []string{it.ID})
+	snap, err := uipush.ViewsSnapshot(src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,19 +394,6 @@ func TestDeltaCarriesBoard(t *testing.T) {
 	}
 }
 
-func storyRow(body, id string) string {
-	at := strings.Index(body, `data-expand-url="fragment/story/`+id+`"`)
-	if at < 0 {
-		return ""
-	}
-	start := strings.LastIndex(body[:at], "<tr")
-	end := strings.Index(body[at:], "</tr>")
-	if start < 0 || end < 0 {
-		return ""
-	}
-	return body[start : at+end]
-}
-
 func reloadWorkflows(t *testing.T, k *kernel.Kernel, src *uipush.Source) {
 	t.Helper()
 	wfs, err := workflow.Load(filepath.Join(src.DataDir, kernel.WorkflowsDir))
@@ -424,7 +404,7 @@ func reloadWorkflows(t *testing.T, k *kernel.Kernel, src *uipush.Source) {
 	k.Workflows = wfs
 }
 
-func TestDeltaPushCarriesAnAddedOrChangedWorkflow(t *testing.T) {
+func TestViewsCarryAnAddedOrChangedWorkflow(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, store := satelled(t, "inst")
@@ -446,24 +426,11 @@ from = ["open"]
 to = "closed"
 `)
 	reloadWorkflows(t, k, &src)
-	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Breakglass done"), Workflow: ptr("breakglass")}, "ann")
-	if err != nil {
+	if err := c.Views(ctx, src); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := k.Transition(ctx, it.ID, "closed", "ann"); err != nil || !res.Moved {
-		t.Fatalf("close: moved=%v err=%v", res.Moved, err)
-	}
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
-		t.Fatal(err)
-	}
-	row := storyRow(get(t, srv.URL+"/r/proj/fragment/stories"), it.ID)
-	if row == "" {
-		t.Fatal("the delta's item has no row in the stories fragment")
-	}
-	for _, want := range []string{`data-status="closed"`, `data-workflow="breakglass"`, `data-terminal="1"`, `st-terminal`} {
-		if !strings.Contains(row, want) {
-			t.Errorf("the added workflow's terminal row lacks %s: %s", want, row)
-		}
+	if wf := get(t, srv.URL+"/r/proj/fragment/workflow/breakglass"); !strings.Contains(wf, ">closed<") {
+		t.Errorf("the added workflow did not reach satelled:\n%s", wf)
 	}
 
 	if wf := get(t, srv.URL+"/r/proj/fragment/workflow/flow"); strings.Contains(wf, ">approved<") {
@@ -476,7 +443,7 @@ to = "closed"
 	}
 	write(t, flow, string(b)+"[states.approved]\n")
 	reloadWorkflows(t, k, &src)
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	if err := c.Views(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if wf := get(t, srv.URL+"/r/proj/fragment/workflow/flow"); !strings.Contains(wf, ">approved<") {
@@ -514,23 +481,22 @@ func TestSeedPushesTheNewestVersionOfEachAttachment(t *testing.T) {
 	if _, err := k.Attach(it.ID, "plan.md", []byte("# Plan\n\nthird draft"), "text/markdown", "ann"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	page = get(t, srv.URL+"/r/proj/story/"+it.ID)
 	if !strings.Contains(page, "third draft") || !strings.Contains(page, "3 versions") {
-		t.Errorf("after the delta the page does not show the third version")
+		t.Errorf("after the second seed the page does not show the third version")
 	}
 	if n, _ := store.CountItems(ctx, "rk-test", "story_doc"); n != 2 {
-		t.Errorf("after the delta, story_doc rows = %d, want 2", n)
+		t.Errorf("after the second seed, story_doc rows = %d, want 2", n)
 	}
 }
 
 func TestReportSeesRefusedSnapshot(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
-	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Reported")}, "ann")
-	if err != nil {
+	if _, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Reported")}, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	type outcome struct {
@@ -559,11 +525,11 @@ func TestReportSeesRefusedSnapshot(t *testing.T) {
 	got = nil
 	srv, _ := satelled(t, "inst")
 	c = uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline, Report: record}
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	if err := c.Views(ctx, src); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || !got[0].full || got[0].err != nil {
-		t.Fatalf("a delta to an unseeded partition: outcomes %+v, want one full success", got)
+	if len(got) != 1 || got[0].full || got[0].err != nil {
+		t.Fatalf("views to an unseeded partition: outcomes %+v, want one views success", got)
 	}
 
 	got = nil
@@ -571,8 +537,8 @@ func TestReportSeesRefusedSnapshot(t *testing.T) {
 	if err := c.Seed(ctx, src); err == nil {
 		t.Fatal("a seed to nothing listening reported success")
 	}
-	if err := c.Push(ctx, src, []string{it.ID}); err == nil {
-		t.Fatal("a push to nothing listening reported success")
+	if err := c.Views(ctx, src); err == nil {
+		t.Fatal("views to nothing listening reported success")
 	}
 	if len(got) != 0 {
 		t.Fatalf("an unreachable satelled reported %+v", got)
@@ -655,19 +621,19 @@ func TestConfirm(t *testing.T) {
 	if _, err := k.Update(it.ID, item.Fields{Title: ptr("Changed")}, "ann"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
-	afterDelta, _, _ := store.GetPartition(ctx, "rk-test")
+	afterSeed, _, _ := store.GetPartition(ctx, "rk-test")
 	if err := c.Confirm(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	third, _, _ := store.GetPartition(ctx, "rk-test")
-	if third.Seq != afterDelta.Seq {
-		t.Errorf("Confirm after a delta applied a full body: seq %d → %d; the delta must keep the digest matching", afterDelta.Seq, third.Seq)
+	if third.Seq != afterSeed.Seq {
+		t.Errorf("Confirm after a seed applied a full body: seq %d → %d", afterSeed.Seq, third.Seq)
 	}
 	if row, _ := store.GetItem(ctx, "rk-test", "story", it.ID); !strings.Contains(row, "Changed") {
-		t.Errorf("the delta did not carry the edit: %q", row)
+		t.Errorf("the seed did not carry the edit: %q", row)
 	}
 	var confirms []outcome
 	for _, o := range got {
@@ -675,12 +641,12 @@ func TestConfirm(t *testing.T) {
 			confirms = append(confirms, o)
 		}
 	}
-	if len(confirms) != 3 {
-		t.Fatalf("Report saw %+v, want three full outcomes from Confirm", got)
+	if len(confirms) != 4 {
+		t.Fatalf("Report saw %+v, want four full outcomes from three Confirm and one Seed", got)
 	}
 	for _, o := range confirms {
 		if o.err != nil {
-			t.Errorf("Confirm reported %v", o.err)
+			t.Errorf("a full outcome reported %v", o.err)
 		}
 	}
 
@@ -756,8 +722,8 @@ func TestSatelledShowsAGateRunning(t *testing.T) {
 	k, src := fixture(t)
 	srv, _ := satelled(t, "inst")
 	c := uipush.Client{Endpoint: srv.URL, InstanceID: "inst", HTTP: noDeadline}
-	k.Progress = func(id string) {
-		if err := c.Push(ctx, src, []string{id}); err != nil {
+	k.Progress = func(string) {
+		if err := c.Seed(ctx, src); err != nil {
 			t.Error(err)
 		}
 	}
@@ -765,7 +731,7 @@ func TestSatelledShowsAGateRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	stories := func() string { return get(t, srv.URL+"/r/proj/fragment/stories") }
@@ -791,7 +757,7 @@ func TestSatelledShowsAGateRunning(t *testing.T) {
 	if err := k.Cache.SyncItem(k.Ledger, it.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if row := stories(); !live(row) {
@@ -809,7 +775,7 @@ func TestSatelledShowsAGateRunning(t *testing.T) {
 	}
 }
 
-func TestPushShowsGateModelsOnItemPage(t *testing.T) {
+func TestSeedShowsGateModelsOnItemPage(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
 	srv, _ := satelled(t, "inst")
@@ -862,7 +828,7 @@ func TestPushShowsGateModelsOnItemPage(t *testing.T) {
 	if err := k.Cache.SyncItem(k.Ledger, it.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	if err := c.Seed(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 
@@ -973,11 +939,10 @@ func TestConfirmPostsNoSnapshotWhenHashMatches(t *testing.T) {
 	}
 }
 
-func TestConfirmAfterDeltaPostsNoSnapshot(t *testing.T) {
+func TestConfirmAfterViewsPostsNoSnapshot(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
-	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Busy")}, "ann")
-	if err != nil {
+	if _, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Busy")}, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	c, store, snapshots := countingSatelled(t, nil)
@@ -988,59 +953,52 @@ func TestConfirmAfterDeltaPostsNoSnapshot(t *testing.T) {
 		t.Fatalf("seeding Confirm posted %d snapshots, want 1", n)
 	}
 
-	if _, err := k.Update(it.ID, item.Fields{Title: ptr("Busy, edited")}, "ann"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := k.Attach(it.ID, "notes.md", []byte("# Notes"), "text/markdown", "ann"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Push(ctx, src, []string{it.ID}); err != nil {
+	src.User = &mirror.User{Name: "Ada", Email: "ada@example.com"}
+	if err := c.Views(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if n := snapshots.Load(); n != 2 {
-		t.Fatalf("the delta push posted %d snapshots in all, want 2", n)
+		t.Fatalf("the views push posted %d snapshots in all, want 2", n)
 	}
-	afterDelta, _, _ := store.GetPartition(ctx, "rk-test")
+	afterViews, _, _ := store.GetPartition(ctx, "rk-test")
 
 	for i := range 5 {
 		if err := c.Confirm(ctx, src); err != nil {
-			t.Fatalf("confirm %d after the delta: %v", i, err)
+			t.Fatalf("confirm %d after the views: %v", i, err)
 		}
 	}
 	if n := snapshots.Load(); n != 2 {
-		t.Errorf("confirms after a delta posted %d snapshots, want none", n-2)
+		t.Errorf("confirms after views posted %d snapshots, want none", n-2)
 	}
-	if p, _, _ := store.GetPartition(ctx, "rk-test"); p.Seq != afterDelta.Seq {
-		t.Errorf("confirms after a delta applied a snapshot: seq %d -> %d", afterDelta.Seq, p.Seq)
+	if p, _, _ := store.GetPartition(ctx, "rk-test"); p.Seq != afterViews.Seq {
+		t.Errorf("confirms after views applied a snapshot: seq %d -> %d", afterViews.Seq, p.Seq)
 	}
 }
 
-func TestConfirmAfterFailedDeltaPostsSnapshot(t *testing.T) {
+func TestConfirmAfterFailedViewsPostsSnapshot(t *testing.T) {
 	ctx := context.Background()
 	k, src := fixture(t)
-	it, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Fragile")}, "ann")
-	if err != nil {
+	if _, err := k.Create(item.Fields{Kind: ptr("story"), Title: ptr("Fragile")}, "ann"); err != nil {
 		t.Fatal(err)
 	}
 	var refused atomic.Bool
 	c, store, snapshots := countingSatelled(t, func(body []byte) bool {
-		return strings.Contains(string(body), `"merge_kinds"`) && refused.CompareAndSwap(false, true)
+		b := string(body)
+		return strings.Contains(b, `"kinds"`) && !strings.Contains(b, `"stories"`) && refused.CompareAndSwap(false, true)
 	})
 	if err := c.Confirm(ctx, src); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Update(it.ID, item.Fields{Title: ptr("Fragile, edited")}, "ann"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Push(ctx, src, []string{it.ID}); err == nil {
-		t.Fatal("the refused delta push reported success")
+	src.User = &mirror.User{Name: "Ada", Email: "ada@example.com"}
+	if err := c.Views(ctx, src); err == nil {
+		t.Fatal("the refused views push reported success")
 	}
 	before := snapshots.Load()
 	if err := c.Confirm(ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if n := snapshots.Load() - before; n != 1 {
-		t.Fatalf("Confirm after a failed delta posted %d snapshots, want 1 full body", n)
+		t.Fatalf("Confirm after failed views posted %d snapshots, want 1 full body", n)
 	}
 	full, err := uipush.Full(src)
 	if err != nil {
@@ -1048,9 +1006,6 @@ func TestConfirmAfterFailedDeltaPostsSnapshot(t *testing.T) {
 	}
 	if h, _ := store.SnapshotHash(ctx, "rk-test"); h != mirror.StateDigest(full) {
 		t.Errorf("snap_hash %q after the full post, want %q", h, mirror.StateDigest(full))
-	}
-	if row, _ := store.GetItem(ctx, "rk-test", "story", it.ID); !strings.Contains(row, "Fragile, edited") {
-		t.Errorf("the full post did not carry the edit: %q", row)
 	}
 }
 

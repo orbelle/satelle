@@ -235,9 +235,8 @@ func TestPushesAcrossProjectsNeverBusy(t *testing.T) {
 				if resp, err := impatient.Post(q.srv.URL+"/ingest/snapshot", "application/json", bytes.NewReader(body)); err == nil {
 					resp.Body.Close()
 				}
-				ev, _ := json.Marshal(ChangeEvent{RepoKey: key, Topic: "stories"})
-				if resp, err := http.Post(q.srv.URL+"/ingest/change", "application/json", bytes.NewReader(ev)); err == nil {
-					resp.Body.Close()
+				if _, err := s.TouchPush(ctx, key, key, time.Now(), true); err != nil {
+					t.Errorf("touch push: %v", err)
 				}
 				cf, _ := json.Marshal(ConfirmEvent{RepoKey: key, Digest: "nope"})
 				if resp, err := http.Post(q.srv.URL+"/ingest/confirm", "application/json", bytes.NewReader(cf)); err == nil {

@@ -42,19 +42,15 @@ func flushUI(ctx context.Context) {
 	if r == nil || len(ids) == 0 {
 		return
 	}
-	_ = withUISource(*r, func(c uipush.Client, src uipush.Source) error {
-		return c.Push(ctx, src, ids)
-	})
+	pushLocal(ctx, *r)
 }
 
 var pushing sync.Mutex
 
-func pushItem(r repo, id string) {
+func pushItem(r repo, _ string) {
 	pushing.Lock()
 	defer pushing.Unlock()
-	_ = withUISource(r, func(c uipush.Client, src uipush.Source) error {
-		return c.Push(context.Background(), src, []string{id})
-	})
+	pushLocal(context.Background(), r)
 }
 
 func takeWritten() (*repo, []string) {

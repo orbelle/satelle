@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +11,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/mirror"
-	"github.com/bobmcallan/satelle/internal/web"
 )
 
 const testToken = "tok-ada"
@@ -60,8 +58,7 @@ func serveMirror(t *testing.T, m machine, path string) machine {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ms.Close() })
-	srv := httptest.NewServer(web.NewMirrorWithInstance(ms, config.CurrentInstanceID()).Handler)
-	t.Cleanup(srv.Close)
+	srv := satelledServer(t, ms, nil)
 	m.ui, m.ms = srv.URL, ms
 	return m
 }
