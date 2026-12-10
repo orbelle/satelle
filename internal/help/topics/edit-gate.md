@@ -29,6 +29,24 @@ whoami --session <session>` names, else its display name), else `<OS user>@<host
 holding a seat are the item's assignees beside any set with `--assignee`:
 `story get`, `story list --json` and satelled list them once each, marking
 the seated ones working, and a released or gone seat drops its user.
+
+A story's **owner** is the signed-in identity of whoever ran `satelle story
+create --session <session>`; a story created with nobody signed in, or before owners existed, is
+unowned. `story get`, `story list --json` and `story board --json` show it.
+When this repo's project binding records that the project is a satelle.dev team's (see
+`satelle help projects --session <session>`), a seat, perform, drive or remote
+fire on another person's story is refused, naming the owner, and nothing is
+recorded. The session is judged by its signed-in identity, or, with no login,
+by the person the team binding records, so signing out does not lift the
+rule. A remote node's run whose record holds a handover, an owned new item,
+or a seat on an owned story the fire did not name is rejected with nothing
+taken in: on import for a local node, and before push for a hosted one. An
+unbound project, a personal project on satelle.dev, a binding with no recorded kind, and a
+session with neither a login nor a recorded binding identity are never
+refused. `satelle repo provision` leaves a seat the rule now refuses (its
+story was handed over since) bound without a base and says so. The owner
+hands a story over with `satelle story set <id> --owner <identity> --session <session>`, a
+person's verb (below).
 Whether its session still runs is known only on that machine, from
 `~/.satelle/sessions/<session>.json`: the SessionStart hook records its hook
 processes, each hook call (session start, prompt, seat command) settles the
@@ -278,6 +296,15 @@ Always and never:
   an item whose workflow does not resolve, from their own terminal outside
   any agent session, and every agent session is refused, by this scan and by
   the kernel, which refuses the move whenever a session is named.
+  The handover of a story, `satelle story set <id> --owner <identity> --session <session>`, is a
+  person's verb too: refused for every agent session by this scan and by the
+  kernel whenever a session is named, and accepted from the story's owner, or
+  from anyone signed in on an unowned story, run from their own terminal.
+  In a repo whose project binding records that the project is a satelle.dev team's,
+  `satelle project bind` and `satelle project create --bind` are refused for
+  every agent session, whatever the session variable says, since a rebind
+  would change who may seat the repo's stories; a person rebinds it from
+  their own terminal.
   `satelle request answer` and `satelle request rate` stay refused for every
   session. So is satelled's answer call (`satelle.local.v1.AnswerService`),
   refused for every agent session by the same scan as `satelle request
@@ -339,7 +366,9 @@ controls.
 ## The operator-verb scan's limits
 
 The scan of `satelle <kind> record`, `satelle request answer`,
-`satelle request rate` and `satelle <kind> set … --reason` is a best-effort
+`satelle request rate`, `satelle <kind> set … --reason`,
+`satelle story set … --owner`, and `satelle project bind` or
+`satelle project create … --bind` in a team-bound repo is a best-effort
 guard. It reads a line's words and the
 text a shell or interpreter would run; it is not a shell, and it is not
 complete. Known forms it does not follow, for each verb:
@@ -402,6 +431,19 @@ whose workflow does not resolve, so an ordinary `satelle <kind> set <id>
 gates run as before.
 The kernel's refusal of a named session is the authoritative guard for that
 move; the scan is best-effort like its siblings.
+
+The scan matches `satelle story set` with `--owner` (or `--owner=<identity>`)
+the same order-free way: both words anywhere after `satelle` on the same
+command, so a global flag such as `--json` before the noun or the verb does
+not hide it (unlike limit 1 above for the request verbs). The kernel's
+refusal of a named session is the authoritative guard for the handover.
+
+The scan matches `satelle project bind` as the words `project` and `bind`
+anywhere after `satelle`, and `satelle project create … --bind` as `project`,
+`create` and `--bind`, also order-free, so `--json` before the noun does not
+hide them. The match may also catch another `satelle project` command that
+carries a bare `bind` word; it is refused only in a repo whose binding
+records a satelle.dev team, where a person runs it from their own terminal.
 
 ## The stop check
 

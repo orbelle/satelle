@@ -103,13 +103,17 @@ func repoProvision(cmd *cobra.Command, name string) error {
 	if res.Action == reporeg.ActionCloned {
 		fmt.Fprintf(out, "cloned %s to %s at %s (%s)\n", name, show(res.Path), res.Base, head)
 		ref := "origin/" + res.Base
-		seats, err := k.RecordProvisionedBase(name, ref, actor())
+		seats, refused, err := k.RecordProvisionedBase(name, ref, actor())
 		for _, s := range seats {
 			base := s.Base
 			if len(base) > 12 {
 				base = base[:12]
 			}
 			fmt.Fprintf(out, "seat of session %s on %s based at %s (%s)\n", s.Session, s.Item, ref, base)
+		}
+		for _, r := range refused {
+			fmt.Fprintf(out, "seat of session %s on %s keeps no base: %v; its owner re-seats it, or release it with satelle story release %s --session %s\n",
+				r.Session, r.Item, r, r.Item, r.Session)
 		}
 		if err != nil {
 			return fmt.Errorf("repo provision: cloned %s to %s, but the base of its seats was not recorded: %w; re-seat each item with satelle <kind> seat <id> --base %s",

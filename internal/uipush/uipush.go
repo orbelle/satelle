@@ -22,8 +22,6 @@ const (
 	uiSection = "ui"
 )
 
-const MaxBody = 256 << 10
-
 type Source struct {
 	Ledger    *ledger.Store
 	Cache     *cache.Cache
@@ -36,6 +34,12 @@ type Source struct {
 	Queues    map[string]*workflow.Queue
 	Board     func(stories []item.Item) mirror.Board
 	Hosted    *mirror.HostedMeta
+}
+
+func (src Source) Shape(it *item.Item) {
+	if def := src.Queues[it.ID]; def != nil && it.Kind == item.QueueKind {
+		def.Apply(it)
+	}
 }
 
 func Full(src Source) (mirror.Snapshot, error) {
@@ -75,39 +79,26 @@ func board(src Source) (json.RawMessage, error) {
 	return mustJSON(src.Board(stories)), nil
 }
 
-func Delta(src Source, ids []string) (mirror.Snapshot, error) {
-	var items []item.Item
-	for _, id := range ids {
-		it, ok, err := src.Cache.Item(id)
-		if err != nil {
-			return mirror.Snapshot{}, err
-		}
-		if ok {
-			items = append(items, it)
-		}
-	}
-	snap, err := rows(src, items)
-	if err != nil {
+func ViewsSnapshot(src Source) (mirror.Snapshot, error) {
+	snap := mirror.Snapshot{RepoKey: src.RepoKey, Slug: src.Slug, Kinds: []string{"seat", "identity", "doc", mirror.KindBoard}}
+	var err error
+	if snap.Seats, err = seats(src); err != nil {
 		return snap, err
 	}
 	if snap.Docs, err = workflowDocs(src); err != nil {
 		return snap, err
 	}
-	snap.Kinds = []string{"seat", "identity", "doc", mirror.KindBoard}
 	snap.Identity = identity(src)
 	if snap.Board, err = board(src); err != nil {
 		return snap, err
 	}
-	snap.MergeKinds = []string{"story", "task", "execution", "queue", "ledger_event", "story_doc"}
 	return snap, nil
 }
 
 func rows(src Source, items []item.Item) (mirror.Snapshot, error) {
 	snap := mirror.Snapshot{RepoKey: src.RepoKey, Slug: src.Slug}
 	for _, it := range items {
-		if def := src.Queues[it.ID]; def != nil && it.Kind == item.QueueKind {
-			def.Apply(&it)
-		}
+		src.Shape(&it)
 		row := mustJSON(mirror.RowOf(it))
 		switch mirror.RowKind(it) {
 		case "task":
@@ -124,9 +115,7 @@ func rows(src Source, items []item.Item) (mirror.Snapshot, error) {
 			return snap, err
 		}
 		for _, e := range events {
-			snap.LedgerEvents = append(snap.LedgerEvents, mustJSON(mirror.Event{
-				ID: e.ID, Item: e.Item, Kind: e.Kind, At: e.At, Actor: e.Actor, Payload: e.Payload, Prev: e.Prev, Hash: e.Hash,
-			}))
+			snap.LedgerEvents = append(snap.LedgerEvents, mustJSON(mirror.EventOf(e)))
 		}
 		atts, err := src.Cache.Attachments(it.ID)
 		if err != nil {
@@ -134,57 +123,27 @@ func rows(src Source, items []item.Item) (mirror.Snapshot, error) {
 		}
 		latest, versions := item.LatestAttachments(atts)
 		for _, a := range latest {
-			snap.StoryDocs = append(snap.StoryDocs, mustJSON(attachmentRow(src.Ledger, a, versions[a.Name])))
+			snap.StoryDocs = append(snap.StoryDocs, mustJSON(mirror.AttachmentRow(a, versions[a.Name], src.Ledger.GetBlob)))
 		}
 	}
-	seats, err := src.Cache.Seats("", "")
+	var err error
+	snap.Seats, err = seats(src)
+	return snap, err
+}
+
+func seats(src Source) ([]json.RawMessage, error) {
+	held, err := src.Cache.Seats("", "")
 	if err != nil {
-		return snap, err
+		return nil, err
 	}
-	for _, s := range seats {
-		snap.Seats = append(snap.Seats, mustJSON(mirror.Seat{
+	var out []json.RawMessage
+	for _, s := range held {
+		out = append(out, mustJSON(mirror.Seat{
 			ID: s.Item + "/" + s.Session, Item: s.Item, Session: s.Session, Location: s.Location, Base: s.Base, BoundAt: s.BoundAt,
 			Machine: s.Machine, Host: s.Host, User: s.User,
 		}))
 	}
-	return snap, nil
-}
-
-func attachmentRow(l *ledger.Store, a item.Attachment, versions int) mirror.Attachment {
-	row := mirror.Attachment{
-		ID: a.Item + "/" + a.Name, Item: a.Item, Name: a.Name, MediaType: a.MediaType,
-		Size: a.Size, SHA256: a.SHA256, At: a.At, Actor: a.Actor, Versions: versions,
-	}
-	if a.Size == 0 {
-		return row
-	}
-	row.BodyOmitted = true
-	if a.Size > MaxBody || !textual(a.MediaType, a.Name) {
-		return row
-	}
-	if b, err := l.GetBlob(a.SHA256); err == nil {
-		row.Body, row.BodyOmitted = string(b), false
-	}
-	return row
-}
-
-func textual(mediaType, name string) bool {
-	mt := strings.ToLower(mediaType)
-	if strings.HasPrefix(mt, "text/") {
-		return true
-	}
-	for _, s := range []string{"json", "markdown", "yaml", "toml", "xml"} {
-		if strings.Contains(mt, s) {
-			return true
-		}
-	}
-	if mt == "" {
-		switch strings.ToLower(filepath.Ext(name)) {
-		case ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".log", ".diff", ".patch":
-			return true
-		}
-	}
-	return false
+	return out, nil
 }
 
 func workflowDocs(src Source) ([]json.RawMessage, error) {

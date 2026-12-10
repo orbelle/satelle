@@ -1,0 +1,64 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { spawn } from "node:child_process";
+
+const BIN: string = __SATELLE_BIN__;
+const ARGS: string[] = __SATELLE_ARGS__;
+
+interface Run {
+	ok: boolean;
+	stdout: string;
+	why: string;
+}
+
+function run(payload: Record<string, unknown>, cwd: string): Promise<Run> {
+	return new Promise((resolve) => {
+		let stdout = "";
+		let stderr = "";
+		let child;
+		try {
+			child = spawn(BIN, ARGS, { cwd, shell: false, stdio: ["pipe", "pipe", "pipe"] });
+		} catch (e) {
+			resolve({ ok: false, stdout, why: String(e) });
+			return;
+		}
+		const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
+		child.stdout.on("data", (d) => (stdout += d));
+		child.stderr.on("data", (d) => (stderr += d));
+		child.on("error", (e) => {
+			clearTimeout(timer);
+			resolve({ ok: false, stdout, why: String(e) });
+		});
+		child.on("close", (code, signal) => {
+			clearTimeout(timer);
+			resolve({ ok: code === 0, stdout, why: stderr.trim() || (signal ? `killed by ${signal}` : `exit ${code}`) });
+		});
+		child.stdin.on("error", () => {});
+		child.stdin.end(JSON.stringify(payload));
+	});
+}
+
+function undecided(why: string) {
+	return { block: true, reason: `satelle's performer guard could not decide (${why}); this is not a policy decision, and the shell call is blocked until satelle hook deny answers.` };
+}
+
+export default function (pi: ExtensionAPI) {
+	pi.on("tool_call", async (event: any, ctx: any) => {
+		if (String(event?.toolName ?? "") !== "bash") return undefined;
+		const cwd = typeof ctx?.cwd === "string" && ctx.cwd ? ctx.cwd : process.cwd();
+		const command = String(event?.input?.command ?? "");
+		const r = await run({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } }, cwd);
+		const text = r.stdout.trim();
+		let doc: any = undefined;
+		if (text) {
+			try {
+				doc = JSON.parse(text);
+			} catch {
+				return undecided(`its answer does not decode: ${text.slice(0, 200)}`);
+			}
+		}
+		const hso = doc?.hookSpecificOutput;
+		if (hso?.permissionDecision === "deny") return { block: true, reason: String(hso.permissionDecisionReason ?? "satelle: denied") };
+		if (!r.ok) return undecided(r.why);
+		return undefined;
+	});
+}

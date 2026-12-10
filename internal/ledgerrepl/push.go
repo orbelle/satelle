@@ -83,6 +83,28 @@ func (r *Replicator) Push(ctx context.Context, items ...string) (Result, error) 
 	return res, nil
 }
 
+func (r *Replicator) Behind(ctx context.Context) ([]string, error) {
+	lst, err := r.Store.Chains(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := r.Ledger.Items()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, id := range ids {
+		head, err := r.Ledger.Head(id)
+		if err != nil {
+			return nil, err
+		}
+		if head != "" && head != lst.Chains[id].Head {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
 func (r *Replicator) pushItem(ctx context.Context, res *Result, item string, local []ledger.Event, c Chain) error {
 	start := max(min(c.Len, len(local))-1, 0)
 	if proven(local, c) {

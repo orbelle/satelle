@@ -3,7 +3,6 @@ package uipush
 import (
 	"encoding/json"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/cache"
@@ -13,7 +12,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
-func TestQueueRowsAndTopic(t *testing.T) {
+func TestQueueRowsCarryTheirDefinition(t *testing.T) {
 	dir := t.TempDir()
 	l, err := ledger.Open(dir)
 	if err != nil {
@@ -38,12 +37,12 @@ func TestQueueRowsAndTopic(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := Source{Ledger: l, Cache: c, RepoKey: "rk", Slug: "p"}
-	snap, err := Delta(src, []string{"que_1", "sto_1"})
+	snap, err := Full(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(snap.MergeKinds, "queue") || len(snap.Queues) != 1 || len(snap.Stories) != 1 {
-		t.Fatalf("delta merge %v queues %d stories %d", snap.MergeKinds, len(snap.Queues), len(snap.Stories))
+	if len(snap.Queues) != 1 || len(snap.Stories) != 1 {
+		t.Fatalf("full queues %d stories %d", len(snap.Queues), len(snap.Stories))
 	}
 	var row mirror.Item
 	if err := json.Unmarshal(snap.Queues[0], &row); err != nil {
@@ -54,9 +53,9 @@ func TestQueueRowsAndTopic(t *testing.T) {
 	}
 	src.Queues = map[string]*workflow.Queue{"que_1": {Name: "release", Title: "From the file",
 		Filter: &item.Selection{Kind: "story"}, Trigger: &item.Trigger{Task: "tas_9", Base: "origin/main"}}}
-	snap, err = Delta(src, []string{"que_1"})
+	snap, err = Full(src)
 	if err != nil || len(snap.Queues) != 1 {
-		t.Fatalf("file delta %v %v", snap.Queues, err)
+		t.Fatalf("file full %v %v", snap.Queues, err)
 	}
 	row = mirror.Item{}
 	if err := json.Unmarshal(snap.Queues[0], &row); err != nil {
@@ -65,12 +64,6 @@ func TestQueueRowsAndTopic(t *testing.T) {
 	if row.Title != "From the file" || row.Inputs == nil || row.Inputs.Kind != "story" || row.Inputs.Status != "" ||
 		row.Trigger == nil || row.Trigger.Task != "tas_9" || row.Trigger.MinSize != 0 {
 		t.Fatalf("file queue row %+v", row)
-	}
-	src.Queues = nil
-	for id, want := range map[string]string{"que_1": "queues", "sto_1": "stories", "exe_1": "tasks", "tas_1": "tasks"} {
-		if got := topics(src, []string{id}); !slices.Equal(got, []string{want}) {
-			t.Errorf("%s: topics %v, want %s", id, got, want)
-		}
 	}
 }
 

@@ -16,6 +16,7 @@ const (
 	VerbContext   = common.VerbContext
 	VerbPrompt    = common.VerbPrompt
 	VerbStopcheck = common.VerbStopcheck
+	VerbDeny      = common.VerbDeny
 )
 
 var ErrNotOwned = common.ErrNotOwned

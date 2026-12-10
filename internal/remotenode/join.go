@@ -368,6 +368,11 @@ func (j *joiner) drive(ctx context.Context, k *kernel.Kernel, actor string) (Out
 	if err := pullRun(ctx, repl, j.run.ItemID); err != nil {
 		return Outcome{}, err
 	}
+	pulled, err := pulledHashes(k.Ledger)
+	if err != nil {
+		return Outcome{}, err
+	}
+	judged := map[string]bool{j.run.ItemID: true}
 	target := j.run.ItemID
 	if j.run.Mode == ModeTask {
 		exec, rec, err := k.TaskRun(j.run.ItemID, "", actor)
@@ -376,11 +381,18 @@ func (j *joiner) drive(ctx context.Context, k *kernel.Kernel, actor string) (Out
 		}
 		j.say("task %s: execution %s over %d items", j.run.ItemID, exec.ID, len(rec.Inputs))
 		target = exec.ID
+		judged[exec.ID] = true
+		for _, in := range rec.Inputs {
+			judged[in] = true
+		}
 	}
 	j.say("driving %s", target)
 	res, derr := k.Drive(ctx, target, actor)
 	if verr := j.nr.Verify(); verr != nil {
 		return Outcome{}, verr
+	}
+	if oerr := nodeOwnerCheck(k.Ledger, pulled, judged); oerr != nil {
+		return Outcome{}, oerr
 	}
 	pushed, perr := repl.Push(ctx)
 	if derr != nil {

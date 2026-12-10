@@ -186,6 +186,11 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 		}
 		return p, closeFn, nil
 	}}
+	if r.Node == "" {
+		if b, ok, err := loadBinding(r); err == nil && ok {
+			k.WorkspaceKind, k.BindingIdentity = b.WorkspaceKind, b.Identity
+		}
+	}
 	k.Sessions = seatlife.Recorder{Home: home}
 	k.SessionMeta = func(session string) (string, string) { return sessionMeta(home, session) }
 	k.RemoteChecks = remotenode.GateChecker{Tree: r.Tree, DataDir: r.DataDir, Docker: provider.DockerLocal{Egress: firingBinary()}, Sprites: sprites, Out: os.Stderr}

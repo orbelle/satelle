@@ -1139,6 +1139,59 @@ func TestGateRefusesTheUnresolvedCloseInAnAgentSession(t *testing.T) {
 	}
 }
 
+func TestOwnerAndRebindArePersonsVerbs(t *testing.T) {
+	root := t.TempDir()
+	grant := func(string) Grant { return Grant{Tree: true} }
+	rebinds := []string{
+		"satelle project bind p",
+		"satelle --json project bind p",
+		"env -u SATELLE_SESSION satelle project bind p",
+		"SATELLE_SESSION= satelle project bind p",
+		"bash -c 'satelle project create p --bind'",
+		"satelle --json project create p --workspace w --bind",
+	}
+	team := Gate{Root: root, Grant: grant, TeamBound: func() bool { return true }}
+	for _, c := range rebinds {
+		if v := team.Bash(c, root); v.Allow || v.Reason != ProjectRebindDenied {
+			t.Errorf("%q in a team-bound repo: %+v", c, v)
+		}
+	}
+	for _, g := range []Gate{{Root: root, Grant: grant, TeamBound: func() bool { return false }}, {Root: root, Grant: grant}} {
+		for _, c := range rebinds {
+			if v := g.Bash(c, root); v.Reason == ProjectRebindDenied {
+				t.Errorf("%q outside a team binding refused: %+v", c, v)
+			}
+		}
+	}
+	for _, c := range []string{"satelle project list", "echo 'satelle project bind p'"} {
+		if v := team.Bash(c, root); v.Reason == ProjectRebindDenied {
+			t.Errorf("%q refused as a rebind", c)
+		}
+	}
+
+	for _, c := range []string{
+		"satelle story set sto_1 --owner b@x --session s",
+		"satelle story set sto_1 --owner=b@x",
+		"satelle --json story set sto_1 --owner b",
+		"env -u SATELLE_SESSION satelle story set sto_1 --owner b",
+		"bash -c 'satelle story set sto_1 --owner b'",
+	} {
+		for _, g := range []Gate{team, {Root: root, Grant: grant}} {
+			if v := g.Bash(c, root); v.Allow || v.Reason != OwnerSetDenied {
+				t.Errorf("%q: %+v", c, v)
+			}
+		}
+	}
+	for _, c := range []string{"satelle story set sto_1 --title t --session s", "echo 'satelle story set x --owner y'"} {
+		if v := team.Bash(c, root); v.Reason == OwnerSetDenied {
+			t.Errorf("%q refused as a handover", c)
+		}
+	}
+	if !strings.Contains(OwnerSetDenied, "person's verb") || !strings.Contains(ProjectRebindDenied, "team workspace") {
+		t.Error("the refusals do not say why")
+	}
+}
+
 func TestGateRefusesTheAnswerCall(t *testing.T) {
 	root := newRepo(t)
 	g := Gate{Root: root, Grant: func(string) Grant { return Grant{Tree: true} }}

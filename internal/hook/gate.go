@@ -30,6 +30,7 @@ type Gate struct {
 	BranchPrefixes []string
 	DataCommands   []string
 	IsProgram      func(string) bool
+	TeamBound      func() bool
 }
 
 type Target struct {
@@ -74,6 +75,14 @@ const RequestRateDenied = "satelle: rating a request's risk is a person's word; 
 
 const UnresolvedCloseDenied = "satelle: a person moves an item whose workflow does not resolve; an agent session may not run " +
 	"`satelle <kind> set <id> --status <state> --reason <text>`. Ask the person to run it from their own terminal, outside any agent session. " +
+	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
+
+const OwnerSetDenied = "satelle: handing a story over is a person's verb; an agent session may not run `satelle story set <id> --owner <identity>`. " +
+	"Ask the story's owner to run it from their own terminal, outside any agent session. " +
+	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
+
+const ProjectRebindDenied = "satelle: this repo's project binding records a team workspace; an agent session may not run `satelle project bind` or `satelle project create --bind` here, " +
+	"because rebinding would change who may seat its stories. Ask a person to rebind it from their own terminal. " +
 	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
 
 const CdWriteDenied = "satelle: refused under the edit gate's cd rule: this line holds cd, pushd or popd together with a write " +
@@ -159,6 +168,12 @@ func (g Gate) Bash(command, cwd string) Verdict {
 	}
 	if t.UnresolvedClose {
 		return Verdict{Reason: UnresolvedCloseDenied}
+	}
+	if t.OwnerSet {
+		return Verdict{Reason: OwnerSetDenied}
+	}
+	if t.ProjectBind && g.TeamBound != nil && g.TeamBound() {
+		return Verdict{Reason: ProjectRebindDenied}
 	}
 	if t.Unreadable != "" {
 		return Verdict{Reason: unreadReason(t.Unreadable)}

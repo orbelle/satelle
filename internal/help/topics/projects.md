@@ -14,6 +14,16 @@ repo within seconds; the sync timer (`satelle-sync.timer`, see
 store work of a project follow is connected for, or whose server follow
 records in backoff until that backoff period ends.
 
+Bind, and each sync pass, also record in the binding
+(`~/.satelle/<repo-key>/project.toml`) the satelle.dev workspace the project
+is in, that workspace's kind (personal or team), and the signed-in identity
+that confirmed them. A failed or unmatched lookup keeps what was recorded, so
+a recorded team kind is never lowered by satelle.dev being unreachable, and a
+bind or pass with nobody signed in keeps the recorded identity. A team kind
+turns on the story owner rule (see `satelle help edit-gate --session
+<session>`), and an agent session cannot rebind a team-bound repo: a person
+runs `satelle project bind --session <session>` from their own terminal.
+
 A **workspace** is a collection of projects on satelle.dev, personal or team.
 `satelle workspace list --session <session>` lists yours; `satelle project create --workspace <id> --session <session>`
 creates a project in one.

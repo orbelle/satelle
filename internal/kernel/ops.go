@@ -290,6 +290,9 @@ func (k *Kernel) Update(id string, f item.Fields, actor string) (item.Item, erro
 	if f.Status != nil {
 		return it, errors.New("status changes only by a transition")
 	}
+	if f.Owner != nil {
+		return it, errors.New("the owner changes only by satelle story set <id> --owner <identity>, a person's verb")
+	}
 	if f.Workflow != nil && *f.Workflow != it.Workflow {
 		return it, errors.New("an item keeps the workflow it was created under")
 	}
@@ -588,6 +591,9 @@ func (k *Kernel) Seat(id, session, location, baseRef, actor string) (item.Seat, 
 	if err := k.CheckTarget(it); err != nil {
 		return item.Seat{}, err
 	}
+	if err := k.SeatOwner(it); err != nil {
+		return item.Seat{}, err
+	}
 	wt, err := k.worktreeFor(it)
 	if err != nil {
 		dir, absent := k.absentCheckout(it, location)
@@ -627,21 +633,21 @@ func (k *Kernel) Seat(id, session, location, baseRef, actor string) (item.Seat, 
 	return k.bindSeat(id, s, actor)
 }
 
-func (k *Kernel) RecordProvisionedBase(target, ref, actor string) ([]item.Seat, error) {
+func (k *Kernel) RecordProvisionedBase(target, ref, actor string) ([]item.Seat, []*OwnerRefused, error) {
 	if target == "" || target == reporeg.Self {
-		return nil, errors.New("only a registered target's seats take a provisioned base")
+		return nil, nil, errors.New("only a registered target's seats take a provisioned base")
 	}
 	wt, err := k.worktreeNamed(target)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	commit, err := k.seatBase(wt, ref)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	all, err := k.Cache.Seats("", "")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var ids []string
 	for _, s := range all {
@@ -650,10 +656,11 @@ func (k *Kernel) RecordProvisionedBase(target, ref, actor string) ([]item.Seat, 
 		}
 	}
 	var out []item.Seat
+	var refused []*OwnerRefused
 	for _, id := range ids {
 		it, events, err := k.load(id)
 		if err != nil {
-			return out, err
+			return out, refused, err
 		}
 		if it.Target() != target {
 			continue
@@ -666,13 +673,19 @@ func (k *Kernel) RecordProvisionedBase(target, ref, actor string) ([]item.Seat, 
 				continue
 			}
 			bound, err := k.bindSeat(id, item.Seat{Session: s.Session, Location: s.Location, Checkout: s.Checkout, Base: commit, BaseRef: ref}, actor)
+			var ownerErr *OwnerRefused
+			if errors.As(err, &ownerErr) {
+				ownerErr.Session = s.Session
+				refused = append(refused, ownerErr)
+				continue
+			}
 			if err != nil {
-				return out, err
+				return out, refused, err
 			}
 			out = append(out, bound)
 		}
 	}
-	return out, nil
+	return out, refused, nil
 }
 
 func (k *Kernel) bindSeat(id string, s item.Seat, actor string) (item.Seat, error) {
@@ -682,6 +695,9 @@ func (k *Kernel) bindSeat(id string, s item.Seat, actor string) (item.Seat, erro
 		return item.Seat{}, err
 	}
 	if err := k.CheckTarget(it); err != nil {
+		return item.Seat{}, err
+	}
+	if err := k.SeatOwner(it); err != nil {
 		return item.Seat{}, err
 	}
 	if session == "" {
@@ -798,6 +814,9 @@ func (k *Kernel) Perform(ctx context.Context, id, actor string) (agent.Result, e
 		return agent.Result{}, err
 	}
 	if err := k.CheckTarget(it); err != nil {
+		return agent.Result{}, err
+	}
+	if err := k.SeatOwner(it); err != nil {
 		return agent.Result{}, err
 	}
 	w, err := k.workflowOf(it)

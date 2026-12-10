@@ -23,6 +23,8 @@ type BashTargets struct {
 	RequestAnswer   bool
 	RequestRate     bool
 	UnresolvedClose bool
+	OwnerSet        bool
+	ProjectBind     bool
 	CdWrite         bool
 	Unreadable      string
 	Pushes          []PushDest
@@ -65,6 +67,8 @@ func ScanBashWith(command, cwd, root string, isFile func(string) bool, data Data
 	t.RequestAnswer = operatorCommand(command, 0, pc, answerVerb) || operatorCommand(command, 0, pc, newAnswerCallVerb(pc, 0))
 	t.RequestRate = operatorCommand(command, 0, pc, rateVerb)
 	t.UnresolvedClose = operatorCommand(command, 0, pc, closeVerb)
+	t.OwnerSet = operatorCommand(command, 0, pc, ownerVerb)
+	t.ProjectBind = operatorCommand(command, 0, pc, bindVerb)
 	segs, why := readPlainLine(command)
 	gitWrites := false
 	if why == "" {
@@ -1658,13 +1662,13 @@ const (
 )
 
 var (
-	requestAnswerText = requestVerbText(requestAnswerVerb)
-	requestRateText   = requestVerbText(requestRateVerb)
+	requestAnswerText = nounVerbText(requestAnswerNoun, requestAnswerVerb)
+	requestRateText   = nounVerbText(requestAnswerNoun, requestRateVerb)
 )
 
-func requestVerbText(verb string) *regexp.Regexp {
-	return regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + requestAnswerNoun +
-		`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + verb + `(?:$|[\s'",\])])`)
+func nounVerbText(noun, verb string) *regexp.Regexp {
+	return regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + regexp.QuoteMeta(noun) +
+		`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + regexp.QuoteMeta(verb) + `(?:$|[\s'",\])])`)
 }
 
 const (
@@ -1672,9 +1676,27 @@ const (
 	unresolvedCloseFlag = "--reason"
 )
 
-var unresolvedCloseText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(](?:` + unresolvedCloseVerb +
-	`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + unresolvedCloseFlag + `|` + unresolvedCloseFlag + `(?:[\s'",\])=][^\n]*?)?[\s'",\[(]` + unresolvedCloseVerb +
-	`)(?:$|[\s'",\])=])`)
+var unresolvedCloseText = verbFlagText(unresolvedCloseVerb, unresolvedCloseFlag)
+
+func verbFlagPattern(verb, flag string) string {
+	return `(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(](?:` + verb +
+		`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + flag + `|` + flag + `(?:[\s'",\])=][^\n]*?)?[\s'",\[(]` + verb +
+		`)(?:$|[\s'",\])=])`
+}
+
+func verbFlagText(verb, flag string) *regexp.Regexp {
+	return regexp.MustCompile(`(?m)` + verbFlagPattern(verb, flag))
+}
+
+const (
+	ownerSetVerbWord = "set"
+	ownerSetFlag     = "--owner"
+)
+
+var (
+	ownerSetText    = verbFlagText(ownerSetVerbWord, ownerSetFlag)
+	projectBindText = regexp.MustCompile(`(?m)(?:` + verbFlagPattern("project", "bind") + `)|(?:` + verbFlagPattern("create", "--bind") + `)`)
+)
 
 type textMatcher interface{ MatchString(string) bool }
 
@@ -1689,6 +1711,8 @@ var (
 	answerVerb = operatorVerb{words: requestAnswerWords, text: requestAnswerText}
 	rateVerb   = operatorVerb{words: requestRateWords, text: requestRateText}
 	closeVerb  = operatorVerb{words: unresolvedCloseWords, text: unresolvedCloseText}
+	ownerVerb  = operatorVerb{words: ownerSetWords, text: ownerSetText}
+	bindVerb   = operatorVerb{words: projectBindWords, text: projectBindText}
 )
 
 var dataCommands = map[string]bool{
@@ -2106,7 +2130,9 @@ func operatorRecordWords(toks []bashTok) bool {
 	return recordVerbIn(expandedWords(shellArgWords(toks))) || recordVerbIn(expandedWords(bareWords(toks)))
 }
 
-func requestAnswerWords(toks []bashTok) bool { return requestVerbWords(toks, requestAnswerVerb) }
+func requestAnswerWords(toks []bashTok) bool {
+	return nounVerbWords(toks, requestAnswerNoun, requestAnswerVerb)
+}
 
 var answerCallNeedles = []string{"answerservice"}
 
@@ -2345,29 +2371,42 @@ func shellWordValue(t bashTok) string {
 	return b.String()
 }
 
-func requestRateWords(toks []bashTok) bool { return requestVerbWords(toks, requestRateVerb) }
+func requestRateWords(toks []bashTok) bool {
+	return nounVerbWords(toks, requestAnswerNoun, requestRateVerb)
+}
 
-func requestVerbWords(toks []bashTok, verb string) bool {
-	return requestVerbIn(expandedWords(shellArgWords(toks)), verb) || requestVerbIn(expandedWords(bareWords(toks)), verb)
+func nounVerbWords(toks []bashTok, noun, verb string) bool {
+	return nounVerbIn(expandedWords(shellArgWords(toks)), noun, verb) || nounVerbIn(expandedWords(bareWords(toks)), noun, verb)
 }
 
 func unresolvedCloseWords(toks []bashTok) bool {
-	return unresolvedCloseIn(expandedWords(shellArgWords(toks))) || unresolvedCloseIn(expandedWords(bareWords(toks)))
+	return verbFlagWords(toks, unresolvedCloseVerb, unresolvedCloseFlag)
 }
 
-func unresolvedCloseIn(words []string) bool {
+func ownerSetWords(toks []bashTok) bool { return verbFlagWords(toks, ownerSetVerbWord, ownerSetFlag) }
+
+func projectBindWords(toks []bashTok) bool {
+	return verbFlagWords(toks, "project", "bind") ||
+		verbFlagWords(toks, "project", "--bind") && verbFlagWords(toks, "create", "--bind")
+}
+
+func verbFlagWords(toks []bashTok, verb, flag string) bool {
+	return verbFlagIn(expandedWords(shellArgWords(toks)), verb, flag) || verbFlagIn(expandedWords(bareWords(toks)), verb, flag)
+}
+
+func verbFlagIn(words []string, verb, flag string) bool {
 	for i, w := range words {
 		if !globMatches(path.Base(commandName(w)), "satelle") {
 			continue
 		}
-		verb, flag := false, false
+		hasVerb, hasFlag := false, false
 		for _, x := range words[i+1:] {
 			v := verbWord(x)
 			name, _, _ := strings.Cut(v, "=")
-			verb = verb || globMatches(v, unresolvedCloseVerb)
-			flag = flag || globMatches(name, unresolvedCloseFlag)
+			hasVerb = hasVerb || globMatches(v, verb)
+			hasFlag = hasFlag || globMatches(name, flag)
 		}
-		if verb && flag {
+		if hasVerb && hasFlag {
 			return true
 		}
 	}
@@ -2396,13 +2435,13 @@ func recordVerbIn(words []string) bool {
 	return false
 }
 
-func requestVerbIn(words []string, verb string) bool {
+func nounVerbIn(words []string, noun, verb string) bool {
 	for i, w := range words {
 		if !globMatches(path.Base(commandName(w)), "satelle") {
 			continue
 		}
 		for j := i + 1; j < len(words); j++ {
-			if !globMatches(verbWord(words[j]), requestAnswerNoun) || takesSeparateValue(words[j-1]) {
+			if !globMatches(verbWord(words[j]), noun) || takesSeparateValue(words[j-1]) {
 				continue
 			}
 			for k := j + 1; k < len(words); k++ {
@@ -2638,7 +2677,7 @@ func listedProse(toks, cmd []bashTok, pc proseCheck) bool {
 			return false
 		}
 	}
-	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) || unresolvedCloseWords(cmd) {
+	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) || unresolvedCloseWords(cmd) || ownerSetWords(cmd) || projectBindWords(cmd) {
 		return false
 	}
 	mentions := false

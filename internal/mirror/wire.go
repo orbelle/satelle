@@ -2,9 +2,12 @@ package mirror
 
 import (
 	"encoding/json"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/ledger"
 )
 
 type Item struct {
@@ -75,6 +78,14 @@ type Event struct {
 	CreatedAt time.Time       `json:"created_at,omitzero"`
 }
 
+func EventOf(e ledger.Event) Event {
+	return Event{ID: e.ID, Item: e.Item, Kind: e.Kind, At: e.At, Actor: e.Actor, Payload: e.Payload, Prev: e.Prev, Hash: e.Hash}
+}
+
+func (e Event) Ledger() ledger.Event {
+	return ledger.Event{ID: e.ID, Item: e.Item, Kind: e.Kind, At: e.At, Actor: e.Actor, Payload: e.Payload, Prev: e.Prev, Hash: e.Hash}
+}
+
 func (e *Event) Normalize() {
 	if e.Item == "" {
 		e.Item = e.StoryID
@@ -97,6 +108,45 @@ type Attachment struct {
 	BodyOmitted bool      `json:"body_omitted,omitempty"`
 	Versions    int       `json:"versions,omitempty"`
 	Type        string    `json:"type,omitempty"`
+}
+
+const MaxAttachmentBody = 256 << 10
+
+func AttachmentRow(a item.Attachment, versions int, body func(sha string) ([]byte, error)) Attachment {
+	row := Attachment{
+		ID: a.Item + "/" + a.Name, Item: a.Item, Name: a.Name, MediaType: a.MediaType,
+		Size: a.Size, SHA256: a.SHA256, At: a.At, Actor: a.Actor, Versions: versions,
+	}
+	if a.Size == 0 {
+		return row
+	}
+	row.BodyOmitted = true
+	if a.Size > MaxAttachmentBody || !textual(a.MediaType, a.Name) {
+		return row
+	}
+	if b, err := body(a.SHA256); err == nil {
+		row.Body, row.BodyOmitted = string(b), false
+	}
+	return row
+}
+
+func textual(mediaType, name string) bool {
+	mt := strings.ToLower(mediaType)
+	if strings.HasPrefix(mt, "text/") {
+		return true
+	}
+	for _, s := range []string{"json", "markdown", "yaml", "toml", "xml"} {
+		if strings.Contains(mt, s) {
+			return true
+		}
+	}
+	if mt == "" {
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".log", ".diff", ".patch":
+			return true
+		}
+	}
+	return false
 }
 
 type Seat struct {

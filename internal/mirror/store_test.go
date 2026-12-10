@@ -31,10 +31,10 @@ func TestPartitionSeededOnlyByStoryReplace(t *testing.T) {
 		}
 	}
 	seeded(false, "unknown partition")
-	if _, err := s.ApplyChange(ctx, "rk", "stories", now, false); err != nil {
+	if _, err := s.TouchPush(ctx, "rk", "p", now, false); err != nil {
 		t.Fatal(err)
 	}
-	seeded(false, "after a change event created the partition")
+	seeded(false, "after a push created the partition")
 	row := []mirror.ItemRow{{ID: "sty_1", Payload: `{"id":"sty_1"}`}}
 	if err := s.ApplySnapshot(ctx, "rk", []mirror.KindRows{{Kind: "seat"}}, []mirror.KindRows{{Kind: "story", Items: row}}, now, false); err != nil {
 		t.Fatal(err)
@@ -258,13 +258,9 @@ func TestStoreWritersRefuseReadModelPartition(t *testing.T) {
 	writers := map[string]func(s *mirror.Store, key string) error{
 		"TouchPush":        func(s *mirror.Store, key string) error { _, err := s.TouchPush(ctx, key, "", now, true); return err },
 		"TouchPush direct": func(s *mirror.Store, key string) error { _, err := s.TouchPush(ctx, key, "", now, false); return err },
-		"ApplyChange": func(s *mirror.Store, key string) error {
-			_, err := s.ApplyChange(ctx, key, "stories", now, false)
-			return err
-		},
-		"ApplySnapshot":   func(s *mirror.Store, key string) error { return s.ApplySnapshot(ctx, key, story, nil, now, true) },
-		"DeletePartition": func(s *mirror.Store, key string) error { return s.DeletePartition(ctx, key) },
-		"MarkSeeded":      func(s *mirror.Store, key string) error { return s.MarkSeeded(ctx, key) },
+		"ApplySnapshot":    func(s *mirror.Store, key string) error { return s.ApplySnapshot(ctx, key, story, nil, now, true) },
+		"DeletePartition":  func(s *mirror.Store, key string) error { return s.DeletePartition(ctx, key) },
+		"MarkSeeded":       func(s *mirror.Store, key string) error { return s.MarkSeeded(ctx, key) },
 	}
 	for name, write := range writers {
 		t.Run(name, func(t *testing.T) {

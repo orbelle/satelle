@@ -15,7 +15,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/mirror"
-	"github.com/bobmcallan/satelle/internal/web"
 )
 
 type satelled struct {
@@ -26,13 +25,17 @@ type satelled struct {
 
 func newSatelled(t *testing.T) *satelled {
 	t.Helper()
+	return newSatelledWith(t, nil)
+}
+
+func newSatelledWith(t *testing.T, wrap func(http.Handler) http.Handler) *satelled {
+	t.Helper()
 	ms, err := mirror.Open(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ms.Close() })
-	srv := httptest.NewServer(web.NewMirrorWithInstance(ms, config.CurrentInstanceID()).Handler)
-	t.Cleanup(srv.Close)
+	srv := satelledServer(t, ms, wrap)
 	t.Setenv("SATELLE_SERVER_ENDPOINT", srv.URL)
 	return &satelled{t: t, ms: ms, url: srv.URL}
 }
@@ -64,17 +67,17 @@ func TestCommandsPushToSatelled(t *testing.T) {
 	ms, get, slug := sd.ms, sd.get, sd.slug
 
 	must(t, "init")
-	id := createID(t, "story", "create", "--title", "pushed by the cli", "--criteria", "lands")
-	flushUI(context.Background())
-	if list := get("/r/" + slug() + "/fragment/stories"); !strings.Contains(list, "pushed by the cli") {
-		t.Fatalf("the create did not reach satelled:\n%s", list)
-	}
-
 	if out := must(t, "project", "add"); !strings.Contains(out, "seeded satelled at "+sd.url) {
 		t.Fatalf("project add: %s", out)
 	}
 	if wf := get("/r/" + slug() + "/fragment/workflow/default"); !strings.Contains(wf, `class="route-line"`) {
 		t.Errorf("the seed did not push the workflow:\n%s", wf)
+	}
+
+	id := createID(t, "story", "create", "--title", "pushed by the cli", "--criteria", "lands")
+	flushUI(context.Background())
+	if list := get("/r/" + slug() + "/fragment/stories"); !strings.Contains(list, "pushed by the cli") {
+		t.Fatalf("the create did not reach satelled:\n%s", list)
 	}
 
 	must(t, "story", "set", id, "--status", "done")
@@ -219,10 +222,10 @@ func TestProgressPushesTheItemItIsGiven(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ms.Close() })
-	srv := httptest.NewServer(web.NewMirrorWithInstance(ms, config.CurrentInstanceID()).Handler)
-	t.Cleanup(srv.Close)
+	srv := satelledServer(t, ms, nil)
 	t.Setenv("SATELLE_SERVER_ENDPOINT", srv.URL)
 	must(t, "init")
+	must(t, "project", "add")
 	createID(t, "story", "create", "--title", "seeds the partition", "--criteria", "c")
 	flushUI(context.Background())
 	parts, _ := ms.ListPartitions(context.Background())
@@ -285,6 +288,7 @@ func TestPartWorkflowTerminalStoriesAreMarkedTerminalInSatelled(t *testing.T) {
 	writeFile(t, filepath.Join(sat, "workflows", "delivery.toml"), partDeliveryWorkflow)
 	must(t, "validate")
 	sd := newSatelled(t)
+	must(t, "project", "add")
 
 	sy := createID(t, "story", "create", "--title", "y cancelled", "--repo", "y", "--category", "c")
 	if w := workflowOfItem(t, sy); w != "y/delivery" {

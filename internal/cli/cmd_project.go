@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,17 +12,73 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/spf13/cobra"
 
+	ckout "github.com/bobmcallan/satelle/internal/checkout"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hosted"
+	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
 )
 
 const bindingFile = "project.toml"
 
 type binding struct {
-	Server  string `toml:"server"`
-	Project string `toml:"project"`
-	Slug    string `toml:"slug"`
+	Server        string `toml:"server"`
+	Project       string `toml:"project"`
+	Slug          string `toml:"slug"`
+	Workspace     string `toml:"workspace,omitempty"`
+	WorkspaceKind string `toml:"workspace_kind,omitempty"`
+	Identity      string `toml:"identity,omitempty"`
+}
+
+func workspaceOf(ctx context.Context, c *hosted.Client, p *satellepb.Project) (id, kind string, ok bool) {
+	id = strings.TrimSpace(p.GetTeamId())
+	if id == "" {
+		return "", "", false
+	}
+	resp, err := c.Workspaces.ListWorkspaces(ctx, &satellepb.ListWorkspacesRequest{})
+	if err != nil {
+		return "", "", false
+	}
+	for _, w := range resp.GetWorkspaces() {
+		if w.GetId() == id && strings.TrimSpace(w.GetKind()) != "" {
+			return id, strings.TrimSpace(w.GetKind()), true
+		}
+	}
+	return "", "", false
+}
+
+func stampBinding(b *binding, prev binding, id, kind string, ok bool, me string) {
+	if ok {
+		b.Workspace, b.WorkspaceKind = id, kind
+	} else {
+		b.Workspace, b.WorkspaceKind = prev.Workspace, prev.WorkspaceKind
+	}
+	b.Identity = prev.Identity
+	if me = strings.TrimSpace(me); me != "" {
+		b.Identity = me
+	}
+}
+
+func teamBound(r repo) bool {
+	b, ok, err := loadBinding(r)
+	return err == nil && ok && b.WorkspaceKind == kernel.WorkspaceTeam
+}
+
+func refreshWorkspace(ctx context.Context, r repo, c *hosted.Client) {
+	prev, ok, err := loadBinding(r)
+	if err != nil || !ok {
+		return
+	}
+	p, err := c.Projects.GetProject(ctx, &satellepb.GetProjectRequest{Project: prev.Project})
+	if err != nil {
+		return
+	}
+	next := prev
+	id, kind, confirmed := workspaceOf(ctx, c, p)
+	stampBinding(&next, prev, id, kind, confirmed, ckout.SignedInIdentity())
+	if next != prev {
+		_ = saveBinding(r, next)
+	}
 }
 
 func loadBinding(r repo) (binding, bool, error) {
@@ -91,15 +148,35 @@ on satelle.dev (satelle workspace list). See satelle help projects.`,
 		}
 	}
 
-	bind := func(cmd *cobra.Command, srv string, p *satellepb.Project) error {
+	bind := func(cmd *cobra.Command, srv string, c *hosted.Client, p *satellepb.Project) error {
 		r, err := findRepo("")
 		if err != nil {
 			return err
 		}
-		if err := saveBinding(r, binding{Server: hosted.Normalize(srv), Project: p.GetId(), Slug: p.GetSlug()}); err != nil {
+		prev, _, err := loadBinding(r)
+		if err != nil {
+			return err
+		}
+		b := binding{Server: hosted.Normalize(srv), Project: p.GetId(), Slug: p.GetSlug()}
+		id, kind, ok := workspaceOf(cmd.Context(), c, p)
+		stampBinding(&b, prev, id, kind, ok, ckout.SignedInIdentity())
+		if prev.WorkspaceKind == kernel.WorkspaceTeam && b.WorkspaceKind != kernel.WorkspaceTeam {
+			if s := sessionFromEnv(); s != "" {
+				return fmt.Errorf("this repo's binding records a team workspace; an agent session (%s) may not rebind it to a project outside one: run satelle project bind from your own terminal", s)
+			}
+		}
+		if err := saveBinding(r, b); err != nil {
 			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Bound this repo to %s (%s) on %s.\n", p.GetSlug(), p.GetId(), srv)
+		switch {
+		case ok:
+			fmt.Fprintf(cmd.OutOrStdout(), "Workspace %s (%s).\n", b.Workspace, b.WorkspaceKind)
+		case b.WorkspaceKind != "":
+			fmt.Fprintf(cmd.OutOrStdout(), "workspace kind not confirmed by satelle.dev; kept %q from the previous binding; the next sync pass refreshes it\n", b.WorkspaceKind)
+		default:
+			fmt.Fprintln(cmd.OutOrStdout(), "workspace kind not confirmed by satelle.dev and not recorded; the next sync pass records it")
+		}
 		path, err := repoArg(nil)
 		if err != nil {
 			return err
@@ -123,7 +200,7 @@ ledger-store). With [ledger] store = "local" nothing replicates.`,
 			if err != nil {
 				return hosted.Describe("project bind", err)
 			}
-			return bind(cmd, srv, p)
+			return bind(cmd, srv, c, p)
 		}),
 	}
 
@@ -140,7 +217,7 @@ ledger-store). With [ledger] store = "local" nothing replicates.`,
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Created %s (%s).\n", p.GetSlug(), p.GetId())
 			if doBind {
-				return bind(cmd, srv, p)
+				return bind(cmd, srv, c, p)
 			}
 			return nil
 		}),
