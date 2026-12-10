@@ -48,7 +48,11 @@ not fit is rejected, or the architecture is amended first (see "Amending").
   newer events neither claimed nor kept, and a request event whose request they
   do not touch; any local event commutes with a store `attachment.added` by
   another session unless the local tail or the shared prefix carries an
-  attachment of the same name. A queue's fork is
+  attachment of the same name; and any local event commutes with a store
+  `item.updated` that sets only descriptive fields (title, body, criteria,
+  tags, category, parent, assignees or assignee) and none a local
+  `item.updated` past the fork also sets, while one sharing such a field,
+  setting any other field or carrying `moved_state` conflicts. A queue's fork is
   also re-based when every store event past it is a queue file's setting rewrite
   whose settings the local chain already held
   (`item.QueueSettingsRewritesOnly`): an `item.updated` by actor `satelle` with
@@ -61,7 +65,8 @@ not fit is rejected, or the architecture is amended first (see "Amending").
   commute, except **status transitions**: a transition must match the story's
   fold at its position (its `from` is the folded status), or it is a chain
   break, always reported. A transition is never re-based over a store event
-  other than such an attachment, so one whose `from` no longer matches the
+  other than such an attachment or such an `item.updated`, none of which moves
+  a status, so one whose `from` no longer matches the
   store's fold conflicts. A break never moves a story out of a state its
   governing route marks final (terminal, or a park that does not resume);
   elsewhere it applies out of order, so a legacy chain linked once in
