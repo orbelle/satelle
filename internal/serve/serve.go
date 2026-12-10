@@ -28,6 +28,7 @@ type Options struct {
 	Addr   string
 	Port   int
 	Answer localpb.AnswerServiceServer
+	Creds  hosted.Store
 }
 
 func Run(ctx context.Context, opts Options) error {
@@ -63,13 +64,24 @@ func Run(ctx context.Context, opts Options) error {
 	publishLogs = func() { webSrv.Publish("logs") }
 	handler := pprofLocal(web.RequestLog(webSrv.Handler, serverLog, serverLogConfig, publishLogs))
 
-	replica := &readmodel.Replica{Store: ms, Creds: hosted.DefaultStore(), Log: logLine}
+	creds := opts.Creds
+	if creds == nil {
+		creds = hosted.DefaultStore()
+	}
+	replica := &readmodel.Replica{Store: ms, Creds: creds, Log: logLine}
 	grpcSrv := readmodel.NewGRPCServer(&readmodel.Service{Store: ms, Replica: replica})
 	registerAnswer(grpcSrv, opts.Answer)
 	localchain.Register(grpcSrv, &localchain.Service{Store: ms, OnChange: webSrv.Publish, Log: logLine})
 	rctx, stopReplica := context.WithCancel(ctx)
-	defer stopReplica()
-	go replica.Run(rctx)
+	replicaDone := make(chan struct{})
+	go func() {
+		defer close(replicaDone)
+		replica.Run(rctx)
+	}()
+	defer func() {
+		stopReplica()
+		<-replicaDone
+	}()
 
 	protocols := new(http.Protocols)
 	protocols.SetHTTP1(true)

@@ -106,19 +106,52 @@ func probeHealthz(ctx context.Context, client *http.Client, url string) bool {
 func startHeld(t *testing.T, opts Options) (errc <-chan error, release func(), stop func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
 	hold := make(chan struct{})
 	ch := make(chan error, 1)
+	done := make(chan struct{})
+	var result error
 	go func() {
-		<-hold
-		ch <- Run(ctx, opts)
+		defer close(done)
+		select {
+		case <-hold:
+			result = Run(ctx, opts)
+		case <-ctx.Done():
+			result = ctx.Err()
+		}
+		ch <- result
 	}()
 	release = sync.OnceFunc(func() { close(hold) })
-	stop = func() error {
+	stop = sync.OnceValue(func() error {
 		cancel()
-		return <-ch
-	}
+		<-done
+		return result
+	})
+	t.Cleanup(func() {
+		_ = stop()
+		if leaked := replicaGoroutines(); len(leaked) > 0 {
+			t.Errorf("replica goroutine still running after serve.Run returned:\n%s", strings.Join(leaked, "\n\n"))
+		}
+	})
 	return ch, release, stop
+}
+
+func replicaGoroutines() []string {
+	buf := make([]byte, 1<<16)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	var leaked []string
+	for _, g := range strings.Split(string(buf), "\n\n") {
+		if strings.Contains(g, "internal/readmodel.(*Replica).") {
+			leaked = append(leaked, g)
+		}
+	}
+	return leaked
 }
 
 func serveHeld(t *testing.T, port int, opts Options) func() {
@@ -193,6 +226,66 @@ func TestWaitServingReturnsRunError(t *testing.T) {
 	var opErr *net.OpError
 	if !errors.As(err, &opErr) || opErr.Op != "listen" {
 		t.Fatalf("waitServing = %v, want a wrapped listen *net.OpError", err)
+	}
+}
+
+type heldCreds struct {
+	loading     chan struct{}
+	release     chan struct{}
+	loadingOnce sync.Once
+}
+
+func (c *heldCreds) Load(string) (hosted.Credential, error) {
+	c.loadingOnce.Do(func() { close(c.loading) })
+	<-c.release
+	return hosted.Credential{}, hosted.ErrLoginRequired
+}
+
+func (c *heldCreds) Save(hosted.Credential) error { return nil }
+
+func (c *heldCreds) Delete(string) error { return nil }
+
+func TestRunWaitsForReplicaOnListenError(t *testing.T) {
+	isolateHome(t)
+	fake := fakeserver.Start(t, "tok")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	port := ln.Addr().(*net.TCPAddr).Port
+	gc := config.GlobalConfig{Service: config.ServiceConfig{Port: port, Addr: "127.0.0.1"}}
+	gc.Hosted.Server = fake.URL
+	if err := config.SaveGlobal(gc); err != nil {
+		t.Fatal(err)
+	}
+	creds := &heldCreds{loading: make(chan struct{}), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(creds.release) })
+	t.Cleanup(release)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	errc := make(chan error, 1)
+	go func() { errc <- Run(ctx, Options{Creds: creds}) }()
+	select {
+	case <-creds.loading:
+	case err := <-errc:
+		t.Fatalf("Run returned %v before its replica loaded credentials", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the replica never loaded credentials")
+	}
+	select {
+	case err := <-errc:
+		t.Fatalf("Run returned %v while its replica was still loading credentials", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	release()
+	err = <-errc
+	var opErr *net.OpError
+	if !errors.As(err, &opErr) || opErr.Op != "listen" {
+		t.Fatalf("Run on a held port = %v, want a listen *net.OpError", err)
+	}
+	if leaked := replicaGoroutines(); len(leaked) > 0 {
+		t.Fatalf("replica goroutine still running after serve.Run returned:\n%s", strings.Join(leaked, "\n\n"))
 	}
 }
 
