@@ -47,6 +47,7 @@ const (
 	leftStopped    = "satelled is not answering; only a build skew is restarted unattended"
 	leftAgent      = "installing or signing in an agent on this machine is done by hand"
 	leftOwnerState = "only the owner knows the state the migration meant; doctor does not choose one"
+	leftSupervisor = "its supervisor runs satelled and the sync ([service] supervisor = \"external\" in ~/.satelle/config.toml), so satelle installs and restarts nothing here"
 )
 
 type resolveAction struct {
@@ -125,6 +126,9 @@ func resolveDoctor(ctx context.Context, in *doctorInput) resolveReport {
 	}
 	for _, is := range by[resolveOwnerState] {
 		rep.leave(is, "", leftOwnerState)
+	}
+	for _, is := range by[resolveSupervisor] {
+		rep.leave(is, "", leftSupervisor)
 	}
 
 	ledgerIssues := append(append(append(append([]doctorIssue{}, by[resolveFixItem]...), by[resolveReleaseSeat]...), by[resolveAsk]...), by[resolveReselect]...)

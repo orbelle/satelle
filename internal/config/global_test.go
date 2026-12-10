@@ -302,3 +302,64 @@ func TestConfigLockDir(t *testing.T) {
 		t.Fatalf("ConfigLockDir() without SATELLE_HOME = %q, %v", dir, ok)
 	}
 }
+
+func TestServiceSupervisor(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("SATELLE_HOME", home)
+	path := filepath.Join(home, GlobalConfigName)
+	if err := os.WriteFile(path, []byte("[service]\nsupervisor = \"docker\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := LoadGlobal()
+	if err == nil {
+		t.Fatal(`supervisor = "docker" loaded`)
+	}
+	for _, want := range []string{path, `[service] supervisor = "docker"`, "satelle settings set service.supervisor external"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %q", err, want)
+		}
+	}
+	for _, v := range []string{SupervisorSystemd, SupervisorLaunchd, SupervisorExternal} {
+		if err := os.WriteFile(path, []byte("[service]\nsupervisor = \""+v+"\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gc, err := LoadGlobal()
+		if err != nil {
+			t.Fatalf("supervisor = %q: %v", v, err)
+		}
+		if gc.Service.External() != (v == SupervisorExternal) {
+			t.Errorf("supervisor = %q: External() = %t", v, gc.Service.External())
+		}
+	}
+	if err := os.WriteFile(path, []byte("[service]\nport = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if gc, err := LoadGlobal(); err != nil || gc.Service.Supervisor != "" || gc.Service.External() {
+		t.Fatalf("absent supervisor: %+v %v", gc.Service, err)
+	}
+	if err := SaveGlobal(GlobalConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.Contains(string(b), "# supervisor = \"external\"\n") || strings.Contains(string(b), "\nsupervisor =") {
+		t.Fatalf("an unset supervisor renders more than the commented example:\n%s", b)
+	}
+	if err := SaveGlobal(GlobalConfig{Service: ServiceConfig{Supervisor: SupervisorExternal}}); err != nil {
+		t.Fatal(err)
+	}
+	gc, err := LoadGlobal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveGlobal(gc); err != nil {
+		t.Fatal(err)
+	}
+	if gc, err = LoadGlobal(); err != nil || !gc.Service.External() {
+		t.Fatalf("external did not round-trip: %+v %v", gc.Service, err)
+	}
+	b, _ = os.ReadFile(path)
+	head, _, _ := strings.Cut(string(b), "[projects]")
+	if !strings.Contains(head, "\nsupervisor = \"external\"\n") {
+		t.Fatalf("supervisor is not in the [service] table:\n%s", b)
+	}
+}

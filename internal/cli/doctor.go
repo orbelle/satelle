@@ -27,6 +27,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/judgequota"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/reporeg"
 	"github.com/bobmcallan/satelle/internal/seatlife"
 	"github.com/bobmcallan/satelle/internal/substrate"
@@ -64,6 +65,7 @@ const (
 	resolveAgentSetup     = "agent-setup"
 	resolveOwnerState     = "owner-state"
 	resolveReselect       = "reselect"
+	resolveSupervisor     = "supervisor"
 )
 
 func unattended(is doctorIssue) bool {
@@ -666,6 +668,13 @@ func inUseHarnessProblems(in *doctorInput, w hook.Wiring, tree substrate.Tree, s
 }
 
 func checkVersions(ctx context.Context, _ *doctorInput) ([]doctorIssue, []string) {
+	gc, err := config.LoadGlobal()
+	if err != nil {
+		return []doctorIssue{{Check: "versions", Problem: err.Error(), Fix: "satelle settings"}}, nil
+	}
+	if gc.Service.External() {
+		return externalVersions(ctx, gc), nil
+	}
 	unitBody, unitErr := os.ReadFile(daemonDefPath())
 	path := ""
 	if unitErr == nil {
@@ -694,10 +703,6 @@ func checkVersions(ctx context.Context, _ *doctorInput) ([]doctorIssue, []string
 	cli := doctorCLILine(home, path)
 	running := ""
 	if unitErr == nil {
-		gc, err := config.LoadGlobal()
-		if err != nil {
-			return []doctorIssue{{Check: "versions", Problem: err.Error(), Fix: "satelle settings"}}, nil
-		}
 		ep := fmt.Sprintf("http://127.0.0.1:%d/healthz", gc.Service.ResolvePort())
 		r, ok := healthzBuild(ctx, ep)
 		if !ok {
@@ -706,7 +711,7 @@ func checkVersions(ctx context.Context, _ *doctorInput) ([]doctorIssue, []string
 			running = r
 		}
 	}
-	for _, m := range buildinfo.Drift(cli, running, installed) {
+	for _, m := range buildinfo.Drift(cli, running, installed, false) {
 		res := ""
 		skew := slices.Contains(m.Lines, "running")
 		if skew {
@@ -715,6 +720,38 @@ func checkVersions(ctx context.Context, _ *doctorInput) ([]doctorIssue, []string
 		out = append(out, doctorIssue{Check: "versions", Problem: m.Text, Fix: m.Remedy, Resolve: res, skew: skew})
 	}
 	return out, nil
+}
+
+func externalVersions(ctx context.Context, gc config.GlobalConfig) []doctorIssue {
+	path := resolveDaemon("")
+	home := config.GlobalDir()
+	installed, cli := "", ""
+	if _, err := os.Stat(path); err == nil {
+		installed = buildinfo.Lookup(home, path)
+		if !buildinfo.Known(installed) {
+			pctx, cancel := context.WithTimeout(ctx, doctorProbeTimeout)
+			if line, err := buildinfo.Probe(pctx, path); err == nil {
+				installed = line
+			}
+			cancel()
+		}
+		cli = doctorCLILine(home, path)
+	}
+	ep := fmt.Sprintf("http://127.0.0.1:%d/healthz", gc.Service.ResolvePort())
+	running, ok := healthzBuild(ctx, ep)
+	if !ok {
+		return []doctorIssue{{Check: "versions", Problem: fmt.Sprintf("satelled is not answering at %s; its supervisor runs it ([service] supervisor = %q)", ep, config.SupervisorExternal),
+			Fix: "start satelled through its supervisor", Resolve: resolveSupervisor}}
+	}
+	var out []doctorIssue
+	for _, m := range buildinfo.Drift(cli, running, installed, true) {
+		res := ""
+		if slices.Contains(m.Lines, "running") {
+			res = resolveSupervisor
+		}
+		out = append(out, doctorIssue{Check: "versions", Problem: m.Text, Fix: m.Remedy, Resolve: res})
+	}
+	return out
 }
 
 func doctorCLILine(home, daemonPath string) string {
@@ -759,6 +796,13 @@ func replicates(st syncstate.State, ok bool) bool {
 }
 
 func checkSync(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
+	gc, err := config.LoadGlobal()
+	if err != nil {
+		return []doctorIssue{{Check: "sync", Problem: err.Error(), Fix: "satelle settings"}}, nil
+	}
+	if gc.Service.External() {
+		return externalSync(in, time.Now())
+	}
 	st, ok, err := syncstate.Load(config.GlobalDir(), uiRepoRoot(in.r))
 	if err != nil {
 		return []doctorIssue{{Check: "sync", Problem: err.Error(), Fix: "satelle ledger status"}}, nil
@@ -766,12 +810,48 @@ func checkSync(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 	if !replicates(st, ok) {
 		return nil, nil
 	}
+	out, notes := syncPassReport(st, ok)
+	timer, tnotes := timerIssues()
+	out = append(out, timer...)
+	return out, append(tnotes, notes...)
+}
+
+func externalSync(in *doctorInput, now time.Time) ([]doctorIssue, []string) {
+	st, ok, err := syncstate.Load(config.GlobalDir(), uiRepoRoot(in.r))
+	if err != nil {
+		return []doctorIssue{{Check: "sync", Problem: err.Error(), Fix: "satelle ledger status"}}, nil
+	}
+	var last time.Time
+	if ok {
+		last = st.SyncLastAttempt
+		if st.TimerPassAt.After(last) {
+			last = st.TimerPassAt
+		}
+	}
+	runs := fmt.Sprintf("its supervisor runs the sync ([service] supervisor = %q)", config.SupervisorExternal)
+	var out []doctorIssue
+	switch {
+	case last.IsZero():
+		out = append(out, doctorIssue{Check: "sync", Problem: "the sync is not running: no automatic sync pass is recorded for this project; " + runs,
+			Fix: "start satelle ledger autosync through its supervisor", Resolve: resolveSupervisor})
+	case now.Sub(last) > mirror.SyncFresh:
+		out = append(out, doctorIssue{Check: "sync", Problem: fmt.Sprintf("the sync is not running: the last automatic sync pass was at %s, more than %s ago; %s",
+			last.Local().Format("2006-01-02 15:04:05"), mirror.SyncFresh, runs),
+			Fix: "start satelle ledger autosync through its supervisor", Resolve: resolveSupervisor})
+	}
+	if !replicates(st, ok) {
+		return out, nil
+	}
+	passed, notes := syncPassReport(st, ok)
+	return append(out, passed...), notes
+}
+
+func syncPassReport(st syncstate.State, ok bool) ([]doctorIssue, []string) {
 	var out []doctorIssue
 	if ok && st.SyncReason != "" {
 		out = append(out, doctorIssue{Check: "sync", Problem: "the last sync pass failed: " + st.SyncReason, Fix: "satelle ledger status"})
 	}
-	timer, notes := timerIssues()
-	out = append(out, timer...)
+	var notes []string
 	switch {
 	case ok && st.TimerSkipped != "" && !st.TimerPassAt.IsZero():
 		notes = append(notes, fmt.Sprintf("sync: last timer pass %s skipped: %s (follow pushes and pulls this project)",
@@ -806,6 +886,13 @@ func heldForks(forks []syncstate.Fork) string {
 }
 
 func checkSyncTimerOnly(context.Context, *doctorInput) ([]doctorIssue, []string) {
+	gc, err := config.LoadGlobal()
+	if err != nil {
+		return []doctorIssue{{Check: "sync", Problem: err.Error(), Fix: "satelle settings"}}, nil
+	}
+	if gc.Service.External() {
+		return nil, nil
+	}
 	if _, err := os.Stat(daemonDefPath()); err != nil {
 		return nil, nil
 	}

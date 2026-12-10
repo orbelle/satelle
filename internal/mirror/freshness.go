@@ -6,6 +6,7 @@ const (
 	SyncPeriod      = 30 * time.Second
 	SyncPassTimeout = 5 * time.Minute
 	StaleAfter      = SyncPassTimeout + 2*SyncPeriod
+	SyncFresh       = 4 * SyncPeriod
 )
 
 var (

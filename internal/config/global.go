@@ -191,10 +191,29 @@ func (p *ProjectsConfig) Remove(path string) bool {
 }
 
 type ServiceConfig struct {
-	Port     int    `toml:"port"`
-	Addr     string `toml:"addr"`
-	Endpoint string `toml:"endpoint"`
-	Repo     string `toml:"repo"`
+	Port       int    `toml:"port"`
+	Addr       string `toml:"addr"`
+	Endpoint   string `toml:"endpoint"`
+	Repo       string `toml:"repo"`
+	Supervisor string `toml:"supervisor"`
+}
+
+const (
+	SupervisorSystemd  = "systemd"
+	SupervisorLaunchd  = "launchd"
+	SupervisorExternal = "external"
+)
+
+func CheckSupervisor(v string) error {
+	switch strings.TrimSpace(v) {
+	case "", SupervisorSystemd, SupervisorLaunchd, SupervisorExternal:
+		return nil
+	}
+	return fmt.Errorf("supervisor %q is not one of systemd, launchd, external (or empty to detect)", v)
+}
+
+func (s ServiceConfig) External() bool {
+	return strings.TrimSpace(s.Supervisor) == SupervisorExternal
 }
 
 func (s ServiceConfig) ResolvePort() int {
@@ -292,6 +311,9 @@ func loadGlobalAt(path string) (GlobalConfig, error) {
 	if md.IsDefined("capacity", "workers") && gc.Capacity.Workers < 1 {
 		return GlobalConfig{}, fmt.Errorf("config: %s has [capacity] workers = %d, which is not a whole number of 1 or more: set it with satelle settings set capacity.workers N, or remove it for no ceiling", path, gc.Capacity.Workers)
 	}
+	if md.IsDefined("service", "supervisor") && CheckSupervisor(gc.Service.Supervisor) != nil {
+		return GlobalConfig{}, fmt.Errorf("config: %s has [service] supervisor = %q, which is not systemd, launchd or external: set it with satelle settings set service.supervisor external, or remove it to detect the service manager", path, gc.Service.Supervisor)
+	}
 	if _, ok := gc.Judge.Cooldown(); md.IsDefined("judge", "capacity_cooldown") && !ok {
 		return GlobalConfig{}, fmt.Errorf("config: %s has [judge] capacity_cooldown = %q, which is not a duration above zero: set it with satelle settings set judge.capacity_cooldown 10m, or remove it for the 10-minute default", path, gc.Judge.CapacityCooldown)
 	}
@@ -303,7 +325,7 @@ func SaveGlobal(gc GlobalConfig) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("config: mkdir %s: %w", dir, err)
 	}
-	body := fmt.Sprintf(globalTemplate, gc.Service.ResolvePort(), gc.Service.ResolveAddr(), strings.TrimSpace(gc.Service.Endpoint), gc.Service.Repo,
+	body := fmt.Sprintf(globalTemplate, gc.Service.ResolvePort(), gc.Service.ResolveAddr(), strings.TrimSpace(gc.Service.Endpoint), gc.Service.Repo, renderSupervisor(gc.Service.Supervisor),
 		tomlStrings(gc.Projects.Paths), tomlStrings(gc.Upgrade.StartClean), gc.UI.Theme, gc.Hosted.ResolveServer())
 	body += renderHostedPush(gc.Hosted.Push)
 	body += renderHerdr(gc.Herdr)
@@ -346,6 +368,15 @@ func renderHostedPush(push *bool) string {
 		return doc + "# push = false\n"
 	}
 	return doc + fmt.Sprintf("push = %t\n", *push)
+}
+
+func renderSupervisor(v string) string {
+	const doc = "# supervisor names who runs satelled and the sync: systemd, launchd or external\n" +
+		"# (another supervisor, e.g. a container's); unset detects systemd or launchd.\n"
+	if v = strings.TrimSpace(v); v != "" {
+		return doc + fmt.Sprintf("supervisor = %q\n", v)
+	}
+	return doc + "# supervisor = \"external\"\n"
 }
 
 func renderHerdr(h HerdrConfig) string {
@@ -403,7 +434,7 @@ endpoint = %q
 # 'service install' for the unit/status line. Not "the repo satelled serves"
 # — the mirror holds N partitions.
 repo = %q
-
+%s
 [projects]
 # this machine's projects (repos or directories) satelled shows. Manage with
 # 'satelle project add|remove|list'.

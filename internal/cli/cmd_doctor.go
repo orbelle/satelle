@@ -117,7 +117,10 @@ Its checks:
              harness and the calling session (raise the limit, or shorten what
              the index carries)
   versions   the installed satelle CLI, the running satelled and the installed
-             satelled disagree (satelle service restart, satelle update)
+             satelled disagree (satelle service restart, satelle update);
+             under an external supervisor ([service] supervisor = "external")
+             it checks that satelled answers on /healthz at the [service]
+             port, not units
   upgrade    this repo's .satelle is pre-1.0 (satelle upgrade --archive, run
              here); each other registered pre-1.0 project is a note
   projects   a project of this machine (~/.satelle/config.toml [projects])
@@ -127,7 +130,10 @@ Its checks:
              are a note (read from the recorded pass, never the store). The
              timer is the fallback to satelle ledger follow, which owns sync:
              for a project follow is connected for, the note says the last
-             timer pass was skipped because follow is connected
+             timer pass was skipped because follow is connected; under an
+             external supervisor it
+             checks the age of the project's last automatic sync pass
+             (stale after 2 minutes, four sync intervals), not units or timers
   seats      a seat whose session has ended on this machine, on an item in a
              terminal state, or at a worktree of this machine that no longer
              exists (satelle <kind> release <id> --session <session>); a note
@@ -168,6 +174,10 @@ when it finds nothing and 1 when it finds an issue.
     a missing or unloaded dev.satelle.satelled or dev.satelle.sync launch
     agent): it runs the satelle service install action; satelled not answering or running
     another build than the installed one: satelle service restart;
+  - under an external supervisor ([service] supervisor = "external"):
+    it installs and restarts nothing: satelled not answering, a build skew or
+    a stale sync is listed with a why: line saying the supervisor runs
+    satelled and the sync;
   - a project of this machine whose path no longer exists: it removes it from
     ~/.satelle/config.toml [projects], without asking;
   - a seat bound on this machine whose session's process has exited, or a
