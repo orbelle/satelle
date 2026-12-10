@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/bobmcallan/satelle/internal/integration/common"
@@ -39,11 +40,15 @@ var grokTools = map[string]string{
 	common.ToolBash:  "run_terminal_cmd",
 }
 
+var foreignSandbox = ForeignSandbox
+
+var grokSandboxEnv = []string{"GROK_SANDBOX", "__GROK_INSIDE_BWRAP"}
+
 func (d Dispatch) Argv(req common.Request) ([]string, error) {
-	return d.argv(req, promptFilePlaceholder)
+	return d.argv(req, promptFilePlaceholder, foreignSandbox())
 }
 
-func (Dispatch) argv(req common.Request, promptFile string) ([]string, error) {
+func (Dispatch) argv(req common.Request, promptFile string, foreign bool) ([]string, error) {
 	b := req.Binding
 	bin, extra, err := common.CommandFields(b)
 	if err != nil {
@@ -76,13 +81,22 @@ func (Dispatch) argv(req common.Request, promptFile string) ([]string, error) {
 	for _, d := range deny {
 		argv = append(argv, "--deny", d)
 	}
-	if req.Target != nil {
-		argv = append(argv, "--sandbox", "workspace")
+	if req.Target != nil && !foreign {
+		argv = append(argv, "--sandbox", "read-only")
 	}
 	return argv, nil
 }
 
 func (g Dispatch) Run(ctx context.Context, req common.Request) (common.Result, error) {
+	if err := common.CheckConfined(req); err != nil {
+		return common.Result{}, err
+	}
+	if req.Target != nil {
+		t := *req.Target
+		t.Environ = withoutEnv(req.Target.Environ, grokSandboxEnv...)
+		req.Target = &t
+		req.Env = withoutEnv(req.Env, grokSandboxEnv...)
+	}
 	f, err := os.CreateTemp("", "satelle-grok-prompt-*")
 	if err != nil {
 		return common.Result{}, err
@@ -95,7 +109,7 @@ func (g Dispatch) Run(ctx context.Context, req common.Request) (common.Result, e
 	if err := f.Close(); err != nil {
 		return common.Result{}, err
 	}
-	argv, err := g.argv(req, f.Name())
+	argv, err := g.argv(req, f.Name(), foreignSandbox())
 	if err != nil {
 		return common.Result{}, err
 	}
@@ -104,6 +118,20 @@ func (g Dispatch) Run(ctx context.Context, req common.Request) (common.Result, e
 		return common.Result{}, err
 	}
 	return parse(out)
+}
+
+func withoutEnv(environ []string, names ...string) []string {
+	if environ == nil {
+		return nil
+	}
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(names, name) {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 type envelope struct {

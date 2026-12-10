@@ -165,10 +165,13 @@ func TestAgentsTopicDocumentsTargetItems(t *testing.T) {
 			agents = top.Body
 		}
 	}
-	for _, want := range []string{"## Target items", "--setting-sources user --restricted", "grok under its `--sandbox`", "allowUnsandboxedCommands: false", "scratch folder", "protected-tier", "harness-confinement.md"} {
+	for _, want := range []string{"## Target items", "--setting-sources user --restricted", "grok under `--sandbox read-only`", "grok gets no `--sandbox` flag", "`GROK_SANDBOX` and `__GROK_INSIDE_BWRAP` are removed", "allowUnsandboxedCommands: false", "scratch folder", "protected-tier", "harness-confinement.md"} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("agents topic lacks %q", want)
 		}
+	}
+	if strings.Contains(agents, "grok under its `--sandbox`") {
+		t.Error("agents topic still says grok under its `--sandbox`")
 	}
 }
 
