@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,6 +143,72 @@ const fakePi = `while IFS= read -r line; do
   esac
 done
 `
+
+const recordPiEnv = "env > \"${0%/*}/env\"\ntouch \"$TMPDIR/pi-codemode-1.png\"\n"
+
+func recordedEnv(t *testing.T, path string) map[string]string {
+	t.Helper()
+	env := map[string]string{}
+	for _, line := range strings.Split(read(t, path), "\n") {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			env[k] = v
+		}
+	}
+	return env
+}
+
+func TestDispatchPiCodemode(t *testing.T) {
+	bin, argvFile, _ := fake(t, "pi", recordPiEnv+fakePi)
+	envFile := filepath.Join(filepath.Dir(bin), "env")
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	keys := []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"}
+	for i, k := range keys {
+		t.Setenv(k, fmt.Sprintf("sign-in-value-%04d", i))
+	}
+	run := func(model string, tools ...string) map[string]string {
+		t.Helper()
+		b := Binding{Name: "r", Command: bin, Model: model, Tools: tools}
+		if _, err := (Runner{}).Dispatch(context.Background(), Judge, Request{Binding: b, Prompt: "p", System: "s"}); err != nil {
+			t.Fatal(err)
+		}
+		return recordedEnv(t, envFile)
+	}
+
+	env := run("anthropic/m", "Read", "Grep", "Glob", "Codemode")
+	if argv := read(t, argvFile); !strings.Contains(argv, "--tools\nread,grep,find,ls,codemode\n") || !strings.Contains(argv, "--extension\nbuiltin:codemode\n") {
+		t.Fatalf("argv %s", argv)
+	}
+	for _, k := range keys {
+		if _, ok := env[k]; ok != (k == "ANTHROPIC_API_KEY") {
+			t.Errorf("model anthropic/m: %s passed = %v", k, ok)
+		}
+	}
+	dir := env["TMPDIR"]
+	if filepath.Dir(dir) != tmp || !strings.HasPrefix(filepath.Base(dir), "satelle-pi-codemode-") {
+		t.Fatalf("TMPDIR %q, want a satelle-pi-codemode-* dir under %s", dir, tmp)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the per-run TMPDIR %s outlived the run: %v", dir, err)
+	}
+
+	env = run("satelle-fake/fake", "Read", "Grep", "Glob", "Codemode")
+	for _, k := range keys {
+		if _, ok := env[k]; ok {
+			t.Errorf("model satelle-fake/fake: %s passed", k)
+		}
+	}
+
+	env = run("anthropic/m", "Read", "Grep", "Glob")
+	for _, k := range keys {
+		if _, ok := env[k]; !ok {
+			t.Errorf("a grant without Codemode lost %s", k)
+		}
+	}
+	if env["TMPDIR"] != tmp {
+		t.Errorf("a grant without Codemode ran with TMPDIR %q, want %s", env["TMPDIR"], tmp)
+	}
+}
 
 func TestDispatchLogPi(t *testing.T) {
 	bin, _, _ := fake(t, "pi", fakePi)

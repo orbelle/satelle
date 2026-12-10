@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,6 +80,9 @@ func probe(ctx context.Context, b Binding, timeout time.Duration, envNames []str
 	defer os.RemoveAll(tmp)
 	pb := b
 	pb.Tools = append([]string{}, common.ReadTools...)
+	if slices.Contains(common.Granted(b, b.Deny), common.ToolCodemode) {
+		pb.Tools = append(pb.Tools, common.ToolCodemode)
+	}
 	pb.Deny = nil
 	req := Request{Binding: pb, System: ProbeSystem, Prompt: ProbePrompt, Dir: tmp}
 	if dispatched {

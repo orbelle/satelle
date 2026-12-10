@@ -413,6 +413,21 @@ func TestConfineTargetNarrows(t *testing.T) {
 	if !common.IsReadOnly(out.Binding.Tools) || out.Dir != scratch || !strings.Contains(out.Target.Narrowed, "pi harness record") {
 		t.Fatalf("pi: %+v %+v", out.Binding, out.Target)
 	}
+	out, err = ConfineTarget(pi.Dispatch{}, targetReq(Binding{Name: "c", Command: "pi", Tools: append(slices.Clone(bashGrant), common.ToolCodemode)}, wt, scratch, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(out.Binding.Tools, common.ReadTools) || out.Target.Narrowed == "" {
+		t.Fatalf("a narrowed pi grant keeps %v, want exactly %v", out.Binding.Tools, common.ReadTools)
+	}
+	judge := []string{"Read", "Grep", "Glob", common.ToolCodemode}
+	out, err = ConfineTarget(pi.Dispatch{}, targetReq(Binding{Name: "c", Command: "pi", Tools: judge}, wt, scratch, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(out.Binding.Tools, judge) || out.Target.Narrowed != "" || out.Dir != scratch || !out.Target.Outside {
+		t.Fatalf("a pi codemode judge: %+v %+v", out.Binding, out.Target)
+	}
 	t.Setenv("ANTHROPIC_API_KEY", "anthropic-key-value")
 	first, err := ConfineTarget(claude.Dispatch{}, targetReq(Binding{Name: "c", Command: "claude", Tools: bashGrant}, wt, scratch, true))
 	if err != nil {

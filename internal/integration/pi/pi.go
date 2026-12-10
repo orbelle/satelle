@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,20 +30,36 @@ func (Dispatch) EnforcesGrants() bool { return true }
 func (Dispatch) Confinement() common.Confinement {
 	return common.Confinement{
 		ProjectFiles: []string{".pi"},
-		AuthEnv:      []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"},
+		AuthEnv:      piAuthEnv,
 		Context:      true,
 	}
 }
 
+var piAuthEnv = []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"}
+
+var piProviderAuth = map[string]string{
+	"anthropic":  "ANTHROPIC_API_KEY",
+	"openai":     "OPENAI_API_KEY",
+	"google":     "GEMINI_API_KEY",
+	"openrouter": "OPENROUTER_API_KEY",
+}
+
+const (
+	codemodeTool      = "codemode"
+	codemodeExtension = "builtin:codemode"
+	codemodeTempDir   = "satelle-pi-codemode-"
+)
+
 var piColdFlags = []string{"--no-session", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-mcp", "--no-themes"}
 
 var piTools = map[string][]string{
-	common.ToolRead:  {"read"},
-	common.ToolGrep:  {"grep"},
-	common.ToolGlob:  {"find", "ls"},
-	common.ToolEdit:  {"edit"},
-	common.ToolWrite: {"write"},
-	common.ToolBash:  {"bash"},
+	common.ToolRead:     {"read"},
+	common.ToolGrep:     {"grep"},
+	common.ToolGlob:     {"find", "ls"},
+	common.ToolEdit:     {"edit"},
+	common.ToolWrite:    {"write"},
+	common.ToolBash:     {"bash"},
+	common.ToolCodemode: {codemodeTool},
 }
 
 const piGrace = 2 * time.Second
@@ -78,6 +95,9 @@ func buildArgv(req common.Request, guard string) (argv, scoped []string, err err
 	if len(scoped) > 0 {
 		argv = append(argv, "--extension", guard)
 	}
+	if slices.Contains(tools, codemodeTool) {
+		argv = append(argv, "--extension", codemodeExtension)
+	}
 	argv = append(argv, "--system-prompt", req.System, "--tools", strings.Join(tools, ","))
 	if b.Model != "" {
 		argv = append(argv, "--model", b.Model)
@@ -112,6 +132,30 @@ func guardedArgv(req common.Request) (argv []string, cleanup func(), err error) 
 		return nil, nil, err
 	}
 	return argv, cleanup, nil
+}
+
+func codemodeRun(req common.Request) (common.Request, []string, func(), error) {
+	b := req.Binding
+	plain, _ := common.SplitDenies(b.Tools, req.Denies())
+	if !slices.Contains(common.Granted(b, plain), common.ToolCodemode) {
+		return req, nil, func() {}, nil
+	}
+	dir, err := os.MkdirTemp("", codemodeTempDir)
+	if err != nil {
+		return req, nil, nil, fmt.Errorf("pi codemode: %w", err)
+	}
+	provider, _, found := strings.Cut(b.Model, "/")
+	if !found {
+		provider = ""
+	}
+	drop := []string{"TMPDIR"}
+	for _, name := range piAuthEnv {
+		if name != piProviderAuth[provider] {
+			drop = append(drop, name)
+		}
+	}
+	req.DropEnv = append(slices.Clone(req.DropEnv), drop...)
+	return req, []string{"TMPDIR=" + dir}, func() { _ = os.RemoveAll(dir) }, nil
 }
 
 type piRecord struct {
@@ -177,10 +221,15 @@ func (p Dispatch) Run(ctx context.Context, req common.Request) (common.Result, e
 		return common.Result{}, err
 	}
 	defer cleanup()
+	req, codemodeEnv, codemodeCleanup, err := codemodeRun(req)
+	if err != nil {
+		return common.Result{}, err
+	}
+	defer codemodeCleanup()
 	req.Trace.Argv(argv)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = req.Dir
-	cmd.Env = common.Environ(req)
+	cmd.Env = append(common.Environ(req), codemodeEnv...)
 	procgroup.Set(cmd)
 	cmd.WaitDelay = piGrace
 	stdin, err := cmd.StdinPipe()

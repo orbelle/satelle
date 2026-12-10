@@ -125,6 +125,8 @@ func Problems(b Binding) []error {
 		if _, err := a.Argv(Request{Binding: b}); err != nil {
 			errs = append(errs, err)
 		}
+	} else if slices.Contains(b.Tools, common.ToolCodemode) {
+		errs = append(errs, common.CannotExpress(a.Name(), common.ToolCodemode))
 	}
 	for _, t := range append(slices.Clone(b.Tools), b.Deny...) {
 		if err := ValidTool(t); err != nil {
