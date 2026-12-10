@@ -54,7 +54,7 @@ func Run(ctx context.Context, opts Options) error {
 		}
 	})
 	exe, exeErr := os.Executable()
-	web.SetInstalledBuilds(installedBuilds(config.GlobalDir(), exe, exeErr))
+	web.SetInstalledBuilds(installedBuilds(config.GlobalDir(), exe, exeErr, gc.Service.External()))
 	webSrv := web.NewMirrorHooks(ms, config.SafeCurrentInstanceID(), nil)
 	webSrv.Ingest.Log = logLine
 	publishLogs = func() { webSrv.Publish("logs") }
@@ -143,14 +143,14 @@ func stopGRPC(g *grpc.Server) {
 	}
 }
 
-func installedBuilds(home, exe string, exeErr error) func() web.InstalledBuilds {
+func installedBuilds(home, exe string, exeErr error, external bool) func() web.InstalledBuilds {
 	if exeErr != nil {
 		u := fmt.Sprintf("unknown (%v)", exeErr)
-		return func() web.InstalledBuilds { return web.InstalledBuilds{CLI: u, Daemon: u} }
+		return func() web.InstalledBuilds { return web.InstalledBuilds{CLI: u, Daemon: u, External: external} }
 	}
 	_ = buildinfo.Record(home, exe, buildinfo.Resolve().String())
 	cli := buildinfo.CLIBeside(exe)
 	return func() web.InstalledBuilds {
-		return web.InstalledBuilds{CLI: buildinfo.Lookup(home, cli), Daemon: buildinfo.Lookup(home, exe)}
+		return web.InstalledBuilds{CLI: buildinfo.Lookup(home, cli), Daemon: buildinfo.Lookup(home, exe), External: external}
 	}
 }

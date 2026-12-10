@@ -92,9 +92,8 @@ func (g *goldenEnv) putDaemon(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-func newGoldenEnv(t *testing.T) *goldenEnv {
+func stripSatelled(t *testing.T) {
 	t.Helper()
-	isolate(t)
 	var keep []string
 	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
 		if _, err := os.Stat(filepath.Join(d, "satelled")); err == nil {
@@ -106,6 +105,12 @@ func newGoldenEnv(t *testing.T) *goldenEnv {
 	if p, err := exec.LookPath("satelled"); err == nil {
 		t.Fatalf("satelled still on PATH at %s", p)
 	}
+}
+
+func newGoldenEnv(t *testing.T) *goldenEnv {
+	t.Helper()
+	isolate(t)
+	stripSatelled(t)
 	g := &goldenEnv{home: os.Getenv("HOME")}
 	g.log = fakeSystemctl(t, "")
 	g.cfg = config.GlobalConfigPath()

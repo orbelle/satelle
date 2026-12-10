@@ -41,8 +41,13 @@ func report(t *testing.T, ep, installed string) string {
 
 func reportWith(t *testing.T, ep, installed, cli string) string {
 	t.Helper()
+	return reportExternal(t, ep, installed, cli, false)
+}
+
+func reportExternal(t *testing.T, ep, installed, cli string, external bool) string {
+	t.Helper()
 	var out bytes.Buffer
-	reportDaemon(&out, http.DefaultClient, ep, installed, "/x/satelled", cli)
+	reportDaemon(&out, http.DefaultClient, ep, installed, "/x/satelled", cli, external)
 	return out.String()
 }
 
@@ -58,6 +63,14 @@ func TestReportDaemonDiffers(t *testing.T) {
 	out := report(t, healthz(t, serving(running)), installed)
 	if !strings.Contains(out, "warning") || !strings.Contains(out, running.String()) || !strings.Contains(out, installed) || !strings.Contains(out, "satelle service restart") {
 		t.Fatalf("a differing daemon must warn naming both and the restart:\n%s", out)
+	}
+}
+
+func TestReportDaemonDiffersExternalSupervisor(t *testing.T) {
+	installed := buildinfo.Info{Name: "satelled", Version: "1.0.1", Commit: "bbbbbbbbbbbb", BuildTime: "2026-11-06T10:00:00Z"}.String()
+	out := reportExternal(t, healthz(t, serving(running)), installed, "", true)
+	if !strings.Contains(out, "run '"+buildinfo.RestartSupervisor+"'") || strings.Contains(out, "satelle service restart") {
+		t.Fatalf("under an external supervisor the restart goes through it:\n%s", out)
 	}
 }
 

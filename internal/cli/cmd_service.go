@@ -226,7 +226,7 @@ func printServiceStatus(ctx context.Context, out io.Writer) error {
 	home := config.GlobalDir()
 	installed := buildinfo.Identify(ctx, home, path)
 	cli := buildinfo.Lookup(home, buildinfo.CLIBeside(path))
-	reportDaemon(out, &http.Client{Timeout: 2 * time.Second}, ep, installed, path, cli)
+	reportDaemon(out, &http.Client{Timeout: 2 * time.Second}, ep, installed, path, cli, gc.Service.External())
 	return nil
 }
 
@@ -348,7 +348,7 @@ func unitDaemon(unit string) string {
 	return ""
 }
 
-func reportDaemon(out io.Writer, client *http.Client, ep, installed, path, cli string) {
+func reportDaemon(out io.Writer, client *http.Client, ep, installed, path, cli string, external bool) {
 	resp, err := client.Get(ep)
 	if err != nil {
 		fmt.Fprintf(out, "satelled  not answering at %s\n", ep)
@@ -368,7 +368,7 @@ func reportDaemon(out io.Writer, client *http.Client, ep, installed, path, cli s
 	} else {
 		fmt.Fprintf(out, "satelle   %s [%s]\n", cli, buildinfo.CLIBeside(path))
 	}
-	for _, m := range buildinfo.Drift(cli, running, installed) {
+	for _, m := range buildinfo.Drift(cli, running, installed, external) {
 		fmt.Fprintf(out, "warning   %s; run '%s'\n", m.Text, m.Remedy)
 	}
 }

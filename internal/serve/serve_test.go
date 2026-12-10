@@ -209,7 +209,7 @@ func TestInstalledBuilds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	read := installedBuilds(home, daemon, nil)
+	read := installedBuilds(home, daemon, nil, false)
 	got := read()
 	if got.Daemon != buildinfo.Resolve().String() {
 		t.Errorf("Daemon = %q, want this build %q", got.Daemon, buildinfo.Resolve().String())
@@ -230,7 +230,13 @@ func TestInstalledBuilds(t *testing.T) {
 	if got := read(); !strings.Contains(got.Daemon, "changed since it last ran") {
 		t.Errorf("Daemon after replacement = %q", got.Daemon)
 	}
-	if got := installedBuilds(home, "", errors.New("no exe"))(); !strings.HasPrefix(got.CLI, "unknown (") || !strings.HasPrefix(got.Daemon, "unknown (") {
+	if got.External {
+		t.Errorf("External without an external supervisor: %+v", got)
+	}
+	if got := installedBuilds(home, daemon, nil, true)(); !got.External {
+		t.Errorf("External not carried: %+v", got)
+	}
+	if got := installedBuilds(home, "", errors.New("no exe"), true)(); !strings.HasPrefix(got.CLI, "unknown (") || !strings.HasPrefix(got.Daemon, "unknown (") || !got.External {
 		t.Errorf("no executable: %+v", got)
 	}
 }
