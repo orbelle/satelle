@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
 func answerKernel(t *testing.T) (*Kernel, string) {
@@ -366,5 +367,28 @@ func TestRefusalHintsReopenWhenTheClassNowAccepts(t *testing.T) {
 	}
 	if n := chainCount(t, k, id, item.KindRequestAnswered); n != 0 {
 		t.Errorf("%d request.answered appended", n)
+	}
+}
+
+func TestCLIOnlyAnswer(t *testing.T) {
+	k, _ := answerKernel(t)
+	r := item.Request{ID: "req_1", Class: "c"}
+	cases := []struct {
+		class *workflow.RequestClass
+		want  string
+	}{
+		{&workflow.RequestClass{Act: &workflow.RequestAct{Script: "acts/grant.sh"}}, "declares act .satelle/acts/grant.sh"},
+		{&workflow.RequestClass{Review: &workflow.RequestGate{Skill: "s"}}, "declares [review]"},
+		{&workflow.RequestClass{Proof: workflow.ProofTerminal}, "takes the terminal proof (it needs a controlling terminal)"},
+		{&workflow.RequestClass{Title: "plain"}, ""},
+		{nil, ""},
+	}
+	for _, c := range cases {
+		if got := k.CLIOnlyAnswer(r, c.class); got != c.want {
+			t.Errorf("CLIOnlyAnswer(%+v) = %q, want %q", c.class, got, c.want)
+		}
+	}
+	if got := k.CLIOnlyAnswer(item.Request{ID: "req_2", Act: &item.RequestAct{Script: "acts/x.sh"}}, &workflow.RequestClass{}); got != "declares act acts/x.sh" {
+		t.Errorf("a request's stamped act: %q", got)
 	}
 }

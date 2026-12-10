@@ -123,6 +123,18 @@ func actScript(r item.Request, c *workflow.RequestClass) string {
 	return ""
 }
 
+func (k *Kernel) CLIOnlyAnswer(r item.Request, c *workflow.RequestClass) string {
+	switch {
+	case actScript(r, c) != "":
+		return "declares act " + actScript(r, c)
+	case c.DeclaresReview():
+		return "declares [review]"
+	case c != nil && c.ProofKind() == workflow.ProofTerminal:
+		return "takes the terminal proof (it needs a controlling terminal)"
+	}
+	return ""
+}
+
 func acceptRefusal(r item.Request, c *workflow.RequestClass, kind, what string) error {
 	var kinds []string
 	for _, kind := range item.AcceptKinds {

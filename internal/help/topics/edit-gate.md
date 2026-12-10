@@ -279,7 +279,15 @@ Always and never:
   any agent session, and every agent session is refused, by this scan and by
   the kernel, which refuses the move whenever a session is named.
   `satelle request answer` and `satelle request rate` stay refused for every
-  session; `satelle request relay`, `satelle request independent` and
+  session. So is satelled's answer call (`satelle.local.v1.AnswerService`),
+  refused for every agent session by the same scan as `satelle request
+  answer`, and refused even inside data commands, quoted prose and commit
+  messages, after quote joins, string-literal joins (`"a" "b"`, `+`, `.`,
+  `..`), backslashes, `$'…'`, brace and curl-glob expansion and
+  percent-decoding; every inline program (`sh`/`bash -c`, `python3 -c`,
+  `node -e`, `perl -e`, `ruby -e`, heredocs, and any quoted string, which
+  is also judged as a shell would run it) is judged as the text its
+  interpreter receives. `satelle request relay`, `satelle request independent` and
   `satelle request raise` are agent verbs the gate does not refuse, and whether such an answer is accepted is decided by the request's
   stamped kinds (its class's `accept`), not by the gate. Each verb is refused as a command word behind any
   wrapper, and in text a shell or interpreter runs: `-c` programs, heredocs and
@@ -348,6 +356,23 @@ complete. Known forms it does not follow, for each verb:
 5. A script file written and then run.
 6. Text handed to a data command and run later.
 7. An agent harness without satelle's hooks installed.
+
+For satelled's answer call the bar is the verb's: the call's scan catches
+every spelling the verb's scan catches for `satelle request answer`, and a
+test holds the two scans to that. What neither catches (a name computed at
+run time, such as `chr` codes or a reversed or base64 string, or a script
+written to a file and then run) is this scan's shared limit, which already
+holds for the verb, because an agent can strip `SATELLE_SESSION` as herdr
+does. Bytes that encode the name (a hand-built HTTP/2 frame) are one more
+name built at run time.
+
+The answer key (`answer-key` in the satelle home, mode 0600) keeps out other
+OS users and any process that does not hold it. An agent session runs as the
+person's OS user and can read it, as it can read the person's satelle.dev
+login in `credentials.toml`, which grants more; that read is bounded at level
+0 (identity, credentials and sandbox), as the scope above states. The scan
+does not guard the file, so an agent that reads the key still needs a call
+name the scan does not refuse.
 
 Redirections and substitutions placed between or around the words are scanned
 like any other word. Because the scan is best-effort, an answer it lets

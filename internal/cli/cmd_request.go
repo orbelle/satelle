@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	ckout "github.com/bobmcallan/satelle/internal/checkout"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 )
@@ -319,7 +320,7 @@ longer declared).`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			identity := ""
 			if mine {
-				if identity, _ = signedInAccount(); identity == "" {
+				if identity, _ = ckout.SignedInAccount(); identity == "" {
 					return errors.New("--mine needs a satelle login: run satelle login")
 				}
 			}
