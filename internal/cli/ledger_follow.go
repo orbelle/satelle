@@ -35,8 +35,6 @@ const (
 
 var followSteady = 2 * time.Second
 
-func followStale() time.Duration { return 3 * mirror.FollowBeat }
-
 func ledgerFollowCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "follow",

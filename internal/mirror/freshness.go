@@ -18,6 +18,8 @@ var (
 	FollowBackoffMax   = 5 * time.Minute
 )
 
+func FollowStale() time.Duration { return 3 * FollowBeat }
+
 func (p Partition) LastIngest() (time.Time, bool) {
 	if p.UpdatedAt == "" {
 		return time.Time{}, false
