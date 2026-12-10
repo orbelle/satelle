@@ -660,7 +660,12 @@ A state with an agent performer says what that performer may change with
 the state edit the worktree; `edits = "attachments"` lets it record only the
 item's attachments, so the edit gate refuses every edit and shell write to the
 tree from that seat, exempt and locked paths included (see
-`satelle help edit-gate --session <session>`):
+`satelle help edit-gate --session <session>`). The one exception, at any state
+(attachments only, no performer or an operator state), is
+`git -C <worktree> merge --ff-only origin/main` in an idle seated linked
+worktree (no commit origin/main lacks, a clean tree, the merge alone on its
+line, origin/main the commit origin's main holds); every other tree write
+stays refused where it is today:
 
     [states.plan]
     performer = { agent = "planner", skill = "plan" }

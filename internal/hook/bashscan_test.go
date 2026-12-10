@@ -882,11 +882,12 @@ func TestScanBashSyncForms(t *testing.T) {
 		paths []string
 		syncs []SyncDest
 	}{
-		{"git -C /m pull --ff-only", nil, []SyncDest{{"/m", "pull"}}},
-		{"git -C /m pull --ff-only origin main", nil, []SyncDest{{"/m", "pull"}}},
-		{"git -C/m fetch origin main", nil, []SyncDest{{"/m", "fetch"}}},
-		{"git -C /m -C sub merge --ff-only origin/main", nil, []SyncDest{{"/m/sub", "merge"}}},
-		{"git -C /m merge origin/main --ff-only", nil, []SyncDest{{"/m", "merge"}}},
+		{"git -C /m pull --ff-only", nil, []SyncDest{{"/m", "pull", true}}},
+		{"git -C /m pull --ff-only origin main", nil, []SyncDest{{"/m", "pull", true}}},
+		{"git -C/m fetch origin main", nil, []SyncDest{{"/m", "fetch", true}}},
+		{"git -C /m -C sub merge --ff-only origin/main", nil, []SyncDest{{"/m/sub", "merge", true}}},
+		{"git -C /m merge origin/main --ff-only", nil, []SyncDest{{"/m", "merge", true}}},
+		{"git -C /m status && git -C /m merge --ff-only origin/main", nil, []SyncDest{{"/m", "merge", false}}},
 		{"bash -c 'git -C /m pull --ff-only'", []string{"/m"}, nil},
 		{"git -C /m merge --ff-only FETCH_HEAD", []string{"/m"}, nil},
 		{"git -C /m --git-dir=/x pull --ff-only", []string{"/m"}, nil},

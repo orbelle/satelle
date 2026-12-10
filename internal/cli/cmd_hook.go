@@ -177,6 +177,7 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 	}
 	g.Checkouts = sync.OnceValue(func() []string { return registeredCheckouts(k, r) })
 	g.WorktreeItem = func(q hook.WorktreeAdd) string { return worktreeItemReason(k, r, q) }
+	g.SeatedAt = func(tree string) []hook.SeatedItem { return seatedItemsAt(k, r, session, tree) }
 	g.BranchPrefixes = k.Settings.Repo.BranchPrefixes
 	g.DataCommands = k.Settings.Hook.DataCommands
 	g.Push = func(branch string) hook.Verdict {
@@ -326,6 +327,48 @@ func grantAt(k *kernel.Kernel, session, tree string) hook.Grant {
 		}
 	}
 	return g
+}
+
+func seatedItemsAt(k *kernel.Kernel, r repo, session, tree string) []hook.SeatedItem {
+	if session == "" {
+		return nil
+	}
+	seats, err := k.Cache.Seats(session, "")
+	if err != nil {
+		return nil
+	}
+	var out []hook.SeatedItem
+	for _, s := range seats {
+		it, ok, err := k.CachedItem(s.Item)
+		if err != nil {
+			return nil
+		}
+		if !ok {
+			continue
+		}
+		if it.Target() == reporeg.Self {
+			if s.Location == kernel.LocalLocation(tree) && hook.SameRepo(r.Tree, tree) {
+				out = append(out, hook.SeatedItem{ID: it.ID, Self: true})
+			}
+			continue
+		}
+		events, err := k.Cache.Events(it.ID, "")
+		if err != nil {
+			return nil
+		}
+		checkout, at := kernel.WorktreeSeat(it, events, session)
+		if !at {
+			continue
+		}
+		dir, err := k.SeatWorktree(it, checkout)
+		if err != nil {
+			return nil
+		}
+		if canonical(dir) == tree {
+			out = append(out, hook.SeatedItem{ID: it.ID})
+		}
+	}
+	return out
 }
 
 func worktreeSeated(c *cache.Cache, it item.Item, session string) (bool, error) {

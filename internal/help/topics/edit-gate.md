@@ -69,7 +69,10 @@ Always and never:
   the configuration is invalid, a seat's state is read leniently from its
   workflow file; a seat whose edit scope cannot be read counts as
   attachments-only, so repair the configuration from a session holding no seat
-  at that worktree, or in the operator's own editor.
+  at that worktree, or in the operator's own editor. The one exception is
+  `git -C <worktree> merge --ff-only origin/main` in an idle seated linked
+  worktree (Refreshing an idle seated story worktree, below), allowed at any
+  state; every other tree write stays refused there.
 - Temp directories, and paths in no git working tree, are outside the gate.
 - Another repository's working tree is refused (the fence); a linked worktree of
   this repository is judged by the seat at that worktree. The one exception is
@@ -168,6 +171,30 @@ Always and never:
   a fetch with any option (such as `--prune`, `--force` or a `+` refspec) are
   refused naming the reason, and any seat the session holds turns this off
   and the rules for a seated session apply.
+- Refreshing an idle seated story worktree. A session seated on an item at a
+  linked worktree may run `git -C <worktree> merge --ff-only origin/main` in
+  any state of the item (attachments only, no performer, or an operator
+  state), so a worktree created long ago starts from the current base before
+  the planner or coder reads it. It is allowed only when all of these hold:
+  the merge is alone on its line; `<worktree>` is the root (not a
+  subdirectory) of a linked worktree of this repository, or of the registered
+  checkout of the item's repository, where the session is seated; the
+  worktree is on the item's branch (`<id>` or `<prefix><id>`); the branch
+  holds no commit `origin/main` lacks; the tree is clean (untracked files
+  count); every git read the gate makes there succeeds, and a read that fails
+  refuses the merge; and `origin/main` names `refs/remotes/origin/main` at the
+  commit origin's `main` holds now, read with `git ls-remote` as for the
+  main-checkout merge above. A stale fetch is refused until a session that
+  holds no seat runs `git -C <main checkout> fetch origin main`; the tracking
+  ref is shared by every worktree of the checkout. `satelle <kind> seat`
+  prints how far behind `origin/main` (as last fetched) the seated worktree
+  is and, when it is idle, the merge command and the re-seat with
+  `--base origin/main` that records the refreshed base. Every other tree
+  write stays refused where it is today: `pull`, `fetch`, any other merge
+  form, a merge of a worktree that holds work of its own, and file edits.
+  Satelle makes no git write there; the seated session runs the merge. Like
+  the main-checkout merge, the fast-forward brings in only commits origin's
+  `main` holds and is not judged path by path against `[gate] locked_paths`.
 - Creating an item's worktree without a seat. A session that holds no seat at
   all may run `git worktree add -b <id> <path> origin/main`, or
   `git worktree add --no-track -b <id> <path> origin/main`, which leaves no
@@ -237,7 +264,7 @@ Always and never:
   follow the item's current state, so a state with `edits = "attachments"`
   still refuses every path there.
 - A seat on an item in an operator state (`performer = { operator = "<type>" }`)
-  allows no edits, and the operator's record verb (`satelle <kind> record`) is
+  allows no edits but the idle fast-forward above, and the operator's record verb (`satelle <kind> record`) is
   refused for every session. Two more operator verbs, `satelle request answer`
   (a person's answer to a request) and `satelle request rate` (a person's
   rating of a request's risk; see `satelle help requests --session

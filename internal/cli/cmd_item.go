@@ -18,6 +18,8 @@ import (
 	ckout "github.com/bobmcallan/satelle/internal/checkout"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/gate"
+	"github.com/bobmcallan/satelle/internal/gitfacts"
+	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
@@ -1146,7 +1148,8 @@ func seatCmd(kind string) *cobra.Command {
 		Long: `seat binds a session at a location to an item. While the item's current
 state's performer may change the tree, the edit gate allows the seated
 session's edits at that location; a state that allows attachments only
-(edits = "attachments") refuses every tree edit there. The session is --session <id> (the context hook prints it; it
+(edits = "attachments") refuses every tree edit there, but for the one idle
+fast-forward below. The session is --session <id> (the context hook prints it; it
 defaults to $SATELLE_SESSION); the location defaults to local:<this worktree>.
 
 The seat records the item's diff base: the commit its gates judge the change
@@ -1166,7 +1169,16 @@ worktree's HEAD. One worktree holds one item's seats.
 
 Binding releases other sessions' seats on the item that satelle classes gone
 and whose recorded worktree no longer exists, and reports a gone seat whose
-recorded location it cannot confirm is gone, which it keeps.`,
+recorded location it cannot confirm is gone, which it keeps.
+
+Seat prints how far behind origin/main (as last fetched) a seated linked
+worktree is. When the worktree is idle (it holds no work: no commit
+origin/main lacks and a clean tree), it also prints
+git -C <worktree> merge --ff-only origin/main and the re-seat with
+--base origin/main. The edit gate allows that one fast-forward in any state of
+the item, when the merge is alone on its line and origin/main is the commit
+origin's main holds; every other tree write stays refused where it is today.
+Satelle makes no git write there: the seated session runs the merge.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			k, r, err := openKernel()
@@ -1201,6 +1213,7 @@ recorded location it cannot confirm is gone, which it keeps.`,
 			for _, v := range kept {
 				fmt.Fprintf(cmd.OutOrStdout(), "kept the gone seat of session %s on %s: satelle cannot confirm local:%s is gone (%v)\n", v.session, s.Item, v.path, v.err)
 			}
+			printWorktreeRefresh(cmd.OutOrStdout(), kind, s)
 			if err != nil {
 				return fmt.Errorf("seated %s on %s, but %w", s.Session, s.Item, err)
 			}
@@ -1210,6 +1223,26 @@ recorded location it cannot confirm is gone, which it keeps.`,
 	cmd.Flags().StringVar(&location, "location", "", "local:<path>, remote:<node> or cloud:<url> (default: this worktree)")
 	cmd.Flags().StringVar(&base, "base", "", "the commit the item's diff is judged from: a branch, tag or SHA, resolved now (default: the base an earlier seat recorded, else HEAD)")
 	return cmd
+}
+
+func printWorktreeRefresh(w io.Writer, kind string, s item.Seat) {
+	path, ok := strings.CutPrefix(s.Location, kernel.LocationLocal)
+	if !ok {
+		return
+	}
+	if linked, err := (gitfacts.Repo{Dir: path}).IsLinked(); err != nil || !linked {
+		return
+	}
+	rf := hook.WorktreeRefresh(path)
+	if rf.Why != "" || rf.Behind == 0 {
+		return
+	}
+	if rf.Idle() {
+		fmt.Fprintf(w, "worktree %s holds no work and is %d commits behind origin/main (as last fetched); refresh it with: git -C %s merge --ff-only origin/main\n", path, rf.Behind, path)
+		fmt.Fprintf(w, "then record the refreshed base: satelle %s seat %s --base origin/main --session %s\n", kind, s.Item, s.Session)
+		return
+	}
+	fmt.Fprintf(w, "worktree %s: its base is %d commits behind origin/main; it holds work of its own, so the edit gate refreshes it only in a state whose performer may change the tree\n", path, rf.Behind)
 }
 
 func releaseCmd(kind string) *cobra.Command {

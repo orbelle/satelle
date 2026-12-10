@@ -338,7 +338,7 @@ func plainGitDirs(segs []plainSegment, base string) ([]string, []SyncDest, []Wor
 			}
 		}
 		if sub, ok := gitSyncForm(values); ok {
-			syncs = append(syncs, SyncDest{Dir: d, Sub: sub})
+			syncs = append(syncs, SyncDest{Dir: d, Sub: sub, Alone: len(segs) == 1})
 			continue
 		}
 		if isGitWorktree(values) {
