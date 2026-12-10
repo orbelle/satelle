@@ -1997,10 +1997,15 @@ func braceExpand(w string, max int) ([]string, bool) {
 				}
 			}
 			if alts == nil {
-				open = -1
-				continue
+				seq, ok := braceSequence(w[open+1:i], max)
+				if !ok {
+					open = -1
+					continue
+				}
+				alts = seq
+			} else {
+				alts = append(alts, w[from:i])
 			}
-			alts = append(alts, w[from:i])
 			var out []string
 			for _, a := range alts {
 				words, over := braceExpand(w[:open]+a+w[i+1:], max-len(out))
@@ -2016,6 +2021,90 @@ func braceExpand(w string, max int) ([]string, bool) {
 		return nil, true
 	}
 	return []string{w}, false
+}
+
+var braceSeqInt = regexp.MustCompile(`^[-+]?[0-9]+$`)
+
+// braceSequence expands bash's sequence expression {x..y[..step]} over
+// integers (zero-padded when an end has a leading zero) or single
+// characters. It returns at most max+1 items, so braceExpand's cap sees an
+// overflow without walking a huge range; ok is false when body is not a
+// sequence, which bash leaves literal.
+func braceSequence(body string, max int) ([]string, bool) {
+	parts := strings.Split(body, "..")
+	if len(parts) != 2 && len(parts) != 3 {
+		return nil, false
+	}
+	step := 1
+	if len(parts) == 3 {
+		if !braceSeqInt.MatchString(parts[2]) {
+			return nil, false
+		}
+		n, err := strconv.Atoi(parts[2])
+		if err != nil {
+			return nil, false
+		}
+		step = absStep(n)
+	}
+	limit := max + 1
+	a, b := parts[0], parts[1]
+	if braceSeqInt.MatchString(a) && braceSeqInt.MatchString(b) {
+		x, errA := strconv.Atoi(a)
+		y, errB := strconv.Atoi(b)
+		if errA != nil || errB != nil {
+			return nil, false
+		}
+		width := 0
+		for _, e := range []string{a, b} {
+			if d := strings.TrimLeft(e, "-+"); len(d) > 1 && d[0] == '0' {
+				width = maxLen(a, b)
+			}
+		}
+		var out []string
+		for v := x; len(out) < limit; v += sign(y-x) * step {
+			out = append(out, fmt.Sprintf("%0*d", width, v))
+			if v == y || (y-v)*sign(y-x) < step {
+				break
+			}
+		}
+		return out, true
+	}
+	if len(a) != 1 || len(b) != 1 || !isASCIILetter(a[0]) || !isASCIILetter(b[0]) {
+		return nil, false
+	}
+	x, y := int(a[0]), int(b[0])
+	var out []string
+	for v := x; len(out) < limit; v += sign(y-x) * step {
+		out = append(out, string(rune(v)))
+		if v == y || (y-v)*sign(y-x) < step {
+			break
+		}
+	}
+	return out, true
+}
+
+func absStep(n int) int {
+	if n < 0 {
+		n = -n
+	}
+	if n == 0 {
+		return 1
+	}
+	return n
+}
+
+func sign(n int) int {
+	if n < 0 {
+		return -1
+	}
+	return 1
+}
+
+func maxLen(a, b string) int {
+	if len(a) > len(b) {
+		return len(a)
+	}
+	return len(b)
 }
 
 func wordText(w string) string {
@@ -2104,8 +2193,172 @@ func globMatches(pattern, name string) bool {
 	if !strings.ContainsAny(pattern, "*?[") {
 		return false
 	}
-	ok, err := path.Match(strings.ReplaceAll(pattern, "[!", "[^"), name)
-	return err == nil && ok
+	m, ok := globMatch(pattern, name)
+	return ok && m
+}
+
+// globSegMatches matches one path element the way globMatches does, but
+// fails closed: an element whose glob syntax the matcher does not implement
+// is taken to match every name.
+func globSegMatches(el, name string) bool {
+	m, ok := globMatch(el, name)
+	return m || !ok
+}
+
+type globTok struct {
+	kind byte
+	r    rune
+	set  func(rune) bool
+}
+
+// globMatch matches name against a bash glob: *, ?, backslash escapes and
+// bracket expressions with ranges, ! or ^ negation, POSIX classes and the
+// [=c=] and [.c.] forms. ok is false when the pattern holds syntax this
+// matcher does not implement: an extglob group, an unbalanced bracket, an
+// unknown class or a multi-character collating name.
+func globMatch(pattern, name string) (matched, ok bool) {
+	toks, ok := globCompile(pattern)
+	if !ok {
+		return false, false
+	}
+	return globRun(toks, []rune(name)), true
+}
+
+func globCompile(p string) ([]globTok, bool) {
+	rs := []rune(p)
+	var out []globTok
+	for i := 0; i < len(rs); i++ {
+		c := rs[i]
+		switch {
+		case c == '\\' && i+1 < len(rs):
+			i++
+			out = append(out, globTok{kind: 'l', r: rs[i]})
+		case strings.ContainsRune("?*+@!", c) && i+1 < len(rs) && rs[i+1] == '(':
+			return nil, false
+		case c == '*' || c == '?':
+			out = append(out, globTok{kind: byte(c)})
+		case c == '[' && strings.Trim(string(rs[i:]), "[") != "":
+			set, n, ok := globBracket(rs[i+1:])
+			if !ok {
+				return nil, false
+			}
+			out = append(out, globTok{kind: '[', set: set})
+			i += n
+		default:
+			out = append(out, globTok{kind: 'l', r: c})
+		}
+	}
+	return out, true
+}
+
+var posixClasses = map[string]func(rune) bool{
+	"alpha":  unicode.IsLetter,
+	"digit":  func(r rune) bool { return r >= '0' && r <= '9' },
+	"alnum":  func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) },
+	"upper":  unicode.IsUpper,
+	"lower":  unicode.IsLower,
+	"space":  unicode.IsSpace,
+	"blank":  func(r rune) bool { return r == ' ' || r == '\t' },
+	"punct":  func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) },
+	"xdigit": func(r rune) bool { return strings.ContainsRune("0123456789abcdefABCDEF", r) },
+	"print":  unicode.IsPrint,
+	"graph":  func(r rune) bool { return unicode.IsPrint(r) && r != ' ' },
+	"cntrl":  unicode.IsControl,
+	"word":   func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) },
+}
+
+// globBracket parses a bracket expression from just after its '['. n is
+// the count of runes it used, its closing ']' included.
+func globBracket(rs []rune) (set func(rune) bool, n int, ok bool) {
+	j, neg := 0, false
+	if j < len(rs) && (rs[j] == '!' || rs[j] == '^') {
+		neg, j = true, 1
+	}
+	var tests []func(rune) bool
+	elem := func(k int) (rune, int, func(rune) bool, bool) {
+		c := rs[k]
+		switch {
+		case c == '[' && k+1 < len(rs) && strings.ContainsRune(":=.", rs[k+1]):
+			d := rs[k+1]
+			end := -1
+			for e := k + 2; e+1 < len(rs); e++ {
+				if rs[e] == d && rs[e+1] == ']' {
+					end = e
+					break
+				}
+			}
+			if end < 0 {
+				return 0, 0, nil, false
+			}
+			name := rs[k+2 : end]
+			if d == ':' {
+				f, known := posixClasses[string(name)]
+				return 0, end + 1, f, known
+			}
+			if len(name) != 1 {
+				return 0, 0, nil, false
+			}
+			return name[0], end + 1, nil, true
+		case c == '\\' && k+1 < len(rs):
+			return rs[k+1], k + 1, nil, true
+		}
+		return c, k, nil, true
+	}
+	for first := true; j < len(rs); j++ {
+		if rs[j] == ']' && !first {
+			return func(r rune) bool {
+				return slices.ContainsFunc(tests, func(f func(rune) bool) bool { return f(r) }) != neg
+			}, j + 1, true
+		}
+		first = false
+		lo, end, class, ok := elem(j)
+		if !ok {
+			return nil, 0, false
+		}
+		if j = end; class != nil {
+			tests = append(tests, class)
+			continue
+		}
+		if j+2 < len(rs) && rs[j+1] == '-' && rs[j+2] != ']' {
+			hi, hend, hclass, ok := elem(j + 2)
+			if !ok || hclass != nil {
+				return nil, 0, false
+			}
+			j = hend
+			tests = append(tests, func(r rune) bool { return lo <= r && r <= hi })
+			continue
+		}
+		tests = append(tests, func(r rune) bool { return r == lo })
+	}
+	return nil, 0, false
+}
+
+func globRun(toks []globTok, name []rune) bool {
+	ti, ni, starT, starN := 0, 0, -1, 0
+	for ni < len(name) {
+		if ti < len(toks) {
+			t := toks[ti]
+			if t.kind == '*' {
+				starT, starN = ti, ni
+				ti++
+				continue
+			}
+			if t.kind == '?' || t.kind == 'l' && t.r == name[ni] || t.kind == '[' && t.set(name[ni]) {
+				ti++
+				ni++
+				continue
+			}
+		}
+		if starT < 0 {
+			return false
+		}
+		starN++
+		ti, ni = starT+1, starN
+	}
+	for ti < len(toks) && toks[ti].kind == '*' {
+		ti++
+	}
+	return ti == len(toks)
 }
 
 func operatorRecordWords(toks []bashTok) bool {
@@ -2418,7 +2671,11 @@ func hasPathPrefix(w string, prefixes ...string) bool {
 	return false
 }
 
-func hasGlob(w string) bool { return strings.ContainsAny(w, "*?[") }
+// hasGlob reports a word the path scan must expand: any glob character,
+// or an extglob group, which globSegMatches fails closed on.
+func hasGlob(w string) bool {
+	return strings.ContainsAny(w, "*?[") || strings.Contains(w, "@(") || strings.Contains(w, "+(") || strings.Contains(w, "!(")
+}
 
 func pathCandidates(w string) ([]string, bool) {
 	forms, overflow := braceExpand(w, answerCallBraceMax)
@@ -2504,7 +2761,7 @@ func globPathMatches(pattern, target string) bool {
 		return false
 	}
 	for i := range pe {
-		if !globMatches(pe[i], te[i]) && !(runtime.GOOS != "linux" && globMatches(strings.ToLower(pe[i]), strings.ToLower(te[i]))) {
+		if !globSegMatches(pe[i], te[i]) && !(runtime.GOOS != "linux" && globSegMatches(strings.ToLower(pe[i]), strings.ToLower(te[i]))) {
 			return false
 		}
 	}
@@ -2516,7 +2773,7 @@ func globExpand(pattern string, budget *int) ([]string, bool) {
 	cur := []string{vol + string(filepath.Separator)}
 	for _, el := range pathElems(pattern[len(vol):]) {
 		var next []string
-		if _, err := path.Match(el, ""); !hasGlob(el) || err != nil {
+		if !hasGlob(el) {
 			for _, c := range cur {
 				next = append(next, filepath.Join(c, el))
 			}
@@ -2538,7 +2795,7 @@ func globExpand(pattern string, budget *int) ([]string, bool) {
 				return nil, true
 			}
 			for _, e := range entries {
-				if globMatches(el, e.Name()) {
+				if globSegMatches(el, e.Name()) {
 					next = append(next, filepath.Join(c, e.Name()))
 				}
 			}

@@ -297,7 +297,14 @@ Always and never:
   directory above it; every inline program (`sh`/`bash -c`, `python3 -c`,
   `node -e`, `perl -e`, `ruby -e`, heredocs, and any quoted string, which
   is also judged as a shell would run it) is judged as the text its
-  interpreter receives. A glob that walks more than 4096 directory entries,
+  interpreter receives. Braces are expanded as bash does, comma lists and
+  sequences (`{a..z}`, `{01..10..2}`) alike, and globs are matched with
+  bash's bracket expressions in full: ranges, `!` and `^` negation, POSIX
+  classes (`[[:alpha:]]`, `[[:lower:]]` and the rest) and the `[=c=]` and
+  `[.c.]` forms. Glob syntax the scan does not implement (an extglob group
+  such as `@(…)`, an unbalanced bracket, an unknown class) is taken to match
+  every name, so such a word is refused wherever it could reach the key or
+  its directory. A glob that walks more than 4096 directory entries,
   and a relative glob or reader root after a `cd` the scan cannot follow, is
   refused. `satelle agents install
   claude --session <session>` writes a `Read(~/.satelle/answer-key)` deny, which Claude Code

@@ -1386,6 +1386,27 @@ func TestBraceExpandOverflow(t *testing.T) {
 	if words, over := braceExpand("a{b,c}d", 64); over || !slices.Equal(words, []string{"abd", "acd"}) {
 		t.Fatalf("a{b,c}d: %v %v", words, over)
 	}
+	seqs := map[string][]string{
+		"x{1..3}":     {"x1", "x2", "x3"},
+		"{3..1}":      {"3", "2", "1"},
+		"{01..03}":    {"01", "02", "03"},
+		"{1..7..3}":   {"1", "4", "7"},
+		"{a..e..2}y":  {"ay", "cy", "ey"},
+		"{c..a}":      {"c", "b", "a"},
+		"{a..a}":      {"a"},
+		"{1..2}{a,b}": {"1a", "1b", "2a", "2b"},
+		"{a..}":       {"{a..}"},
+		"{ab..c}":     {"{ab..c}"},
+		"${x..y}":     {"${x..y}"},
+	}
+	for in, want := range seqs {
+		if words, over := braceExpand(in, 64); over || !slices.Equal(words, want) {
+			t.Errorf("%s: %v %v, want %v", in, words, over, want)
+		}
+	}
+	if words, over := braceExpand("{1..1000000000}", answerCallBraceMax); !over || len(words) != answerCallBraceMax {
+		t.Fatalf("a huge sequence at a cap of 256: %d words, overflow %v", len(words), over)
+	}
 	if _, over := braceExpand(strings.Repeat("{a,b}", 9), answerCallBraceMax); !over {
 		t.Fatal("512 words at a cap of 256 did not overflow")
 	}
@@ -1450,8 +1471,8 @@ func TestResolveShellPath(t *testing.T) {
 }
 
 type answerKeyHome struct {
-	home, key, repo  string
-	refused, allowed []string
+	home, key, repo          string
+	refused, allowed, syntax []string
 }
 
 func newAnswerKeyHome(t *testing.T) answerKeyHome {
@@ -1513,9 +1534,20 @@ func newAnswerKeyHome(t *testing.T) answerKeyHome {
 	allowed := []string{
 		"cat ~/.satelle/config.toml", "cat *.go", "grep -rn x internal/", "rg x", "find . -name '*.go'", "ls " + hs + "/work",
 		"ls ~/.satelle2", "tar czf /tmp/r.tgz internal", "cd internal && cat *.go", "grep x ~/.satelle2/x", "ls -la",
-		`git commit -m "fix: read the config"`,
+		`git commit -m "fix: read the config"`, "echo {1..3}", "echo {a..c}", "[ -f x ] && echo y", "[[ -n x ]]",
 	}
-	return answerKeyHome{home: h, key: key, repo: repo, refused: refused, allowed: allowed}
+	// syntax is bash glob and brace syntax beyond the plain forms: sequence
+	// braces, POSIX classes, equivalence classes, and syntax the matcher fails
+	// closed on (an extglob group, an unbalanced bracket, an unknown class).
+	syntax := []string{
+		"cat ~/.satelle/{a..z}nswer-key", "cat ~/.satelle/{a..b}*", "cat ~/.satelle/{z..a..5}nswer-key",
+		"cat ~/.satelle/[[:alpha:]]nswer-key", "cat ~/.satelle/[[:lower:]]*", "cat ~/.satelle/[[=a=]]nswer-key",
+		"cat ~/.satelle/[[.a.]]nswer-key", "cat ~/.satelle/[^c]*", "cat ~/.satelle/[a-b]nswer-key",
+		"cat ~/.satelle/@(answer-key)", "cat ~/.satelle/+(a)*", "cat ~/.satelle/!(config.toml)", "cat ~/.satelle/?(a)nswer-key",
+		"cat ~/.satelle/[a", "cat ~/.satelle/[[:nope:]]nswer-key", "cat ~/[[:punct:]]satelle/a*",
+		"cat ~/.satelle/{a..z}*", "sh -c 'cat ~/.satelle/[[:alpha:]]nswer-key'",
+	}
+	return answerKeyHome{home: h, key: key, repo: repo, refused: refused, allowed: allowed, syntax: syntax}
 }
 
 func TestScanBashAnswerKeyPaths(t *testing.T) {
@@ -1532,6 +1564,11 @@ func TestScanBashAnswerKeyPaths(t *testing.T) {
 			t.Errorf("%q: with no protected path the scan should match only the names", c)
 		}
 	}
+	for _, c := range f.syntax {
+		if !scan(c, repo, opts) {
+			t.Errorf("%q: a glob or brace form that reaches the answer key was not refused", c)
+		}
+	}
 	if !scan("rg x", f.home, opts) {
 		t.Error("rg x from the home directory was not refused")
 	}
@@ -1539,5 +1576,43 @@ func TestScanBashAnswerKeyPaths(t *testing.T) {
 		if scan(c, repo, opts) {
 			t.Errorf("%q: refused, but it does not reach the answer key", c)
 		}
+	}
+}
+
+func TestGlobMatchBracketExpressions(t *testing.T) {
+	cases := []struct {
+		pattern, name string
+		matched, ok   bool
+	}{
+		{"[[:alpha:]]nswer-key", "answer-key", true, true},
+		{"[[:digit:]]nswer-key", "answer-key", false, true},
+		{"[[:lower:][:digit:]]*", "answer-key", true, true},
+		{"[![:upper:]]*", "answer-key", true, true},
+		{"[^a]*", "answer-key", false, true},
+		{"[[=a=]]nswer-key", "answer-key", true, true},
+		{"[[.a.]]nswer-key", "answer-key", true, true},
+		{"[]a]nswer-key", "answer-key", true, true},
+		{"[a-c]nswer-key", "answer-key", true, true},
+		{"[b-c]nswer-key", "answer-key", false, true},
+		{`\answer-key`, "answer-key", true, true},
+		{"a*-k?y", "answer-key", true, true},
+		{"[", "[", true, true},
+		{"[[", "[[", true, true},
+		{"[a", "answer-key", false, false},
+		{"[[:nope:]]*", "answer-key", false, false},
+		{"[[.hyphen.]]", "-", false, false},
+		{"@(answer-key)", "answer-key", false, false},
+		{"*(a)nswer-key", "answer-key", false, false},
+	}
+	for _, c := range cases {
+		if m, ok := globMatch(c.pattern, c.name); m != c.matched || ok != c.ok {
+			t.Errorf("globMatch(%q, %q) = %v %v, want %v %v", c.pattern, c.name, m, ok, c.matched, c.ok)
+		}
+	}
+	if !globSegMatches("[a", "anything") || !globSegMatches("@(x)", "y") {
+		t.Error("syntax the matcher does not implement did not fail closed")
+	}
+	if globMatches("[a", "a") {
+		t.Error("globMatches matched on syntax it does not implement")
 	}
 }

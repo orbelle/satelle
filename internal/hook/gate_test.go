@@ -1156,7 +1156,7 @@ func TestGateRefusesTheAnswerCall(t *testing.T) {
 	}
 	f := newAnswerKeyHome(t)
 	gh := Gate{Root: f.repo, Grant: func(string) Grant { return Grant{Tree: true} }, Protected: []string{f.key}, Home: f.home}
-	for _, c := range f.refused {
+	for _, c := range slices.Concat(f.refused, f.syntax) {
 		if v := gh.Bash(c, f.repo); v.Allow || v.Reason != RequestAnswerDenied {
 			t.Errorf("%q: %+v", c, v)
 		}
