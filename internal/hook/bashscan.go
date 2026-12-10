@@ -2379,10 +2379,6 @@ func unresolvedCloseWords(toks []bashTok) bool {
 	return verbFlagWords(toks, unresolvedCloseVerb, unresolvedCloseFlag)
 }
 
-func unresolvedCloseIn(words []string) bool {
-	return verbFlagIn(words, unresolvedCloseVerb, unresolvedCloseFlag)
-}
-
 func ownerSetWords(toks []bashTok) bool { return verbFlagWords(toks, ownerSetVerbWord, ownerSetFlag) }
 
 func projectBindWords(toks []bashTok) bool {
