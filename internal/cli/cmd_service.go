@@ -88,7 +88,8 @@ satelle-sync.timer, the fallback, which runs 'satelle ledger autosync' every
 30 seconds (a pass that would overlap another, or follow a pass longer than 30
 seconds sooner than that pass took, starts nothing): each of this machine's
 projects whose [ledger] store is not local pushes, then pulls, except a project satelle ledger follow is connected for,
-whose store work the timer skips. See 'satelle help ledger-store'. Port and
+or whose satelle.dev server follow records in backoff until that backoff
+period ends, whose store work the timer skips. See 'satelle help ledger-store'. Port and
 address are machine settings in ~/.satelle/config.toml [service].
 
 Installing or updating satelle (scripts/install.sh, satelle update) installs
@@ -144,7 +145,8 @@ unit was rewritten or it does not run the installed binary; one already
 running the current build keeps running ('satelle service restart' restarts
 satelled unconditionally). It enables and starts satelle-sync.timer, the
 fallback pass that skips the store work of a project satelle ledger follow
-(the sync owner) is connected for, then prints 'satelle service status'.
+(the sync owner) is connected for, or whose server follow records in backoff
+until that backoff period ends, then prints 'satelle service status'.
 It never changes ~/.satelle/config.toml; 'satelle service install' records
 [service]. With no systemd user manager it prints the units and the autosync
 command instead. On macOS it does the same with the dev.satelle.satelled,

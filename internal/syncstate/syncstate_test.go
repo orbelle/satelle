@@ -365,3 +365,34 @@ func TestRecordRunRoundTrip(t *testing.T) {
 		t.Fatalf("torn run record: ok=%v err=%v", ok, err)
 	}
 }
+
+func TestServerBackoffRecordRoundTrips(t *testing.T) {
+	home := t.TempDir()
+	now := time.Date(2026, 12, 10, 2, 0, 0, 0, time.UTC)
+	a := ServerBackoff{Delay: 20 * time.Second, Until: now.Add(25 * time.Second), Since: now}
+	b := ServerBackoff{Delay: 5 * time.Minute, Until: now.Add(7 * time.Minute), Since: now.Add(-time.Hour)}
+	if err := RecordServerBackoff(home, "https://a.example", a); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordServerBackoff(home, "https://b.example", b); err != nil {
+		t.Fatal(err)
+	}
+	for server, want := range map[string]ServerBackoff{"https://a.example": a, "https://b.example": b} {
+		got, ok, err := LoadServerBackoff(home, server)
+		if err != nil || !ok || got.Delay != want.Delay || !got.Until.Equal(want.Until) || !got.Since.Equal(want.Since) {
+			t.Errorf("%s = (%+v, %v, %v), want %+v", server, got, ok, err, want)
+		}
+	}
+	if err := RecordServerBackoff(home, "https://a.example", ServerBackoff{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := LoadServerBackoff(home, "https://a.example"); err != nil || ok {
+		t.Errorf("cleared server = (%+v, %v, %v), want not found", got, ok, err)
+	}
+	if got, ok, err := LoadServerBackoff(home, "https://b.example"); err != nil || !ok || got.Delay != b.Delay {
+		t.Errorf("other server after a clear = (%+v, %v, %v), want %+v", got, ok, err, b)
+	}
+	if got, ok, err := LoadServerBackoff(t.TempDir(), "https://a.example"); err != nil || ok {
+		t.Errorf("no record = (%+v, %v, %v)", got, ok, err)
+	}
+}

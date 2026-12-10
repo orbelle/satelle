@@ -66,7 +66,7 @@ func followerHere(t *testing.T, b binding) (*follower, *lockedBuf) {
 		}
 	}
 	buf := &lockedBuf{}
-	return &follower{out: &followOut{w: buf}, path: r.Tree, r: r, b: b, trigger: make(chan struct{}, 1)}, buf
+	return &follower{out: &followOut{w: buf}, path: r.Tree, r: r, b: b, trigger: make(chan struct{}, 1), backoff: newServerBackoffs(config.GlobalDir()).get(b.Server)}, buf
 }
 
 func TestTimerMakesNoStoreCallForAFollowedProject(t *testing.T) {
@@ -108,6 +108,54 @@ func TestTimerMakesNoStoreCallForAFollowedProject(t *testing.T) {
 	}
 	if partitionOn(t, a, key).Stale(time.Now()) {
 		t.Errorf("the followed pass did not confirm satelled's mirror")
+	}
+}
+
+func TestTimerSkipsAServerInFollowBackoff(t *testing.T) {
+	srv := fakeserver.Start(t, testToken)
+	a, _ := boundPair(t, srv)
+	autosync(t, a)
+	parts, err := a.ms.ListPartitions(context.Background())
+	if err != nil || len(parts) != 1 {
+		t.Fatalf("satelled partitions = %d, %v; want 1", len(parts), err)
+	}
+	key := parts[0].RepoKey
+	agePartition(t, a, key)
+	file := staleHarness(t, a.dir, hook.Claude)
+	now := time.Now()
+	if err := syncstate.RecordServerBackoff(config.GlobalDir(), srv.URL, syncstate.ServerBackoff{Delay: time.Minute, Until: now.Add(time.Minute), Since: now}); err != nil {
+		t.Fatal(err)
+	}
+
+	calls := len(srv.Calls())
+	out := autosync(t, a)
+
+	if n := len(srv.Calls()); n != calls {
+		t.Errorf("the pass made %d store call(s) to a server in follow backoff: %+v", n-calls, srv.Calls()[calls:])
+	}
+	if !strings.Contains(out, "skipped sync: satelle ledger follow backs off from a failing satelle.dev until") {
+		t.Errorf("the pass does not say it skipped for the backoff:\n%s", out)
+	}
+	if st := syncStateOf(t); st.TimerSkipped != followBackoffReason {
+		t.Errorf("timer record %q, want %q", st.TimerSkipped, followBackoffReason)
+	}
+	if !strings.Contains(out, file+": refreshed claude hooks") {
+		t.Errorf("the skipped pass did not refresh the hooks:\n%s", out)
+	}
+	if partitionOn(t, a, key).Stale(time.Now()) {
+		t.Errorf("the skipped pass did not confirm satelled's mirror")
+	}
+
+	if err := syncstate.RecordServerBackoff(config.GlobalDir(), srv.URL, syncstate.ServerBackoff{Delay: time.Minute, Until: time.Now().Add(-time.Second), Since: now}); err != nil {
+		t.Fatal(err)
+	}
+	calls = len(srv.Calls())
+	out = autosync(t, a)
+	if n := len(srv.Calls()); n == calls {
+		t.Errorf("the pass after the backoff period ended made no store call:\n%s", out)
+	}
+	if st := syncStateOf(t); st.TimerSkipped != "" {
+		t.Errorf("timer record %q after the backoff period ended, want a full pass", st.TimerSkipped)
 	}
 }
 

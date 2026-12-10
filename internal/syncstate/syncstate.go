@@ -271,3 +271,60 @@ func LastRun(globalDir string) (Run, bool, error) {
 	}
 	return r, true, nil
 }
+
+const backoffFileName = "follow-backoff.json"
+
+type ServerBackoff struct {
+	Delay time.Duration `json:"delay"`
+	Until time.Time     `json:"until"`
+	Since time.Time     `json:"since"`
+}
+
+func backoffPath(globalDir string) string { return filepath.Join(globalDir, backoffFileName) }
+
+func loadBackoffsLocked(globalDir string) (map[string]ServerBackoff, error) {
+	b, err := os.ReadFile(backoffPath(globalDir))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string]ServerBackoff{}, nil
+		}
+		return nil, err
+	}
+	m := map[string]ServerBackoff{}
+	if json.Unmarshal(b, &m) != nil {
+		return map[string]ServerBackoff{}, nil
+	}
+	return m, nil
+}
+
+func RecordServerBackoff(globalDir, server string, b ServerBackoff) error {
+	mu.Lock()
+	defer mu.Unlock()
+	m, err := loadBackoffsLocked(globalDir)
+	if err != nil {
+		return err
+	}
+	if b.Until.IsZero() {
+		if _, ok := m[server]; !ok {
+			return nil
+		}
+		delete(m, server)
+	} else {
+		m[server] = b
+	}
+	if err := os.MkdirAll(globalDir, 0o755); err != nil {
+		return err
+	}
+	return writeJSON(backoffPath(globalDir), m)
+}
+
+func LoadServerBackoff(globalDir, server string) (ServerBackoff, bool, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	m, err := loadBackoffsLocked(globalDir)
+	if err != nil {
+		return ServerBackoff{}, false, err
+	}
+	b, ok := m[server]
+	return b, ok, nil
+}

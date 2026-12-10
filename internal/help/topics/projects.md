@@ -11,7 +11,8 @@ and adds the repo to this machine's projects; it makes no sync of its own.
 `satelle ledger follow --session <session>` (`satelle-follow.service`) owns sync and syncs the bound
 repo within seconds; the sync timer (`satelle-sync.timer`, see
 `satelle help ledger-store --session <session>`) is the fallback, and skips the
-store work of a project follow is connected for.
+store work of a project follow is connected for, or whose server follow
+records in backoff until that backoff period ends.
 
 A **workspace** is a collection of projects on satelle.dev, personal or team.
 `satelle workspace list --session <session>` lists yours; `satelle project create --workspace <id> --session <session>`
