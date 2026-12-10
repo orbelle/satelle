@@ -135,6 +135,12 @@ func (s *Server) SetDown(down bool) {
 	s.down = down
 }
 
+func (s *Server) AddWorkspace(id, kind, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.spaces = append(s.spaces, &satellepb.Workspace{Id: id, Kind: kind, Name: name})
+}
+
 func (s *Server) FailMethods(substr ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -382,6 +388,7 @@ func (p projects) ListProjects(context.Context, *satellepb.ListProjectsRequest) 
 
 func (s *Server) projectView(pr *satellepb.Project) *satellepb.Project {
 	out := proto.Clone(pr).(*satellepb.Project)
+	out.TeamId = s.projectWS[pr.GetId()]
 	if g := s.gh[pr.GetId()]; g != nil {
 		for _, b := range g.bindings {
 			out.Repositories = append(out.Repositories, proto.Clone(b).(*satellepb.RepositoryBinding))
@@ -421,7 +428,7 @@ func (p projects) CreateProject(_ context.Context, r *satellepb.CreateProjectReq
 		ws = "wsp_personal"
 	}
 	p.s.projectWS[pr.Id] = ws
-	return proto.Clone(pr).(*satellepb.Project), nil
+	return p.s.projectView(pr), nil
 }
 
 type workspaces struct {

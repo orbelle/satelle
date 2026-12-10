@@ -333,6 +333,9 @@ func itemCreateCmd(kind string) *cobra.Command {
 			}
 			kd := kind
 			fields.Kind = &kd
+			if id := strings.TrimSpace(k.Identity); kind == "story" && id != "" {
+				fields.Owner = &id
+			}
 			it, err := k.Create(fields, actor())
 			if err != nil {
 				return err
@@ -495,7 +498,7 @@ func printItem(w io.Writer, it item.Item, users, working []string, repo, workflo
 	if repo != "" {
 		fmt.Fprintf(w, "repo       %s\n", repo)
 	}
-	for _, kv := range [][2]string{{"category", it.Category}, {"parent", it.Parent}, {"assignees", assigneesText(users, working)}, {"tags", strings.Join(it.Tags, ", ")}} {
+	for _, kv := range [][2]string{{"category", it.Category}, {"parent", it.Parent}, {"owner", it.Owner}, {"assignees", assigneesText(users, working)}, {"tags", strings.Join(it.Tags, ", ")}} {
 		if kv[1] != "" {
 			fmt.Fprintf(w, "%-10s %s\n", kv[0], kv[1])
 		}
@@ -727,7 +730,7 @@ func printListLine(w io.Writer, it item.Item, withRepo bool) {
 
 func itemSetCmd(kind string) *cobra.Command {
 	var f fieldFlags
-	var status, reselect, reason string
+	var status, reselect, reason, owner string
 	var asJSON *bool
 	cmd := &cobra.Command{
 		Use:   "set <id>",
@@ -770,9 +773,12 @@ own terminal outside any agent session (SATELLE_SESSION unset, no
 holds a seat, for a state that is not terminal in that definition (the
 refusal names its terminal states), and when no committed definition can be
 read. --reason takes no other field flag, and is refused for an item whose
-workflow resolves.`,
+workflow resolves.` + ownerSetHelp(kind),
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("owner") {
+				return setOwner(cmd, kind, args[0], owner, *asJSON)
+			}
 			if cmd.Flags().Changed("reselect") {
 				var others []string
 				cmd.Flags().Visit(func(fl *pflag.Flag) {
@@ -866,8 +872,64 @@ workflow resolves.`,
 	cmd.Flags().StringVar(&status, "status", "", "present the transition to this state; for an item whose workflow does not resolve, with --reason, a terminal state of its last committed workflow definition (a person's move, outside any agent session)")
 	cmd.Flags().StringVar(&reason, "reason", "", "with --status, why a person moves an item whose workflow does not resolve to a terminal state of its last committed workflow definition (a person's move; refused in an agent session)")
 	cmd.Flags().StringVar(&reselect, "reselect", "", "move the item to this workflow (at its moved_state when the workflow has it, else its start state), when the rules now select it and its workflow has neither moved nor judged it; a client's own migrate placement alone is not a move; only the moves and gate runs since its latest migration count for a migrated item")
+	if kind == "story" {
+		cmd.Flags().StringVar(&owner, "owner", "", "hand the story over to this signed-in identity: a person's verb, run outside any agent session, by the story's owner (or anyone signed in, on an unowned story)")
+	}
 	asJSON = jsonFlag(cmd)
 	return cmd
+}
+
+func ownerSetHelp(kind string) string {
+	if kind != "story" {
+		return ""
+	}
+	return `
+
+--owner <identity> hands the story over. A story's owner is the signed-in
+identity that created it; in a project bound to a satelle.dev team workspace
+only the owner's sessions seat or perform it. The handover is a person's verb, run
+from their own terminal outside any agent session (SATELLE_SESSION unset, no
+--session), by the story's owner, or by anyone signed in on an unowned story;
+anyone else is refused, naming the owner. It takes no other field flag and no
+--status, and records an owner.changed event naming the new owner and who
+made the handover.`
+}
+
+func setOwner(cmd *cobra.Command, kind, ref, to string, asJSON bool) error {
+	var others []string
+	cmd.Flags().Visit(func(fl *pflag.Flag) {
+		if fl.Name != "owner" && fl.Name != "json" && fl.Name != sessionFlag && fl.Name != directoryFlag {
+			others = append(others, "--"+fl.Name)
+		}
+	})
+	if len(others) > 0 {
+		return fmt.Errorf("--owner takes no other field flag and no --status, so the handover is one event (got %s)", strings.Join(others, ", "))
+	}
+	if err := kernel.OwnerSession(sessionFromEnv()); err != nil {
+		return err
+	}
+	k, _, err := openKernel()
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	it, err := getItem(k, kind, ref)
+	if err != nil {
+		return err
+	}
+	from := it.Owner
+	moved, err := k.SetOwner(it.ID, to, actor(), sessionFromEnv())
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return writeJSON(cmd.OutOrStdout(), moved)
+	}
+	if from == "" {
+		from = "none"
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "%s: owner %s -> %s (by %s)\n", moved.ID, from, moved.Owner, strings.TrimSpace(k.Identity))
+	return nil
 }
 
 func closeUnresolved(cmd *cobra.Command, k *kernel.Kernel, it item.Item, status, reason string, hasReason, asJSON bool) error {

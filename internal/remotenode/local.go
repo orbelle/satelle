@@ -825,17 +825,27 @@ func bringBack(ctx context.Context, k *kernel.Kernel, h provider.Handle, chains 
 		return unsealed(err), nil
 	}
 	res, err := importBack(k, back, chains, node, secrets.Values)
-	if broken := (*ledger.BrokenLink)(nil); errors.As(err, &broken) {
-		return LocalOutcome{Verdict: kernel.VerdictReject,
-			Notes: fmt.Sprintf("the node's chain of %s does not verify: %s; nothing of the run was imported", broken.Item, broken.Reason)}, nil
-	}
-	if leak := (*SecretInRecord)(nil); errors.As(err, &leak) {
-		return LocalOutcome{Verdict: kernel.VerdictReject, Notes: leak.Error() + "; nothing of the run was imported"}, nil
+	if out, ok := rejectImport(err); ok {
+		return out, nil
 	}
 	if err != nil {
 		return LocalOutcome{}, err
 	}
 	return concludeImport(out, res), nil
+}
+
+func rejectImport(err error) (LocalOutcome, bool) {
+	if broken := (*ledger.BrokenLink)(nil); errors.As(err, &broken) {
+		return LocalOutcome{Verdict: kernel.VerdictReject,
+			Notes: fmt.Sprintf("the node's chain of %s does not verify: %s; nothing of the run was imported", broken.Item, broken.Reason)}, true
+	}
+	if leak := (*SecretInRecord)(nil); errors.As(err, &leak) {
+		return LocalOutcome{Verdict: kernel.VerdictReject, Notes: leak.Error() + "; nothing of the run was imported"}, true
+	}
+	if seat := (*SeatInRecord)(nil); errors.As(err, &seat) {
+		return LocalOutcome{Verdict: kernel.VerdictReject, Notes: seat.Error() + "; nothing of the run was imported"}, true
+	}
+	return LocalOutcome{}, false
 }
 
 func unsealed(why error) LocalOutcome {
@@ -1343,6 +1353,9 @@ func importBack(k *kernel.Kernel, dir string, sent []string, node string, values
 			return res, err
 		}
 		chains = append(chains, events)
+	}
+	if err := ownerInRecord(k, chains); err != nil {
+		return res, err
 	}
 	if err := secretInRecord(k, chains, filepath.Join(dir, "blobs"), values); err != nil {
 		return res, err

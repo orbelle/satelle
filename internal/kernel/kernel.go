@@ -70,6 +70,8 @@ type Kernel struct {
 	Machine, Host    string
 	Identity         string
 	Principal        string
+	WorkspaceKind    string
+	BindingIdentity  string
 	User             func() string
 	Sessions         SessionOwner
 	SessionMeta      func(session string) (harness, model string)

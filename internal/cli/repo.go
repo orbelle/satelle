@@ -206,6 +206,11 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 	}
 	harness, _ := sessionMeta(home, sessionFromEnv())
 	k.Identity, k.Principal = signedInAccount()
+	if r.Node == "" {
+		if b, ok, err := loadBinding(r); err == nil && ok {
+			k.WorkspaceKind, k.BindingIdentity = b.WorkspaceKind, b.Identity
+		}
+	}
 	if err := k.SetOrigin(k.Machine, ledger.EnvRole(config.WorkerFromEnv()), harness); err != nil {
 		k.Close()
 		return nil, err

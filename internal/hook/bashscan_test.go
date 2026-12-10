@@ -1178,3 +1178,52 @@ func TestDataCommandProblem(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectBindScan(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, c := range []string{
+		"satelle project bind p",
+		"satelle --json project bind p",
+		"satelle project create p --bind",
+		"satelle --json project create p --workspace w --bind",
+		"satelle project create p --bind=true",
+		"env -u SATELLE_SESSION satelle project bind p",
+		"SATELLE_SESSION= satelle project bind p",
+		"bash -c 'satelle project create p --bind'",
+	} {
+		if !ScanBash(c, "/w", "/w", noFile).ProjectBind {
+			t.Errorf("%q: not read as a project rebind", c)
+		}
+		if !projectBindText.MatchString(c) {
+			t.Errorf("%q: the text form does not name the rebind", c)
+		}
+	}
+	for _, c := range []string{"satelle project list", "satelle project create p --workspace w", "echo 'satelle project bind p'"} {
+		if ScanBash(c, "/w", "/w", noFile).ProjectBind {
+			t.Errorf("%q: read as a project rebind", c)
+		}
+	}
+}
+
+func TestOwnerSetScan(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, c := range []string{
+		"satelle story set sto_1 --owner b@x --session s",
+		"satelle story set sto_1 --owner=b@x",
+		"satelle --json story set sto_1 --owner b",
+		"env -u SATELLE_SESSION satelle story set sto_1 --owner b",
+		"bash -c 'satelle story set sto_1 --owner b'",
+	} {
+		if !ScanBash(c, "/w", "/w", noFile).OwnerSet {
+			t.Errorf("%q: not read as a handover", c)
+		}
+		if !ownerSetText.MatchString(c) {
+			t.Errorf("%q: the text form does not name the handover", c)
+		}
+	}
+	for _, c := range []string{"satelle story set sto_1 --title t --session s", "echo 'satelle story set x --owner y'"} {
+		if ScanBash(c, "/w", "/w", noFile).OwnerSet {
+			t.Errorf("%q: read as a handover", c)
+		}
+	}
+}

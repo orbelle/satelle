@@ -313,6 +313,7 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 	}
 	if d, ok := s.(*ledgerrepl.Dev); ok {
 		refreshPrincipal(ctx, k, d.Client)
+		refreshWorkspace(ctx, r, d.Client)
 	}
 	rp := newReplicator(k, s, io.Discard)
 	prev, _, _ := syncstate.Load(config.GlobalDir(), uiRepoRoot(r))

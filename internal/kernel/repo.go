@@ -137,6 +137,9 @@ func (k *Kernel) CheckFire(id string) error {
 	if err := k.CheckTarget(it); err != nil {
 		return err
 	}
+	if err := k.SeatOwner(it); err != nil {
+		return err
+	}
 	if it.Inputs == nil {
 		return nil
 	}
@@ -144,5 +147,8 @@ func (k *Kernel) CheckFire(id string) error {
 	if err != nil {
 		return err
 	}
-	return k.CheckTargets(inputs...)
+	if err := k.CheckTargets(inputs...); err != nil {
+		return err
+	}
+	return k.seatOwnerOf(inputs...)
 }

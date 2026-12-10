@@ -22,6 +22,8 @@ type BashTargets struct {
 	RequestAnswer   bool
 	RequestRate     bool
 	UnresolvedClose bool
+	OwnerSet        bool
+	ProjectBind     bool
 	CdWrite         bool
 	Unreadable      string
 	Pushes          []PushDest
@@ -64,6 +66,8 @@ func ScanBashWith(command, cwd, root string, isFile func(string) bool, data Data
 	t.RequestAnswer = operatorCommand(command, 0, pc, answerVerb)
 	t.RequestRate = operatorCommand(command, 0, pc, rateVerb)
 	t.UnresolvedClose = operatorCommand(command, 0, pc, closeVerb)
+	t.OwnerSet = operatorCommand(command, 0, pc, ownerVerb)
+	t.ProjectBind = operatorCommand(command, 0, pc, bindVerb)
 	segs, why := readPlainLine(command)
 	gitWrites := false
 	if why == "" {
@@ -1671,9 +1675,27 @@ const (
 	unresolvedCloseFlag = "--reason"
 )
 
-var unresolvedCloseText = regexp.MustCompile(`(?m)(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(](?:` + unresolvedCloseVerb +
-	`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + unresolvedCloseFlag + `|` + unresolvedCloseFlag + `(?:[\s'",\])=][^\n]*?)?[\s'",\[(]` + unresolvedCloseVerb +
-	`)(?:$|[\s'",\])=])`)
+var unresolvedCloseText = verbFlagText(unresolvedCloseVerb, unresolvedCloseFlag)
+
+func verbFlagPattern(verb, flag string) string {
+	return `(?:^|[\s'"/,\[(])satelle(?:[\s'",\])][^\n]*?)?[\s'",\[(](?:` + verb +
+		`(?:[\s'",\])][^\n]*?)?[\s'",\[(]` + flag + `|` + flag + `(?:[\s'",\])=][^\n]*?)?[\s'",\[(]` + verb +
+		`)(?:$|[\s'",\])=])`
+}
+
+func verbFlagText(verb, flag string) *regexp.Regexp {
+	return regexp.MustCompile(`(?m)` + verbFlagPattern(verb, flag))
+}
+
+const (
+	ownerSetVerbWord = "set"
+	ownerSetFlag     = "--owner"
+)
+
+var (
+	ownerSetText    = verbFlagText(ownerSetVerbWord, ownerSetFlag)
+	projectBindText = regexp.MustCompile(`(?m)(?:` + verbFlagPattern("project", "bind") + `)|(?:` + verbFlagPattern("create", "--bind") + `)`)
+)
 
 type operatorVerb struct {
 	words func([]bashTok) bool
@@ -1685,6 +1707,8 @@ var (
 	answerVerb = operatorVerb{requestAnswerWords, requestAnswerText}
 	rateVerb   = operatorVerb{requestRateWords, requestRateText}
 	closeVerb  = operatorVerb{unresolvedCloseWords, unresolvedCloseText}
+	ownerVerb  = operatorVerb{ownerSetWords, ownerSetText}
+	bindVerb   = operatorVerb{projectBindWords, projectBindText}
 )
 
 var dataCommands = map[string]bool{
@@ -2086,22 +2110,37 @@ func requestVerbWords(toks []bashTok, verb string) bool {
 }
 
 func unresolvedCloseWords(toks []bashTok) bool {
-	return unresolvedCloseIn(expandedWords(shellArgWords(toks))) || unresolvedCloseIn(expandedWords(bareWords(toks)))
+	return verbFlagWords(toks, unresolvedCloseVerb, unresolvedCloseFlag)
 }
 
 func unresolvedCloseIn(words []string) bool {
+	return verbFlagIn(words, unresolvedCloseVerb, unresolvedCloseFlag)
+}
+
+func ownerSetWords(toks []bashTok) bool { return verbFlagWords(toks, ownerSetVerbWord, ownerSetFlag) }
+
+func projectBindWords(toks []bashTok) bool {
+	return verbFlagWords(toks, "project", "bind") ||
+		verbFlagWords(toks, "project", "--bind") && verbFlagWords(toks, "create", "--bind")
+}
+
+func verbFlagWords(toks []bashTok, verb, flag string) bool {
+	return verbFlagIn(expandedWords(shellArgWords(toks)), verb, flag) || verbFlagIn(expandedWords(bareWords(toks)), verb, flag)
+}
+
+func verbFlagIn(words []string, verb, flag string) bool {
 	for i, w := range words {
 		if !globMatches(path.Base(commandName(w)), "satelle") {
 			continue
 		}
-		verb, flag := false, false
+		hasVerb, hasFlag := false, false
 		for _, x := range words[i+1:] {
 			v := verbWord(x)
 			name, _, _ := strings.Cut(v, "=")
-			verb = verb || globMatches(v, unresolvedCloseVerb)
-			flag = flag || globMatches(name, unresolvedCloseFlag)
+			hasVerb = hasVerb || globMatches(v, verb)
+			hasFlag = hasFlag || globMatches(name, flag)
 		}
-		if verb && flag {
+		if hasVerb && hasFlag {
 			return true
 		}
 	}
@@ -2372,7 +2411,7 @@ func listedProse(toks, cmd []bashTok, pc proseCheck) bool {
 			return false
 		}
 	}
-	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) || unresolvedCloseWords(cmd) {
+	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) || unresolvedCloseWords(cmd) || ownerSetWords(cmd) || projectBindWords(cmd) {
 		return false
 	}
 	mentions := false

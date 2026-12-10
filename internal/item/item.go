@@ -33,7 +33,7 @@ const (
 
 func Folded(kind string) bool {
 	switch kind {
-	case KindCreated, KindUpdated, KindTransitioned, KindSeatBound, KindSeatReleased, KindAttachmentAdd,
+	case KindCreated, KindUpdated, KindTransitioned, KindSeatBound, KindSeatReleased, KindAttachmentAdd, KindOwnerChanged,
 		KindRequestOpened, KindRequestWithdrawn, KindRequestNoted, KindRequestAnswered, KindRequestAmended, KindRequestActioned, KindRequestAssessed:
 		return true
 	}
@@ -82,6 +82,7 @@ type Item struct {
 	Trigger   *Trigger   `json:"trigger,omitempty"`
 	Base      string     `json:"base,omitempty"`
 	Repo      string     `json:"repo,omitempty"`
+	Owner     string     `json:"owner,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 
@@ -105,6 +106,7 @@ type Fields struct {
 	Trigger   *Trigger   `json:"trigger,omitempty"`
 	Base      *string    `json:"base,omitempty"`
 	Repo      *string    `json:"repo,omitempty"`
+	Owner     *string    `json:"owner,omitempty"`
 }
 
 func Placement(workflow, from, start string, terminal bool) (Fields, Move) {
@@ -165,6 +167,7 @@ func (f Fields) Apply(it *Item) {
 	set(&it.Workflow, f.Workflow)
 	set(&it.Base, f.Base)
 	set(&it.Repo, f.Repo)
+	set(&it.Owner, f.Owner)
 	if f.Criteria != nil {
 		it.Criteria = slices.Clone(*f.Criteria)
 	}
@@ -235,6 +238,7 @@ func Fold(events []ledger.Event) (Item, error) {
 				return it, fmt.Errorf("item: %s: %w", e.Item, err)
 			}
 			f.Status = nil
+			f.Owner = nil
 			if movedState(e) != "" {
 				seated = false
 			}
@@ -249,6 +253,15 @@ func Fold(events []ledger.Event) (Item, error) {
 			}
 			it.Status = m.To
 			it.TerminalMark = m.Terminal
+		case KindOwnerChanged:
+			if i == 0 {
+				return it, fmt.Errorf("item: %s: chain starts with %s, not %s", e.Item, e.Kind, KindCreated)
+			}
+			var c OwnerChange
+			if err := e.Decode(&c); err != nil {
+				return it, fmt.Errorf("item: %s: %w", e.Item, err)
+			}
+			it.Owner = c.To
 		default:
 			seated = seated || e.Kind == KindSeatBound
 			if i == 0 {
