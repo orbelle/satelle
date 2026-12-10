@@ -57,10 +57,16 @@ type Server struct {
 	packVis   map[string]*satellepb.Pack
 	visReqs   []*satellepb.SetPackVisibilityRequest
 	nextID    int
+	gate      *streamGate
 	grpc      *grpc.Server
 	down      bool
 	failing   []string
 	refusals  []itemRefusal
+}
+
+type streamGate struct {
+	open, arrived         chan struct{}
+	openOnce, arrivedOnce sync.Once
 }
 
 type itemRefusal struct {
@@ -133,6 +139,21 @@ func (s *Server) SetDown(down bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.down = down
+}
+
+func (s *Server) HoldStream() (arrived <-chan struct{}, release func()) {
+	g := &streamGate{open: make(chan struct{}), arrived: make(chan struct{})}
+	s.mu.Lock()
+	s.gate = g
+	s.mu.Unlock()
+	return g.arrived, func() {
+		g.openOnce.Do(func() { close(g.open) })
+		s.mu.Lock()
+		if s.gate == g {
+			s.gate = nil
+		}
+		s.mu.Unlock()
+	}
 }
 
 func (s *Server) AddWorkspace(id, kind, name string) {
@@ -638,6 +659,17 @@ func (c chain) Subscribe(r *chainpb.SubscribeRequest, stream grpc.ServerStreamin
 		case <-stream.Context().Done():
 			return nil
 		case e := <-sub.ch:
+			s.mu.Lock()
+			g := s.gate
+			s.mu.Unlock()
+			if g != nil {
+				g.arrivedOnce.Do(func() { close(g.arrived) })
+				select {
+				case <-g.open:
+				case <-stream.Context().Done():
+					return nil
+				}
+			}
 			if err := stream.Send(&chainpb.SubscribeResponse{Event: e}); err != nil {
 				return err
 			}
