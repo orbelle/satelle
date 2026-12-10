@@ -274,7 +274,7 @@ The adapter is chosen by the basename of the command's first word.
 | adapter | grant | denies | may judge |
 |---|---|---|---|
 | claude | --tools / --allowedTools | --disallowedTools, scoped Bash denies included | read-only grants |
-| pi | --tools | plain denies removed from the grant; a scoped deny on a shell grant is refused | read-only grants |
+| pi | --tools | plain denies removed from the grant; satelle's scoped denies on a shell grant held by a per-run guard extension (below); any other scoped deny on a shell grant is refused | read-only grants |
 | grok | --tools | --deny; a scoped deny on a shell grant is refused | read-only grants |
 | cursor-agent | ask or force mode (below) | every shell command, in the run's own Cursor config | read-only grants |
 | agy | per-run --settings permissions (read_file, write_file) plus a default-deny PreToolUse guard | every other rule action and every tool outside the grant | read-only grants |
@@ -376,6 +376,39 @@ stream is in its dispatch log.
   output tokens.
 - A run that fails names why (agy missing, not signed in, an error result, no
   answer, a refused config) and is never a verdict.
+
+## pi
+
+A run is `pi --mode rpc` with the cold flags (`--no-session`,
+`--no-extensions`, `--no-skills`, `--no-prompt-templates`,
+`--no-context-files`, `--no-mcp`, `--no-themes`), then `--tools` with the
+grant. pi enforces the grant itself, so a pi binding with Read, Grep, Glob,
+Edit, Write and Bash can be a dispatched performer.
+
+- How the performer denies are held. A grant with a shell adds `--extension
+  <guard>`. The guard is a `satelle-pi-guard.ts` written to a temporary
+  directory outside the work tree and removed when the run ends. pi loads an
+  explicit `--extension` even under `--no-extensions`.
+- The guard handles pi's `tool_call` event for the bash tool only. It runs
+  the satelle executable that dispatched the run, by absolute path and never
+  through PATH, with its hidden hook deny verb and the deny rules, and blocks
+  the call when satelle answers a deny. Other tools pass untouched. Judges, and
+  grants with no shell, get no guard.
+- The decision is the edit gate's shell scanner. It reads `satelle story
+  set`, `satelle task set` and `satelle execution set` through wrappers
+  (`env`, `timeout`, `xargs`, `nohup`), `-c` programs, heredocs,
+  here-strings, command substitutions and quoting. It also refuses a line that
+  runs a command whose name is an expansion or `eval` when the line names the
+  verb and satelle or the noun (`CMD="satelle story"; $CMD set ...`). Prose in
+  `echo`, `grep` or `git commit -m` is not refused.
+- The guard fails closed: a satelle that cannot run, exits non-zero, times
+  out or answers something that does not decode blocks the shell call, and
+  the reason says it is not a policy decision.
+- A dispatcher that is not the satelle binary (satelled) uses the `satelle`
+  beside it, and the run refuses to start when there is none.
+- The guard expresses only `satelle <noun> <verb>` denies. Any other scoped
+  deny on a pi shell grant (`Bash(git push:*)`) is refused at `satelle
+  validate --session <session>`, and so is a scoped grant (`Bash(go test:*)`).
 
 ## Target items
 

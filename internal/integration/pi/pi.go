@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -46,22 +48,36 @@ var piTools = map[string][]string{
 const piGrace = 2 * time.Second
 
 func (Dispatch) Argv(req common.Request) ([]string, error) {
+	argv, _, err := buildArgv(req, guardPlaceholder)
+	return argv, err
+}
+
+func buildArgv(req common.Request, guard string) (argv, scoped []string, err error) {
 	b := req.Binding
 	bin, extra, err := common.CommandFields(b)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	plain, scoped := common.SplitDenies(b.Tools, req.Denies())
-	if len(scoped) > 0 {
-		return nil, fmt.Errorf("pi adapter cannot express the scoped deny %s on a grant that runs a shell", strings.Join(scoped, ", "))
+	var unguarded []string
+	for _, d := range scoped {
+		if _, _, ok := common.SatelleCommandDeny(d); !ok {
+			unguarded = append(unguarded, d)
+		}
+	}
+	if len(unguarded) > 0 {
+		return nil, nil, fmt.Errorf("pi adapter cannot express the scoped deny %s on a grant that runs a shell", strings.Join(unguarded, ", "))
 	}
 	tools, err := common.TranslateTools(CLI, piTools, common.Granted(b, plain))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	argv := append([]string{bin}, extra...)
+	argv = append([]string{bin}, extra...)
 	argv = append(argv, "--mode", "rpc")
 	argv = append(argv, piColdFlags...)
+	if len(scoped) > 0 {
+		argv = append(argv, "--extension", guard)
+	}
 	argv = append(argv, "--system-prompt", req.System, "--tools", strings.Join(tools, ","))
 	if b.Model != "" {
 		argv = append(argv, "--model", b.Model)
@@ -69,7 +85,33 @@ func (Dispatch) Argv(req common.Request) ([]string, error) {
 	if b.Effort != "" {
 		argv = append(argv, "--thinking", b.Effort)
 	}
-	return argv, nil
+	return argv, scoped, nil
+}
+
+func guardedArgv(req common.Request) (argv []string, cleanup func(), err error) {
+	argv, scoped, err := buildArgv(req, guardPlaceholder)
+	if err != nil || len(scoped) == 0 {
+		return argv, func() {}, err
+	}
+	bin, err := guardBinary()
+	if err != nil {
+		return nil, nil, err
+	}
+	dir, err := os.MkdirTemp("", "satelle-pi-")
+	if err != nil {
+		return nil, nil, fmt.Errorf("pi guard: %w", err)
+	}
+	cleanup = func() { _ = os.RemoveAll(dir) }
+	path := filepath.Join(dir, guardFile)
+	if err := os.WriteFile(path, Guard(bin, scoped), 0o600); err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("pi guard: %w", err)
+	}
+	if argv, _, err = buildArgv(req, path); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return argv, cleanup, nil
 }
 
 type piRecord struct {
@@ -124,13 +166,17 @@ const (
 )
 
 func (p Dispatch) Run(ctx context.Context, req common.Request) (common.Result, error) {
-	argv, err := p.Argv(req)
-	if err != nil {
+	if _, _, err := buildArgv(req, guardPlaceholder); err != nil {
 		return common.Result{}, err
 	}
 	if err := common.CheckConfined(req); err != nil {
 		return common.Result{}, err
 	}
+	argv, cleanup, err := guardedArgv(req)
+	if err != nil {
+		return common.Result{}, err
+	}
+	defer cleanup()
 	req.Trace.Argv(argv)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = req.Dir

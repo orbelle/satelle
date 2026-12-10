@@ -163,6 +163,18 @@ var (
 
 func IsScoped(t string) bool { return scopedBash.MatchString(t) }
 
+func SatelleCommandDeny(rule string) (noun, verb string, ok bool) {
+	m := scopedBash.FindStringSubmatch(rule)
+	if m == nil {
+		return "", "", false
+	}
+	f := strings.Split(m[1], " ")
+	if len(f) != 3 || f[0] != "satelle" || f[1] == "" || f[2] == "" {
+		return "", "", false
+	}
+	return f[1], f[2], true
+}
+
 func IsReadOnly(grant []string) bool {
 	for _, t := range grant {
 		if !slices.Contains(ReadTools, t) {

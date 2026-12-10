@@ -132,8 +132,15 @@ func TestArgvExpressesGrantsAndDenies(t *testing.T) {
 	if _, err := argvOf(t, withCommand(performer, "grok")); err == nil {
 		t.Fatal("grok expressed a scoped deny")
 	}
-	if _, err := argvOf(t, withCommand(performer, "pi")); err == nil {
-		t.Fatal("pi expressed a scoped deny")
+	if _, err := argvOf(t, withCommand(performer, "pi")); err == nil || !strings.Contains(err.Error(), `cannot express tool "Bash(go test:*)"`) || strings.Contains(err.Error(), "scoped deny") {
+		t.Fatalf("pi on a scoped grant: %v, want the scoped grant refused and the performer denies expressed", err)
+	}
+	argv, err = argvOf(t, Request{Binding: Binding{Command: "pi", Tools: []string{"Read", "Grep", "Glob", "Edit", "Write", "Bash"}}, Deny: PerformerDenies})
+	if err != nil {
+		t.Fatalf("pi shell performer: %v", err)
+	}
+	if got := strings.Join(argv, " "); !strings.Contains(got, "--extension satelle-pi-guard.ts") || !strings.Contains(got, "--tools read,grep,find,ls,edit,write,bash") {
+		t.Fatalf("pi shell performer argv %s", got)
 	}
 	editor := Request{Binding: Binding{Command: "pi", Tools: []string{"Read", "Edit", "Glob"}, Deny: []string{"Edit"}}, Deny: PerformerDenies}
 	argv, err = argvOf(t, editor)
