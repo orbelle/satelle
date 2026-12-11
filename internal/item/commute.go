@@ -39,6 +39,10 @@ func UpdatedFields(e ledger.Event) ([]string, error) {
 	if e.Kind != KindUpdated {
 		return nil, nil
 	}
+	return fieldKeys(e)
+}
+
+func fieldKeys(e ledger.Event) ([]string, error) {
 	var f Fields
 	if err := e.Decode(&f); err != nil {
 		return nil, err

@@ -542,13 +542,15 @@ func (s *Store) Verify() error {
 
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+func (s *Store) BlobPath(sha string) string { return filepath.Join(s.dir, "blobs", sha) }
+
 func (s *Store) PutBlob(b []byte) (string, error) {
 	if err := s.refuseWrite(); err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256(b)
 	sha := hex.EncodeToString(sum[:])
-	path := filepath.Join(s.dir, "blobs", sha)
+	path := s.BlobPath(sha)
 	if _, err := os.Stat(path); err == nil {
 		return sha, nil
 	}
@@ -576,7 +578,7 @@ func (s *Store) GetBlob(sha string) ([]byte, error) {
 	if !shaPattern.MatchString(sha) {
 		return nil, fmt.Errorf("ledger: invalid blob id %q", sha)
 	}
-	b, err := os.ReadFile(filepath.Join(s.dir, "blobs", sha))
+	b, err := os.ReadFile(s.BlobPath(sha))
 	if err != nil {
 		return nil, err
 	}
