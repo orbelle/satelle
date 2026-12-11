@@ -509,23 +509,21 @@ func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string
 			}
 		}
 	}
-	for _, s := range gone {
-		released, err := k.releaseWithReason(id, s.Session, item.ReleaseSessionGone, actor, s.BoundAt)
-		if err != nil {
-			return res, err
-		}
-		if released {
-			res.ReleasedGone = append(res.ReleasedGone, s.Session)
-		}
-	}
 	if _, err := k.append(id, item.KindTransitioned, actor, item.Move{From: it.Status, To: to, Terminal: w.States[to].Terminal, Hold: hold, Change: frozen}); err != nil {
 		return res, err
 	}
 	res.Moved = true
 	var releaseErr error
+	if len(gone) > 0 {
+		var err error
+		if res.ReleasedGone, err = k.releaseGone(id, gone, actor); err != nil {
+			releaseErr = fmt.Errorf("%s moved to %s, but %w", id, to, err)
+		}
+	}
 	if w.States[to].Terminal {
-		if res.Released, releaseErr = k.releaseSeats(id, actor); releaseErr != nil {
-			releaseErr = fmt.Errorf("%s moved to %s, but %w", id, to, releaseErr)
+		var err error
+		if res.Released, err = k.releaseSeats(id, actor); err != nil {
+			releaseErr = errors.Join(releaseErr, fmt.Errorf("%s moved to %s, but %w", id, to, err))
 		}
 	}
 	if k.Progress != nil {

@@ -163,8 +163,8 @@ func (g *goneFix) releasedInOrder(t *testing.T, session string) {
 			moved = i
 		}
 	}
-	if lastGate < 0 || rel <= lastGate || moved <= rel {
-		t.Fatalf("gate %d, release %d, move %d: the release must follow the last gate finish and precede the move", lastGate, rel, moved)
+	if lastGate < 0 || moved <= lastGate || rel <= moved {
+		t.Fatalf("gate %d, move %d, release %d: the release must follow the gates and the recorded move", lastGate, moved, rel)
 	}
 }
 
@@ -314,6 +314,24 @@ func TestMoveReleasesAnchoredGoneSeatAtNonTreeState(t *testing.T) {
 			g.kept(t, "s-dead")
 		})
 	}
+	t.Run("owner back before release", func(t *testing.T) {
+		g := newGoneFix(t)
+		g.mainSetup(t)
+		c := g.candidates(t, "c")
+		if len(c) != 1 || c[0].Session != "s-dead" {
+			t.Fatalf("candidates %+v", c)
+		}
+		g.own(t, "s-dead", seatlife.Here)
+		got, err := g.k.releaseGone(g.it.ID, c, "ada")
+		if err != nil || len(got) != 0 {
+			t.Fatalf("released %v %v", got, err)
+		}
+		g.kept(t, "s-dead")
+		g.own(t, "s-dead", seatlife.Gone)
+		if got, err := g.k.releaseGone(g.it.ID, c, "ada"); err != nil || !slices.Equal(got, []string{"s-dead"}) {
+			t.Fatalf("released %v %v", got, err)
+		}
+	})
 	t.Run("mover gone", func(t *testing.T) {
 		g := newGoneFix(t)
 		g.seat(t, "s-dead", g.w, seatlife.Gone)

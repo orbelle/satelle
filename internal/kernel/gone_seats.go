@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/item"
@@ -69,6 +70,27 @@ func (k *Kernel) anchored(it item.Item, view []ledger.Event) bool {
 		}
 	}
 	return false
+}
+
+func (k *Kernel) releaseGone(id string, gone []item.Seat, actor string) ([]string, error) {
+	st, ok := k.standing()
+	if !ok {
+		return nil, nil
+	}
+	var out []string
+	for _, s := range gone {
+		if g, _ := st.Standing(k.Machine, s); g != seatlife.Gone {
+			continue
+		}
+		released, err := k.releaseWithReason(id, s.Session, item.ReleaseSessionGone, actor, s.BoundAt)
+		if err != nil {
+			return out, fmt.Errorf("releasing the gone seat of session %s failed (satelle doctor --resolve releases it): %w", s.Session, err)
+		}
+		if released {
+			out = append(out, s.Session)
+		}
+	}
+	return out, nil
 }
 
 func judgedAccept(results []gate.Result) bool {

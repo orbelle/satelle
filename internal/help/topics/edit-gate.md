@@ -74,8 +74,9 @@ other session's seat on it that satelle classes gone on this machine,
 recording `seat.released` with reason `session-gone`, when another live seat
 here still anchors the judged tree. The gone seat is released only by a gated
 move whose gates passed on the live anchoring seat's tree with at least one
-gate accepting it, just before the move is recorded; a move with no gates, a
-move whose gates only skipped, and a rejected, held or refused move keep it. A
+gate accepting it, just after the move is recorded and only while satelle
+still classes it gone; a move with no gates, a move whose gates only skipped,
+a move that fails to record, and a rejected, held or refused move keep it. A
 gone seat that is the item's only seat is kept, so the gates still judge its
 tree; if that worktree was removed the move is refused as checkout moved until
 `satelle story seat` re-seats the item, which releases the vacated seat. A

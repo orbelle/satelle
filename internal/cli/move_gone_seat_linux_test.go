@@ -116,8 +116,8 @@ func TestMoveReleasesAnchoredGoneSeatWhenStateEditsNoTree(t *testing.T) {
 			moved = i
 		}
 	}
-	if lastGate < 0 || rel <= lastGate || moved <= rel {
-		t.Fatalf("gate %d, release %d, move %d: the release must follow the gate run and precede the move", lastGate, rel, moved)
+	if lastGate < 0 || moved <= lastGate || rel <= moved {
+		t.Fatalf("gate %d, move %d, release %d: the release must follow the gate run and the recorded move", lastGate, moved, rel)
 	}
 }
 
@@ -198,6 +198,7 @@ func TestHelpTopicsDescribeGoneSeatReleaseOnMove(t *testing.T) {
 			"only by a gated move whose gates passed on the live anchoring seat's tree",
 			"a move with no gates",
 			"a rejected, held or refused move keep it",
+			"just after the move is recorded and only while satelle still classes it gone",
 			"only seat is kept",
 			"may change the tree is kept",
 		},

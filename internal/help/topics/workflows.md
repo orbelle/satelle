@@ -282,7 +282,8 @@ for a gated move when the item's current state's performer may not change the
 tree and another live seat here with a recorded checkout remains: the gates
 judge that live seat's checkout, and the gone seat is released with reason
 `session-gone` only by a gated move whose gates passed on the live anchoring
-seat's tree with at least one gate accepting it. A move with no gates leaves
+seat's tree with at least one gate accepting it, after the move is recorded.
+A move with no gates leaves
 the gone seat in place. A gone seat that is the item's only seat, or that is
 on a state whose performer may change the tree, is kept.
 When the item's live seat is at a
