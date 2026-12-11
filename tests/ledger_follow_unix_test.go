@@ -3,6 +3,7 @@
 package tests
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -22,7 +23,9 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/uipush"
+	"github.com/bobmcallan/satelle/internal/wire/chainpb"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
+	"golang.org/x/net/http2/hpack"
 )
 
 const (
@@ -304,25 +307,123 @@ func TestFollowStepFailsNamingTheMissingUpdate(t *testing.T) {
 }
 
 type cutProxy struct {
-	t      *testing.T
-	addr   string
-	target string
-	mu     sync.Mutex
-	ln     net.Listener
-	conns  map[net.Conn]bool
+	t        *testing.T
+	addr     string
+	target   string
+	mu       sync.Mutex
+	ln       net.Listener
+	conns    map[net.Conn]bool
+	holdPath string
+	held     chan struct{}
+	heldAt   time.Time
+	release  chan struct{}
+	once     sync.Once
 }
 
 func newCutProxy(t *testing.T, target string) *cutProxy {
 	t.Helper()
-	p := &cutProxy{t: t, target: target, conns: map[net.Conn]bool{}}
+	p := &cutProxy{t: t, target: target, conns: map[net.Conn]bool{}, held: make(chan struct{}), release: make(chan struct{})}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.addr = ln.Addr().String()
 	p.serve(ln)
-	t.Cleanup(p.Cut)
+	t.Cleanup(func() {
+		p.ReleaseCalls()
+		p.Cut()
+	})
 	return p
+}
+
+func (p *cutProxy) HoldCalls(path string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.holdPath = path
+}
+
+func (p *cutProxy) Held() <-chan struct{} { return p.held }
+
+func (p *cutProxy) HeldAt() time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.heldAt
+}
+
+func (p *cutProxy) ReleaseCalls() { p.once.Do(func() { close(p.release) }) }
+
+func (p *cutProxy) holdCall() {
+	p.mu.Lock()
+	if p.heldAt.IsZero() {
+		p.heldAt = time.Now()
+		close(p.held)
+	}
+	p.mu.Unlock()
+	<-p.release
+}
+
+func (p *cutProxy) copyHolding(up io.Writer, c io.Reader, path string) error {
+	r := bufio.NewReader(c)
+	preface := make([]byte, 24)
+	if _, err := io.ReadFull(r, preface); err != nil {
+		return err
+	}
+	if _, err := up.Write(preface); err != nil {
+		return err
+	}
+	dec := hpack.NewDecoder(4096, nil)
+	var block, pending []byte
+	for {
+		head := make([]byte, 9)
+		if _, err := io.ReadFull(r, head); err != nil {
+			return err
+		}
+		payload := make([]byte, int(head[0])<<16|int(head[1])<<8|int(head[2]))
+		if _, err := io.ReadFull(r, payload); err != nil {
+			return err
+		}
+		typ, flags := head[3], head[4]
+		if typ != 0x1 && typ != 0x9 {
+			if _, err := up.Write(append(head, payload...)); err != nil {
+				return err
+			}
+			continue
+		}
+		frag := payload
+		if typ == 0x1 {
+			if flags&0x8 != 0 {
+				if len(frag) == 0 || int(frag[0]) >= len(frag) {
+					return fmt.Errorf("bad padded HEADERS frame")
+				}
+				frag = frag[1 : len(frag)-int(frag[0])]
+			}
+			if flags&0x20 != 0 {
+				if len(frag) < 5 {
+					return fmt.Errorf("bad HEADERS frame priority")
+				}
+				frag = frag[5:]
+			}
+			block = block[:0]
+		}
+		block = append(block, frag...)
+		pending = append(append(pending, head...), payload...)
+		if flags&0x4 == 0 {
+			continue
+		}
+		fields, err := dec.DecodeFull(block)
+		if err != nil {
+			return err
+		}
+		for _, f := range fields {
+			if f.Name == ":path" && f.Value == path {
+				p.holdCall()
+			}
+		}
+		if _, err := up.Write(pending); err != nil {
+			return err
+		}
+		pending = pending[:0]
+	}
 }
 
 func (p *cutProxy) URL() string { return "http://" + p.addr }
@@ -356,8 +457,17 @@ func (p *cutProxy) pipe(c net.Conn) {
 		return
 	}
 	p.conns[c], p.conns[up] = true, true
+	hold := p.holdPath
 	p.mu.Unlock()
-	go func() { _, _ = io.Copy(up, c); up.Close(); c.Close() }()
+	go func() {
+		if hold != "" {
+			_ = p.copyHolding(up, c, hold)
+		} else {
+			_, _ = io.Copy(up, c)
+		}
+		up.Close()
+		c.Close()
+	}()
 	_, _ = io.Copy(c, up)
 	c.Close()
 	up.Close()
@@ -491,10 +601,10 @@ func (p *holdProxy) forwardResult() (int, error) {
 	return p.status, p.err
 }
 
-func TestFollowCatchesUpAfterOutage(t *testing.T) {
-	t.Parallel()
+func outageHeld(t *testing.T) (b *followLoc, id string, proxy *cutProxy) {
+	t.Helper()
 	srv := fakeserver.Start(t, devToken)
-	proxy := newCutProxy(t, strings.TrimPrefix(srv.URL, "http://"))
+	proxy = newCutProxy(t, strings.TrimPrefix(srv.URL, "http://"))
 	a, b := followPair(t, srv, proxy.URL())
 	startFollow(t, a)
 	fb := startFollow(t, b)
@@ -502,7 +612,7 @@ func TestFollowCatchesUpAfterOutage(t *testing.T) {
 	proxy.Cut()
 	fb.await(t, followBackingOff, 10*time.Second)
 
-	id := a.s.create("story", "--title", "made while b was off", "--criteria", "catches up").ID
+	id = a.s.create("story", "--title", "made while b was off", "--criteria", "catches up").ID
 	a.s.must("story", "set", id, "--title", "renamed while b was off")
 	a.s.must("story", "set", id, "--status", "done")
 	localEvents := 0
@@ -525,10 +635,65 @@ func TestFollowCatchesUpAfterOutage(t *testing.T) {
 		t.Fatalf("B's satelled shows %s while its link to the store is cut", id)
 	}
 
+	proxy.HoldCalls(chainpb.Chain_Read_FullMethodName)
 	proxy.Restore()
-	within(t, "B catches up after the outage", func() bool {
-		return b.shows(t, id, "renamed while b was off", "done")
-	}, func() string { return b.describe(id) })
+	select {
+	case <-proxy.Held():
+	case <-time.After(2 * followStepBound):
+		t.Fatalf("B's reconnect pull did not reach the proxy within %s:\n%s", 2*followStepBound, fb.out.String())
+	}
+	return b, id, proxy
+}
+
+func caughtUp(t *testing.T, b *followLoc, id string) (func() bool, func() string) {
+	return func() bool { return b.shows(t, id, "renamed while b was off", "done") }, func() string { return b.describe(id) }
+}
+
+func TestFollowCatchesUpAfterOutage(t *testing.T) {
+	t.Parallel()
+	b, id, proxy := outageHeld(t)
+	since := proxy.HeldAt()
+
+	time.Sleep(time.Until(since.Add(followStepTarget + 2*time.Second)))
+	ok, state := caughtUp(t, b, id)
+	if ok() {
+		t.Fatalf("B shows %s while its reconnect pull is held at the proxy", id)
+	}
+	proxy.ReleaseCalls()
+
+	elapsed, warn, err := awaitStep("B catches up after the outage", since, followStepTarget, followStepBound, ok, state)
+	if err != nil {
+		t.Fatalf("the step failed after B's reconnect pull was released: %v", err)
+	}
+	if elapsed <= followStepTarget {
+		t.Fatalf("the step took %s, not slower than the %s target the hold forced", elapsed, followStepTarget)
+	}
+	for _, want := range []string{"B catches up after the outage", "slower than the 5s target"} {
+		if !strings.Contains(warn, want) {
+			t.Fatalf("the warning %q lacks %q", warn, want)
+		}
+	}
+	t.Logf("warning: %s", warn)
+}
+
+func TestFollowCatchUpFailsWhileThePullIsHeld(t *testing.T) {
+	t.Parallel()
+	b, id, proxy := outageHeld(t)
+
+	ok, state := caughtUp(t, b, id)
+	elapsed, _, err := awaitStep("B catches up after the outage", proxy.HeldAt(), followStepTarget, followStepBound, ok, state)
+	if err == nil {
+		t.Fatalf("the step passed though B's reconnect pull was never released")
+	}
+	for _, want := range []string{"B catches up after the outage", "not seen within 30s", id, "not found"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the failure %q lacks %q", err.Error(), want)
+		}
+	}
+	if elapsed < followStepBound {
+		t.Errorf("the step failed after %s, before its %s bound", elapsed, followStepBound)
+	}
+	t.Logf("failure: %v", err)
 }
 
 func TestTimerPassRecoversWhenFollowIsDown(t *testing.T) {
