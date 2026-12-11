@@ -62,8 +62,11 @@ func (r Run) remote(ctx context.Context, name string, g workflow.Gate, skill wor
 	if err != nil {
 		return Result{Result: Reject, Notes: prefix + checkFailure(err, source, bound([]byte(out.Output))), Location: loc, Staged: staged}
 	}
-	res := Result{Result: Reject, Location: loc, Staged: staged, verdict: true}
-	res.Notes = fmt.Sprintf("%snode %s at %s: exit %d\n%s", prefix, out.Node, ledger.ShortHash(r.Head.Commit), out.Exit, bound([]byte(out.Output)))
+	notes := fmt.Sprintf("%snode %s at %s: exit %d\n%s", prefix, out.Node, ledger.ShortHash(r.Head.Commit), out.Exit, bound([]byte(out.Output)))
+	if out.Exit == TempFailExit {
+		return Result{Result: Error, Location: loc, Staged: staged, Notes: tempFailNotes(notes)}
+	}
+	res := Result{Result: Reject, Location: loc, Staged: staged, verdict: true, Notes: notes}
 	if out.Exit == 0 {
 		res.Result = Accept
 	}

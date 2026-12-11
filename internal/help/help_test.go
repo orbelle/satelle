@@ -2,6 +2,7 @@ package help
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -462,6 +463,32 @@ func TestCheckPlacementForPartItemsDocumented(t *testing.T) {
 			if !strings.Contains(body, want) {
 				t.Errorf("the %s topic does not say %q", topic, want)
 			}
+		}
+	}
+}
+
+func TestCheckExitCodesDocumented(t *testing.T) {
+	top, ok := Get("workflows")
+	if !ok {
+		t.Fatal("no workflows topic")
+	}
+	start := strings.Index(top.Body, "A skill whose frontmatter says `type: check`")
+	if start < 0 {
+		t.Fatal("the workflows topic has no check-skill paragraph")
+	}
+	p := top.Body[start:]
+	if end := strings.Index(p, "\n\n"); end >= 0 {
+		p = p[:end]
+	}
+	p = strings.Join(strings.Fields(p), " ")
+	for _, want := range []string{
+		"exit 0 accepts",
+		fmt.Sprintf("exit %d (`EX_TEMPFAIL`", gate.TempFailExit),
+		"records the gate as error, which refuses the move without counting a rejected round toward the hold",
+		"any other nonzero exit rejects",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the check-skill paragraph lacks %q: %q", want, p)
 		}
 	}
 }

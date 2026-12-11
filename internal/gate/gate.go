@@ -665,15 +665,16 @@ func (r Run) judged(ctx context.Context, name string, g workflow.Gate, limit tim
 			res = Result{Result: Reject, Notes: derr.Error()}
 			break
 		}
-		passed, out, err := RunCheck(ctx, skill.Script, dir, r.envAt(g.Skill), limit)
-		res = Result{Result: Reject, Notes: out}
-		if err != nil {
-			res.Notes = checkFailure(err, source, out)
-		} else {
-			res.verdict = true
-			if passed {
-				res.Result = Accept
-			}
+		code, out, err := RunCheckCode(ctx, skill.Script, dir, r.envAt(g.Skill), limit)
+		switch {
+		case err != nil:
+			res = Result{Result: Reject, Notes: checkFailure(err, source, out)}
+		case code == TempFailExit:
+			res = Result{Result: Error, Notes: tempFailNotes(out)}
+		case code == 0:
+			res = Result{Result: Accept, Notes: out, verdict: true}
+		default:
+			res = Result{Result: Reject, Notes: out, verdict: true}
 		}
 	default:
 		jlimit, jsource, err := r.judgeBound(name, g)
