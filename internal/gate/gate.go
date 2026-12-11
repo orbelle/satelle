@@ -78,6 +78,8 @@ type Result struct {
 
 	dispatchFailed bool
 
+	timedOut bool
+
 	unasked string
 
 	dispatched time.Duration
@@ -522,6 +524,13 @@ func keepAnswer(res *Result) {
 }
 
 func (r Run) bound(name string, g workflow.Gate) (time.Duration, string, error) {
+	if r.CheckTimeout > 0 {
+		return gateBound(name, g, r.CheckTimeout)
+	}
+	return gateBound(name, g, DefaultCheckTimeout)
+}
+
+func gateBound(name string, g workflow.Gate, def time.Duration) (time.Duration, string, error) {
 	d, err := g.Bound()
 	if err != nil {
 		return 0, "", fmt.Errorf("timeout %q on gates.%s: %w", g.Timeout, name, err)
@@ -529,11 +538,13 @@ func (r Run) bound(name string, g workflow.Gate) (time.Duration, string, error) 
 	if d > 0 {
 		return d, "gates." + name + " timeout", nil
 	}
-	def := fmt.Sprintf("default; set timeout on [gates.%s] to raise it", name)
-	if r.CheckTimeout > 0 {
-		return r.CheckTimeout, def, nil
-	}
-	return DefaultCheckTimeout, def, nil
+	return def, fmt.Sprintf("default; set timeout on [gates.%s] to raise it", name), nil
+}
+
+const DefaultJudgeTimeout = 30 * time.Minute
+
+func (r Run) judgeBound(name string, g workflow.Gate) (time.Duration, string, error) {
+	return gateBound(name, g, DefaultJudgeTimeout)
 }
 
 func (r Run) diffBound(name string, g workflow.Gate) (int, string, error) {
@@ -665,7 +676,11 @@ func (r Run) judged(ctx context.Context, name string, g workflow.Gate, limit tim
 			}
 		}
 	default:
-		res = r.judge(ctx, name, g, skill)
+		jlimit, jsource, err := r.judgeBound(name, g)
+		if err != nil {
+			return Result{Result: Reject, Notes: err.Error(), Coverage: coverage}
+		}
+		res = r.judge(ctx, name, g, skill, jlimit, jsource)
 	}
 	res.Coverage = coverage
 	if res.Result == Accept || res.Result == Reject {
@@ -740,7 +755,7 @@ func (r Run) carried(gate, coverage string) (Result, bool) {
 	return Result{}, false
 }
 
-func (r Run) judge(ctx context.Context, gateName string, g workflow.Gate, skill workflow.Skill) Result {
+func (r Run) judge(ctx context.Context, gateName string, g workflow.Gate, skill workflow.Skill, limit time.Duration, source string) Result {
 	names := g.Judges()
 	rest, err := r.promptRest(gateName, g)
 	if err != nil {
@@ -752,7 +767,7 @@ func (r Run) judge(ctx context.Context, gateName string, g workflow.Gate, skill 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			members[i] = r.judgeOne(ctx, name, skill, rest)
+			members[i] = r.judgeOne(ctx, name, skill, rest, limit, source)
 		}()
 	}
 	wg.Wait()
@@ -766,10 +781,12 @@ func (r Run) judge(ctx context.Context, gateName string, g workflow.Gate, skill 
 	out := Result{Binding: strings.Join(names, ","), verdict: true}
 	accepts, rejects := 0, 0
 	var notes, unasked []string
+	anyTimedOut := false
 	for _, m := range members {
 		if m.unasked != "" {
 			unasked = append(unasked, m.unasked)
 		}
+		anyTimedOut = anyTimedOut || m.timedOut
 		switch m.Result {
 		case Accept:
 			accepts++
@@ -798,7 +815,7 @@ func (r Run) judge(ctx context.Context, gateName string, g workflow.Gate, skill 
 		pass = accepts == len(members)
 	}
 	switch {
-	case len(unasked) > 0:
+	case len(unasked) > 0 || anyTimedOut:
 		out.Result = Error
 	case pass:
 		out.Result = Accept
@@ -826,7 +843,7 @@ func advise(name string, res Result) string {
 		name, model, res.Command, cause, res.Command, name)
 }
 
-func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, rest string) Result {
+func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, rest string, limit time.Duration, source string) Result {
 	b, ok := r.Agents[name]
 	if !ok {
 		return Result{Binding: name, Result: Reject, Notes: fmt.Sprintf("agent %q is not in the catalog", name)}
@@ -848,11 +865,11 @@ func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, re
 			at := e.Until.UTC().Format(time.RFC3339)
 			from := &FallbackFrom{Binding: name, Command: b.Command, Model: b.Model, Error: fmt.Sprintf("skipped: %s until %s", why, at), Skipped: true}
 			from.remember(e)
-			return r.askFallback(ctx, fb, skill, prompt, Result{}, from, fmt.Sprintf("%s skipped (%s until %s)", name, why, at))
+			return r.askFallback(ctx, fb, skill, prompt, limit, source, Result{}, from, fmt.Sprintf("%s skipped (%s until %s)", name, why, at))
 		}
 	}
-	res := r.ask(ctx, b, skill, prompt)
-	if ctx.Err() != nil {
+	res := r.ask(ctx, b, skill, prompt, limit, source)
+	if ctx.Err() != nil || res.timedOut {
 		return res
 	}
 	if b.Fallback == "" {
@@ -878,24 +895,27 @@ func (r Run) judgeOne(ctx context.Context, name string, skill workflow.Skill, re
 			from.remember(e)
 		}
 	}
-	return r.askFallback(ctx, fb, skill, prompt, res, from, fmt.Sprintf("%s could not be asked (%s)", res.Binding, res.Notes))
+	return r.askFallback(ctx, fb, skill, prompt, limit, source, res, from, fmt.Sprintf("%s could not be asked (%s)", res.Binding, res.Notes))
 }
 
-func (r Run) askFallback(ctx context.Context, fb agent.Binding, skill workflow.Skill, prompt string, primary Result, from *FallbackFrom, why string) Result {
-	out := r.ask(ctx, fb, skill, prompt)
+func (r Run) askFallback(ctx context.Context, fb agent.Binding, skill workflow.Skill, prompt string, limit time.Duration, source string, primary Result, from *FallbackFrom, why string) Result {
+	out := r.ask(ctx, fb, skill, prompt, limit, source)
 	out.FallbackFrom = from
 	out.TokensIn += primary.TokensIn
 	out.TokensOut += primary.TokensOut
 	out.dispatched += primary.dispatched
 	how := "judged"
-	if out.dispatchFailed {
+	switch {
+	case out.timedOut:
+		how = "ran past its time limit and was stopped"
+	case out.dispatchFailed:
 		how = "could not be asked either"
 	}
 	out.Notes = joinNotes(fmt.Sprintf("%s; fallback %s %s", why, fb.Name, how), out.Notes)
 	return out
 }
 
-func (r Run) ask(ctx context.Context, b agent.Binding, skill workflow.Skill, prompt string) Result {
+func (r Run) ask(ctx context.Context, b agent.Binding, skill workflow.Skill, prompt string, limit time.Duration, source string) Result {
 	res := Result{Binding: b.Name, Result: Reject}
 	res.Command, res.Model, res.Effort, res.PromptBytes = b.Command, b.Model, b.Effort, len(prompt)
 	req := agent.Request{Binding: b, System: skill.Body, Prompt: prompt, Dir: r.Dir, Redact: r.Redact}
@@ -914,13 +934,20 @@ func (r Run) ask(ctx context.Context, b agent.Binding, skill workflow.Skill, pro
 	if r.Logs != "" {
 		req.Log = logsread.DispatchPath(r.Logs, b.Name, r.Item.ID, time.Now().UnixNano())
 	}
-	out, err := r.Dispatcher.Dispatch(ctx, agent.Judge, req)
+	actx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	out, err := r.Dispatcher.Dispatch(actx, agent.Judge, req)
 	res.TokensIn, res.TokensOut, res.dispatched = out.TokensIn, out.TokensOut, out.Duration
 	if out.Command != "" {
 		res.Command = out.Command
 	}
 	if out.Model != "" {
 		res.Model = out.Model
+	}
+	if errors.Is(actx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+		res.Result, res.timedOut = Error, true
+		res.Notes = joinNotes(fmt.Sprintf("timed out after %v (%s); the judge and its child processes were stopped", limit, source), r.clean(out.Text))
+		return res
 	}
 	if err != nil {
 		res.Result, res.Notes, res.dispatchFailed = Error, r.clean("dispatch failed: "+err.Error()), true
