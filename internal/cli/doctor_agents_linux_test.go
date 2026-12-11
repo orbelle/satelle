@@ -23,7 +23,17 @@ const (
 
 func fakeAgent(t *testing.T, body string) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "claude")
+	return fakeNamed(t, "claude", body)
+}
+
+func fakeGrok(t *testing.T, body string) string {
+	t.Helper()
+	return fakeNamed(t, "grok", body)
+}
+
+func fakeNamed(t *testing.T, name, body string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), name)
 	writeExec(t, bin, "#!/bin/sh\n"+body)
 	return bin
 }
@@ -328,6 +338,42 @@ func TestDoctorReportsABindingThatCannotSignInWhenDispatched(t *testing.T) {
 	}
 	if !strings.Contains(is.Fix, "ANTHROPIC_API_KEY") {
 		t.Errorf("fix %q does not name the harness's sign-in variable", is.Fix)
+	}
+	if is.Resolve != resolveAgentSetup {
+		t.Errorf("resolve %q, want %q", is.Resolve, resolveAgentSetup)
+	}
+}
+
+func TestDoctorReportsAGrokDaemonThatDoesNotStartWhenDispatched(t *testing.T) {
+	t.Setenv("PROBE_SIGNIN", "signed-in-value")
+	f := newDoctorFixture(t)
+	judge := fakeGrok(t, "[ -n \"$PROBE_SIGNIN\" ] || { echo 'grok: the new daemon did not start (log: /tmp/grokd/daemon-7-ab.log)' >&2; exit 1; }\nprintf '{\"text\":\"ok\"}'\n")
+	writeProbeWorkflow(t, f.dir, answeringAgent(t), judge)
+	before := digest(t, f.dir)
+	rep, text, err := doctorJSON(t)
+	if ExitCodeOf(err) != 1 {
+		t.Fatalf("exit %d, want 1 (%v)\n%s", ExitCodeOf(err), err, text)
+	}
+	assertUnchanged(t, f.dir, before)
+	issues := agentIssues(rep)
+	if len(issues) != 1 {
+		t.Fatalf("agents issues %+v, want one for probe-judge", issues)
+	}
+	is := issues[0]
+	for _, w := range []string{"binding probe-judge ", "did not start", "/tmp/grokd/daemon-7-ab.log", "workflow probe gate review (judge)"} {
+		if !strings.Contains(is.Problem, w) {
+			t.Errorf("problem %q lacks %q", is.Problem, w)
+		}
+	}
+	for _, w := range []string{"cannot sign in", "does not answer a probe"} {
+		if strings.Contains(is.Problem, w) {
+			t.Errorf("problem %q says %q for a daemon that did not start", is.Problem, w)
+		}
+	}
+	for _, w := range []string{"/tmp/grokd/daemon-7-ab.log", "sandbox", "satelle doctor"} {
+		if !strings.Contains(is.Fix, w) {
+			t.Errorf("fix %q lacks %q", is.Fix, w)
+		}
 	}
 	if is.Resolve != resolveAgentSetup {
 		t.Errorf("resolve %q, want %q", is.Resolve, resolveAgentSetup)
