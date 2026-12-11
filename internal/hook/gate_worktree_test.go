@@ -389,8 +389,8 @@ func TestGateWorktreeAloneOnLine(t *testing.T) {
 	}
 	add := "git -C " + f.main + " worktree add -b sto_1 " + s + "/wt origin/main"
 	const alone = "run git worktree add on a line of its own"
+	wantRefused(t, g, "ln -s "+f.main+"/sub "+s+"/lnk && git -C "+f.main+" worktree add -b sto_1 "+s+"/lnk/child origin/main", f.main, "edit to sub blocked", "satelle help edit-gate")
 	for _, cmd := range []string{
-		"ln -s " + f.main + "/sub " + s + "/lnk && git -C " + f.main + " worktree add -b sto_1 " + s + "/lnk/child origin/main",
 		add + " && git -C " + s + "/wt config core.hooksPath " + s + "/hooks",
 		add + " && git -C " + s + "/wt commit --allow-empty -m x",
 		add + " ; git -C " + f.main + " status",

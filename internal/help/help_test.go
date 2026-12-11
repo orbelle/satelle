@@ -779,6 +779,31 @@ func TestEditGateTopicDocumentsWorktreeAllowance(t *testing.T) {
 	}
 }
 
+func TestEditGateTopicDocumentsSeatedSessionRuleAndInstalledFiles(t *testing.T) {
+	gate, ok := Get("edit-gate")
+	if !ok {
+		t.Fatal("no edit-gate topic")
+	}
+	body := strings.Join(strings.Fields(gate.Body), " ")
+	for _, want := range []string{
+		"A file satelle installs is refused for every session, whatever its seat",
+		"satelle agents install <harness> --session <session>", "satelle herdr install --session <session>", "satelle story",
+		"seated-session rule", "/var/tmp", "/dev/null", "/proc/self/fd/",
+		"`mv`", "`cp -l`", "`ln -s`", "inline program", "every `rsync`", "an option it does not model", "`cp --parents`", "`SIMPLE_BACKUP_SUFFIX`",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("edit-gate lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "paths in no git working tree, are outside the gate") {
+		t.Error("edit-gate still says every path in no git working tree is outside the gate")
+	}
+	conf, ok := Get("configuration")
+	if !ok || !strings.Contains(conf.Body, "except files the binary installs") {
+		t.Error("configuration's edit_exempt_paths does not name the installed-file exception")
+	}
+}
+
 func TestEditGateTopicDocumentsRegisteredFetch(t *testing.T) {
 	gate, ok := Get("edit-gate")
 	if !ok {
