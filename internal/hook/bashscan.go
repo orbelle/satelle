@@ -1300,7 +1300,7 @@ func destLastPathArgs(cmd string, words []string, cwd string) []string {
 			}
 		case cmd == "rsync" && strings.HasPrefix(w, "--link-dest="):
 			linkDests = append(linkDests, strings.TrimPrefix(w, "--link-dest="))
-		case w == "--backup" || w == "-S" || w == "--suffix":
+		case w == "-S" || w == "--suffix":
 			skipNext = true
 		default:
 			flags = append(flags, w)

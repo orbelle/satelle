@@ -180,6 +180,8 @@ func TestInstalledFilesRefusedWhateverTheSeat(t *testing.T) {
 	commands := []string{
 		"rm -rf " + filepath.Join(dir, ".claude"),
 		"mv " + filepath.Join(dir, ".claude") + " " + filepath.Join(dir, "x"),
+		"mv --backup " + filepath.Join(dir, ".claude", "settings.json") + " " + filepath.Join(dir, ".claude", "settings.json.bak"),
+		"cp --backup -l " + filepath.Join(satHome, "config.toml") + " " + filepath.Join(dir, "x"),
 		"mv " + filepath.Join(satHome, "config.toml") + " " + filepath.Join(dir, "x"),
 		"ln " + filepath.Join(satHome, "config.toml") + " " + filepath.Join(dir, "x"),
 		"cp -l " + filepath.Join(satHome, "config.toml") + " " + filepath.Join(dir, "x"),
