@@ -158,8 +158,9 @@ const (
 )
 
 var (
-	daemonWords = regexp.MustCompile(`(?i)daemon did not start|start the grok process managing the background service|grok process managing the background service did not listen|grok's background service exited|still waiting for grok's background service to start`)
+	daemonWords = regexp.MustCompile(`(?i)daemon did not start|background service \(the daemon, host-server\) did not start|start the grok process managing the background service|grok process managing the background service did not listen|grok's background service exited|still waiting for grok's background service to start`)
 	daemonLogs  = []*regexp.Regexp{
+		regexp.MustCompile(`daemon log: (\S+?):`),
 		regexp.MustCompile(`\(log: ([^)\s]+)\)`),
 		regexp.MustCompile(`(?i)its log is (\S+)`),
 		regexp.MustCompile(`(\S*/\.grok/agent-host/daemon-logs/\S+\.log)`),

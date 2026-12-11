@@ -1,6 +1,7 @@
 package grok
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -93,6 +94,16 @@ func TestDiagnoseNamesTheDaemonAndItsLog(t *testing.T) {
 	d, ok = Dispatch{}.Diagnose("grok: still waiting for Grok's background service to start (30s)")
 	if !ok || !strings.Contains(d.Fix, "newest daemon-<pid>-<hex>.log under "+daemonLogDir) {
 		t.Fatalf("no-path diagnosis %+v %v", d, ok)
+	}
+	wrapped := daemonFailure([]byte("grok: the new daemon did not start (log: /tmp/x/daemon-8-ef.log)"), errors.New("grok: exit status 1: "))
+	d, ok = Dispatch{}.Diagnose(wrapped.Error())
+	if !ok || !strings.Contains(d.Problem, "/tmp/x/daemon-8-ef.log") || !strings.Contains(d.Fix, "/tmp/x/daemon-8-ef.log") {
+		t.Fatalf("diagnosis of the wrapped stdout-only failure %+v %v", d, ok)
+	}
+	wrapped = daemonFailure([]byte("grok: still waiting for Grok's background service to start (30s)"), errors.New("grok: exit status 1: "))
+	d, ok = Dispatch{}.Diagnose(wrapped.Error())
+	if !ok || !strings.Contains(d.Fix, "newest daemon-<pid>-<hex>.log under "+daemonLogDir) {
+		t.Fatalf("diagnosis of the wrapped no-path failure %+v %v", d, ok)
 	}
 	if _, ok := (Dispatch{}).Diagnose("grok: exit status 1: Error: not signed in"); ok {
 		t.Fatal("diagnosed a sign-in failure as the daemon")
