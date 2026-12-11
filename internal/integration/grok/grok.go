@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bobmcallan/satelle/internal/integration/common"
 )
@@ -103,11 +105,47 @@ func (g Dispatch) Run(ctx context.Context, req common.Request) (common.Result, e
 	if err != nil {
 		return common.Result{}, err
 	}
-	out, err := common.RunOnce(ctx, argv, "", req)
-	if err != nil {
-		return common.Result{}, err
+	for attempt := 0; ; attempt++ {
+		out, err := common.RunOnce(ctx, argv, "", req)
+		if err == nil {
+			return parse(out)
+		}
+		if ctx.Err() != nil || attempt >= policyRetries || !isPolicyRace(out, err) {
+			return common.Result{}, err
+		}
+		wait := policyWait()
+		req.Trace.Line("retry: ", fmt.Appendf(nil, "grok start %d hit %q; starting again in %s", attempt+1, policyRace, wait))
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return common.Result{}, fmt.Errorf("%s: %w", argv[0], ctx.Err())
+		case <-t.C:
+		}
 	}
-	return parse(out)
+}
+
+const policyRace = "managed policy is being updated"
+
+var (
+	policyRetries = 3
+	policyWaitMin = 250 * time.Millisecond
+	policyWaitMax = 1500 * time.Millisecond
+)
+
+func policyWait() time.Duration {
+	if policyWaitMax <= policyWaitMin {
+		return policyWaitMin
+	}
+	return policyWaitMin + rand.N(policyWaitMax-policyWaitMin)
+}
+
+func isPolicyRace(out []byte, err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), policyRace) ||
+		strings.Contains(strings.ToLower(string(out)), policyRace)
 }
 
 type envelope struct {
