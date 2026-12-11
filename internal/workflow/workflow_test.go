@@ -148,7 +148,6 @@ func TestInvalidWorkflows(t *testing.T) {
 		{"timeout not a duration", base + "[gates.g]\nskill = \"script\"\ntimeout = \"soon\"\n", `timeout "soon" is not a duration`},
 		{"timeout zero", base + "[gates.g]\nskill = \"script\"\ntimeout = \"0s\"\n", `timeout "0s" must be positive`},
 		{"timeout negative", base + "[gates.g]\nskill = \"script\"\ntimeout = \"-1m\"\n", `timeout "-1m" must be positive`},
-		{"timeout on judge", base + "[gates.g]\nskill = \"judge\"\nagent = \"a1\"\ntimeout = \"5m\"\n", "this gate runs none"},
 		{"diff_max_bytes zero", base + "[gates.g]\nskill = \"judge\"\nagent = \"a1\"\ndiff_max_bytes = 0\n", "diff_max_bytes 0 must be positive"},
 		{"diff_max_bytes negative", base + "[gates.g]\nskill = \"judge\"\nagent = \"a1\"\ndiff_max_bytes = -10\n", "diff_max_bytes -10 must be positive"},
 		{"diff_max_bytes not an int", base + "[gates.g]\nskill = \"judge\"\nagent = \"a1\"\ndiff_max_bytes = \"500\"\n", "diff_max_bytes"},
@@ -692,5 +691,17 @@ groups = [{ gates = ["bounded", "unbounded"] }]
 	}
 	if limit, set := resolved.DiffBound(); !set || limit != 4096 {
 		t.Fatalf("tier-resolved DiffBound = %d, %v; want 4096, true", limit, set)
+	}
+}
+
+func TestTimeoutOnJudgedGateValidates(t *testing.T) {
+	body := "[states.a]\nstart = true\n[states.z]\nterminal = true\n[[transition]]\nfrom = [\"a\"]\nto = \"z\"\n" +
+		"[gates.g]\nskill = \"judge\"\nagent = \"a1\"\ntimeout = \"5m\"\n"
+	w, err := parse(t, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errs := w.Validate(skillOf, agentOf); len(errs) > 0 {
+		t.Fatalf("timeout on a judged gate refused: %v", errs)
 	}
 }
