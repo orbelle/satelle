@@ -31,6 +31,8 @@ type Gate struct {
 	DataCommands   []string
 	IsProgram      func(string) bool
 	TeamBound      func() bool
+	Seated         func() (string, bool)
+	Installed      func(abs, tree string) (InstalledFile, bool)
 }
 
 type Target struct {
@@ -56,6 +58,7 @@ type Verdict struct {
 	Path       string
 	Reason     string
 	AttachOnly bool
+	Keep       bool
 }
 
 var allow = Verdict{Allow: true}
@@ -224,6 +227,13 @@ const pushUnread = "satelle: git push blocked: %s, so the gate cannot tell which
 func (g Gate) judge(abs string, inline bool) Verdict {
 	root := filepath.Clean(g.Root)
 	abs = canonicalTreePrefix(abs)
+	tree := gitRootOf(abs)
+	if tree == "" && within(root, abs) {
+		tree = root
+	}
+	if v, ok := g.installedVerdict(abs, tree); ok {
+		return v
+	}
 	if !within(root, abs) && g.underTemp(abs) {
 		return allow
 	}
@@ -234,12 +244,8 @@ func (g Gate) judge(abs string, inline bool) Verdict {
 	if v, ok := problemVerdict(abs, targets); ok {
 		return v
 	}
-	tree := gitRootOf(abs)
-	if tree == "" && within(root, abs) {
-		tree = root
-	}
 	if tree == "" {
-		return allow
+		return g.outsideVerdict(abs)
 	}
 	if tree != root && !g.sameRepo(root, tree) {
 		if v, ok := g.targetVerdict(abs, tree, targets); ok {

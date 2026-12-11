@@ -273,6 +273,30 @@ func keep(now, was map[string]string, rel string) {
 	}
 }
 
+func Owned(home string) (dirs, files []string) {
+	key := homeKey(home)
+	dirs = []string{filepath.Join(key, "mods", "satelle")}
+	for _, rel := range append(append([]string{}, order...), retired...) {
+		if strings.HasPrefix(rel, "mods/satelle/") {
+			continue
+		}
+		files = append(files, filepath.Join(key, filepath.FromSlash(rel)))
+	}
+	return dirs, files
+}
+
+func RecordedHomes(satelleHome string) []string {
+	rec, err := loadRecord(satelleHome)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(rec.Homes))
+	for h := range rec.Homes {
+		out = append(out, h)
+	}
+	return out
+}
+
 func held(was map[string]string, rel string) bool {
 	_, ok := was[rel]
 	return ok
