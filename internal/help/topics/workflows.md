@@ -276,7 +276,16 @@ another item's seat is refused, and nothing is judged until the item is
 re-seated. The tree judged is the checkout of the item's live seats; a
 released seat is never judged, an item with no live seat is judged at the
 mapped checkout, and live seats at different checkouts are refused, naming
-each, until all but one are released. When the item's live seat is at a
+each, until all but one are released.
+A gone seat (one satelle classes gone on this machine) does not split the tree
+for a gated move when the item's current state's performer may not change the
+tree and another live seat here with a recorded checkout remains: the gates
+judge that live seat's checkout, and the gone seat is released with reason
+`session-gone` only by a gated move whose gates passed on the live anchoring
+seat's tree with at least one gate accepting it. A move with no gates leaves
+the gone seat in place. A gone seat that is the item's only seat, or that is
+on a state whose performer may change the tree, is kept.
+When the item's live seat is at a
 linked worktree on another machine (a seat records the machine and host it was
 bound on), satelle does not read that worktree from this machine: a gated move
 for an item seated on another machine is refused here before any gate runs,

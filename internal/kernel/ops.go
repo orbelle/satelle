@@ -361,15 +361,16 @@ func (k *Kernel) Update(id string, f item.Fields, actor string) (item.Item, erro
 }
 
 type TransitionResult struct {
-	Item     item.Item
-	From     string
-	To       string
-	Moved    bool
-	Gates    []gate.Result
-	Queued   []QueueOutcome `json:",omitempty"`
-	Released []string       `json:",omitempty"`
-	Held     *item.Hold     `json:",omitempty"`
-	Request  *item.Request  `json:",omitempty"`
+	Item         item.Item
+	From         string
+	To           string
+	Moved        bool
+	Gates        []gate.Result
+	Queued       []QueueOutcome `json:",omitempty"`
+	Released     []string       `json:",omitempty"`
+	ReleasedGone []string       `json:",omitempty"`
+	Held         *item.Hold     `json:",omitempty"`
+	Request      *item.Request  `json:",omitempty"`
 }
 
 func (r TransitionResult) Rejects() []gate.Result {
@@ -449,7 +450,16 @@ func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string
 		}
 		queues = append(queues, q)
 	}
-	run, sp, done, err := k.gateRun(it, events, w, tr, it.Status, to)
+	view := events
+	gone := k.goneCandidates(it, events, w, tr, session)
+	if len(gone) > 0 {
+		if v := seatView(id, events, gone); k.anchored(it, v) {
+			view = v
+		} else {
+			gone = nil
+		}
+	}
+	run, sp, done, err := k.gateRun(it, events, view, w, tr, it.Status, to)
 	if err != nil {
 		return res, err
 	}
@@ -470,6 +480,9 @@ func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string
 			return res, nil
 		}
 		return k.holdIfCapped(ctx, res, w, actor)
+	}
+	if !judgedAccept(results) {
+		gone = nil
 	}
 	var frozen *item.Span
 	if w.States[to].Terminal && sp.git != nil {
@@ -494,6 +507,15 @@ func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string
 			if err := k.confirmAccepted(it, to, *accepted, chain, session, actor); err != nil {
 				return res, err
 			}
+		}
+	}
+	for _, s := range gone {
+		released, err := k.releaseWithReason(id, s.Session, item.ReleaseSessionGone, actor, s.BoundAt)
+		if err != nil {
+			return res, err
+		}
+		if released {
+			res.ReleasedGone = append(res.ReleasedGone, s.Session)
 		}
 	}
 	if _, err := k.append(id, item.KindTransitioned, actor, item.Move{From: it.Status, To: to, Terminal: w.States[to].Terminal, Hold: hold, Change: frozen}); err != nil {
@@ -727,17 +749,29 @@ func (k *Kernel) bindSeat(id string, s item.Seat, actor string) (item.Seat, erro
 }
 
 func (k *Kernel) Release(id, session, actor string) error {
-	_, events, err := k.load(id)
-	if err != nil {
+	released, err := k.releaseWithReason(id, session, "", actor, time.Time{})
+	if err != nil || released {
 		return err
 	}
-	for _, s := range item.FoldSeats(events) {
-		if s.Session == session {
-			_, err := k.append(id, item.KindSeatReleased, actor, item.SeatRelease{Session: session})
-			return err
-		}
-	}
 	return fmt.Errorf("session %q holds no seat on %s", session, id)
+}
+
+func (k *Kernel) releaseWithReason(id, session, reason, actor string, boundAt time.Time) (bool, error) {
+	_, events, err := k.load(id)
+	if err != nil {
+		return false, err
+	}
+	for _, s := range item.FoldSeats(events) {
+		if s.Session != session {
+			continue
+		}
+		if !boundAt.IsZero() && !s.BoundAt.Equal(boundAt) {
+			return false, nil
+		}
+		_, err := k.append(id, item.KindSeatReleased, actor, item.SeatRelease{Session: session, Reason: reason})
+		return err == nil, err
+	}
+	return false, nil
 }
 
 type PerformerRun struct {

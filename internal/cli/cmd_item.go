@@ -967,6 +967,9 @@ func reportTransition(w io.Writer, res kernel.TransitionResult, asJSON bool) err
 		if res.Moved {
 			fmt.Fprintf(w, "%s: %s -> %s\n", res.Item.ID, res.From, res.To)
 		}
+		for _, s := range res.ReleasedGone {
+			fmt.Fprintf(w, "%s: released the gone seat of session %s (its session has ended; state %s allows no tree edit)\n", res.Item.ID, s, res.From)
+		}
 		for _, s := range res.Released {
 			fmt.Fprintf(w, "%s: released the seat of session %s\n", res.Item.ID, s)
 		}

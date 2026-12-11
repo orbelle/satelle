@@ -16,7 +16,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
-func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workflow, tr *workflow.Transition, from, to string) (gate.Run, span, func(), error) {
+func (k *Kernel) gateRun(it item.Item, events, seats []ledger.Event, w *workflow.Workflow, tr *workflow.Transition, from, to string) (gate.Run, span, func(), error) {
 	done := func() {}
 	sp := span{}
 	if len(tr.Groups) > 0 {
@@ -24,7 +24,7 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 			return gate.Run{}, sp, done, err
 		}
 	}
-	wt, err := k.worktreeOf(it, events)
+	wt, err := k.worktreeOf(it, seats)
 	if err != nil {
 		if len(tr.Groups) > 0 {
 			return gate.Run{}, sp, done, err
@@ -32,12 +32,12 @@ func (k *Kernel) gateRun(it item.Item, events []ledger.Event, w *workflow.Workfl
 		wt = worktree{}
 	}
 	if wt.git != nil {
-		sp = k.spanOf(wt, it, events)
+		sp = k.spanOf(wt, it, seats)
 	}
 	if len(tr.Groups) > 0 {
 		if stale := k.staleBase(it, sp); stale != nil {
 			if g, ok := sp.git.(BranchGit); ok && stale.Unknown {
-				stale.SeatBase = existingSeatBase(g, events, stale.Base, stale.Head)
+				stale.SeatBase = existingSeatBase(g, seats, stale.Base, stale.Head)
 			}
 			return gate.Run{}, sp, done, stale
 		}
@@ -294,7 +294,7 @@ func (k *Kernel) GateDry(ctx context.Context, req GateDryRequest) (GateDryResult
 		return out, err
 	}
 	out.From, out.To = from, to
-	run, _, done, err := k.gateRun(it, events, w, tr, from, to)
+	run, _, done, err := k.gateRun(it, events, events, w, tr, from, to)
 	if err != nil {
 		return out, err
 	}
