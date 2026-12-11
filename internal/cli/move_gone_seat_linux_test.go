@@ -122,47 +122,70 @@ func TestMoveReleasesAnchoredGoneSeatWhenStateEditsNoTree(t *testing.T) {
 }
 
 func TestMoveKeepsGoneSeatWhenStateEditsTree(t *testing.T) {
-	_, tgt := goneSeatControl(t)
-	id, _ := goneSeatStory(t, tgt, "build")
-	liveMover(t, id)
-	out, err := run(t, "", "story", "set", id, "--status", "done", "--session", "s-mover")
-	if err == nil || !strings.Contains(err.Error(), "s-gone") || !strings.Contains(err.Error(), "s-mover") {
-		t.Fatalf("move at a tree-editing state: %v, want the split refusal naming both seats\n%s", err, out)
-	}
-	if strings.Contains(out, "released the gone seat") {
-		t.Fatalf("a tree-editing state released the gone seat:\n%s", out)
-	}
-	if got := seatSessions(t, id); !slices.Contains(got, "s-gone") {
-		t.Fatalf("seats %v, want s-gone kept\n%s", got, out)
-	}
-	if rs := goneReleases(t, id); len(rs) != 0 {
-		t.Fatalf("released %+v", rs)
+	for _, state := range []string{"approved", "build"} {
+		t.Run(state, func(t *testing.T) {
+			_, tgt := goneSeatControl(t)
+			id, _ := goneSeatStory(t, tgt, state)
+			liveMover(t, id)
+			out, err := run(t, "", "story", "set", id, "--status", "done", "--session", "s-mover")
+			if state == "approved" {
+				if err != nil || !strings.Contains(out, "released the gone seat of session s-gone") {
+					t.Fatalf("control from approved: %v, want s-gone released\n%s", err, out)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "s-gone") || !strings.Contains(err.Error(), "s-mover") {
+				t.Fatalf("move at a tree-editing state: %v, want the split refusal naming both seats\n%s", err, out)
+			}
+			if strings.Contains(out, "released the gone seat") {
+				t.Fatalf("a tree-editing state released the gone seat:\n%s", out)
+			}
+			if got := seatSessions(t, id); !slices.Contains(got, "s-gone") {
+				t.Fatalf("seats %v, want s-gone kept\n%s", got, out)
+			}
+			if rs := goneReleases(t, id); len(rs) != 0 {
+				t.Fatalf("released %+v", rs)
+			}
+		})
 	}
 }
 
 func TestGoneOnlySeatRefusesUntilReseated(t *testing.T) {
-	_, tgt := goneSeatControl(t)
-	id, wt := goneSeatStory(t, tgt, "approved")
-	gittest.Git(t, tgt, "worktree", "remove", "--force", wt)
-	out, err := run(t, "", "story", "set", id, "--status", "done", "--session", "s-mover")
-	if err == nil || !strings.Contains(err.Error(), "checkout moved") {
-		t.Fatalf("move with the only seat's worktree removed: %v\n%s", err, out)
-	}
-	if got := seatSessions(t, id); !slices.Contains(got, "s-gone") {
-		t.Fatalf("seats %v, want s-gone kept", got)
-	}
-	if rs := goneReleases(t, id); len(rs) != 0 {
-		t.Fatalf("released %+v", rs)
-	}
-	must(t, "story", "seat", id, "--session", "s-mover")
-	rs := goneReleases(t, id)
-	if len(rs) != 1 || rs[0].Reason != "" {
-		t.Fatalf("re-seat releases %+v, want one vacated release with no reason", rs)
-	}
-	out = must(t, "story", "set", id, "--status", "done", "--session", "s-mover")
-	if st := storyStatus(t, id); st != "done" {
-		t.Fatalf("status %q, want done\n%s", st, out)
-	}
+	t.Run("with a live anchor", func(t *testing.T) {
+		_, tgt := goneSeatControl(t)
+		id, wt := goneSeatStory(t, tgt, "approved")
+		liveMover(t, id)
+		gittest.Git(t, tgt, "worktree", "remove", "--force", wt)
+		out := must(t, "story", "set", id, "--status", "done", "--session", "s-mover")
+		rs := goneReleases(t, id)
+		if st := storyStatus(t, id); st != "done" || len(rs) != 1 || rs[0].Reason != item.ReleaseSessionGone {
+			t.Fatalf("status %q, releases %+v, want done with s-gone released session-gone\n%s", st, rs, out)
+		}
+	})
+	t.Run("only seat", func(t *testing.T) {
+		_, tgt := goneSeatControl(t)
+		id, wt := goneSeatStory(t, tgt, "approved")
+		gittest.Git(t, tgt, "worktree", "remove", "--force", wt)
+		out, err := run(t, "", "story", "set", id, "--status", "done", "--session", "s-mover")
+		if err == nil || !strings.Contains(err.Error(), "checkout moved") {
+			t.Fatalf("move with the only seat's worktree removed: %v\n%s", err, out)
+		}
+		if got := seatSessions(t, id); !slices.Contains(got, "s-gone") {
+			t.Fatalf("seats %v, want s-gone kept", got)
+		}
+		if rs := goneReleases(t, id); len(rs) != 0 {
+			t.Fatalf("released %+v", rs)
+		}
+		must(t, "story", "seat", id, "--session", "s-mover")
+		rs := goneReleases(t, id)
+		if len(rs) != 1 || rs[0].Reason != "" {
+			t.Fatalf("re-seat releases %+v, want one vacated release with no reason", rs)
+		}
+		out = must(t, "story", "set", id, "--status", "done", "--session", "s-mover")
+		if st := storyStatus(t, id); st != "done" {
+			t.Fatalf("status %q, want done\n%s", st, out)
+		}
+	})
 }
 
 func TestHelpTopicsDescribeGoneSeatReleaseOnMove(t *testing.T) {

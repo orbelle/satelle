@@ -10,15 +10,11 @@ import (
 	"github.com/bobmcallan/satelle/internal/workflow"
 )
 
-type seatStanding interface {
-	Standing(here string, s item.Seat) (seatlife.Standing, seatlife.Evidence)
-}
-
-func (k *Kernel) standing() (seatStanding, bool) {
-	if k.Machine == "" || k.Sessions == nil {
-		return nil, false
+func (k *Kernel) standing() (seatlife.Recorder, bool) {
+	if k.Machine == "" {
+		return seatlife.Recorder{}, false
 	}
-	st, ok := k.Sessions.(seatStanding)
+	st, ok := k.Sessions.(seatlife.Recorder)
 	return st, ok
 }
 
