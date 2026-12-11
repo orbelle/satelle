@@ -385,4 +385,24 @@ func TestSyncUnitsAndAutosyncHelpStateTheRules(t *testing.T) {
 	if out := must(t, "help", "ledger-store"); !strings.Contains(strings.Join(strings.Fields(out), " "), "after a pass longer than the period") {
 		t.Errorf("satelle help ledger-store lacks the longer reach bound")
 	}
+	offset := "random offset of up to " + n + " seconds"
+	if flat := strings.Join(strings.Fields(help), " "); !strings.Contains(flat, offset) || !strings.Contains(flat, "--no-offset") {
+		t.Errorf("ledger autosync --help does not state the %s and --no-offset:\n%s", offset, help)
+	}
+	for _, args := range [][]string{{"service", "--help"}, {"ledger", "--help"}, {"help", "ledger-store"}} {
+		if out := must(t, args...); !strings.Contains(strings.Join(strings.Fields(out), " "), offset) {
+			t.Errorf("satelle %s does not state the %s", strings.Join(args, " "), offset)
+		}
+	}
+	store := strings.Join(strings.Fields(must(t, "help", "ledger-store")), " ")
+	for _, w := range []string{"one period plus the offset", "within 120 seconds", "90 seconds after that"} {
+		if !strings.Contains(store, w) {
+			t.Errorf("satelle help ledger-store lacks the restated reach bound %q", w)
+		}
+	}
+	for _, w := range []string{"within 90 seconds", "60 seconds after that"} {
+		if strings.Contains(store, w) {
+			t.Errorf("satelle help ledger-store still states the old reach bound %q", w)
+		}
+	}
 }

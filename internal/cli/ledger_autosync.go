@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strings"
@@ -25,8 +26,25 @@ import (
 
 const autosyncRepoTimeout = 2 * time.Minute
 
+var autosyncOffset = func() time.Duration { return rand.N(mirror.SyncPeriod) }
+
+var autosyncWait = func(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
 func ledgerAutosyncCmd() *cobra.Command {
-	return &cobra.Command{
+	var noOffset bool
+	cmd := &cobra.Command{
 		Use:         "autosync",
 		Short:       "Run the fallback sync pass over this machine's projects (run by satelle-sync.timer)",
 		Hidden:      true,
@@ -93,7 +111,17 @@ confirm or a prune that fails does not fail the pass.
 			if release == nil {
 				return err
 			}
-			defer release()
+			var d time.Duration
+			if !noOffset {
+				d = autosyncOffset()
+			}
+			fmt.Fprintf(out, "ledger autosync: this pass starts after a random offset of %s\n", d.Round(100*time.Millisecond))
+			if err := autosyncWait(cmd.Context(), d); err != nil {
+				release(time.Time{})
+				return err
+			}
+			start := time.Now()
+			defer func() { release(start) }()
 			gc, err := config.LoadGlobal()
 			if err != nil {
 				return err
@@ -126,12 +154,17 @@ confirm or a prune that fails does not fail the pass.
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&noOffset, "no-offset", false, "start the pass at once, without the random offset (for a pass run by hand or in tests)")
+	return cmd
 }
 
 func autosyncGuardHelp() string {
 	n := int(mirror.SyncPeriod / time.Second)
 	return fmt.Sprintf(`satelle-sync.timer (dev.satelle.sync on macOS) starts this pass every %[1]d
-seconds (%[1]d s). A pass that starts while another pass on this machine runs
+seconds (%[1]d s). A pass that starts waits a random offset of up to %[1]d
+seconds, drawn afresh for each pass, before it contacts any store, and prints
+that offset; --no-offset starts it at once. How long a pass took does not
+count that offset. A pass that starts while another pass on this machine runs
 starts nothing: it prints that a pass is already running and exits 0. When the
 last finished pass took longer than %[1]d s, a pass that starts sooner after
 that pass ended than it took starts nothing, prints when the next pass may
@@ -139,7 +172,7 @@ run, and exits 0. A pass that starts nothing contacts no store, makes no fix
 and records no pass.`, n)
 }
 
-func autosyncGuard(out io.Writer, now time.Time) (release func(), err error) {
+func autosyncGuard(out io.Writer, now time.Time) (release func(start time.Time), err error) {
 	dir := config.GlobalDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -162,8 +195,10 @@ func autosyncGuard(out io.Writer, now time.Time) (release func(), err error) {
 			return nil, nil
 		}
 	}
-	return func() {
-		_ = syncstate.RecordRun(dir, now, time.Now())
+	return func(start time.Time) {
+		if !start.IsZero() {
+			_ = syncstate.RecordRun(dir, start, time.Now())
+		}
 		unlock()
 	}, nil
 }

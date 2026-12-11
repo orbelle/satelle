@@ -729,7 +729,7 @@ func TestTimerPassRecoversWhenFollowIsDown(t *testing.T) {
 
 	hp := newHoldProxy(t, b.ui)
 	b.s.env["SATELLE_SERVER_ENDPOINT"] = hp.URL()
-	r := b.s.run("ledger", "autosync")
+	r := b.s.run("ledger", "autosync", "--no-offset")
 	b.s.env["SATELLE_SERVER_ENDPOINT"] = b.ui
 	if r.code != 0 {
 		t.Fatalf("ledger autosync on B: exit %d\n%s%s", r.code, r.out, r.err)
@@ -854,7 +854,7 @@ func awaitFollowPass(t *testing.T, l *followLoc, fp *followProc) {
 func heldTick(t *testing.T, fp *followProc, l *followLoc) (result, time.Time) {
 	t.Helper()
 	fp.hold(t)
-	r := l.s.run("ledger", "autosync")
+	r := l.s.run("ledger", "autosync", "--no-offset")
 	return r, time.Now()
 }
 
@@ -924,7 +924,7 @@ func TestTimerSyncsWhileFollowIsDisconnected(t *testing.T) {
 	fb.kill()
 	proxy.Cut()
 
-	r := b.s.run("ledger", "autosync")
+	r := b.s.run("ledger", "autosync", "--no-offset")
 	if strings.Contains(r.out, "skipped sync") || !strings.Contains(r.out, "sync failing") {
 		t.Fatalf("the timer pass on B with follow disconnected did not go to the store:\n%s%s", r.out, r.err)
 	}
