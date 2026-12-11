@@ -26,7 +26,9 @@ import (
 
 const autosyncRepoTimeout = 2 * time.Minute
 
-var autosyncOffset = func() time.Duration { return rand.N(mirror.SyncPeriod) }
+func drawAutosyncOffset() time.Duration { return rand.N(mirror.SyncPeriod) }
+
+var autosyncOffset = drawAutosyncOffset
 
 var autosyncWait = func(ctx context.Context, d time.Duration) error {
 	if d <= 0 {

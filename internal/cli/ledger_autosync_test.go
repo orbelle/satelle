@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1417,16 +1416,12 @@ func TestAutosyncPullsAForkWhoseHeadMoved(t *testing.T) {
 }
 
 func TestAutosyncOffsetIsDrawnPerPassWithinThePeriod(t *testing.T) {
-	draw := func() time.Duration { return rand.N(mirror.SyncPeriod) }
 	if got := autosyncOffset(); got != 0 {
 		t.Fatalf("tests run with a zero offset, got %s", got)
 	}
-	prev := autosyncOffset
-	t.Cleanup(func() { autosyncOffset = prev })
-	autosyncOffset = draw
 	seen := map[time.Duration]bool{}
 	for range 1000 {
-		d := autosyncOffset()
+		d := drawAutosyncOffset()
 		if d < 0 || d >= mirror.SyncPeriod {
 			t.Fatalf("offset %s outside [0, %s)", d, mirror.SyncPeriod)
 		}
