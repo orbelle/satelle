@@ -6,6 +6,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -93,5 +95,21 @@ func TestWithoutEnv(t *testing.T) {
 	}
 	if !slices.Equal(in, orig) {
 		t.Fatalf("input changed %q", in)
+	}
+}
+
+func TestRunOnceLaunchPrefix(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "satelle-launch-fake"), []byte("#!/bin/sh\nprintf 'wrapped=%s args=%s' \"$SATELLE_WRAPPED\" \"$*\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	argv := []string{"satelle-launch-fake", "a", "b"}
+	for launch, want := range map[string]string{"": "wrapped= args=a b", "env SATELLE_WRAPPED=1": "wrapped=1 args=a b"} {
+		req := Request{Dir: t.TempDir(), Target: &Target{Environ: []string{}, Launch: strings.Fields(launch)}}
+		out, err := RunOnce(context.Background(), argv, "", req)
+		if err != nil || string(out) != want {
+			t.Errorf("launch %q: %q %v, want %q", launch, out, err, want)
+		}
 	}
 }

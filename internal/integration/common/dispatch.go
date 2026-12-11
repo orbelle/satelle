@@ -52,6 +52,7 @@ type Target struct {
 	Narrowed       string
 	Outside        bool
 	Confined       bool
+	Launch         []string
 }
 
 type Confinement struct {
@@ -273,7 +274,15 @@ func RunOnce(ctx context.Context, argv []string, stdin string, req Request) ([]b
 	if err := CheckConfined(req); err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	run := argv
+	if t := req.Target; t != nil && len(t.Launch) > 0 {
+		bin, err := exec.LookPath(argv[0])
+		if err != nil {
+			return nil, err
+		}
+		run = append(append(slices.Clone(t.Launch), bin), argv[1:]...)
+	}
+	cmd := exec.CommandContext(ctx, run[0], run[1:]...)
 	cmd.Dir = req.Dir
 	cmd.Env = Environ(req)
 	procgroup.Set(cmd)
@@ -284,7 +293,7 @@ func RunOnce(ctx context.Context, argv []string, stdin string, req Request) ([]b
 	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	req.Trace.Argv(argv)
+	req.Trace.Argv(run)
 	err := cmd.Run()
 	req.Trace.Output("< ", out.Bytes())
 	req.Trace.Output("stderr: ", errb.Bytes())

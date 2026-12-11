@@ -761,7 +761,11 @@ func TestTargetDispatchClearsConfigLockPlaceholder(t *testing.T) {
 				}
 			}
 			var extra strings.Builder
-			for _, p := range locks {
+			for i, p := range locks {
+				if i == len(locks)-1 {
+					fmt.Fprintf(&extra, "{ touch '%s' && chmod 0444 '%s'; } 2>/dev/null || :\n", p, p)
+					continue
+				}
 				fmt.Fprintf(&extra, ": > '%s'\nchmod 0444 '%s'\n", p, p)
 			}
 			extra.WriteString(": > \"$d/locked\"\n")

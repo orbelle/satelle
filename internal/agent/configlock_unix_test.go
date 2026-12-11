@@ -118,6 +118,13 @@ func touch(t *testing.T, p string) {
 	}
 }
 
+func noGitGuard(t *testing.T) {
+	t.Helper()
+	real := gitGuardProbe
+	gitGuardProbe = func([]string) error { return errors.New("the target config guard is off for this test") }
+	t.Cleanup(func() { gitGuardProbe = real })
+}
+
 func lockDispatch(t *testing.T, ctx context.Context, wt, body string) (Result, error, string, string) {
 	t.Helper()
 	stub, argvFile, _ := fake(t, "claude", "cat >/dev/null\n"+body)
@@ -129,6 +136,7 @@ func lockDispatch(t *testing.T, ctx context.Context, wt, body string) (Result, e
 }
 
 func TestTargetDispatchConfigLockPlaceholder(t *testing.T) {
+	noGitGuard(t)
 	type env struct{ home, main, wt, gitDir, common, out string }
 	cases := []struct {
 		name  string
@@ -401,6 +409,7 @@ func TestConfigLockLookupEnv(t *testing.T) {
 }
 
 func TestOverlappingTargetDispatchesWaitForLast(t *testing.T) {
+	noGitGuard(t)
 	for _, order := range []string{"first ends first", "second ends first"} {
 		t.Run(order, func(t *testing.T) {
 			home := t.TempDir()
@@ -471,6 +480,7 @@ func TestOverlappingTargetDispatchesWaitForLast(t *testing.T) {
 }
 
 func TestConfigLockHelperProcess(t *testing.T) {
+	noGitGuard(t)
 	wt := os.Getenv("SATELLE_CONFIGLOCK_HELPER")
 	if wt == "" {
 		return
@@ -487,6 +497,7 @@ func TestConfigLockHelperProcess(t *testing.T) {
 }
 
 func TestConfigLockRegistryAcrossProcesses(t *testing.T) {
+	noGitGuard(t)
 	home := t.TempDir()
 	t.Setenv("SATELLE_HOME", home)
 	_, wts := lockRepo(t, 2)

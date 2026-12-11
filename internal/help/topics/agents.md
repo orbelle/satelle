@@ -428,8 +428,21 @@ per run:
   without write bits: the claude Bash sandbox's mount placeholder. While
   another target dispatch on the machine still uses the same git dir the
   placeholder stays, and the last one to end removes it. A `config.lock` that
-  existed before or holds content is left alone. While a run is live, the
-  placeholder still blocks git config writes in that checkout.
+  existed before or holds content is left alone.
+- A claude target run with a Bash grant in a linked worktree starts, on
+  Linux, inside a mount namespace (bwrap) where the checkout's common git dir
+  is read-only except `objects`, `refs`, `logs`, `rr-cache` when rerere
+  is on, and the worktree's own git dir. Inside, the run cannot write the
+  checkout's `config`, and the claude sandbox's placeholder never appears
+  in the common git dir, so while the run is live other sessions can write
+  that config: a worktree add with a new branch, a branch upstream. satelle
+  checks before the run that these directories are real directories and that
+  `config` has no second name, and runs `true` the same way first; when a
+  check or that probe fails, or bwrap is missing, the run starts as before
+  and the trace says why (`target config guard: not applied: ...`). A run
+  that cannot write `packed-refs` or a submodule's git dir fails that git
+  command. A run in the main worktree is not wrapped, and its placeholder
+  still blocks config writes in that checkout while it is live.
 - A read-only planner or gate reviewer runs, on any harness, in an empty
   scratch folder outside both checkouts and reads the checkout by absolute
   path: claude through `--add-dir`, agy, cursor-agent, grok and pi by the

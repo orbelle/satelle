@@ -105,6 +105,13 @@ func (Runner) Dispatch(ctx context.Context, role Role, req Request) (Result, err
 			return Result{}, err
 		}
 		req.Trace.Redacting(req.Redact)
+		if !req.Target.Outside && common.GrantsBash(req.Binding.Tools) {
+			launch, note := targetGitGuard(req.Target.Worktree)
+			t := *req.Target
+			t.Launch = launch
+			req.Target = &t
+			req.Trace.Line("satelle: ", []byte("target config guard: "+note))
+		}
 		locks, lerr := snapshotConfigLocks(req.Target.Worktree)
 		var regErr *registryError
 		switch {
