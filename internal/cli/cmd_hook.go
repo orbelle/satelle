@@ -846,6 +846,7 @@ func renderSession(r repo, k *sessionSource, harness string, inject bool) (text,
 		b.WriteString(g)
 		b.WriteString("\n")
 	}
+	b.WriteString(forkContext(r))
 	if inject {
 		if !k.NoDoctor {
 			block, n := sessionDoctor(k.Dir, harness)
@@ -895,6 +896,18 @@ func sessionGuidance(r repo) string {
 		line += fmt.Sprintf(" (%v)", err)
 	}
 	return line
+}
+
+func forkContext(r repo) string {
+	st, ok, err := syncstate.Load(config.GlobalDir(), uiRepoRoot(r))
+	if err != nil || !replicates(st, ok) {
+		return ""
+	}
+	var b strings.Builder
+	for _, f := range st.SyncForks {
+		b.WriteString("satelle: " + forkLine(f) + "\n")
+	}
+	return b.String()
 }
 
 var sessionDoctorContext = func() (context.Context, context.CancelFunc) {

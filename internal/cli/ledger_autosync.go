@@ -381,6 +381,9 @@ func recordForks(res ledgerrepl.SyncResult, prev []syncstate.Fork) []syncstate.F
 			continue
 		}
 		f := syncstate.Fork{Item: u.Item, Local: u.LocalHead, Store: u.StoreHead, State: u.State, Seq: u.Fork, Pulled: slices.Contains(pulled, u.Item)}
+		if u.Fork >= 0 && u.Local > u.Fork {
+			f.LocalPast = u.Local - u.Fork
+		}
 		if u.Known {
 			for _, p := range prev {
 				if p.Item == u.Item {

@@ -101,3 +101,80 @@ func TestHookContextReadsTheLastAutosyncResult(t *testing.T) {
 	}
 	noStoreCall(t, calls)
 }
+
+func recordTwoForks(t *testing.T) string {
+	t.Helper()
+	dir := isolate(t)
+	must(t, "init")
+	calls := recordingStore(t, dir)
+	r, err := findRepo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forks := []syncstate.Fork{
+		{Item: "sto_a", Seq: 42, LocalPast: 3, Local: "l1", Store: "s1", State: "diverged at 42"},
+		{Item: "sto_b", Seq: 70, LocalPast: 1, Local: "l2", Store: "s2", State: "conflict at 70 (both set status)"},
+	}
+	if err := syncstate.RecordPass(config.GlobalDir(), uiRepoRoot(r), syncstate.Pass{Store: "cmd", Reason: "2 item(s) not synced: sto_a (diverged at 42), sto_b (conflict at 70)", Forks: forks}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { noStoreCall(t, calls) })
+	return dir
+}
+
+var recordedForkLines = []string{
+	"satelle: sto_a diverged from the store at 42: 3 local event(s) past the fork are not in the store; satelle ledger adopt sto_a sets them aside under forks/ and takes the store's chain",
+	"satelle: sto_b diverged from the store at 70: 1 local event(s) past the fork are not in the store; satelle ledger adopt sto_b sets them aside under forks/ and takes the store's chain",
+}
+
+func TestHookContextNamesEachRecordedFork(t *testing.T) {
+	dir := recordTwoForks(t)
+	out, err := run(t, `{"session_id":"hot-1","cwd":"`+dir+`"}`, "hook", "context", "--harness", "claude")
+	if err != nil {
+		t.Fatalf("hook context: %v\n%s", err, out)
+	}
+	text := hookText(out)
+	for _, line := range recordedForkLines {
+		if !hasLine(text, line) {
+			t.Errorf("session-start context lacks %q:\n%s", line, text)
+		}
+	}
+}
+
+func TestHookPromptNamesEachRecordedFork(t *testing.T) {
+	dir := recordTwoForks(t)
+	out, err := run(t, `{"session_id":"hot-1","cwd":"`+dir+`"}`, "hook", "prompt", "--harness", "claude")
+	if err != nil {
+		t.Fatalf("hook prompt: %v\n%s", err, out)
+	}
+	text := hookText(out)
+	for _, line := range recordedForkLines {
+		if !hasLine(text, line) {
+			t.Errorf("prompt context lacks %q:\n%s", line, text)
+		}
+	}
+	if strings.Contains(text, "satelle doctor:") {
+		t.Errorf("the prompt hook ran doctor:\n%s", text)
+	}
+}
+
+func TestHookContextNamesNoForkWhenNoneRecorded(t *testing.T) {
+	dir := isolate(t)
+	must(t, "init")
+	r, err := findRepo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syncstate.RecordPass(config.GlobalDir(), uiRepoRoot(r), syncstate.Pass{Store: "cmd"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"context", "prompt"} {
+		out, err := run(t, `{"session_id":"hot-1","cwd":"`+dir+`"}`, "hook", verb, "--harness", "claude")
+		if err != nil {
+			t.Fatalf("hook %s: %v\n%s", verb, err, out)
+		}
+		if strings.Contains(hookText(out), "diverged from the store") {
+			t.Errorf("hook %s names a fork none was recorded:\n%s", verb, out)
+		}
+	}
+}
