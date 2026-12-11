@@ -288,8 +288,12 @@ Every 30 seconds after its last run ended it starts one
 pass over this machine's projects, unless another pass on this machine is
 still running, or the last pass took longer than 30 seconds and ended less
 than its own length ago: such a pass starts nothing, contacts no store,
-records no pass, and prints when the next pass may run. A pass that runs
-goes over this machine's projects (`~/.satelle/config.toml [projects]`;
+records no pass, and prints when the next pass may run. A pass that starts
+then waits a random offset of up to 30 seconds, drawn afresh for each pass,
+before it contacts any store, so machines whose passes start at the same
+moment reach satelle.dev at different moments; `--no-offset` skips the wait
+for a pass run by hand. How long a pass took does not count that offset. A
+pass that runs goes over this machine's projects (`~/.satelle/config.toml [projects]`;
 `satelle project bind` adds the repo): for each project whose store is not
 local, that follow is not connected for and whose server follow does not
 record in backoff, it pushes the items this runtime is ahead on, then pulls the items the
@@ -307,20 +311,22 @@ events (see pull) is re-based onto the store's head and pushed in the same pass;
 whose store side holds only setting rewrites already on the local chain; any other such fork
 is named as a conflict with both sides. `satelle ledger adopt <item> --session <session>` resolves any other fork. `satelle doctor --session <session>` reports each fork the last recorded pass names as a sync issue, with its fork point, the count of local events past it and the fix `satelle ledger adopt <item> --session <session>`, and the session-start and prompt context name each such fork on one line, all read from the recorded pass with no store call. A write made while the store is unreachable stays in the local
 ledger and is pushed by the next pass that reaches it. A change on one machine
-therefore reaches satelle.dev within one period plus a pass, and another
-signed-in, bound machine within 90 seconds; after a pass longer than the
-period, within that pass's length plus one period plus a pass after it ended,
-and another machine 60 seconds after that. Each project's outcome is shown on
+therefore reaches satelle.dev within one period plus the offset (up to 30
+seconds) plus a pass, and another signed-in, bound machine within 120 seconds;
+after a pass longer than the period, within that pass's length plus one period
+plus the offset plus a pass after it ended, and another machine 90 seconds
+after that. Each project's outcome is shown on
 its satelled project page: `synced` and when, or `sync failing` and why. A
 pre-1.0 project is skipped with one `needs upgrade` line and does not fail the
 pass; its page reads `upgrade needed` with `satelle upgrade --archive --session <session>`, the
 command to run in it. With
 no systemd, `install.sh`, `satelle update --session <session>` and `satelle service install --session <session>` print
-the units instead: run `satelle ledger autosync --session <session>` every 30 seconds yourself.
+the units instead: run `satelle ledger autosync --session <session>` every 30 seconds yourself; the
+pass itself waits the random offset, so such a loop gets it too.
 On macOS the same commands install three launchd agents in the `gui/<uid>` domain
 instead: `~/Library/LaunchAgents/dev.satelle.satelled.plist` runs satelled, and
 `dev.satelle.sync.plist` runs `satelle ledger autosync --session <session>` every
-30 seconds.
+30 seconds, each pass waiting the same random offset before it contacts any store.
 
 The same commands also install `satelle-follow.service` (on macOS the
 `dev.satelle.follow` launch agent), which keeps `satelle ledger follow --session <session>`
