@@ -19,7 +19,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/cache"
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hook"
-	"github.com/bobmcallan/satelle/internal/hostapp/herdr"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/procgroup"
@@ -156,17 +155,16 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 	if session != "" {
 		_ = seatlife.ObserveMeta(config.GlobalDir(), session, hookMeta(harness, in))
 	}
-	g := hook.Gate{Root: r.Tree, TempRoots: tempRootsOverride, TeamBound: func() bool { return teamBound(r) }, Installed: installedComponent()}
+	g := hook.Gate{Root: r.Tree, TempRoots: tempRootsOverride, TeamBound: func() bool { return teamBound(r) }}
 	k, err := r.open()
 	if err != nil {
 		rel, _ := filepath.Rel(r.Tree, r.DataDir)
 		g.Exempt = []string{filepath.ToSlash(rel) + "/**"}
-		g.Seated = func() (string, bool) { return seatedUnconfigured(r, session) }
 		g.Grant = func(tree string) hook.Grant { return grantUnconfigured(r, session, tree) }
 		g.Push = func(branch string) hook.Verdict { return pushVerdictUnconfigured(r, session, branch) }
 		v := judgeHook(g, in)
 		switch {
-		case v.Allow, v.Keep:
+		case v.Allow:
 		case v.AttachOnly:
 			v.Reason += " This repo's configuration is also invalid; repair it from a session that holds no seat at this tree, or in the operator's own editor (`satelle validate --session <session>` lists every problem).\n" + err.Error()
 		default:
@@ -178,12 +176,6 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 	g.Exempt = k.Settings.Gate.EditExemptPaths
 	g.Locked = k.Settings.Gate.LockedPaths
 	g.Grant = func(tree string) hook.Grant { return grantAt(k, session, tree) }
-	g.Seated = func() (string, bool) {
-		if session == "" {
-			return "", false
-		}
-		return describeSeats(k.Cache.Seats(session, ""))
-	}
 	g.Targets = sync.OnceValue(func() []hook.Target { return seatedTargets(k, r, session) })
 	g.NoSeats = func() bool {
 		if session == "" {
@@ -207,89 +199,6 @@ func runHookGate(cmd *cobra.Command, harness string, in hook.Input) error {
 		v.Reason += " (no session id: the harness sent none and SATELLE_SESSION is unset)"
 	}
 	return writeVerdict(cmd, harness, v)
-}
-
-func seatedUnconfigured(r repo, session string) (string, bool) {
-	if session == "" {
-		return "", false
-	}
-	_, ch, err := openRecord(r)
-	if err != nil {
-		return describeSeats(nil, err)
-	}
-	defer ch.Close()
-	return describeSeats(ch.Seats(session, ""))
-}
-
-func describeSeats(seats []item.Seat, err error) (string, bool) {
-	if err != nil {
-		return "this session's seats cannot be read: " + err.Error(), true
-	}
-	if len(seats) == 0 {
-		return "", false
-	}
-	parts := make([]string, 0, len(seats))
-	for _, s := range seats {
-		parts = append(parts, s.Item+" at "+s.Location)
-	}
-	return strings.Join(parts, "; "), true
-}
-
-func pathVariants(p string) []string {
-	if strings.TrimSpace(p) == "" {
-		return nil
-	}
-	out := []string{filepath.Clean(p)}
-	if abs, err := filepath.Abs(p); err == nil && !slices.Contains(out, abs) {
-		out = append(out, abs)
-	}
-	if real, err := filepath.EvalSymlinks(p); err == nil && !slices.Contains(out, real) {
-		out = append(out, real)
-	}
-	return out
-}
-
-type herdrOwned struct {
-	home  string
-	paths []string
-}
-
-func installedComponent() func(abs, tree string) (hook.InstalledFile, bool) {
-	load := sync.OnceValues(func() ([]string, []herdrOwned) {
-		satHome := config.GlobalDir()
-		homes := herdr.RecordedHomes(satHome)
-		g, _ := config.LoadGlobal()
-		if h, _ := herdr.Home(g.Herdr.Home); h != "" {
-			homes = append(homes, h)
-		}
-		var owned []herdrOwned
-		for _, h := range homes {
-			for _, v := range pathVariants(h) {
-				dirs, files := herdr.Owned(v)
-				owned = append(owned, herdrOwned{home: v, paths: append(dirs, files...)})
-			}
-		}
-		return pathVariants(satHome), owned
-	})
-	return func(abs, tree string) (hook.InstalledFile, bool) {
-		if h, ok := hook.HookFileOf(tree, abs); ok {
-			return hook.InstalledFile{What: "the " + h + " hook file (or a directory holding it)", Command: "satelle agents install " + h + " --session <session>"}, true
-		}
-		satRoots, owned := load()
-		for _, r := range satRoots {
-			if hook.Within(r, abs) {
-				return hook.InstalledFile{What: "in satelle's machine directory " + r, Command: "satelle settings set, or the satelle command that writes it"}, true
-			}
-		}
-		for _, o := range owned {
-			for _, p := range o.paths {
-				if hook.Within(p, abs) || (hook.Within(o.home, abs) && hook.Within(abs, p)) {
-					return hook.InstalledFile{What: "satelle's herdr mod and layout (or a directory holding them)", Command: "satelle herdr install --session <session>"}, true
-				}
-			}
-		}
-		return hook.InstalledFile{}, false
-	}
 }
 
 func registeredCheckouts(k *kernel.Kernel, r repo) []string {

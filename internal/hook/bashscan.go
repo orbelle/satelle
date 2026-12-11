@@ -786,7 +786,7 @@ func gitReadOnlyInvocation(words []string) bool {
 var mutationVerbs = map[string]bool{
 	"rm": true, "mv": true, "cp": true, "touch": true, "mkdir": true,
 	"install": true, "truncate": true, "dd": true, "sed": true,
-	"chmod": true, "chown": true, "ln": true, "rsync": true, "link": true,
+	"chmod": true, "chown": true, "ln": true, "rsync": true,
 }
 
 func commandArgWords(toks []bashTok) []string {
@@ -1264,123 +1264,7 @@ func pathRefs(text string, roots []string) []string {
 }
 
 var destLastVerbs = map[string]bool{
-	"cp": true, "mv": true, "rsync": true, "ln": true, "install": true, "link": true,
-}
-
-func destLastPathArgs(cmd string, words []string, cwd string) []string {
-	var positionals, flags, linkDests []string
-	target, hasTarget := "", false
-	skipNext, optsDone := false, false
-	for i := 1; i < len(words); i++ {
-		w := words[i]
-		if skipNext {
-			skipNext = false
-			continue
-		}
-		if w == "--" && !optsDone {
-			optsDone = true
-			continue
-		}
-		if !strings.HasPrefix(w, "-") || w == "-" || optsDone {
-			positionals = append(positionals, w)
-			continue
-		}
-		switch {
-		case w == "-t" || w == "--target-directory":
-			if i+1 < len(words) {
-				target, hasTarget = words[i+1], true
-				skipNext = true
-			}
-		case strings.HasPrefix(w, "--target-directory="):
-			target, hasTarget = strings.TrimPrefix(w, "--target-directory="), true
-		case cmd == "rsync" && w == "--link-dest":
-			if i+1 < len(words) {
-				linkDests = append(linkDests, words[i+1])
-				skipNext = true
-			}
-		case cmd == "rsync" && strings.HasPrefix(w, "--link-dest="):
-			linkDests = append(linkDests, strings.TrimPrefix(w, "--link-dest="))
-		case w == "-S" || w == "--suffix":
-			skipNext = true
-		default:
-			flags = append(flags, w)
-		}
-	}
-	var out []string
-	if hasTarget {
-		out = append(out, JoinRaw(cwd, target))
-	}
-	if len(positionals) == 0 {
-		return out
-	}
-	sources, dest := positionals, ""
-	switch {
-	case hasTarget:
-		dest = target
-	case len(positionals) == 1:
-		out = append(out, JoinRaw(cwd, positionals[0]))
-		dest = "."
-	default:
-		sources, dest = positionals[:len(positionals)-1], positionals[len(positionals)-1]
-		out = append(out, JoinRaw(cwd, dest))
-	}
-	symbolic := false
-	switch cmd {
-	case "mv", "link":
-		out = appendJoined(out, cwd, sources)
-	case "ln":
-		if hasFlag(flags, 's', "--symbolic") {
-			symbolic = true
-		} else {
-			out = appendJoined(out, cwd, sources)
-		}
-	case "cp":
-		if hasFlag(flags, 'l', "--link") {
-			out = appendJoined(out, cwd, sources)
-		}
-		symbolic = hasFlag(flags, 's', "--symbolic-link")
-	case "rsync":
-		if slices.Contains(flags, "--remove-source-files") {
-			out = appendJoined(out, cwd, sources)
-		}
-		destAbs := JoinRaw(cwd, dest)
-		for _, d := range linkDests {
-			out = append(out, JoinRaw(cwd, d), JoinRaw(destAbs, d))
-		}
-	}
-	if symbolic {
-		destAbs := JoinRaw(cwd, dest)
-		for _, s := range sources {
-			out = append(out, symlinkTargets(s, cwd, destAbs)...)
-		}
-	}
-	return out
-}
-
-func appendJoined(out []string, cwd string, ps []string) []string {
-	for _, p := range ps {
-		out = append(out, JoinRaw(cwd, p))
-	}
-	return out
-}
-
-func hasFlag(flags []string, short byte, long string) bool {
-	for _, f := range flags {
-		if f == long {
-			return true
-		}
-		if !strings.HasPrefix(f, "--") && strings.IndexByte(f[1:], short) >= 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func symlinkTargets(target, cwd, destAbs string) []string {
-	if t := expandShellPath(strings.TrimSpace(target)); strings.HasPrefix(t, "/") || filepath.IsAbs(t) {
-		return []string{JoinRaw(cwd, target)}
-	}
-	return []string{JoinRaw(cwd, target), JoinRaw(path.Dir(destAbs), target), JoinRaw(destAbs, target)}
+	"cp": true, "mv": true, "rsync": true, "ln": true, "install": true,
 }
 
 func mutationPathArgs(words []string, cwd string) []string {
@@ -1402,7 +1286,42 @@ func mutationPathArgs(words []string, cwd string) []string {
 	}
 
 	if destLastVerbs[cmd] {
-		return destLastPathArgs(cmd, words, cwd)
+		var positionals []string
+		skipNext := false
+		for i := 1; i < len(words); i++ {
+			w := words[i]
+			if skipNext {
+				skipNext = false
+				continue
+			}
+			if strings.HasPrefix(w, "-") {
+				if w == "-t" || w == "--target-directory" {
+					if i+1 < len(words) {
+						out = append(out, JoinRaw(cwd, words[i+1]))
+						skipNext = true
+					}
+					continue
+				}
+				if w == "--backup" || w == "-S" || w == "--suffix" ||
+					w == "-t" || strings.HasPrefix(w, "--target-directory=") {
+					if !strings.Contains(w, "=") {
+						skipNext = true
+					}
+				}
+				continue
+			}
+			positionals = append(positionals, w)
+		}
+		if len(out) > 0 {
+			return out
+		}
+		if len(positionals) == 0 {
+			return nil
+		}
+		if len(positionals) == 1 {
+			return []string{JoinRaw(cwd, positionals[0])}
+		}
+		return []string{JoinRaw(cwd, positionals[len(positionals)-1])}
 	}
 
 	skipNext := false
@@ -1627,7 +1546,7 @@ func isRedirectOp(w string) bool {
 		rest = strings.TrimPrefix(w, "&")
 	}
 	switch rest {
-	case ">", ">>", ">|", ">&", "<>":
+	case ">", ">>", ">|", ">&":
 		return true
 	}
 	return false

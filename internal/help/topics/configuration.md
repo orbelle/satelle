@@ -56,7 +56,7 @@ its `commands` key.
       category = "..."            # and/or tag = "...", kind = "..." (e.g. kind = "queue")
 
       [gate]
-      edit_exempt_paths = []      # globs always editable, except files the binary installs (help topic edit-gate)
+      edit_exempt_paths = []      # globs always editable
       locked_paths = []           # globs never editable
 
       [hook]
