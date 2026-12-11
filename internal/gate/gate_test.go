@@ -632,7 +632,9 @@ func TestDispatchFailureIsAnError(t *testing.T) {
 	if pass || results(rs) != "dead=error" || len(d.calls) != 1 {
 		t.Fatalf("sequential: %v %s %v", pass, results(rs), d.calls)
 	}
-	if !strings.HasPrefix(rs[0].Notes, "dispatch failed: no such fake") || rs[0].Change != nil || rs[0].Changed != nil {
+	first, second, _ := strings.Cut(rs[0].Notes, "\n")
+	if !strings.Contains(first, "dead (model model-dead, command claude) could not be asked and no fallback stands in: dispatch failed: no such fake") ||
+		!strings.Contains(first, "fix:") || !strings.HasPrefix(second, "dispatch failed: no such fake") || rs[0].Change != nil || rs[0].Changed != nil {
 		t.Fatalf("error result %+v", rs[0])
 	}
 	r, _ = setup([]workflow.Group{{Mode: workflow.Parallel, Gates: []string{"dead", "ok"}}}, gates)
@@ -646,8 +648,8 @@ func TestDispatchFailureIsAnError(t *testing.T) {
 		want    string
 	}{
 		{workflow.CombineAll, []string{"dead", "y1"}, Error},
-		{workflow.CombineAll, []string{"dead", "n1"}, Reject},
-		{workflow.CombineAny, []string{"dead", "y1"}, Accept},
+		{workflow.CombineAll, []string{"dead", "n1"}, Error},
+		{workflow.CombineAny, []string{"dead", "y1"}, Error},
 		{workflow.CombineMost, []string{"dead", "dead2", "y1"}, Error},
 	} {
 		r, _ := setup([]workflow.Group{{Mode: workflow.Sequential, Gates: []string{"p"}}}, map[string]workflow.Gate{
@@ -657,7 +659,8 @@ func TestDispatchFailureIsAnError(t *testing.T) {
 			r.Agents[n] = agent.Binding{Name: n, Command: "claude", Model: "model-" + n}
 		}
 		rs, pass := r.Execute(context.Background())
-		if rs[0].Result != c.want || pass != (c.want == Accept) || !strings.Contains(rs[0].Notes, "dead: error: dispatch failed") {
+		first, _, _ := strings.Cut(rs[0].Notes, "\n")
+		if rs[0].Result != c.want || pass != (c.want == Accept) || !strings.Contains(rs[0].Notes, "dead: error: dispatch failed") || !strings.Contains(first, "no fallback stands in") {
 			t.Errorf("%s %v: %v %+v", c.combine, c.panel, pass, rs[0])
 		}
 	}
@@ -1387,6 +1390,62 @@ func TestJudgeFallbackOnlyOnDispatchFailure(t *testing.T) {
 	rs, _ = r.Execute(context.Background())
 	if rs[0].Result != Error || !slices.Equal(d.calls, []string{"dead", "dead2"}) || rs[0].FallbackFrom == nil || !strings.Contains(rs[0].Notes, "could not be asked either") {
 		t.Fatalf("both failed: %+v calls %v", rs[0], d.calls)
+	}
+}
+
+func TestNoFallbackMemberErrorsThePanel(t *testing.T) {
+	const refusal = "pi exited before it settled: 429 Too Many Requests\nrate limited"
+	run := func(gate workflow.Gate, fallbacks map[string]string) (Run, *fakeDispatcher, judgequota.Book) {
+		r, d := fallbackRun(gate, fallbacks)
+		d.errs = map[string]error{"dead": errors.New(refusal)}
+		book := judgequota.Book{Path: judgequota.Path(t.TempDir())}
+		r.Quota = &book
+		return r, d, book
+	}
+	for _, c := range []struct {
+		name string
+		gate workflow.Gate
+	}{
+		{"all with a reject", workflow.Gate{Skill: "judge", Panel: []string{"dead", "n1"}, Combine: workflow.CombineAll}},
+		{"majority that accepts", workflow.Gate{Skill: "judge", Panel: []string{"dead", "y1", "y2"}, Combine: workflow.CombineMost}},
+		{"any that would pass", workflow.Gate{Skill: "judge", Panel: []string{"dead", "y1"}, Combine: workflow.CombineAny}},
+		{"single judge", workflow.Gate{Skill: "judge", Agent: "dead"}},
+	} {
+		r, _, book := run(c.gate, nil)
+		rs, pass := r.Execute(context.Background())
+		if pass || rs[0].Result != Error {
+			t.Fatalf("%s: %v %+v", c.name, pass, rs[0])
+		}
+		first, _, _ := strings.Cut(rs[0].Notes, "\n")
+		for _, want := range []string{"dead (model model-dead, command claude)", "no fallback stands in",
+			"dispatch failed: pi exited before it settled: 429 Too Many Requests rate limited", "fix:", "agents.dead.command", "satelle doctor"} {
+			if !strings.Contains(first, want) {
+				t.Fatalf("%s: first line %q lacks %q", c.name, first, want)
+			}
+		}
+		if len(c.gate.Panel) > 0 && !strings.Contains(rs[0].Notes, "dead: error: dispatch failed") {
+			t.Fatalf("%s: member line gone: %q", c.name, rs[0].Notes)
+		}
+		if _, skip := book.Until("dead"); skip {
+			t.Fatalf("%s: a judge with no fallback was remembered", c.name)
+		}
+		if raw, err := os.ReadFile(book.Path); err == nil && len(raw) > 0 {
+			t.Fatalf("%s: judge-quota.json written: %s", c.name, raw)
+		}
+	}
+
+	r, _, _ := run(workflow.Gate{Skill: "judge", Panel: []string{"dead", "n1"}, Combine: workflow.CombineAll}, map[string]string{"dead": "ghost"})
+	rs, pass := r.Execute(context.Background())
+	first, _, _ := strings.Cut(rs[0].Notes, "\n")
+	if pass || rs[0].Result != Error || !strings.Contains(first, "no fallback stands in") || !strings.Contains(rs[0].Notes, `fallback "ghost" is not in the agents catalog`) {
+		t.Fatalf("ghost fallback: %v %+v", pass, rs[0])
+	}
+
+	r, _, _ = run(workflow.Gate{Skill: "judge", Panel: []string{"dead", "n1"}, Combine: workflow.CombineAll}, map[string]string{"dead": "dead2"})
+	r.Agents["dead2"] = agent.Binding{Name: "dead2", Command: "claude", Model: "model-dead2"}
+	rs, pass = r.Execute(context.Background())
+	if pass || rs[0].Result != Reject || strings.Contains(rs[0].Notes, "no fallback stands in") {
+		t.Fatalf("member with a fallback: %v %+v", pass, rs[0])
 	}
 }
 

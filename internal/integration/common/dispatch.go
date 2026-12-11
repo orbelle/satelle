@@ -175,12 +175,14 @@ const (
 	ToolWrite        = "Write"
 	ToolNotebookEdit = "NotebookEdit"
 	ToolBash         = "Bash"
+	ToolCodemode     = "Codemode"
 )
 
 var (
-	PlainTools = []string{ToolRead, ToolGrep, ToolGlob, ToolEdit, ToolWrite, ToolNotebookEdit, ToolBash}
-	ReadTools  = []string{ToolRead, ToolGrep, ToolGlob}
-	scopedBash = regexp.MustCompile(`^Bash\(([^()]+):\*\)$`)
+	PlainTools    = []string{ToolRead, ToolGrep, ToolGlob, ToolEdit, ToolWrite, ToolNotebookEdit, ToolBash, ToolCodemode}
+	ReadTools     = []string{ToolRead, ToolGrep, ToolGlob}
+	ReadOnlyTools = []string{ToolRead, ToolGrep, ToolGlob, ToolCodemode}
+	scopedBash    = regexp.MustCompile(`^Bash\(([^()]+):\*\)$`)
 )
 
 func IsScoped(t string) bool { return scopedBash.MatchString(t) }
@@ -197,9 +199,11 @@ func SatelleCommandDeny(rule string) (noun, verb string, ok bool) {
 	return f[1], f[2], true
 }
 
+func IsReadOnlyTool(t string) bool { return slices.Contains(ReadOnlyTools, t) }
+
 func IsReadOnly(grant []string) bool {
 	for _, t := range grant {
-		if !slices.Contains(ReadTools, t) {
+		if !IsReadOnlyTool(t) {
 			return false
 		}
 	}
@@ -239,7 +243,7 @@ func TranslateTools(adapter string, names map[string][]string, tools []string) (
 	for _, t := range tools {
 		mapped, ok := names[t]
 		if !ok {
-			return nil, fmt.Errorf("%s adapter cannot express tool %q", adapter, t)
+			return nil, CannotExpress(adapter, t)
 		}
 		for _, m := range mapped {
 			if !slices.Contains(out, m) {
@@ -248,6 +252,10 @@ func TranslateTools(adapter string, names map[string][]string, tools []string) (
 		}
 	}
 	return out, nil
+}
+
+func CannotExpress(adapter, tool string) error {
+	return fmt.Errorf("%s adapter cannot express tool %q", adapter, tool)
 }
 
 func SingleToolMap(m map[string]string) map[string][]string {

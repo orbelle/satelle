@@ -319,7 +319,7 @@ main_now() {
 
 step_publish() {
   grep -qx 'binary: changed' "$OUT/release-binary" 2>/dev/null || return 0
-  local base branch bump ver sver main run id i rid hsha conc url t sha n wcode
+  local base branch bump ver sver main run id i rid hsha conc url t sha n wcode since
   base=$(in_get base)
   branch=$(in_get branch)
   bump=$(g rev-parse HEAD)
@@ -329,15 +329,17 @@ step_publish() {
   main=$(main_now) || fail publish "git fetch main failed"
   [ "$main" = "$base" ] || fail publish "origin/main moved from $base to $main"
   gnet push -q origin "HEAD:refs/heads/$branch" >>"$LOG" 2>&1 || fail publish "git push $branch failed"
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   ghx workflow run release.yml --ref "$branch" >>"$LOG" 2>&1 || fail publish "gh workflow run release.yml failed"
   id=
   for i in $(seq 1 60); do
-    id=$(ghx run list --workflow release.yml --branch "$branch" --limit 10 --json databaseId,headSha 2>>"$LOG" |
-      jq -r --arg h "$bump" '[.[] | select(.headSha == $h)][0].databaseId // empty')
+    id=$(ghx run list --workflow release.yml --branch "$branch" --event workflow_dispatch --limit 20 --json databaseId,headSha,event,createdAt 2>>"$LOG" |
+      jq -r --arg h "$bump" --arg s "$since" '[.[] | select(.event == "workflow_dispatch" and .headSha == $h and (.createdAt | fromdateiso8601) >= ($s | fromdateiso8601))] | sort_by(.createdAt | fromdateiso8601) | .[0].databaseId // empty')
     [ -n "$id" ] && break
     sleep "$POLL"
   done
-  [ -n "$id" ] || fail publish "no release.yml run on $branch at $bump"
+  [ -n "$id" ] || fail publish "no workflow_dispatch release.yml run on $branch at $bump created at or after $since"
+  say "release.yml dispatched at $since; following run $id"
   ghx run watch "$id" --exit-status >>"$LOG" 2>&1
   wcode=$?
   conc=

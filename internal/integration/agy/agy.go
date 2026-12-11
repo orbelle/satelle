@@ -61,6 +61,9 @@ func agyFor(b common.Binding, denies []string) (agyGrant, error) {
 	if has(common.ToolNotebookEdit) {
 		return agyGrant{}, fmt.Errorf("agy cannot express the grant %s", common.ToolNotebookEdit)
 	}
+	if has(common.ToolCodemode) {
+		return agyGrant{}, common.CannotExpress(CLI, common.ToolCodemode)
+	}
 	if !(has(common.ToolRead) && has(common.ToolGrep) && has(common.ToolGlob)) {
 		return agyGrant{}, errors.New("agy grants Read, Grep and Glob together")
 	}

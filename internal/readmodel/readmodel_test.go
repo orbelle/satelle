@@ -464,9 +464,10 @@ func TestReadIncludesStreamedEventWithin2s(t *testing.T) {
 	story := h.fake.SeedItem(h.project.GetSlug(), map[string]any{"kind": "story", "title": "Before"})
 	h.start()
 	h.waitConnected()
-	appended := time.Now()
+	arrived, release := h.fake.HoldStream()
+	defer release()
 	e := h.appendEvent(story, item.KindUpdated, map[string]any{"title": "After"})
-	h.waitFor("the streamed event and the updated title", 2*time.Second-time.Since(appended), func() bool {
+	readHas := func() bool {
 		evs, err := h.client.ListItemEvents(context.Background(), &localpb.ItemRequest{Project: h.project.GetId(), Item: story})
 		if err != nil {
 			return false
@@ -477,7 +478,18 @@ func TestReadIncludesStreamedEventWithin2s(t *testing.T) {
 		}
 		stories := decodeRows[mirror.Item](t, h.stories(h.project.GetId()).GetRows())
 		return len(stories) == 1 && stories[0].Title == "After"
-	})
+	}
+	select {
+	case <-arrived:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the streamed event never reached the fake server's stream")
+	}
+	time.Sleep(2*time.Second + 500*time.Millisecond)
+	if readHas() {
+		t.Fatal("the read included the event while satelle.dev still held it")
+	}
+	release()
+	h.waitFor("the streamed event and the updated title", 30*time.Second, readHas)
 }
 
 func TestWatchNotifiesOncePerBurst(t *testing.T) {

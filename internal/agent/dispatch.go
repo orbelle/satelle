@@ -61,7 +61,7 @@ func CheckJudge(b Binding) error {
 		return err
 	}
 	if !IsReadOnly(b.Tools) {
-		return fmt.Errorf("agent %q may not judge: its grant %v is not read-only (%s)", b.Name, b.Tools, strings.Join(common.ReadTools, " "))
+		return fmt.Errorf("agent %q may not judge: its grant %v is not read-only (%s)", b.Name, b.Tools, strings.Join(common.ReadOnlyTools, " "))
 	}
 	if !a.EnforcesGrants() {
 		return fmt.Errorf("agent %q may not judge: the %s adapter does not enforce tool grants", b.Name, a.Name())

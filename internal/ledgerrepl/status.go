@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
 )
 
@@ -117,7 +119,11 @@ func (r *Replicator) state(ctx context.Context, id string, local []ledger.Event,
 			return "", -1, err
 		}
 		if s < min(n, len(local)) {
-			return fmt.Sprintf("%s%d", divergedAt, s), s, nil
+			fields, err := r.sharedFields(ctx, id, local, s, n)
+			if err != nil {
+				return "", -1, err
+			}
+			return fmt.Sprintf("%s%d%s", divergedAt, s, bothSet(fields)), s, nil
 		}
 	}
 	switch {
@@ -127,4 +133,15 @@ func (r *Replicator) state(ctx context.Context, id string, local []ledger.Event,
 		return Ahead, -1, nil
 	}
 	return Behind, -1, nil
+}
+
+func (r *Replicator) sharedFields(ctx context.Context, id string, local []ledger.Event, fork, n int) ([]string, error) {
+	if fork == 0 || !slices.ContainsFunc(local[fork:], func(e ledger.Event) bool { return e.Kind == item.KindUpdated }) {
+		return nil, nil
+	}
+	newer, err := r.Store.Events(ctx, id, fork, n)
+	if err != nil {
+		return nil, err
+	}
+	return item.SharedFields(local[fork:], newer), nil
 }
