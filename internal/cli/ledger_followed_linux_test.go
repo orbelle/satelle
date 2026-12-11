@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/procgroup"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
 )
@@ -155,7 +156,9 @@ func TestTimerSyncsWhenFollowDoesNotCover(t *testing.T) {
 	}{
 		{"no follow record", func(*testing.T) {}, false},
 		{"not connected", func(t *testing.T) { seedFollow(t, procgroup.Self(), false, time.Now()) }, false},
-		{"stale beat", func(t *testing.T) { seedFollow(t, procgroup.Self(), true, time.Now().Add(-followStale()-time.Second)) }, false},
+		{"stale beat", func(t *testing.T) {
+			seedFollow(t, procgroup.Self(), true, time.Now().Add(-mirror.FollowStale()-time.Second))
+		}, false},
 		{"follow process gone", func(t *testing.T) { seedFollow(t, killedProc(t), true, time.Now()) }, false},
 		{"store set to local", func(t *testing.T) {
 			appendLedger(t, mustWd(t), `store = "local"`)

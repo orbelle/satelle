@@ -14,14 +14,19 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/mirror"
+	"github.com/bobmcallan/satelle/internal/syncstate"
 	"github.com/bobmcallan/satelle/internal/uipush"
 	"github.com/bobmcallan/satelle/internal/wire/chainpb"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
@@ -114,6 +119,13 @@ type followProc struct {
 
 func startFollow(t *testing.T, l *followLoc) *followProc {
 	t.Helper()
+	p := launchFollow(t, l)
+	p.await(t, "subscribed to", followStepBound)
+	return p
+}
+
+func launchFollow(t *testing.T, l *followLoc) *followProc {
+	t.Helper()
 	cmd := exec.Command(satelleBin, "ledger", "follow")
 	cmd.Dir = l.s.dir
 	cmd.Env = l.s.environ()
@@ -127,7 +139,6 @@ func startFollow(t *testing.T, l *followLoc) *followProc {
 		p.kill()
 		t.Logf("follow on %s:\n%s", l.s.dir, p.out.String())
 	})
-	p.await(t, "subscribed to", 15*time.Second)
 	return p
 }
 
@@ -762,13 +773,89 @@ func TestTimerPassRecoversWhenFollowIsDown(t *testing.T) {
 
 const followConnected = "connected: satelle.dev answered"
 
-func awaitFollowPass(t *testing.T, l *followLoc) {
+const followTickRounds = 4
+
+func followRecord(t *testing.T, l *followLoc) (home, root string) {
 	t.Helper()
-	var doc string
-	within(t, "follow's first sync pass is recorded", func() bool {
-		doc = l.s.run("doctor").out
-		return strings.Contains(doc, "sync: last pass")
-	}, func() string { return "doctor:\n" + doc })
+	home = l.s.env["SATELLE_HOME"]
+	root = config.CanonicalRepoRootEnv(l.s.dir, l.s.environ())
+	if key := config.RepoKey(root); key != l.key {
+		t.Fatalf("the follow record of %s is keyed %s, but satelle project partitions names %s", root, key, l.key)
+	}
+	return home, root
+}
+
+func followState(t *testing.T, l *followLoc) syncstate.State {
+	t.Helper()
+	home, root := followRecord(t, l)
+	st, _, err := syncstate.Load(home, root)
+	if err != nil {
+		t.Fatalf("read the follow record of %s: %v", root, err)
+	}
+	return st
+}
+
+func followBackoff(t *testing.T, l *followLoc, server string) (syncstate.ServerBackoff, bool) {
+	t.Helper()
+	home, _ := followRecord(t, l)
+	rec, found, err := syncstate.LoadServerBackoff(home, server)
+	if err != nil {
+		t.Fatalf("read the follow backoff record of %s: %v", server, err)
+	}
+	return rec, found
+}
+
+func followStateNote(t *testing.T, l *followLoc, fp *followProc) func() string {
+	return func() string {
+		st := followState(t, l)
+		home, _ := followRecord(t, l)
+		backoffs, _ := os.ReadFile(filepath.Join(home, "follow-backoff.json"))
+		return fmt.Sprintf("follow record: connected %v, beat %s, proven %s; backoff records: %s; follow output:\n%s",
+			st.FollowConnected, st.FollowBeat.Format(time.RFC3339Nano), st.FollowProvenAt.Format(time.RFC3339Nano), strings.TrimSpace(string(backoffs)), fp.out.String())
+	}
+}
+
+func awaitReport(what string, bound time.Duration, ok func() bool, state func() string) error {
+	_, _, err := awaitStep(what, time.Now(), followStepTarget, bound, ok, state)
+	return err
+}
+
+func awaitConnectedReport(t *testing.T, l *followLoc, fp *followProc, after time.Time, bound time.Duration) (syncstate.State, error) {
+	t.Helper()
+	var st syncstate.State
+	err := awaitReport("follow reports connected", bound, func() bool {
+		st = followState(t, l)
+		return st.FollowConnected && st.FollowBeat.After(after)
+	}, followStateNote(t, l, fp))
+	return st, err
+}
+
+func awaitBackoffReport(t *testing.T, l *followLoc, fp *followProc, server string, after time.Time, bound time.Duration) (syncstate.ServerBackoff, error) {
+	t.Helper()
+	var rec syncstate.ServerBackoff
+	err := awaitReport("follow reports backoff from "+server, bound, func() bool {
+		var found bool
+		rec, found = followBackoff(t, l, server)
+		return found && rec.Until.After(after) && !followState(t, l).FollowConnected
+	}, followStateNote(t, l, fp))
+	return rec, err
+}
+
+func awaitFollowPass(t *testing.T, l *followLoc, fp *followProc) {
+	t.Helper()
+	if err := awaitReport("follow's first good pass", followStepBound, func() bool {
+		st := followState(t, l)
+		return st.FollowConnected && !st.FollowProvenAt.IsZero()
+	}, followStateNote(t, l, fp)); err != nil {
+		t.Fatalf("%v", err)
+	}
+}
+
+func heldTick(t *testing.T, fp *followProc, l *followLoc) (result, time.Time) {
+	t.Helper()
+	fp.hold(t)
+	r := l.s.run("ledger", "autosync")
+	return r, time.Now()
 }
 
 func TestTimerSkipsWhileFollowIsConnected(t *testing.T) {
@@ -776,20 +863,54 @@ func TestTimerSkipsWhileFollowIsConnected(t *testing.T) {
 	srv := fakeserver.Start(t, devToken)
 	a, _ := followPair(t, srv, srv.URL)
 	fa := startFollow(t, a)
-	fa.await(t, followConnected, 15*time.Second)
-	awaitFollowPass(t, a)
+	awaitFollowPass(t, a, fa)
 
-	r := a.s.run("ledger", "autosync")
-	if r.code != 0 {
-		t.Fatalf("ledger autosync on A: exit %d\n%s%s", r.code, r.out, r.err)
+	last := followState(t, a).FollowBeat
+	for round := 1; round <= followTickRounds; round++ {
+		if _, err := awaitConnectedReport(t, a, fa, last, followStepBound); err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		r, end := heldTick(t, fa, a)
+		held := followState(t, a)
+		if strings.Contains(r.out, "skipped sync: satelle ledger follow is connected") {
+			doc := a.s.run("doctor")
+			if !strings.Contains(doc.out, "last timer pass") || !strings.Contains(doc.out, "skipped: satelle ledger follow is connected") {
+				t.Errorf("satelle doctor on A lacks the skipped timer pass note:\n%s%s", doc.out, doc.err)
+			}
+			fa.release(t)
+			return
+		}
+		if held.FollowConnected && end.Sub(held.FollowBeat) <= mirror.FollowStale() {
+			t.Fatalf("round %d: the timer pass on A ended %s after the connected beat its held follow recorded at %s, within %s, and did not skip:\n%s%s",
+				round, end.Sub(held.FollowBeat).Round(time.Millisecond), held.FollowBeat.Format(time.RFC3339Nano), mirror.FollowStale(), r.out, r.err)
+		}
+		t.Logf("round %d: the held follow record (connected %v, beat %s) no longer covered the timer pass that ended at %s; follow is let go to record its next beat",
+			round, held.FollowConnected, held.FollowBeat.Format(time.RFC3339Nano), end.Format(time.RFC3339Nano))
+		last = held.FollowBeat
+		fa.release(t)
 	}
-	if !strings.Contains(r.out, "skipped sync: satelle ledger follow is connected") {
-		t.Fatalf("the timer pass did not skip A while its follow is connected:\n%s", r.out)
+	t.Fatalf("the timer pass on A did not skip in %d rounds, each delivered after follow reported connected", followTickRounds)
+}
+
+func TestTimerTickWaitsForFollowConnectedReport(t *testing.T) {
+	t.Parallel()
+	srv := fakeserver.Start(t, devToken)
+	proxy := newCutProxy(t, strings.TrimPrefix(srv.URL, "http://"))
+	_, b := followPair(t, srv, proxy.URL())
+	proxy.Cut()
+	fb := launchFollow(t, b)
+
+	_, err := awaitConnectedReport(t, b, fb, time.Time{}, 3*time.Second)
+	if err == nil {
+		t.Fatalf("the wait for a connected report passed though B's follow cannot reach satelle.dev")
 	}
-	doc := a.s.run("doctor")
-	if !strings.Contains(doc.out, "last timer pass") || !strings.Contains(doc.out, "skipped: satelle ledger follow is connected") {
-		t.Errorf("satelle doctor on A lacks the skipped timer pass note:\n%s%s", doc.out, doc.err)
+	if !strings.Contains(err.Error(), "follow reports connected") {
+		t.Errorf("the failure %q does not name the missing connected report", err.Error())
 	}
+	if at := followState(t, b).TimerPassAt; !at.IsZero() {
+		t.Errorf("a timer pass ran on B at %s though follow never reported connected", at.Format(time.RFC3339Nano))
+	}
+	t.Logf("failure: %v", err)
 }
 
 func TestTimerSyncsWhileFollowIsDisconnected(t *testing.T) {
@@ -817,18 +938,59 @@ func TestTimerSkipsWhileFollowBacksOff(t *testing.T) {
 	proxy := newCutProxy(t, strings.TrimPrefix(srv.URL, "http://"))
 	_, b := followPair(t, srv, proxy.URL())
 	fb := startFollow(t, b)
-	fb.await(t, followConnected, 15*time.Second)
-	awaitFollowPass(t, b)
+	awaitFollowPass(t, b, fb)
 
 	proxy.Cut()
-	fb.await(t, followBackingOff, 10*time.Second)
+	var last time.Time
+	for round := 1; round <= followTickRounds; round++ {
+		if _, err := awaitBackoffReport(t, b, fb, proxy.URL(), last, followStepBound); err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		r, end := heldTick(t, fb, b)
+		held, _ := followBackoff(t, b, proxy.URL())
+		want := "skipped sync: satelle ledger follow backs off from a failing satelle.dev until " + held.Until.Format(time.TimeOnly)
+		if strings.Contains(r.out, want) && !strings.Contains(r.out, "sync failing") {
+			doc := b.s.run("doctor")
+			if !strings.Contains(doc.out, "skipped: satelle ledger follow backs off from a failing satelle.dev") {
+				t.Errorf("satelle doctor on B lacks the backoff skip note:\n%s%s", doc.out, doc.err)
+			}
+			fb.release(t)
+			return
+		}
+		if end.Before(held.Until) {
+			t.Fatalf("round %d: the timer pass on B ended at %s, inside the backoff its held follow recorded until %s, and did not skip it:\n%s%s",
+				round, end.Format(time.RFC3339Nano), held.Until.Format(time.RFC3339Nano), r.out, r.err)
+		}
+		t.Logf("round %d: the backoff the held follow recorded ended at %s, before the timer pass ended at %s; follow is let go to record its next period",
+			round, held.Until.Format(time.RFC3339Nano), end.Format(time.RFC3339Nano))
+		last = held.Until
+		fb.release(t)
+	}
+	t.Fatalf("the timer pass on B did not skip in %d rounds, each delivered after follow reported backoff", followTickRounds)
+}
 
-	r := b.s.run("ledger", "autosync")
-	if !strings.Contains(r.out, "skipped sync: satelle ledger follow backs off from a failing satelle.dev until") || strings.Contains(r.out, "sync failing") {
-		t.Fatalf("the timer pass on B did not skip a server in follow backoff:\n%s%s", r.out, r.err)
+func TestTimerTickWaitsForFollowBackoffReport(t *testing.T) {
+	t.Parallel()
+	srv := fakeserver.Start(t, devToken)
+	proxy := newCutProxy(t, strings.TrimPrefix(srv.URL, "http://"))
+	_, b := followPair(t, srv, proxy.URL())
+	fb := startFollow(t, b)
+	awaitFollowPass(t, b, fb)
+	fb.hold(t)
+	proxy.Cut()
+
+	_, err := awaitBackoffReport(t, b, fb, proxy.URL(), time.Time{}, 3*time.Second)
+	if err == nil {
+		t.Fatalf("the wait for a backoff report passed though B's follow is held and cannot record one")
 	}
-	doc := b.s.run("doctor")
-	if !strings.Contains(doc.out, "skipped: satelle ledger follow backs off from a failing satelle.dev") {
-		t.Errorf("satelle doctor on B lacks the backoff skip note:\n%s%s", doc.out, doc.err)
+	if !strings.Contains(err.Error(), "follow reports backoff from") {
+		t.Errorf("the failure %q does not name the missing backoff report", err.Error())
 	}
+	if at := followState(t, b).TimerPassAt; !at.IsZero() {
+		t.Errorf("a timer pass ran on B at %s though follow never reported backoff", at.Format(time.RFC3339Nano))
+	}
+	if rec, found := followBackoff(t, b, proxy.URL()); found {
+		t.Errorf("B holds a backoff record until %s though its follow was held before the cut", rec.Until.Format(time.RFC3339Nano))
+	}
+	t.Logf("failure: %v", err)
 }

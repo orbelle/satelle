@@ -7,6 +7,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/procgroup"
 	"github.com/bobmcallan/satelle/internal/syncstate"
 )
@@ -19,7 +20,7 @@ const (
 )
 
 func followCovers(r repo, st syncstate.State, now time.Time) bool {
-	if !st.FollowConnected || now.Sub(st.FollowBeat) > followStale() {
+	if !st.FollowConnected || now.Sub(st.FollowBeat) > mirror.FollowStale() {
 		return false
 	}
 	if procgroup.Probe(procgroup.Proc{PID: st.FollowPID, Start: st.FollowStart}) != procgroup.Alive {
