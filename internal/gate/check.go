@@ -85,6 +85,16 @@ func (e CheckEnv) Vars() []string {
 
 func (e CheckEnv) inTarget() bool { return e.Worktree != "" && e.Control != "" }
 
+const TempFailExit = 75
+
+func tempFailNotes(out string) string {
+	note := fmt.Sprintf("check exited %d (temporary failure): recorded as an error that refuses the move without counting a rejected round", TempFailExit)
+	if out == "" {
+		return note
+	}
+	return note + "\n" + out
+}
+
 func RunCheck(ctx context.Context, script, dir string, env CheckEnv, timeout time.Duration) (bool, string, error) {
 	code, out, err := RunCheckCode(ctx, script, dir, env, timeout)
 	return err == nil && code == 0, out, err
