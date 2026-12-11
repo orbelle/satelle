@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 
 	"github.com/bobmcallan/satelle/internal/cache"
 	"github.com/bobmcallan/satelle/internal/item"
@@ -80,6 +81,14 @@ type Conflict struct {
 	LocalSeq, StoreSeq   int
 	LocalKind, StoreKind string
 	Local, Store         *item.Move
+	Fields               []string
+}
+
+func bothSet(fields []string) string {
+	if len(fields) == 0 {
+		return ""
+	}
+	return ": both set " + strings.Join(fields, ", ")
 }
 
 func (c Conflict) local() string { return side(c.LocalKind, c.Local) }
@@ -169,8 +178,8 @@ func (r *Replicator) refuse(res *Result, line string) {
 func (r *Replicator) diverge(res *Result, d Divergence, tail string) {
 	res.Diverged = append(res.Diverged, d)
 	if c := d.Conflict; c != nil {
-		r.printf("conflict: %s at event %d: this runtime's %s does not commute with the store's %s (event %d); nothing re-based, this runtime's events kept (satelle ledger adopt %s resolves it)\n",
-			d.Item, c.LocalSeq, c.local(), c.store(), c.StoreSeq, d.Item)
+		r.printf("conflict: %s at event %d: this runtime's %s does not commute with the store's %s (event %d)%s; nothing re-based, this runtime's events kept (satelle ledger adopt %s resolves it)\n",
+			d.Item, c.LocalSeq, c.local(), c.store(), c.StoreSeq, bothSet(c.Fields), d.Item)
 		return
 	}
 	r.printf("diverged: %s at event %d: the store holds %s, this runtime %s; %s\n",

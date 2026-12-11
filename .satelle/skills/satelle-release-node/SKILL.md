@@ -48,6 +48,9 @@ and stop scripts call the sprite CLI themselves, so no script is shared.
   except that a step other than `test` that fails brings back the trailing
   lines it wrote there, capped in `scripts/release-node.sh`, as `step-log`,
   scanned for the token like every record.
+  `publish` follows the first `workflow_dispatch` release.yml run on the bump
+  sha created at or after its own dispatch, and never an earlier run at that
+  sha, so a resumed publish does not read an earlier attempt's failed run.
   After `gh run watch`, `publish` reads the run until it has concluded, and
   fails naming a watch that returned early rather than reading an empty
   conclusion.
