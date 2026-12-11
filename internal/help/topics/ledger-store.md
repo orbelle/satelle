@@ -293,7 +293,12 @@ goes over this machine's projects (`~/.satelle/config.toml [projects]`;
 `satelle project bind` adds the repo): for each project whose store is not
 local, that follow is not connected for and whose server follow does not
 record in backoff, it pushes the items this runtime is ahead on, then pulls the items the
-store is ahead on, by the same rules as push and pull. An item in sync is not
+store is ahead on, by the same rules as push and pull. On a satelle.dev
+project the pass first asks `SyncService.Watermark`: when the watermark equals
+the one the last clean pass stored, this runtime's ledger is unchanged since that
+pass began and no fork is held, it reads no `Chain.Heads` and pulls nothing; a
+refused or unimplemented `Watermark` pages heads as before and stores no
+watermark. An item in sync is not
 touched. One that moved to another project is skipped and does
 not fail the pass. One that diverged or was refused does not stop the pass for any
 other item; it is left on both sides and named, never merged (an item that

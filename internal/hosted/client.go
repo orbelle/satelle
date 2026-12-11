@@ -20,6 +20,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/wire/chainpb"
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
+	"github.com/bobmcallan/satelle/internal/wire/syncpb"
 )
 
 const DefaultServer = "https://satelle.dev"
@@ -59,6 +60,7 @@ type Client struct {
 	GitHub      satellepb.GitHubServiceClient
 	Packs       satellepb.PackServiceClient
 	Chain       chainpb.ChainClient
+	Sync        syncpb.SyncServiceClient
 }
 
 type Options struct {
@@ -113,6 +115,7 @@ func Dial(server string, store Store, o Options) (*Client, error) {
 	c.GitHub = satellepb.NewGitHubServiceClient(conn)
 	c.Packs = satellepb.NewPackServiceClient(conn)
 	c.Chain = chainpb.NewChainClient(conn)
+	c.Sync = syncpb.NewSyncServiceClient(conn)
 	return c, nil
 }
 

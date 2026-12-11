@@ -26,6 +26,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/wire"
 	"github.com/bobmcallan/satelle/internal/wire/chainpb"
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
+	"github.com/bobmcallan/satelle/internal/wire/syncpb"
 )
 
 const MaxMissing = 100
@@ -40,6 +41,8 @@ type Server struct {
 	projects  []*satellepb.Project
 	spaces    []*satellepb.Workspace
 	chains    map[string]map[string][]*chainpb.Event
+	marks     map[string]int64
+	noMark    bool
 	subs      map[*subscriber]bool
 	items     map[string]map[string]*satellepb.Item
 	atts      []*satellepb.Attachment
@@ -85,6 +88,7 @@ func Start(t testing.TB, tokens ...string) *Server {
 		me:        &satellepb.GetMeResponse{Id: "usr_1", Email: "ada@example.com", DisplayName: "Ada", Role: "member"},
 		spaces:    []*satellepb.Workspace{{Id: "wsp_personal", Kind: "personal", Name: "personal"}},
 		chains:    map[string]map[string][]*chainpb.Event{},
+		marks:     map[string]int64{},
 		subs:      map[*subscriber]bool{},
 		items:     map[string]map[string]*satellepb.Item{},
 		runs:      map[string]*satellepb.ItemRun{},
@@ -114,6 +118,7 @@ func Start(t testing.TB, tokens ...string) *Server {
 	satellepb.RegisterGitHubServiceServer(g, githubSvc{s: s})
 	satellepb.RegisterPackServiceServer(g, packsSvc{s: s})
 	chainpb.RegisterChainServer(g, chain{s: s})
+	syncpb.RegisterSyncServiceServer(g, syncSvc{s: s})
 	s.grpc = g
 	go func() { _ = g.Serve(ln) }()
 	t.Cleanup(g.Stop)
@@ -244,6 +249,7 @@ func (s *Server) SeedItem(project string, fields map[string]any) string {
 		s.chains[p.Id] = map[string][]*chainpb.Event{}
 	}
 	s.chains[p.Id][id] = []*chainpb.Event{pe}
+	s.marks[p.Id]++
 	for sub := range s.subs {
 		if sub.project == p.Id {
 			sub.send(pe)
@@ -274,6 +280,7 @@ func (s *Server) SeedEvent(project, item, kind, actor string, payload any) {
 	pe := wire.ToProto(e)
 	pe.Seq = int64(len(chain) + 1)
 	s.chains[p.Id][item] = append(chain, pe)
+	s.marks[p.Id]++
 	for sub := range s.subs {
 		if sub.project == p.Id {
 			sub.send(pe)
@@ -559,6 +566,7 @@ func (c chain) Append(_ context.Context, r *chainpb.AppendRequest) (*chainpb.App
 		appended = append(appended, e)
 	}
 	s.chains[p.Id][r.GetItemId()] = stored
+	s.marks[p.Id] += int64(len(appended))
 	for sub := range s.subs {
 		if sub.project == p.Id {
 			for _, e := range appended {
@@ -780,4 +788,39 @@ func (a attachments) ListAttachmentChanges(_ context.Context, r *satellepb.ListA
 	}
 	out.NextToken = strconv.Itoa(i)
 	return out, nil
+}
+
+func (s *Server) Watermark(project string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.project(project)
+	if p == nil {
+		return 0
+	}
+	return s.marks[p.Id]
+}
+
+func (s *Server) SetWatermarkUnimplemented(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noMark = on
+}
+
+type syncSvc struct {
+	syncpb.UnimplementedSyncServiceServer
+	s *Server
+}
+
+func (v syncSvc) Watermark(_ context.Context, r *syncpb.WatermarkRequest) (*syncpb.WatermarkResponse, error) {
+	s := v.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.noMark {
+		return nil, status.Error(codes.Unimplemented, "unknown method Watermark for service satelleserver.sync.v1.SyncService")
+	}
+	p, err := s.projectOrNotFound(r.GetProject())
+	if err != nil {
+		return nil, err
+	}
+	return &syncpb.WatermarkResponse{Watermark: s.marks[p.Id]}, nil
 }

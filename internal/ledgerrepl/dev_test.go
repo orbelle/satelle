@@ -722,3 +722,24 @@ func TestBehindNamesItemsWhoseStoreHeadDiffers(t *testing.T) {
 		t.Errorf("Behind = %v, want %v", got, want)
 	}
 }
+
+func TestDevWatermark(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	d := w.dev()
+	var _ Watermarker = d
+	id := w.srv.SeedItem(w.project, map[string]any{"kind": "story", "title": "t"})
+	got, err := d.Watermark(ctx)
+	if err != nil || got != w.srv.Watermark(w.project) || got == 0 {
+		t.Fatalf("Watermark = %d, %v; server %d", got, err, w.srv.Watermark(w.project))
+	}
+	w.srv.SeedEvent(w.project, id, "item.updated", "ada", map[string]string{"title": "u"})
+	if moved, err := d.Watermark(ctx); err != nil || moved == got {
+		t.Fatalf("Watermark after an event = %d, %v; was %d", moved, err, got)
+	}
+	w.srv.SetWatermarkUnimplemented(true)
+	_, err = d.Watermark(ctx)
+	if err == nil || !strings.Contains(err.Error(), "SyncService.Watermark") || !strings.Contains(err.Error(), codes.Unimplemented.String()) {
+		t.Fatalf("Watermark on a server without it = %v", err)
+	}
+}

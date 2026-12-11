@@ -53,7 +53,12 @@ touched; one that diverged or was refused is left on both sides and named.
 An item that diverged in the last pass is not read from satelle.dev again
 while neither its local head nor the store's head has changed: the pass names
 it with the same state, fails as before and holds the wakes, and the first
-pass after either head changes pulls it again. Each project's outcome is recorded for
+pass after either head changes pulls it again. A pass on a satelle.dev project
+first asks SyncService.Watermark; when the watermark equals the one the last
+clean pass stored, this runtime's ledger is unchanged since that pass began and
+it held no fork, the pass reads no Chain.Heads and pulls nothing (it still makes
+the seat fixes and wakes below). A refused or unimplemented Watermark pages heads
+as before and stores no watermark. Each project's outcome is recorded for
 satelled's project page, and this machine's satelled's mirror of every
 project visited, local store or not, is confirmed: marked fresh when
 unchanged, otherwise sent a full snapshot. A satelled that is not answering
@@ -333,15 +338,13 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 	if prev.SyncStore == s.Describe() {
 		rp.Forks = knownForks(prev.SyncForks)
 	}
-	res, err := rp.Sync(ctx)
-	if err != nil {
-		return unreached(s.Describe(), err)
-	}
-	pushed := res.Push
-	reasons := []string{syncReason(res)}
-	released := fix(k, "", syncedIn(res))
-	released = append(released, wake(k, passSynced(res), "")...)
-	if len(released) > 0 {
+	wm, marks := passMarks(ctx, k, s)
+	var pushed ledgerrepl.Result
+	var reasons []string
+	release := func(released []string) {
+		if len(released) == 0 {
+			return
+		}
 		follow, err := rp.Push(ctx, distinct(released)...)
 		pushed.Events += follow.Events
 		pushed.Written = append(pushed.Written, follow.Written...)
@@ -353,13 +356,48 @@ func syncRepo(ctx context.Context, r repo, fix seatFix, wake queueWake) (syncsta
 			reasons = append(reasons, replicationReason("push", follow))
 		}
 	}
+	if unchangedSince(prev, s.Describe(), wm, marks) {
+		released := fix(k, "", allSynced)
+		release(append(released, wake(k, allSynced, "")...))
+		summary := fmt.Sprintf("synced with %s: unchanged since the last pass, heads not read; pushed %d event(s) on %d item(s)",
+			s.Describe(), pushed.Events, pushed.Items)
+		return syncstate.Pass{Store: s.Describe(), Reason: joinReasons(reasons), Pushed: pushed.Items, Watermark: wm, Marks: marks}, summary
+	}
+	res, err := rp.Sync(ctx)
+	if err != nil {
+		return unreached(s.Describe(), err)
+	}
+	pushed = res.Push
+	reasons = []string{syncReason(res)}
+	released := fix(k, "", syncedIn(res))
+	release(append(released, wake(k, passSynced(res), "")...))
 	summary := fmt.Sprintf("synced with %s: pushed %d event(s) on %d item(s), pulled %d event(s) on %d item(s)",
 		s.Describe(), pushed.Events, pushed.Items, res.Pull.Events, res.Pull.Items)
 	forked := make([]string, 0, len(res.Unsynced))
 	for _, u := range res.Unsynced {
 		forked = append(forked, u.Item+" ("+u.State+")")
 	}
-	return syncstate.Pass{Store: s.Describe(), Reason: joinReasons(reasons), Pushed: pushed.Items, Pulled: res.Pull.Items, Forked: forked, Forks: recordForks(res, prev.SyncForks)}, summary
+	return syncstate.Pass{Store: s.Describe(), Reason: joinReasons(reasons), Pushed: pushed.Items, Pulled: res.Pull.Items, Forked: forked, Forks: recordForks(res, prev.SyncForks), Watermark: wm, Marks: marks}, summary
+}
+
+func passMarks(ctx context.Context, k *kernel.Kernel, s ledgerrepl.Store) (*int64, string) {
+	var wm *int64
+	if w, ok := s.(ledgerrepl.Watermarker); ok {
+		if v, err := w.Watermark(ctx); err == nil {
+			wm = &v
+		}
+	}
+	marks := ""
+	if m, err := k.Ledger.Marks(); err == nil {
+		marks = marksDigest(m)
+	}
+	return wm, marks
+}
+
+func unchangedSince(prev syncstate.State, store string, wm *int64, marks string) bool {
+	return wm != nil && prev.SyncWatermark != nil && *prev.SyncWatermark == *wm &&
+		prev.SyncStore == store && prev.SyncReason == "" && len(prev.SyncForks) == 0 &&
+		marks != "" && prev.SyncMarks == marks
 }
 
 func knownForks(prev []syncstate.Fork) map[string]ledgerrepl.Fork {

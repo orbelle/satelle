@@ -1414,3 +1414,181 @@ func TestAutosyncPullsAForkWhoseHeadMoved(t *testing.T) {
 		})
 	}
 }
+
+const watermarkMethod = "/satelleserver.sync.v1.SyncService/Watermark"
+
+func passCalls(t *testing.T, srv *fakeserver.Server, m ...machine) (out string, methods []string) {
+	t.Helper()
+	for _, mm := range m {
+		mm.use(t)
+	}
+	n := len(srv.Calls())
+	out = must(t, "ledger", "autosync")
+	for _, c := range srv.Calls()[n:] {
+		methods = append(methods, c.Method)
+	}
+	return out, methods
+}
+
+func countCalls(methods []string, substr string) int {
+	n := 0
+	for _, m := range methods {
+		if strings.Contains(m, substr) {
+			n++
+		}
+	}
+	return n
+}
+
+func refreshCalls(methods []string) []string {
+	var out []string
+	for _, m := range methods {
+		if !strings.Contains(m, "satelle.chain.v2.Chain/") && !strings.Contains(m, "SyncService/") {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func steadyOn(t *testing.T, srv *fakeserver.Server, m ...machine) []string {
+	t.Helper()
+	var paged []string
+	for range 4 {
+		_, methods := passCalls(t, srv, m...)
+		if countCalls(methods, "satelle.chain.v2.Chain/") == 0 {
+			if paged == nil {
+				t.Fatalf("the first pass read no Chain method: %v", methods)
+			}
+			return paged
+		}
+		paged = methods
+	}
+	t.Fatalf("four passes all read Chain methods; the last: %v", paged)
+	return nil
+}
+
+func TestAutosyncUnchangedProjectAsksOnlyTheWatermark(t *testing.T) {
+	srv := boundSolo(t)
+	createID(t, "story", "create", "--title", "steady", "--criteria", "kept")
+	must(t, "ledger", "autosync")
+	_, second := passCalls(t, srv)
+	if countCalls(second, "Chain/Heads") == 0 {
+		t.Fatalf("the pass after a push read no heads: %v", second)
+	}
+	st := syncStateOf(t)
+	if st.SyncWatermark == nil || *st.SyncWatermark != srv.Watermark("shared") || st.SyncMarks == "" || len(st.SyncForks) != 0 {
+		t.Fatalf("stored after a clean pass: watermark %v (server %d), marks %q, forks %v", st.SyncWatermark, srv.Watermark("shared"), st.SyncMarks, st.SyncForks)
+	}
+
+	out, third := passCalls(t, srv)
+	if n := countCalls(third, watermarkMethod); n != 1 {
+		t.Fatalf("the unchanged pass asked Watermark %d times: %v", n, third)
+	}
+	if n := countCalls(third, "satelle.chain.v2.Chain/"); n != 0 {
+		t.Fatalf("the unchanged pass made %d Chain request(s): %v", n, third)
+	}
+	if got, want := refreshCalls(third), refreshCalls(second); !slices.Equal(got, want) {
+		t.Fatalf("the unchanged pass refreshed %v, a paging pass %v", got, want)
+	}
+	if !strings.Contains(out, "heads not read") {
+		t.Fatalf("the unchanged pass said:\n%s", out)
+	}
+	after := syncStateOf(t)
+	if !after.SyncLastSuccess.After(st.SyncLastSuccess) || after.SyncReason != "" || after.SyncWatermark == nil || *after.SyncWatermark != *st.SyncWatermark {
+		t.Fatalf("stored after the unchanged pass: %+v", after)
+	}
+}
+
+func TestAutosyncLocalWriteStillPages(t *testing.T) {
+	srv := boundSolo(t)
+	id := createID(t, "story", "create", "--title", "steady", "--criteria", "kept")
+	steadyOn(t, srv)
+	must(t, "story", "set", id, "--title", "written locally")
+	_, methods := passCalls(t, srv)
+	if countCalls(methods, "Chain/Heads") == 0 {
+		t.Fatalf("a pass after a local write read no heads: %v", methods)
+	}
+	if title, _, _ := serverItem(t, srv, id); title != "written locally" {
+		t.Fatalf("satelle.dev holds %q after the pass", title)
+	}
+}
+
+func TestAutosyncFailedPassStoresNoWatermark(t *testing.T) {
+	srv := boundSolo(t)
+	id := createID(t, "story", "create", "--title", "steady", "--criteria", "kept")
+	steadyOn(t, srv)
+	must(t, "story", "set", id, "--title", "written locally")
+	srv.FailMethods("Chain/Append")
+	_, _ = run(t, "", "ledger", "autosync")
+	st := syncStateOf(t)
+	if st.SyncReason == "" || st.SyncWatermark != nil || st.SyncMarks != "" {
+		t.Fatalf("stored after a refused push: reason %q, watermark %v, marks %q", st.SyncReason, st.SyncWatermark, st.SyncMarks)
+	}
+	srv.FailMethods()
+	_, methods := passCalls(t, srv)
+	if countCalls(methods, "Chain/Heads") == 0 || countCalls(methods, "Chain/Append") == 0 {
+		t.Fatalf("the pass after a failed one did not page and push: %v", methods)
+	}
+	if title, _, _ := serverItem(t, srv, id); title != "written locally" {
+		t.Fatalf("satelle.dev holds %q after the recovery", title)
+	}
+}
+
+func TestAutosyncMovedWatermarkPagesHeads(t *testing.T) {
+	srv := fakeserver.Start(t, testToken)
+	a, b := boundPair(t, srv)
+	steadyOn(t, srv, b)
+	b.use(t)
+	old := syncStateOf(t).SyncWatermark
+	if old == nil {
+		t.Fatal("b stored no watermark once steady")
+	}
+	a.use(t)
+	id := createID(t, "story", "create", "--title", "made on a", "--criteria", "travels")
+	autosync(t, a)
+	moved := srv.Watermark("shared")
+	if moved == *old {
+		t.Fatalf("a's push left the watermark at %d", moved)
+	}
+	_, methods := passCalls(t, srv, b)
+	if countCalls(methods, watermarkMethod) != 1 || countCalls(methods, "Chain/Heads") == 0 {
+		t.Fatalf("b's pass after the watermark moved: %v", methods)
+	}
+	if it := storyOn(t, b, id); it.Title != "made on a" {
+		t.Fatalf("b holds %q", it.Title)
+	}
+	b.use(t)
+	if got := syncStateOf(t).SyncWatermark; got == nil || *got != moved {
+		t.Fatalf("b stored watermark %v, want %d (was %d)", got, moved, *old)
+	}
+}
+
+func TestAutosyncWithoutWatermarkPagesHeads(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		fault func(*fakeserver.Server)
+	}{
+		{"refused", func(s *fakeserver.Server) { s.FailMethods("SyncService/Watermark") }},
+		{"unimplemented", func(s *fakeserver.Server) { s.SetWatermarkUnimplemented(true) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := boundSolo(t)
+			createID(t, "story", "create", "--title", "steady", "--criteria", "kept")
+			steadyOn(t, srv)
+			if syncStateOf(t).SyncWatermark == nil {
+				t.Fatal("no watermark stored once steady")
+			}
+			tc.fault(srv)
+			for pass := range 2 {
+				_, methods := passCalls(t, srv)
+				if countCalls(methods, watermarkMethod) != 1 || countCalls(methods, "Chain/Heads") == 0 {
+					t.Fatalf("pass %d without a watermark: %v", pass, methods)
+				}
+				st := syncStateOf(t)
+				if st.SyncReason != "" || st.SyncWatermark != nil {
+					t.Fatalf("pass %d stored reason %q, watermark %v", pass, st.SyncReason, st.SyncWatermark)
+				}
+			}
+		})
+	}
+}

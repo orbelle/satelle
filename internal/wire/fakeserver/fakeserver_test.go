@@ -18,6 +18,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/wire/chainpb"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
+	"github.com/bobmcallan/satelle/internal/wire/syncpb"
 )
 
 func TestChainAppendIsCompareAndAppend(t *testing.T) {
@@ -137,5 +138,54 @@ func TestFailMethodsFailsOnlyTheNamedMethods(t *testing.T) {
 	srv.FailMethods("satelle.chain.v2.Chain/")
 	if _, err := chain.Heads(ctx, &chainpb.HeadsRequest{Project: "p"}); status.Code(err) != codes.Unavailable {
 		t.Errorf("Heads while the chain service fails = %v, want Unavailable", err)
+	}
+}
+
+func TestSyncServiceWatermark(t *testing.T) {
+	srv := fakeserver.Start(t, "tok")
+	conn, err := grpc.NewClient(srv.URL[len("http://"):], grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ctx := metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer tok")
+	if _, err := satellepb.NewProjectServiceClient(conn).CreateProject(ctx, &satellepb.CreateProjectRequest{Slug: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	sync := syncpb.NewSyncServiceClient(conn)
+	mark := func() int64 {
+		t.Helper()
+		r, err := sync.Watermark(ctx, &syncpb.WatermarkRequest{Project: "p"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.GetWatermark()
+	}
+	before := mark()
+	led, err := ledger.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e1, _ := led.Append("it_1", "item.created", "ada", map[string]string{"title": "t"})
+	if _, err := chainpb.NewChainClient(conn).Append(ctx, &chainpb.AppendRequest{Project: "p", ItemId: "it_1", Events: wire.ToProtos([]ledger.Event{e1})}); err != nil {
+		t.Fatal(err)
+	}
+	if after := mark(); after == before || after != srv.Watermark("p") {
+		t.Fatalf("watermark after an append = %d, was %d, server %d", after, before, srv.Watermark("p"))
+	}
+	if calls := srv.Calls(); calls[len(calls)-1].Method != "/satelleserver.sync.v1.SyncService/Watermark" {
+		t.Fatalf("recorded method %q", calls[len(calls)-1].Method)
+	}
+	if _, err := sync.Watermark(ctx, &syncpb.WatermarkRequest{Project: "nope"}); status.Code(err) != codes.NotFound {
+		t.Errorf("Watermark of an unknown project = %v, want NotFound", err)
+	}
+	srv.FailMethods("SyncService/")
+	if _, err := sync.Watermark(ctx, &syncpb.WatermarkRequest{Project: "p"}); status.Code(err) != codes.Unavailable {
+		t.Errorf("Watermark while failing = %v, want Unavailable", err)
+	}
+	srv.FailMethods()
+	srv.SetWatermarkUnimplemented(true)
+	if _, err := sync.Watermark(ctx, &syncpb.WatermarkRequest{Project: "p"}); status.Code(err) != codes.Unimplemented {
+		t.Errorf("Watermark while unimplemented = %v, want Unimplemented", err)
 	}
 }

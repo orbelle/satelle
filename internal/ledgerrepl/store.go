@@ -21,6 +21,10 @@ type Summaries interface {
 	PutSummaries(ctx context.Context, ids []string) error
 }
 
+type Watermarker interface {
+	Watermark(ctx context.Context) (int64, error)
+}
+
 type Listing struct {
 	Chains  map[string]Chain
 	Skipped []string

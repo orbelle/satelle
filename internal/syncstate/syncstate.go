@@ -27,6 +27,8 @@ type State struct {
 	SyncForked      []string  `json:"sync_forked,omitempty"`
 	SyncForks       []Fork    `json:"sync_forks,omitempty"`
 	SyncUpgrade     string    `json:"sync_upgrade,omitempty"`
+	SyncWatermark   *int64    `json:"sync_watermark,omitempty"`
+	SyncMarks       string    `json:"sync_marks,omitempty"`
 
 	SnapshotLastSuccess time.Time `json:"snapshot_last_success,omitempty"`
 	SnapshotLastFailure time.Time `json:"snapshot_last_failure,omitempty"`
@@ -141,6 +143,8 @@ type Pass struct {
 	Forked         []string
 	Forks          []Fork
 	Upgrade        string
+	Watermark      *int64
+	Marks          string
 }
 
 type Fork struct {
@@ -161,6 +165,7 @@ func RecordPass(globalDir, repoPath string, p Pass, now time.Time) error {
 			s.SyncLastAttempt = now
 			s.SyncStore, s.SyncReason, s.SyncPasses = "", "", 0
 			s.SyncPushed, s.SyncPulled, s.SyncForked, s.SyncForks = 0, 0, nil, nil
+			s.SyncWatermark, s.SyncMarks = nil, ""
 			return
 		}
 		s.SyncUpgrade = ""
@@ -171,8 +176,10 @@ func RecordPass(globalDir, repoPath string, p Pass, now time.Time) error {
 			s.SyncLastSuccess = now
 			s.SyncReason = ""
 			s.SyncPasses = 0
+			s.SyncWatermark, s.SyncMarks = p.Watermark, p.Marks
 			return
 		}
+		s.SyncWatermark, s.SyncMarks = nil, ""
 		s.SyncLastFailure = now
 		if p.Reason == s.SyncReason {
 			s.SyncPasses++

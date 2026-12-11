@@ -396,3 +396,39 @@ func TestServerBackoffRecordRoundTrips(t *testing.T) {
 		t.Errorf("no record = (%+v, %v, %v)", got, ok, err)
 	}
 }
+
+func TestRecordPassStoresWatermarkOnlyWhenClean(t *testing.T) {
+	home := t.TempDir()
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	ptr := func(v int64) *int64 { return &v }
+	load := func() State {
+		t.Helper()
+		s, _, err := Load(home, "/repo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for _, w := range []int64{7, 0} {
+		if err := RecordPass(home, "/repo", Pass{Store: "satelle.dev project p", Watermark: ptr(w), Marks: "m"}, now); err != nil {
+			t.Fatal(err)
+		}
+		if s := load(); s.SyncWatermark == nil || *s.SyncWatermark != w || s.SyncMarks != "m" {
+			t.Fatalf("clean pass with watermark %d stored %v, marks %q", w, s.SyncWatermark, s.SyncMarks)
+		}
+	}
+	_ = RecordPass(home, "/repo", Pass{Store: "satelle.dev project p", Reason: "x", Watermark: ptr(8), Marks: "m"}, now)
+	if s := load(); s.SyncWatermark != nil || s.SyncMarks != "" {
+		t.Fatalf("failed pass left watermark %v, marks %q", s.SyncWatermark, s.SyncMarks)
+	}
+	_ = RecordPass(home, "/repo", Pass{Store: "satelle.dev project p", Watermark: ptr(9), Marks: "m"}, now)
+	_ = RecordPass(home, "/repo", Pass{Upgrade: "upgrade satelle"}, now)
+	if s := load(); s.SyncWatermark != nil || s.SyncMarks != "" {
+		t.Fatalf("upgrade pass left watermark %v, marks %q", s.SyncWatermark, s.SyncMarks)
+	}
+	_ = RecordPass(home, "/repo", Pass{Store: "satelle.dev project p", Watermark: ptr(9), Marks: "m"}, now)
+	_ = RecordPass(home, "/repo", Pass{Store: "satelle.dev project p", Marks: "m"}, now)
+	if s := load(); s.SyncWatermark != nil {
+		t.Fatalf("clean pass that read no watermark left %v", *s.SyncWatermark)
+	}
+}

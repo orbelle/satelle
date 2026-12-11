@@ -20,6 +20,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/wire"
 	"github.com/bobmcallan/satelle/internal/wire/chainpb"
 	"github.com/bobmcallan/satelle/internal/wire/satellepb"
+	"github.com/bobmcallan/satelle/internal/wire/syncpb"
 )
 
 var HeadsPageSize int32 = 200
@@ -43,6 +44,14 @@ type Dev struct {
 
 func (d *Dev) Describe() string {
 	return fmt.Sprintf("satelle.dev project %s at %s", d.Project, d.Server)
+}
+
+func (d *Dev) Watermark(ctx context.Context) (int64, error) {
+	resp, err := d.Client.Sync.Watermark(ctx, &syncpb.WatermarkRequest{Project: d.Project})
+	if err != nil {
+		return 0, hosted.Describe("SyncService.Watermark", err)
+	}
+	return resp.GetWatermark(), nil
 }
 
 func attKey(item, name, sha string) string { return item + "/" + name + "/" + sha }

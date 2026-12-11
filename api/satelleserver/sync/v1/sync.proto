@@ -1,0 +1,29 @@
+// Project sync watermark. satelle-server owns this definition
+// (satelle-server api/satelleserver/sync/v1/sync.proto, sto_92fdbc19); it is
+// copied here verbatim so the client calls the method the server serves. Never
+// rename the package, service, method or fields, nor change a field number or
+// type: a mismatch is answered UNIMPLEMENTED and every sync pass pages heads.
+//
+// The watermark moves whenever an event is stored in the project. A client
+// compares it by equality only with the one it last synced to; it is never
+// ordered or parsed.
+
+syntax = "proto3";
+
+package satelleserver.sync.v1;
+
+option go_package = "github.com/bobmcallan/satelle/internal/wire/syncpb;syncpb";
+
+service SyncService {
+  // Watermark returns the project's current watermark.
+  rpc Watermark(WatermarkRequest) returns (WatermarkResponse);
+}
+
+message WatermarkRequest {
+  // The project, as Chain.Heads names it.
+  string project = 1;
+}
+
+message WatermarkResponse {
+  int64 watermark = 1;
+}
