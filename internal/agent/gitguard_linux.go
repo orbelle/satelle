@@ -116,7 +116,7 @@ func planGitGuard(worktree string) (gitGuard, error) {
 	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || st.Nlink != 1 {
 		var n uint64
 		if ok {
-			n = st.Nlink
+			n = uint64(st.Nlink)
 		}
 		return gitGuard{}, fmt.Errorf("%s has %d links", cfg, n)
 	}
