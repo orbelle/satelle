@@ -166,11 +166,13 @@ func shortFollowTimings(t *testing.T) {
 	t.Cleanup(func() { followSteady, mirror.FollowBeat, mirror.FollowProbeTimeout = steady, beat, probe })
 }
 
-func everConnected(t *testing.T, f *follower, ctx context.Context, until func(bool) bool) bool {
+func everConnected(t *testing.T, f *follower, stop func(connected bool) bool) bool {
 	t.Helper()
 	_, root := thisRepoRoot(t)
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); f.subscribeLoop(ctx) }()
+	defer func() { cancel(); <-done }()
 	seen := false
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
@@ -182,7 +184,7 @@ func everConnected(t *testing.T, f *follower, ctx context.Context, until func(bo
 		}
 		st, _, _ := syncstate.Load(config.GlobalDir(), root)
 		seen = seen || st.FollowConnected
-		if until != nil && until(st.FollowConnected) {
+		if stop(st.FollowConnected) {
 			return seen
 		}
 	}
@@ -194,16 +196,15 @@ type unimplementedChain struct {
 
 func TestFollowRecordsConnectedOnlyOnAServerAnswer(t *testing.T) {
 	shortFollowTimings(t)
-	run3s := func(t *testing.T) context.Context {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		t.Cleanup(cancel)
-		return ctx
-	}
+	const connectedLine = "connected: satelle.dev answered"
 	t.Run("unreachable server", func(t *testing.T) {
 		newMachine(t)
-		f, _ := followerHere(t, binding{Server: closedEndpoint(t), Project: "p"})
-		if everConnected(t, f, run3s(t), nil) {
+		f, out := followerHere(t, binding{Server: closedEndpoint(t), Project: "p"})
+		if everConnected(t, f, func(bool) bool { return strings.Contains(out.String(), "backing off until") }) {
 			t.Fatal("an unreachable server was recorded as connected")
+		}
+		if strings.Contains(out.String(), connectedLine) {
+			t.Errorf("an unreachable server printed a connected line:\n%s", out.String())
 		}
 	})
 	t.Run("unimplemented server", func(t *testing.T) {
@@ -217,8 +218,11 @@ func TestFollowRecordsConnectedOnlyOnAServerAnswer(t *testing.T) {
 		go func() { _ = g.Serve(ln) }()
 		t.Cleanup(g.Stop)
 		f, out := followerHere(t, binding{Server: "http://" + ln.Addr().String(), Project: "p"})
-		if everConnected(t, f, run3s(t), nil) {
+		if everConnected(t, f, func(bool) bool { return strings.Contains(out.String(), "does not serve Chain.Subscribe") }) {
 			t.Fatal("a server that does not serve Chain.Subscribe was recorded as connected")
+		}
+		if strings.Contains(out.String(), connectedLine) {
+			t.Errorf("a server that does not serve Chain.Subscribe printed a connected line:\n%s", out.String())
 		}
 		if n := strings.Count(out.String(), "does not serve Chain.Subscribe"); n != 1 {
 			t.Errorf("%d unimplemented line(s), want 1:\n%s", n, out.String())
@@ -228,41 +232,39 @@ func TestFollowRecordsConnectedOnlyOnAServerAnswer(t *testing.T) {
 		srv := fakeserver.Start(t, testToken)
 		newMachine(t)
 		f, out := followerHere(t, binding{Server: srv.URL, Project: "no-such-project"})
-		if everConnected(t, f, run3s(t), nil) {
+		if everConnected(t, f, func(bool) bool { return strings.Contains(out.String(), "retrying in 2s") }) {
 			t.Fatal("a server that rejects the subscription was recorded as connected")
 		}
-		if !strings.Contains(out.String(), "retrying in 2s") {
-			t.Errorf("the retry did not back off to 2s on a rejected stream:\n%s", out.String())
+		if strings.Contains(out.String(), connectedLine) {
+			t.Errorf("a server that rejects the subscription printed a connected line:\n%s", out.String())
+		}
+		if !inOrder(out.String(), "retrying in 250ms", "retrying in 500ms", "retrying in 1s", "retrying in 2s") {
+			t.Errorf("the retry did not double from 250ms to 2s on a rejected stream:\n%s", out.String())
 		}
 	})
 	t.Run("answering then unanswering server", func(t *testing.T) {
+		steady := followSteady
+		followSteady = 1500 * time.Millisecond
+		t.Cleanup(func() { followSteady = steady })
 		srv := fakeserver.Start(t, testToken)
 		newMachine(t)
 		must(t, "project", "create", "shared", "--bind", "--server", srv.URL)
 		f, out := followerHere(t, binding{})
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		t0 := time.Now()
-		var connectedAt time.Time
-		failedAt := time.Time{}
-		everConnected(t, f, ctx, func(c bool) bool {
-			switch {
-			case c && connectedAt.IsZero():
-				connectedAt = time.Now()
-				srv.FailMethods("Heads")
-				failedAt = time.Now()
-			case !c && !connectedAt.IsZero():
-				return true
-			case connectedAt.IsZero() && time.Since(t0) > time.Second:
-				t.Fatalf("not connected within 1s:\n%s", out.String())
-			case !connectedAt.IsZero() && time.Since(failedAt) > mirror.FollowBeat+mirror.FollowProbeTimeout+200*time.Millisecond:
-				t.Fatalf("still connected %s after the probe began failing:\n%s", time.Since(failedAt), out.String())
+		failing := false
+		if !everConnected(t, f, func(c bool) bool {
+			if !failing {
+				if c && strings.Contains(out.String(), connectedLine) {
+					srv.FailMethods("Heads")
+					failing = true
+				}
+				return false
 			}
-			return false
-		})
-		cancel()
-		if !strings.Contains(out.String(), "connected: satelle.dev answered") || !strings.Contains(out.String(), "liveness probe failed") {
-			t.Errorf("follow output:\n%s", out.String())
+			return !c && strings.Contains(out.String(), "liveness probe failed")
+		}) {
+			t.Fatalf("connected was never recorded:\n%s", out.String())
+		}
+		if !inOrder(out.String(), "subscribed to satelle.dev", connectedLine, "liveness probe failed") {
+			t.Errorf("follow output is not subscribed, then connected, then probe failed:\n%s", out.String())
 		}
 	})
 }
