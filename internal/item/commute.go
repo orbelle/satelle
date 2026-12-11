@@ -3,6 +3,7 @@ package item
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/bobmcallan/satelle/internal/ledger"
@@ -19,12 +20,90 @@ func Commutes(before []ledger.Event, fork int, local, store ledger.Event) (bool,
 		return requestCommutes(before, local, store)
 	case store.Kind == KindAttachmentAdd:
 		return storeAttachmentCommutes(before[:fork], local, store)
+	case descriptiveUpdate(store):
+		return updateCommutes(local, store)
 	case local.Kind == KindQueueAdded:
 		return queueAddCommutes(before, local, store)
 	case store.Kind == KindRequestAnswered || store.Kind == KindRequestNoted:
 		return storeAnswerCommutes(store)
 	}
 	return false, nil
+}
+
+var descriptiveFields = map[string]bool{
+	"title": true, "body": true, "criteria": true, "tags": true,
+	"category": true, "parent": true, "assignees": true, "assignee": true,
+}
+
+func UpdatedFields(e ledger.Event) ([]string, error) {
+	if e.Kind != KindUpdated {
+		return nil, nil
+	}
+	var f Fields
+	if err := e.Decode(&f); err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(f)
+	if err != nil {
+		return nil, err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(keys)), nil
+}
+
+func descriptiveUpdate(e ledger.Event) bool {
+	if e.Kind != KindUpdated || movedState(e) != "" || IsQueueFileEvent(e) {
+		return false
+	}
+	fields, err := UpdatedFields(e)
+	if err != nil || len(fields) == 0 {
+		return false
+	}
+	for _, f := range fields {
+		if !descriptiveFields[f] {
+			return false
+		}
+	}
+	return true
+}
+
+func setFields(events []ledger.Event) map[string]bool {
+	set := map[string]bool{}
+	for _, e := range events {
+		fields, err := UpdatedFields(e)
+		if err != nil {
+			continue
+		}
+		for _, f := range fields {
+			set[f] = true
+		}
+	}
+	return set
+}
+
+func SharedFields(local, store []ledger.Event) []string {
+	l, s := setFields(local), setFields(store)
+	var out []string
+	for f := range l {
+		if s[f] {
+			out = append(out, f)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func updateCommutes(local, store ledger.Event) (bool, error) {
+	if local.Kind != KindUpdated {
+		return true, nil
+	}
+	if _, err := UpdatedFields(local); err != nil {
+		return false, err
+	}
+	return len(SharedFields([]ledger.Event{local}, []ledger.Event{store})) == 0, nil
 }
 
 func storeAnswerCommutes(store ledger.Event) (bool, error) {
