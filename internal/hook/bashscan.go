@@ -1627,7 +1627,7 @@ func isRedirectOp(w string) bool {
 		rest = strings.TrimPrefix(w, "&")
 	}
 	switch rest {
-	case ">", ">>", ">|", ">&":
+	case ">", ">>", ">|", ">&", "<>":
 		return true
 	}
 	return false

@@ -2,6 +2,7 @@ package hook
 
 import (
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 )
@@ -93,8 +94,8 @@ func StreamDevice(p string) bool {
 		return true
 	}
 	for _, pre := range []string{"/dev/fd/", "/dev/pts/", "/proc/self/fd/"} {
-		if strings.HasPrefix(p, pre) && len(p) > len(pre) {
-			return true
+		if n, ok := strings.CutPrefix(p, pre); ok {
+			return fdEntry(n)
 		}
 	}
 	rest, ok := strings.CutPrefix(p, "/proc/")
@@ -102,13 +103,41 @@ func StreamDevice(p string) bool {
 		return false
 	}
 	pid, fd, ok := strings.Cut(rest, "/fd/")
-	if !ok || pid == "" || fd == "" || strings.Contains(fd, "/") {
+	return ok && digits(pid) && fdEntry(fd)
+}
+
+var fdTarget = regexp.MustCompile(`^[a-z_]+:(\[[0-9]+\]|[^/]*)$`)
+
+func fdEntry(s string) bool {
+	return digits(s) || fdTarget.MatchString(s)
+}
+
+func digits(s string) bool {
+	if s == "" {
 		return false
 	}
-	for _, c := range pid {
+	for _, c := range s {
 		if c < '0' || c > '9' {
 			return false
 		}
 	}
 	return true
+}
+
+func (g Gate) installedRaw(raw string) (Verdict, bool) {
+	if g.Installed == nil {
+		return Verdict{}, false
+	}
+	root := filepath.Clean(g.Root)
+	for _, p := range pathForms(raw) {
+		abs := canonicalTreePrefix(p)
+		tree := gitRootOf(abs)
+		if tree == "" && within(root, abs) {
+			tree = root
+		}
+		if v, ok := g.installedVerdict(abs, tree); ok {
+			return v, true
+		}
+	}
+	return Verdict{}, false
 }

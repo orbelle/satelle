@@ -185,6 +185,17 @@ func (g Gate) Bash(command, cwd string) Verdict {
 		return Verdict{Reason: CdWriteDenied}
 	}
 	for _, p := range t.Raw {
+		if v, ok := g.installedRaw(native(p)); ok {
+			return v
+		}
+	}
+	for _, d := range t.InlineRaw {
+		if v, ok := g.installedRaw(native(d)); ok {
+			v.Reason = "an inline program would run in " + native(d) + ", which it may write anywhere under. " + v.Reason
+			return v
+		}
+	}
+	for _, p := range t.Raw {
 		if v := g.judgePath(native(p), false); !v.Allow {
 			return v
 		}

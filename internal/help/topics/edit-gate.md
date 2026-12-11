@@ -105,8 +105,10 @@ Always and never:
   (or whose seats cannot be read) it is refused by the seated-session rule,
   naming the path and the session's seats, unless it lies under the OS temp
   dir, `/tmp` or `/var/tmp`, or is a stream device (`/dev/null`, `/dev/zero`,
-  `/dev/full`, `/dev/tty`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr`, or
-  under `/dev/fd/`, `/dev/pts/` or `/proc/self/fd/`); an inline program
+  `/dev/full`, `/dev/tty`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr`,
+  `/dev/fd/<n>`, `/dev/pts/<n>`, `/proc/self/fd/<n>` or `/proc/<pid>/fd/<n>`,
+  where `<pid>` is a number and `<n>` a number or a link target that is not a
+  path, such as `pipe:[<n>]`); an inline program
   run from such a path is refused the same way. A repository under `/var/tmp`
   is still another repository's tree. Shell writes include the sources of
   `mv` and `rsync --remove-source-files`, a hard link's source (`ln`

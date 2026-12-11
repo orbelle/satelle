@@ -52,9 +52,9 @@ func TestInstalledRefusedWhateverTheSeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	hookFile := filepath.Join(root, ".claude", "settings.json")
-	wantEdit(t, g, hookFile, false, "satelle story", "satelle agents install claude", "edit_exempt_paths")
+	wantEdit(t, g, hookFile, false, "which satelle installs", "satelle story", "satelle agents install claude", "edit_exempt_paths")
 	wantEdit(t, g, filepath.Join(root, ".claude", "other.json"), true)
-	wantEdit(t, g, installed, false, "satelle story", "a test component")
+	wantEdit(t, g, installed, false, "which satelle installs", "satelle story", "a test component")
 	for _, cmd := range []string{
 		"rm -rf " + root + "/.claude",
 		"mv " + root + "/.claude " + root + "/x",
@@ -63,9 +63,9 @@ func TestInstalledRefusedWhateverTheSeat(t *testing.T) {
 		"cp -l " + installed + " " + root + "/x",
 		"ln -s " + installed + " " + root + "/l && printf x > " + root + "/l",
 	} {
-		wantRefused(t, g, cmd, root, "satelle story")
+		wantRefused(t, g, cmd, root, "which satelle installs", "satelle story")
 	}
-	wantRefused(t, g, "python3 -c pass", filepath.Join(root, ".claude"), "inline program", "satelle story")
+	wantRefused(t, g, "python3 -c pass", filepath.Join(root, ".claude"), "inline program", "which satelle installs", "satelle story")
 	if v := g.Bash("python3 -c pass", root); !v.Allow {
 		t.Errorf("an inline program at the tree root was refused: %s", v.Reason)
 	}
@@ -74,5 +74,5 @@ func TestInstalledRefusedWhateverTheSeat(t *testing.T) {
 	}
 	unseated := g
 	unseated.Grant = nil
-	wantEdit(t, unseated, installed, false, "satelle story")
+	wantEdit(t, unseated, installed, false, "which satelle installs", "satelle story")
 }

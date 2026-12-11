@@ -83,6 +83,8 @@ func TestStreamDevice(t *testing.T) {
 		"/dev/fd/2": true, "/dev/pts/3": true, "/proc/self/fd/1": true, "/proc/4242/fd/2": true,
 		"/dev/shm/x": false, "/dev/sda": false, "/dev": false, "/dev/fd/": false,
 		"/proc/abc/fd/1": false, "/proc/1/fd/2/x": false, "/proc/1/environ": false, "/tmp/x": false,
+		"/proc/self/fd/3/config.toml": false, "/dev/fd/3/x": false, "/dev/pts/ptmx": false, "/proc/self/fd/": false, "/dev/fd/x": false,
+		"/proc/42/fd/pipe:[78699355]": true, "/proc/self/fd/socket:[9]": true, "/dev/fd/anon_inode:[eventfd]": true, "/proc/42/fd/pipe:[1]/x": false,
 	} {
 		if got := StreamDevice(p); got != want {
 			t.Errorf("StreamDevice(%s) = %v, want %v", p, got, want)

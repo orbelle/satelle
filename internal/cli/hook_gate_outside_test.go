@@ -182,6 +182,7 @@ func TestInstalledFilesRefusedWhateverTheSeat(t *testing.T) {
 		"mv " + filepath.Join(dir, ".claude") + " " + filepath.Join(dir, "x"),
 		"mv --backup " + filepath.Join(dir, ".claude", "settings.json") + " " + filepath.Join(dir, ".claude", "settings.json.bak"),
 		"cp --backup -l " + filepath.Join(satHome, "config.toml") + " " + filepath.Join(dir, "x"),
+		"exec 3<> " + filepath.Join(satHome, "config.toml"),
 		"mv " + filepath.Join(satHome, "config.toml") + " " + filepath.Join(dir, "x"),
 		"ln " + filepath.Join(satHome, "config.toml") + " " + filepath.Join(dir, "x"),
 		"cp -l " + filepath.Join(satHome, "config.toml") + " " + filepath.Join(dir, "x"),
@@ -191,12 +192,12 @@ func TestInstalledFilesRefusedWhateverTheSeat(t *testing.T) {
 		t.Helper()
 		for _, p := range targets {
 			deny, why := harnessGate(t, hook.Claude, dir, "s-in", p, "")
-			if !deny || !strings.Contains(why, "satelle story") {
+			if !deny || !strings.Contains(why, "which satelle installs") {
 				t.Errorf("%s: edit of %s: deny %v, reason %q", label, p, deny, why)
 			}
 		}
 		for _, c := range commands {
-			if deny, why := harnessGate(t, hook.Claude, dir, "s-in", "", c); !deny || !strings.Contains(why, "satelle story") {
+			if deny, why := harnessGate(t, hook.Claude, dir, "s-in", "", c); !deny || !strings.Contains(why, "which satelle installs") {
 				t.Errorf("%s: %q: deny %v, reason %q", label, c, deny, why)
 			}
 		}
@@ -211,7 +212,7 @@ func TestInstalledFilesRefusedWhateverTheSeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	deny, why := harnessGate(t, hook.Claude, dir, "s-in", filepath.Join(satHome, "config.toml"), "")
-	if !deny || !strings.Contains(why, "satelle story") {
+	if !deny || !strings.Contains(why, "which satelle installs") {
 		t.Errorf("invalid configuration: installed-file edit: deny %v, reason %q", deny, why)
 	}
 }
