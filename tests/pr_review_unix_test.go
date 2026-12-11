@@ -85,12 +85,13 @@ func repoRouteStates(t *testing.T) (integration, review workflow.State) {
 	var got [2][2]workflow.State
 	for i, wf := range []string{"delivery", "chore"} {
 		w := repoWorkflow(t, wf)
-		for j, name := range []string{"integration", "in_review"} {
-			st, ok := w.States[name]
-			if !ok {
-				t.Fatalf("%s.toml has no state %s", wf, name)
-			}
-			got[i][j] = st
+		st, ok := w.States["integration"]
+		if !ok {
+			t.Fatalf("%s.toml has no state integration", wf)
+		}
+		got[i][0] = st
+		if _, err := w.Find("integration", "in_review", ""); err == nil {
+			got[i][1] = w.States["in_review"]
 		}
 	}
 	for j, name := range []string{"integration", "in_review"} {

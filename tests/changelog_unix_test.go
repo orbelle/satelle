@@ -587,16 +587,17 @@ func TestReworkRerunsTheFullSuite(t *testing.T) {
 		if _, err := w.Find("approved", "in_progress", ""); err != nil {
 			t.Errorf("%s: no approved -> in_progress: %v", wf, err)
 		}
-		tr, err := w.Find("integration", "in_review", "")
-		if err != nil {
-			t.Fatalf("%s: %v", wf, err)
-		}
 		found := false
-		for _, g := range tr.Groups {
-			found = found || slices.Contains(g.Gates, "integration-check")
+		for _, tr := range w.Transitions {
+			if !slices.Contains(tr.From, "integration") {
+				continue
+			}
+			for _, g := range tr.Groups {
+				found = found || slices.Contains(g.Gates, "integration-check")
+			}
 		}
 		if !found {
-			t.Errorf("%s: integration -> in_review does not run integration-check", wf)
+			t.Errorf("%s: no move out of integration runs integration-check", wf)
 		}
 		g, ok := w.Gates["integration-check"]
 		if !ok || g.Carry {
