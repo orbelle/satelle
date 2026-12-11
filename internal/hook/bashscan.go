@@ -139,7 +139,7 @@ func scanBash(command, cwd, root string, isFile func(string) bool, st *scanState
 			if cmd == "sed" {
 				paths = sedPathArgs(commandTokens(sg.Tokens, sg.Idx), sg.Cwd)
 			} else {
-				paths = mutationPathArgs(commandArgWords(commandTokens(sg.Tokens, sg.Idx)), sg.Cwd)
+				paths = mutationPathArgs(commandArgWords(commandTokens(sg.Tokens, sg.Idx)), sg.Cwd, backupSuffixes(command))
 			}
 			for _, p := range paths {
 				path(p)
@@ -786,7 +786,7 @@ func gitReadOnlyInvocation(words []string) bool {
 var mutationVerbs = map[string]bool{
 	"rm": true, "mv": true, "cp": true, "touch": true, "mkdir": true,
 	"install": true, "truncate": true, "dd": true, "sed": true,
-	"chmod": true, "chown": true, "ln": true, "rsync": true,
+	"chmod": true, "chown": true, "ln": true, "rsync": true, "link": true,
 }
 
 func commandArgWords(toks []bashTok) []string {
@@ -1264,10 +1264,273 @@ func pathRefs(text string, roots []string) []string {
 }
 
 var destLastVerbs = map[string]bool{
-	"cp": true, "mv": true, "rsync": true, "ln": true, "install": true,
+	"cp": true, "mv": true, "rsync": true, "ln": true, "install": true, "link": true,
 }
 
-func mutationPathArgs(words []string, cwd string) []string {
+type optKind byte
+
+const (
+	optFlag optKind = iota + 1
+	optValue
+	optOptional
+)
+
+type verbOpts struct {
+	short    string
+	shortVal string
+	long     map[string]optKind
+}
+
+func longs(flags, values, optional string) map[string]optKind {
+	m := map[string]optKind{"help": optFlag, "version": optFlag}
+	for _, n := range strings.Fields(flags) {
+		m[n] = optFlag
+	}
+	for _, n := range strings.Fields(values) {
+		m[n] = optValue
+	}
+	for _, n := range strings.Fields(optional) {
+		m[n] = optOptional
+	}
+	return m
+}
+
+var destLastAllowed = map[string]verbOpts{
+	"cp": {short: "adfHiLnPpRrTuvxZlsb", shortVal: "tS", long: longs(
+		"archive debug dereference force interactive no-clobber no-dereference no-target-directory one-file-system recursive verbose link symbolic-link",
+		"no-preserve target-directory suffix", "preserve update context backup")},
+	"mv": {short: "finTuvZb", shortVal: "tS", long: longs(
+		"debug force interactive no-clobber no-target-directory verbose context",
+		"target-directory suffix", "update backup")},
+	"ln": {short: "fiLnPTvsb", shortVal: "tS", long: longs(
+		"force interactive logical no-dereference no-target-directory physical verbose symbolic",
+		"target-directory suffix", "backup")},
+	"install": {short: "CcDpsvZdb", shortVal: "tSmog", long: longs(
+		"compare preserve-timestamps strip verbose directory",
+		"mode owner group strip-program target-directory suffix", "context backup")},
+	"link": {long: longs("", "", "")},
+}
+
+type destLastArgs struct {
+	operands, values, targets, suffixes []string
+	seen                                map[string]bool
+	unknown                             bool
+}
+
+func (a *destLastArgs) set(name, value string, hasValue bool) {
+	a.seen[name] = true
+	if !hasValue {
+		return
+	}
+	a.values = append(a.values, value)
+	switch name {
+	case "t", "target-directory":
+		a.targets = append(a.targets, value)
+	case "S", "suffix":
+		a.suffixes = append(a.suffixes, value)
+	}
+}
+
+func parseDestLast(spec verbOpts, words []string) destLastArgs {
+	a := destLastArgs{seen: map[string]bool{}}
+	optsDone := false
+	for i := 1; i < len(words); i++ {
+		w := words[i]
+		switch {
+		case optsDone || w == "-" || !strings.HasPrefix(w, "-"):
+			a.operands = append(a.operands, w)
+		case w == "--":
+			optsDone = true
+		case strings.HasPrefix(w, "--"):
+			name, value, attached := strings.Cut(w[2:], "=")
+			switch kind := spec.long[name]; {
+			case kind == 0:
+				a.unknown = true
+				if attached {
+					a.values = append(a.values, value)
+				}
+			case attached && kind == optFlag:
+				a.unknown = true
+				a.values = append(a.values, value)
+			case attached:
+				a.set(name, value, true)
+			case kind == optValue && i+1 < len(words):
+				i++
+				a.set(name, words[i], true)
+			default:
+				a.set(name, "", false)
+			}
+		default:
+			cluster := w[1:]
+			for j := 0; j < len(cluster); j++ {
+				c := cluster[j]
+				switch {
+				case strings.IndexByte(spec.short, c) >= 0:
+					a.set(string(c), "", false)
+					continue
+				case strings.IndexByte(spec.shortVal, c) >= 0:
+					if rest := cluster[j+1:]; rest != "" {
+						a.set(string(c), rest, true)
+					} else if i+1 < len(words) {
+						i++
+						a.set(string(c), words[i], true)
+					}
+				default:
+					a.unknown = true
+					if rest := cluster[j+1:]; rest != "" {
+						a.values = append(a.values, rest)
+					}
+				}
+				break
+			}
+		}
+	}
+	return a
+}
+
+func (a destLastArgs) has(names ...string) bool {
+	for _, n := range names {
+		if a.seen[n] {
+			return true
+		}
+	}
+	return false
+}
+
+func destLastPathArgs(cmd string, words []string, cwd string, envSuffixes []string) []string {
+	if cmd == "rsync" {
+		return rsyncPathArgs(words, cwd)
+	}
+	a := parseDestLast(destLastAllowed[cmd], words)
+	a.suffixes = append(a.suffixes, envSuffixes...)
+	if a.unknown {
+		return failClosedPathArgs(a, cwd, envSuffixes)
+	}
+	var out []string
+	out = appendJoined(out, cwd, a.targets)
+	if cmd == "install" && a.has("d", "directory") {
+		return appendJoined(out, cwd, a.operands)
+	}
+	if len(a.operands) == 0 {
+		return out
+	}
+	sources, dest := a.operands, ""
+	var dests []string
+	switch {
+	case len(a.targets) > 0:
+		dest = a.targets[len(a.targets)-1]
+		for _, s := range sources {
+			dests = append(dests, dest+"/"+path.Base(s))
+		}
+	case len(a.operands) == 1:
+		out = append(out, JoinRaw(cwd, a.operands[0]))
+		dest = "."
+		dests = []string{a.operands[0]}
+	default:
+		sources, dest = a.operands[:len(a.operands)-1], a.operands[len(a.operands)-1]
+		out = append(out, JoinRaw(cwd, dest))
+		dests = []string{dest}
+	}
+	symbolic := false
+	switch cmd {
+	case "mv", "link":
+		out = appendJoined(out, cwd, sources)
+	case "ln":
+		if a.has("s", "symbolic") {
+			symbolic = true
+		} else {
+			out = appendJoined(out, cwd, sources)
+		}
+	case "cp":
+		if a.has("l", "link") {
+			out = appendJoined(out, cwd, sources)
+		}
+		symbolic = a.has("s", "symbolic-link")
+	}
+	if symbolic {
+		destAbs := JoinRaw(cwd, dest)
+		for _, s := range sources {
+			out = append(out, symlinkTargets(s, cwd, destAbs)...)
+		}
+	}
+	for _, d := range dests {
+		for _, s := range a.suffixes {
+			out = append(out, JoinRaw(cwd, d+s))
+		}
+	}
+	return out
+}
+
+func failClosedPathArgs(a destLastArgs, cwd string, envSuffixes []string) []string {
+	var out []string
+	out = appendJoined(out, cwd, a.operands)
+	out = appendJoined(out, cwd, a.values)
+	out = appendJoined(out, cwd, envSuffixes)
+	dests := slices.Clone(a.values)
+	if n := len(a.operands); n > 0 {
+		dests = append(dests, a.operands[n-1])
+	}
+	appended := slices.Concat(a.values, envSuffixes)
+	for _, d := range dests {
+		for _, s := range a.operands {
+			if s != d {
+				out = append(out, JoinRaw(cwd, d+"/"+s))
+			}
+		}
+		for _, v := range appended {
+			out = append(out, JoinRaw(cwd, d+v))
+		}
+	}
+	return out
+}
+
+func rsyncPathArgs(words []string, cwd string) []string {
+	var out []string
+	optsDone := false
+	for _, w := range words[1:] {
+		switch {
+		case optsDone || w == "-" || !strings.HasPrefix(w, "-"):
+			out = append(out, JoinRaw(cwd, w))
+		case w == "--":
+			optsDone = true
+		case strings.HasPrefix(w, "--"):
+			if _, value, ok := strings.Cut(w, "="); ok {
+				out = append(out, JoinRaw(cwd, value))
+			}
+		default:
+			if k := strings.IndexAny(w[1:], "BefM@T"); k >= 0 && w[1+k] == 'T' && 2+k < len(w) {
+				out = append(out, JoinRaw(cwd, w[2+k:]))
+			}
+		}
+	}
+	return out
+}
+
+func appendJoined(out []string, cwd string, ps []string) []string {
+	for _, p := range ps {
+		out = append(out, JoinRaw(cwd, p))
+	}
+	return out
+}
+
+func symlinkTargets(target, cwd, destAbs string) []string {
+	if t := expandShellPath(strings.TrimSpace(target)); strings.HasPrefix(t, "/") || filepath.IsAbs(t) {
+		return []string{JoinRaw(cwd, target)}
+	}
+	return []string{JoinRaw(cwd, target), JoinRaw(path.Dir(destAbs), target), JoinRaw(destAbs, target)}
+}
+
+var backupSuffixEnv = regexp.MustCompile(`(?:^|[\s;&|(])SIMPLE_BACKUP_SUFFIX=('[^']*'|"[^"]*"|[^\s;&|)]*)`)
+
+func backupSuffixes(command string) []string {
+	var out []string
+	for _, m := range backupSuffixEnv.FindAllStringSubmatch(command, -1) {
+		out = append(out, unquoteTok(m[1]))
+	}
+	return out
+}
+
+func mutationPathArgs(words []string, cwd string, envSuffixes []string) []string {
 	if len(words) < 2 {
 		return nil
 	}
@@ -1286,42 +1549,7 @@ func mutationPathArgs(words []string, cwd string) []string {
 	}
 
 	if destLastVerbs[cmd] {
-		var positionals []string
-		skipNext := false
-		for i := 1; i < len(words); i++ {
-			w := words[i]
-			if skipNext {
-				skipNext = false
-				continue
-			}
-			if strings.HasPrefix(w, "-") {
-				if w == "-t" || w == "--target-directory" {
-					if i+1 < len(words) {
-						out = append(out, JoinRaw(cwd, words[i+1]))
-						skipNext = true
-					}
-					continue
-				}
-				if w == "--backup" || w == "-S" || w == "--suffix" ||
-					w == "-t" || strings.HasPrefix(w, "--target-directory=") {
-					if !strings.Contains(w, "=") {
-						skipNext = true
-					}
-				}
-				continue
-			}
-			positionals = append(positionals, w)
-		}
-		if len(out) > 0 {
-			return out
-		}
-		if len(positionals) == 0 {
-			return nil
-		}
-		if len(positionals) == 1 {
-			return []string{JoinRaw(cwd, positionals[0])}
-		}
-		return []string{JoinRaw(cwd, positionals[len(positionals)-1])}
+		return destLastPathArgs(cmd, words, cwd, envSuffixes)
 	}
 
 	skipNext := false
@@ -1546,7 +1774,7 @@ func isRedirectOp(w string) bool {
 		rest = strings.TrimPrefix(w, "&")
 	}
 	switch rest {
-	case ">", ">>", ">|", ">&":
+	case ">", ">>", ">|", ">&", "<>":
 		return true
 	}
 	return false

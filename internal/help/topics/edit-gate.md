@@ -86,8 +86,17 @@ a session on its machine.
 
 Always and never:
 
+- A file satelle installs is refused for every session, whatever its seat,
+  before the temp, `[gate] edit_exempt_paths`, `[gate] locked_paths` and seat
+  rules below: each harness's hook file
+  (`satelle agents install <harness> --session <session>`), herdr's satelle mod
+  and layout (`satelle herdr install --session <session>`) and satelle's machine
+  directory (`SATELLE_HOME`, else `~/.satelle`). A directory holding one, below
+  its work tree or herdr's home, is refused too, and so is an inline program
+  run there. The refusal says such a change is a satelle story: change
+  satelle's source, and satelle writes the file.
 - `[gate] edit_exempt_paths` (globs relative to the worktree) are always allowed,
-  except from an attachments-only seat (below).
+  except from an attachments-only seat (below) and for a file satelle installs.
 - `[gate] locked_paths` are never allowed, whatever the seat; from an
   attachments-only seat they are refused with that seat's reason.
 - A seat at this worktree on an item in a state that allows attachments only
@@ -106,7 +115,27 @@ Always and never:
   `git -C <worktree> merge --ff-only origin/main` in an idle seated linked
   worktree (Refreshing an idle seated story worktree, below), allowed at any
   state; every other tree write stays refused there.
-- Temp directories, and paths in no git working tree, are outside the gate.
+- Temp directories are outside the gate. A path in no git working tree is
+  outside it for a session that holds no seat. For a session that holds a seat
+  (or whose seats cannot be read) it is refused by the seated-session rule,
+  naming the path and the session's seats, unless it lies under the OS temp
+  dir, `/tmp` or `/var/tmp`, or is a stream device (`/dev/null`, `/dev/zero`,
+  `/dev/full`, `/dev/tty`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr`,
+  `/dev/fd/<n>`, `/dev/pts/<n>`, `/proc/self/fd/<n>` or `/proc/<pid>/fd/<n>`,
+  where `<pid>` is a number and `<n>` a number or a link target that is not a
+  path, such as `pipe:[<n>]`); an inline program
+  run from such a path is refused the same way. A repository under `/var/tmp`
+  is still another repository's tree. Shell writes include the sources of
+  `mv`, a hard link's source (`ln` without `-s`, `cp -l`, `link`), a
+  symbolic link's target (`ln -s`, `cp -s`), a destination with its backup
+  suffix appended (`-S`, `--suffix`, `SIMPLE_BACKUP_SUFFIX`), every `rsync`
+  operand and the value of every `rsync` `--opt=VALUE` and `-T` (so a seated
+  session reads from outside with `cp`, not `rsync`), and a `<>` redirect:
+  each is judged as a write. `cp`, `mv`, `ln`, `install` and `link` are read
+  through a list of the options the gate models; an option it does not model,
+  not only one it does not know (such as `cp --parents` or an abbreviated
+  long option), makes every operand and option value judged, with each
+  destination joined with each source and with each option value.
 - Another repository's working tree is refused (the fence); a linked worktree of
   this repository is judged by the seat at that worktree. The one exception is
   the registered checkout of a repository that a seated item targets

@@ -27,7 +27,63 @@ func TestScanBashTargets(t *testing.T) {
 		{cmd: `git commit -m "rm -rf /etc > /x"`},
 		{cmd: "cd sub && touch f", paths: []string{"/w/f"}, cdWrite: true},
 		{cmd: "cp a b c /dst/", paths: []string{"/dst"}},
-		{cmd: "mv -t /dst a b", paths: []string{"/dst"}},
+		{cmd: "mv -t /dst a b", paths: []string{"/dst", "/w/a", "/w/b"}},
+		{cmd: "mv a b", paths: []string{"/w/b", "/w/a"}},
+		{cmd: "mv /src/a /src/b /dst/", paths: []string{"/dst", "/src/a", "/src/b"}},
+		{cmd: "rsync --remove-source-files a /dst", paths: []string{"/w/a", "/dst"}},
+		{cmd: "rsync -av a /dst", paths: []string{"/w/a", "/dst"}},
+		{cmd: "rsync --link-dest=/x a b", paths: []string{"/x", "/w/a", "/w/b"}},
+		{cmd: "rsync --link-dest /x a b", paths: []string{"/x", "/w/a", "/w/b"}},
+		{cmd: "ln a b", paths: []string{"/w/b", "/w/a"}},
+		{cmd: "ln -t /d a", paths: []string{"/d", "/w/a"}},
+		{cmd: "ln -s /abs/x b", paths: []string{"/w/b", "/abs/x"}},
+		{cmd: "ln -sf /abs/x b", paths: []string{"/w/b", "/abs/x"}},
+		{cmd: "ln -s a d/l", paths: []string{"/w/d/l", "/w/a", "/w/d/a", "/w/d/l/a"}},
+		{cmd: "cp -l a b", paths: []string{"/w/b", "/w/a"}},
+		{cmd: "cp -al a b", paths: []string{"/w/b", "/w/a"}},
+		{cmd: "cp --link a b", paths: []string{"/w/b", "/w/a"}},
+		{cmd: "cp -s /abs/x b", paths: []string{"/w/b", "/abs/x"}},
+		{cmd: "cp a b", paths: []string{"/w/b"}},
+		{cmd: "install -m 0755 a /dst/b", paths: []string{"/dst/b"}},
+		{cmd: "link a b", paths: []string{"/w/b", "/w/a"}},
+		{cmd: "mv --backup a b.bak", paths: []string{"/w/b.bak", "/w/a"}},
+		{cmd: "rsync -t a b", paths: []string{"/w/a", "/w/b"}},
+		{cmd: "rsync -S --remove-source-files a b", paths: []string{"/w/a", "/w/b"}},
+		{cmd: "rsync b --link-dest x a", paths: []string{"/w/b", "/w/x", "/w/a"}},
+		{cmd: "rsync -T /t a b", paths: []string{"/t", "/w/a", "/w/b"}},
+		{cmd: "rsync -T/t a b", paths: []string{"/t", "/w/a", "/w/b"}},
+		{cmd: "rsync --backup-dir=/k a b", paths: []string{"/k", "/w/a", "/w/b"}},
+		{cmd: "rsync --backup-d=/k --temp=/t --link-d=/l a b", paths: []string{"/k", "/t", "/l", "/w/a", "/w/b"}},
+		{cmd: "install a .claude/settings.json -m 644", paths: []string{"/w/.claude/settings.json"}},
+		{cmd: "install -m644 a b", paths: []string{"/w/b"}},
+		{cmd: "install -d x y", paths: []string{"/w/x", "/w/y"}},
+		{cmd: "cp a b --sparse always", paths: []string{"/w/a", "/w/b", "/w/always", "/w/always/a", "/w/always/b"}},
+		{cmd: "cp --frobnicate a b", paths: []string{"/w/a", "/w/b", "/w/b/a"}},
+		{cmd: "cp --t=/x a", paths: []string{"/w/a", "/x", "/x/a", "/x/x", "/w/a/x"}},
+		{cmd: "install --targ /x a", paths: []string{"/x", "/w/a", "/w/a/x"}},
+		{cmd: "cp --s=x a b", paths: []string{"/w/a", "/w/b", "/w/x", "/w/x/a", "/w/x/b", "/w/xx", "/w/b/a", "/w/bx"}},
+		{cmd: "cp --parents ../../../../etc/passwd x", paths: []string{"/etc/passwd", "/w/x"}},
+		{cmd: "cp --parents -t d a/b", paths: []string{"/w/a/b", "/w/d", "/w/d/a/b", "/w/dd", "/w/a/bd"}},
+		{cmd: "cp --remove-destination a b", paths: []string{"/w/a", "/w/b", "/w/b/a"}},
+		{cmd: "cp --strip-trailing-slashes a b", paths: []string{"/w/a", "/w/b", "/w/b/a"}},
+		{cmd: "ln -r a b", paths: []string{"/w/a", "/w/b", "/w/b/a"}},
+		{cmd: "mv --exchange a b", paths: []string{"/w/a", "/w/b", "/w/b/a"}},
+		{cmd: "cp -ar a b", paths: []string{"/w/b"}},
+		{cmd: "cp -aq a b", paths: []string{"/w/a", "/w/b", "/w/b/a"}},
+		{cmd: "cp --backup --suffix=/../../x a b", paths: []string{"/w/b", "/x"}},
+		{cmd: "cp -bS/../../x a b", paths: []string{"/w/b", "/x"}},
+		{cmd: "cp -b -t d --suffix=.k a", paths: []string{"/w/d", "/w/d/a.k"}},
+		{cmd: "cp -b -t d --suf=.k a", paths: []string{"/w/a", "/w/d", "/w/.k", "/w/d/a", "/w/dd", "/w/d.k", "/w/.k/a", "/w/.kd", "/w/.k.k", "/w/ad", "/w/a.k"}},
+		{cmd: "SIMPLE_BACKUP_SUFFIX=/../x mv -b a b", paths: []string{"/w/b", "/w/a", "/w/x"}},
+		{cmd: "exec 3<> /x/a", paths: []string{"/x/a"}},
+		{cmd: "cat <> /x/b", paths: []string{"/x/b"}},
+		{cmd: "printf x 1<>/x/c", paths: []string{"/x/c"}},
+		{cmd: "mv --backup=numbered a b", paths: []string{"/w/b", "/w/a"}},
+		{cmd: "ln --backup a l", paths: []string{"/w/l", "/w/a"}},
+		{cmd: "cp --backup -l a b", paths: []string{"/w/b", "/w/a"}},
+		{cmd: "cp a --backup b", paths: []string{"/w/b"}},
+		{cmd: "mv -S .old a b", paths: []string{"/w/b", "/w/a", "/w/b.old"}},
+		{cmd: "mv --suffix .old a b", paths: []string{"/w/b", "/w/a", "/w/b.old"}},
 		{cmd: "sed -i 's/a/b/' x y", paths: []string{"/w/x", "/w/y"}},
 		{cmd: "sed 's/a/b/' x"},
 		{cmd: "dd if=/dev/zero of=/w/img", paths: []string{"/w/img"}},
@@ -79,6 +135,13 @@ func TestScanBashTargets(t *testing.T) {
 		if !slices.Equal(got.Paths, c.paths) || !slices.Equal(got.Inline, c.inline) || got.CdWrite != c.cdWrite {
 			t.Errorf("%q: paths %v inline %v cdWrite %v, want %v %v %v", c.cmd, got.Paths, got.Inline, got.CdWrite, c.paths, c.inline, c.cdWrite)
 		}
+	}
+}
+
+func TestScanBashFailClosedJoinsDestinationAndSource(t *testing.T) {
+	got := ScanBash("cp --parents ../../../../etc/passwd x", "/w", "", func(string) bool { return false })
+	if !slices.Contains(got.Raw, "/w/x/../../../../etc/passwd") || !slices.Contains(got.Paths, "/etc/passwd") {
+		t.Errorf("cp --parents: raw %v paths %v, want /w/x/../../../../etc/passwd judged as /etc/passwd", got.Raw, got.Paths)
 	}
 }
 
