@@ -129,18 +129,33 @@ func writeTierFixture(t *testing.T, tag string, panels map[string]map[string][]s
 }
 
 func TestRiskAssessRatesBeforeTheJudgesItPicks(t *testing.T) {
-	routes, err := workflow.Load(filepath.Join(substratetest.Root(t), "workflows"))
+	root := substratetest.Root(t)
+	var cfg struct {
+		Review workflow.Review `toml:"review"`
+	}
+	if _, err := toml.DecodeFile(filepath.Join(root, "satelle.toml"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Review.Panels) == 0 {
+		t.Fatal("[review.panels] names no gate a tier picks")
+	}
+	routes, err := workflow.Load(filepath.Join(root, "workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
-		wf, from, to  string
-		after, before []string
+		wf, from, to string
+		after        []string
+		judged       bool
 	}{
-		{"delivery", "plan", "in_progress", []string{"binary-scope"}, []string{"security", "plan-review"}},
-		{"chore", "backlog", "in_progress", []string{"story-review"}, nil},
+		{"delivery", "plan", "in_progress", nil, true},
+		{"chore", "backlog", "in_progress", []string{"story-review"}, false},
 	} {
-		w := routes[c.wf]
+		w, ok := routes[c.wf]
+		if !ok {
+			t.Errorf("no workflow %s", c.wf)
+			continue
+		}
 		g, ok := w.Gates["risk-assess"]
 		if !ok {
 			t.Fatalf("%s has no risk-assess gate", c.wf)
@@ -148,28 +163,45 @@ func TestRiskAssessRatesBeforeTheJudgesItPicks(t *testing.T) {
 		if !slices.Contains(g.After, "satelle-risk-tier-record") {
 			t.Errorf("%s gates.risk-assess after %v lacks satelle-risk-tier-record", c.wf, g.After)
 		}
-		var order []string
-		for _, tr := range w.Transitions {
-			if tr.To == c.to && slices.Contains(tr.From, c.from) {
-				for _, grp := range tr.Groups {
-					order = append(order, grp.Gates...)
+		tr, err := w.Find(c.from, c.to, "")
+		if err != nil {
+			t.Errorf("%s %s -> %s: %v", c.wf, c.from, c.to, err)
+			continue
+		}
+		var picked []string
+		for _, grp := range tr.Groups {
+			for _, gate := range grp.Gates {
+				if _, ok := cfg.Review.Panels[gate]; ok {
+					picked = append(picked, gate)
 				}
 			}
 		}
-		i := slices.Index(order, "risk-assess")
-		if i < 0 {
-			t.Errorf("%s %s -> %s does not run risk-assess (%v)", c.wf, c.from, c.to, order)
-			continue
+		if c.judged && len(picked) == 0 {
+			t.Errorf("%s %s -> %s holds no gate [review.panels] names (%v)", c.wf, c.from, c.to, tr.Groups)
 		}
-		for _, a := range c.after {
-			if j := slices.Index(order, a); j < 0 || j > i {
-				t.Errorf("%s %s -> %s: risk-assess does not run after %s (%v)", c.wf, c.from, c.to, a, order)
-			}
+		problems := append(ratesBeforeProblems(tr, "risk-assess", picked), orderProblems(tr, "risk-assess", c.after, nil)...)
+		for _, p := range problems {
+			t.Errorf("%s %s -> %s: %s", c.wf, c.from, c.to, p)
 		}
-		for _, b := range c.before {
-			if j := slices.Index(order, b); j < 0 || j < i {
-				t.Errorf("%s %s -> %s: risk-assess does not run before %s (%v)", c.wf, c.from, c.to, b, order)
-			}
+	}
+	checks := seqGroup("tree-unchanged", "plan-touches", "plan-format")
+	for _, f := range []struct {
+		name   string
+		groups []workflow.Group
+		ok     bool
+	}{
+		{"a group ahead of the parallel judges", []workflow.Group{checks, seqGroup("binary-scope", "risk-assess"), parGroup("security", "plan-review")}, true},
+		{"binary-scope among the judges", []workflow.Group{checks, seqGroup("risk-assess"), parGroup("binary-scope", "security", "plan-review")}, true},
+		{"binary-scope after risk-assess", []workflow.Group{checks, seqGroup("risk-assess", "binary-scope"), parGroup("security", "plan-review")}, true},
+		{"one sequential group, judges last", []workflow.Group{seqGroup("tree-unchanged", "plan-touches", "plan-format", "binary-scope", "risk-assess", "security", "plan-review")}, true},
+		{"in the judges' parallel group", []workflow.Group{checks, parGroup("binary-scope", "risk-assess", "security", "plan-review")}, false},
+		{"after a judge in its sequential group", []workflow.Group{checks, seqGroup("security", "risk-assess"), parGroup("plan-review")}, false},
+		{"in a group after the judges", []workflow.Group{checks, parGroup("security", "plan-review"), seqGroup("risk-assess")}, false},
+		{"absent", []workflow.Group{checks, parGroup("security", "plan-review")}, false},
+	} {
+		tr := &workflow.Transition{From: []string{"plan"}, To: "in_progress", Groups: f.groups}
+		if got := ratesBeforeProblems(tr, "risk-assess", []string{"security", "code-ac"}); (len(got) == 0) != f.ok {
+			t.Errorf("fixture %s: problems %v, want passing %v", f.name, got, f.ok)
 		}
 	}
 }

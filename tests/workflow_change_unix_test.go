@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -64,31 +63,26 @@ func TestWorkflowChangeGateIsWiredOnWorkflowRoutes(t *testing.T) {
 			t.Errorf("%s %s -> %s: %v", c.workflow, c.from, c.to, err)
 			continue
 		}
-		var order []string
-		groupMode := ""
-		for _, grp := range tr.Groups {
-			if slices.Contains(grp.Gates, "workflow-change") {
-				groupMode = grp.Mode
-			}
-			order = append(order, grp.Gates...)
+		for _, p := range orderProblems(tr, "workflow-change", c.after, c.before) {
+			t.Errorf("%s %s -> %s: %s", c.workflow, c.from, c.to, p)
 		}
-		pos := slices.Index(order, "workflow-change")
-		if pos < 0 {
-			t.Errorf("%s %s -> %s does not list workflow-change (%v)", c.workflow, c.from, c.to, order)
-			continue
-		}
-		if groupMode != workflow.Sequential {
-			t.Errorf("%s %s -> %s workflow-change group mode = %q, want %q", c.workflow, c.from, c.to, groupMode, workflow.Sequential)
-		}
-		for _, earlier := range c.after {
-			if i := slices.Index(order, earlier); i < 0 || i > pos {
-				t.Errorf("%s %s -> %s: %s at %d, want before workflow-change at %d (%v)", c.workflow, c.from, c.to, earlier, i, pos, order)
-			}
-		}
-		for _, later := range c.before {
-			if i := slices.Index(order, later); i < 0 || i < pos {
-				t.Errorf("%s %s -> %s: %s at %d, want after workflow-change at %d (%v)", c.workflow, c.from, c.to, later, i, pos, order)
-			}
+	}
+	checks := seqGroup("definition-unchanged", "judge-differs", "format-vet", "build-unit")
+	notLater := []string{"definition-unchanged", "judge-differs", "format-vet", "build-unit", "security", "constitution"}
+	for _, f := range []struct {
+		name   string
+		groups []workflow.Group
+		ok     bool
+	}{
+		{"one parallel judged group", []workflow.Group{checks, parGroup("security", "constitution", "workflow-change", "code-ac")}, true},
+		{"sequential groups", []workflow.Group{checks, seqGroup("security", "constitution", "workflow-change"), seqGroup("code-ac")}, true},
+		{"workflow-change absent", []workflow.Group{checks, parGroup("security", "constitution", "code-ac")}, false},
+		{"code-ac in an earlier group", []workflow.Group{checks, seqGroup("code-ac"), parGroup("security", "constitution", "workflow-change")}, false},
+		{"a check after workflow-change", []workflow.Group{seqGroup("definition-unchanged", "judge-differs", "format-vet"), parGroup("security", "constitution", "workflow-change", "code-ac"), seqGroup("build-unit")}, false},
+	} {
+		tr := &workflow.Transition{From: []string{"in_progress"}, To: "integration", Groups: f.groups}
+		if got := orderProblems(tr, "workflow-change", notLater, []string{"code-ac"}); (len(got) == 0) != f.ok {
+			t.Errorf("fixture %s: problems %v, want passing %v", f.name, got, f.ok)
 		}
 	}
 }
