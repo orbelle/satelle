@@ -1592,3 +1592,107 @@ func TestAutosyncWithoutWatermarkPagesHeads(t *testing.T) {
 		})
 	}
 }
+
+func TestAutosyncOffsetIsDrawnPerPassWithinThePeriod(t *testing.T) {
+	if got := autosyncOffset(); got != 0 {
+		t.Fatalf("tests run with a zero offset, got %s", got)
+	}
+	seen := map[time.Duration]bool{}
+	for range 1000 {
+		d := drawAutosyncOffset()
+		if d < 0 || d >= mirror.SyncPeriod {
+			t.Fatalf("offset %s outside [0, %s)", d, mirror.SyncPeriod)
+		}
+		seen[d] = true
+	}
+	if len(seen) < 2 {
+		t.Fatalf("1000 passes drew %d distinct offset(s); passes that start together would contact the store together", len(seen))
+	}
+}
+
+func TestAutosyncWaitsItsOffsetBeforeAnyStoreCall(t *testing.T) {
+	prevOffset, prevWait := autosyncOffset, autosyncWait
+	t.Cleanup(func() { autosyncOffset, autosyncWait = prevOffset, prevWait })
+	const offset = 250 * time.Millisecond
+
+	t.Run("waits, then contacts the store", func(t *testing.T) {
+		srv := boundSolo(t)
+		baseline := len(srv.Calls())
+		autosyncOffset = func() time.Duration { return offset }
+		atEntry, waited := -1, time.Duration(-1)
+		autosyncWait = func(ctx context.Context, d time.Duration) error {
+			atEntry, waited = len(srv.Calls()), d
+			return prevWait(ctx, d)
+		}
+		began := time.Now()
+		out := must(t, "ledger", "autosync")
+		if atEntry != baseline {
+			t.Errorf("store calls at the start of the wait: %d, want the %d made before the pass (the pass contacted the store before its offset ended)", atEntry, baseline)
+		}
+		if waited != offset {
+			t.Errorf("the pass waited %s, want its drawn offset %s", waited, offset)
+		}
+		if !strings.Contains(out, "this pass starts after a random offset of 300ms") {
+			t.Errorf("the pass did not print its offset:\n%s", out)
+		}
+		if len(srv.Calls()) <= baseline {
+			t.Errorf("the pass contacted no store after its offset:\n%s", out)
+		}
+		last, ok, err := syncstate.LastRun(config.GlobalDir())
+		if err != nil || !ok {
+			t.Fatalf("no run recorded: ok=%v err=%v", ok, err)
+		}
+		if last.StartedAt.Before(began.Add(offset)) {
+			t.Errorf("the run record starts at %s, before the offset ended (%s): Took counts the offset", last.StartedAt, began.Add(offset))
+		}
+	})
+
+	t.Run("--no-offset starts at once", func(t *testing.T) {
+		srv := boundSolo(t)
+		baseline := len(srv.Calls())
+		autosyncOffset = func() time.Duration { return offset }
+		waited := time.Duration(-1)
+		autosyncWait = func(ctx context.Context, d time.Duration) error {
+			waited = d
+			return prevWait(ctx, d)
+		}
+		out := must(t, "ledger", "autosync", "--no-offset")
+		if waited != 0 {
+			t.Errorf("--no-offset waited %s, want 0", waited)
+		}
+		if len(srv.Calls()) <= baseline {
+			t.Errorf("the pass contacted no store:\n%s", out)
+		}
+	})
+
+	t.Run("a cancelled wait contacts no store and records no run", func(t *testing.T) {
+		srv := boundSolo(t)
+		baseline := len(srv.Calls())
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		autosyncOffset = func() time.Duration { return time.Hour }
+		autosyncWait = func(ctx context.Context, d time.Duration) error {
+			cancel()
+			return prevWait(ctx, d)
+		}
+		var buf bytes.Buffer
+		root := NewRootCmd()
+		root.SetOut(&buf)
+		root.SetErr(&buf)
+		root.SetArgs([]string{"ledger", "autosync"})
+		if err := root.ExecuteContext(ctx); err == nil {
+			t.Errorf("a cancelled wait exited 0:\n%s", buf.String())
+		}
+		if got := len(srv.Calls()); got != baseline {
+			t.Errorf("a cancelled wait made %d store call(s)", got-baseline)
+		}
+		if _, ok, _ := syncstate.LastRun(config.GlobalDir()); ok {
+			t.Errorf("a cancelled wait recorded a run")
+		}
+		unlock, ok, err := ledger.TryLock(syncstate.RunLockPath(config.GlobalDir()))
+		if err != nil || !ok {
+			t.Fatalf("a cancelled wait left the run lock held: ok=%v err=%v", ok, err)
+		}
+		unlock()
+	})
+}

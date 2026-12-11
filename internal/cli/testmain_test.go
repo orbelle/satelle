@@ -27,6 +27,7 @@ func TestMain(m *testing.M) { os.Exit(runGuarded(m)) }
 func runGuarded(m *testing.M) int {
 	os.Unsetenv("XDG_RUNTIME_DIR")
 	os.Unsetenv("DBUS_SESSION_BUS_ADDRESS")
+	autosyncOffset = func() time.Duration { return 0 }
 	if os.Getenv(envTestHold) != "" {
 		for {
 			time.Sleep(time.Hour)

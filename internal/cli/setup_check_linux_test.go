@@ -158,6 +158,57 @@ func TestSetupCheckRefusesBadFrontMatter(t *testing.T) {
 }
 
 func TestSetupCheckProbesAgentsOnlyAfterEveryLinePasses(t *testing.T) {
+	t.Run("default temp dir", func(t *testing.T) {
+		probesAgentsOnly(t)
+	})
+	t.Run("temp dir holding sync", func(t *testing.T) {
+		dir, err := os.MkdirTemp("", "satelle-tmp-s0sync-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		t.Setenv("TMPDIR", dir)
+		t.Setenv("GOTMPDIR", dir)
+		out := probesAgentsOnly(t)
+		if !strings.Contains(lineWith(out, "checklist "), "sync") {
+			t.Fatalf("the TMPDIR holding sync did not reach the checklist path:\n%s", out)
+		}
+	})
+}
+
+func doctorCheckLine(out string) string {
+	for _, check := range []string{checkUnknownKeysName, "sync"} {
+		for _, shape := range []string{"", "PASS ", "FAIL ", "SKIP ", "    "} {
+			if l := lineWith(out, shape+check+": "); l != "" {
+				return l
+			}
+		}
+	}
+	return ""
+}
+
+func TestSetupCheckDoctorCheckLineMatchesWholeLines(t *testing.T) {
+	head := "checklist /var/tmp/satelle-tmp-h-s0sync/x/checklist.md (factory https://github.com/example/factory, satelle.dev workspace acme)\n"
+	agents := "PASS agent probe-coder (/var/tmp/satelle-tmp-h-s0sync/bin/agent, answered in 0s)\nPASS agent probe-judge (/var/tmp/satelle-tmp-h-s0sync/bin/judge, answered in 0s)\n"
+	tail := "1 passed, 0 failed\n"
+	for _, l := range []string{
+		"unknown-keys: .satelle/doctor.toml: no_such_doctor_key",
+		"sync: satelle-sync.timer is inactive",
+		"FAIL sync: satelle-sync.timer is inactive",
+		"FAIL unknown-keys: no_such_doctor_key",
+		"    sync: satelle-sync.timer is inactive",
+	} {
+		if got := doctorCheckLine(head + agents + l + "\n" + tail); got != l {
+			t.Errorf("doctor line %q not matched: got %q", l, got)
+		}
+	}
+	if got := doctorCheckLine(head + agents + "PASS tool sh\n" + tail); got != "" {
+		t.Errorf("a clean output under a temp path holding sync matched %q", got)
+	}
+}
+
+func probesAgentsOnly(t *testing.T) string {
+	t.Helper()
 	f := newDoctorFixture(t)
 	writeProbeWorkflow(t, f.dir, answeringAgent(t), answeringAgent(t))
 	doctorToml := filepath.Join(f.dir, ".satelle", "doctor.toml")
@@ -178,9 +229,10 @@ func TestSetupCheckProbesAgentsOnlyAfterEveryLinePasses(t *testing.T) {
 			t.Errorf("no %q line in:\n%s", p, out)
 		}
 	}
-	if strings.Contains(out, "unknown") || strings.Contains(out, "sync") {
-		t.Errorf("doctor's other checks show:\n%s", out)
+	if l := doctorCheckLine(out); l != "" {
+		t.Errorf("doctor's other checks show %q in:\n%s", l, out)
 	}
+	return out
 }
 
 func TestSetupCheckFailsEachBindingNotOk(t *testing.T) {

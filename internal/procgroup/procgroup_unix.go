@@ -15,8 +15,14 @@ func Kill(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil
 	}
-	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err == nil {
-		return nil
+	pid := cmd.Process.Pid
+	kids := descendants(pid, parents(), nil)
+	err := syscall.Kill(-pid, syscall.SIGKILL)
+	if err != nil {
+		err = cmd.Process.Kill()
 	}
-	return cmd.Process.Kill()
+	for _, k := range kids {
+		_ = syscall.Kill(k, syscall.SIGKILL)
+	}
+	return err
 }

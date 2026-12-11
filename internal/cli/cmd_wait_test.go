@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -219,18 +220,34 @@ func TestWaitForAnyEvent(t *testing.T) {
 	}
 }
 
-func TestWaitNoTimeoutRunsUntilCancelled(t *testing.T) {
+func runNoTimeoutWait(t *testing.T, beforeWait func(ctx context.Context)) {
+	t.Helper()
 	s, head := testChain(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(300*time.Millisecond, cancel)
-	start := time.Now()
+	defer cancel()
+	var fired atomic.Bool
+	time.AfterFunc(300*time.Millisecond, func() {
+		fired.Store(true)
+		cancel()
+	})
+	if beforeWait != nil {
+		beforeWait(ctx)
+	}
 	_, err := waitForEvent(ctx, s, "sto_w", attachmentMatch("never"), waitCursor{ID: head.ID, At: head.At}, 10*time.Millisecond)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err %v, want context.Canceled", err)
 	}
-	if took := time.Since(start); took < 300*time.Millisecond {
-		t.Fatalf("returned after %s, before the interrupt", took)
+	if !fired.Load() {
+		t.Fatal("returned before the interrupt")
 	}
+}
+
+func TestWaitNoTimeoutRunsUntilCancelled(t *testing.T) {
+	runNoTimeoutWait(t, nil)
+}
+
+func TestWaitNoTimeoutStartDelayedPastCancel(t *testing.T) {
+	runNoTimeoutWait(t, func(ctx context.Context) { <-ctx.Done() })
 }
 
 func TestWaitSeesImportedEvent(t *testing.T) {

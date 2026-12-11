@@ -270,9 +270,6 @@ func (w *Workflow) validateGate(name string, g Gate, skill SkillLookup, agent Ag
 		case d <= 0:
 			bad("timeout %q must be positive", g.Timeout)
 		}
-		if ok && !sk.IsCheck() && g.Trigger == "" && len(g.After) == 0 {
-			bad("timeout bounds check scripts; this gate runs none")
-		}
 	}
 	if limit, set := g.DiffBound(); set {
 		if limit <= 0 {

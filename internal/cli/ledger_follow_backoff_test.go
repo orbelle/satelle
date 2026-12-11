@@ -76,7 +76,7 @@ func TestBackoffDoublesToTheCapWithJitter(t *testing.T) {
 		now := time.Date(2026, 12, 10, 2, 0, 0, 0, time.UTC)
 		var got []time.Duration
 		for range 7 {
-			until, started := b.fail(now)
+			until, started := b.fail(now, 0)
 			if !started {
 				t.Fatalf("a failure at the period's end started no period")
 			}
@@ -105,7 +105,7 @@ func TestBackoffDoublesToTheCapWithJitter(t *testing.T) {
 		b := newServerBackoffs(t.TempDir()).get("https://s.example")
 		now := time.Now()
 		for range 7 {
-			until, _ := b.fail(now)
+			until, _ := b.fail(now, 0)
 			delay, _ := b.state()
 			if wait := until.Sub(now); wait < delay || wait >= delay+delay/2 {
 				t.Errorf("wait %s for delay %s, want [%s, %s)", wait, delay, delay, delay+delay/2)
@@ -115,14 +115,30 @@ func TestBackoffDoublesToTheCapWithJitter(t *testing.T) {
 	})
 }
 
+func TestFollowBackoffHonoursRetryAfterFloor(t *testing.T) {
+	pinJitter(t)
+	now := time.Date(2026, 12, 11, 2, 0, 0, 0, time.UTC)
+	b := newServerBackoffs(t.TempDir()).get("https://s.example")
+	if until, _ := b.fail(now, 20*time.Minute); until.Before(now.Add(20 * time.Minute)) {
+		t.Errorf("a Retry-After of 20m opened a period until %s, want at least %s", until, now.Add(20*time.Minute))
+	}
+	if d, _ := b.state(); d != mirror.FollowBackoffMin {
+		t.Errorf("the floor changed the doubling delay to %s, want %s", d, mirror.FollowBackoffMin)
+	}
+	fresh := newServerBackoffs(t.TempDir()).get("https://s.example")
+	if until, _ := fresh.fail(now, 0); !until.Equal(now.Add(mirror.FollowBackoffMin)) {
+		t.Errorf("no Retry-After opened a period until %s, want %s", until, now.Add(mirror.FollowBackoffMin))
+	}
+}
+
 func TestBackoffResetsOnlyOnAnAnsweredProbe(t *testing.T) {
 	pinJitter(t)
 	dir := t.TempDir()
 	const server = "https://s.example"
 	b := newServerBackoffs(dir).get(server)
 	t0 := time.Date(2026, 12, 10, 2, 0, 0, 0, time.UTC)
-	until, _ := b.fail(t0)
-	again, started := b.fail(t0.Add(time.Second))
+	until, _ := b.fail(t0, 0)
+	again, started := b.fail(t0.Add(time.Second), 0)
 	if started || !again.Equal(until) {
 		t.Errorf("a failure inside the open period started one: until %s, was %s", again, until)
 	}

@@ -253,6 +253,10 @@ func (r Recorder) Own(session string) error { return Own(r.Home, session, procgr
 
 func (r Recorder) Forget(session string) error { return Forget(r.Home, session) }
 
+func (r Recorder) Standing(here string, s item.Seat) (Standing, Evidence) {
+	return StandingOf(r.Home, here, s)
+}
+
 type Standing string
 
 const (

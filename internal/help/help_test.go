@@ -151,8 +151,12 @@ func TestNoFallbackMemberIsAnErrorDocumented(t *testing.T) {
 			bodies[top.Name] = strings.Join(strings.Fields(top.Body), " ")
 		}
 	}
-	for _, name := range []string{"workflows", "agents"} {
-		for _, want := range []string{"no fallback that could not be asked makes the gate an error", "whatever its `combine`"} {
+	wants := map[string][]string{
+		"workflows": {"could not be asked and has no fallback", "makes the gate an error, whatever its `combine`"},
+		"agents":    {"no fallback that could not be asked makes the gate an error", "whatever its `combine`"},
+	}
+	for name, ws := range wants {
+		for _, want := range ws {
 			if !strings.Contains(bodies[name], want) {
 				t.Errorf("%s topic lacks %q", name, want)
 			}
@@ -1489,6 +1493,20 @@ func TestHelpAgentsApprovalsNamesTheComment(t *testing.T) {
 	for _, want := range []string{"--comment", "comment box"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the agents topic lacks %q", want)
+		}
+	}
+}
+
+func TestJudgeTimeLimitDocumented(t *testing.T) {
+	top, ok := Get("workflows")
+	if !ok {
+		t.Fatal("no workflows topic")
+	}
+	flat := strings.Join(strings.Fields(top.Body), " ")
+	for _, want := range []string{"judge time limit", "[gates.<name>]", "timeout", "default of 30m",
+		"is an error, not a reject", "uses no round", "does not fall back"} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("the workflows topic lacks %q", want)
 		}
 	}
 }

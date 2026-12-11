@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/bobmcallan/satelle/internal/agent"
 	"github.com/bobmcallan/satelle/internal/config"
@@ -294,15 +295,13 @@ func (k *Kernel) pushedHead(wt worktree, it item.Item, events []ledger.Event, sp
 }
 
 func (k *Kernel) releaseBound(id, session, actor string) error {
-	it, events, err := k.load(id)
-	if err != nil {
+	released, err := k.releaseWithReason(id, session, "", actor, time.Time{})
+	if err != nil || released {
 		return err
 	}
-	for _, s := range item.FoldSeats(events) {
-		if s.Session == session {
-			_, err := k.append(id, item.KindSeatReleased, actor, item.SeatRelease{Session: session})
-			return err
-		}
+	it, err := k.Get(id)
+	if err != nil {
+		return err
 	}
 	if w, err := k.workflowOf(it); err == nil && w.States[it.Status].Terminal {
 		return nil

@@ -192,7 +192,7 @@ A gate is a named judgement on a transition:
     trigger = "relevant"         # relevance: a check skill; exit 0 runs the gate, exit 1 skips it
     carry = true                 # an earlier accept over unchanged coverage carries across transitions
     after = ["notes", "publish"] # check skills run in order once the gate has a verdict
-    timeout = "30m"              # bounds this gate's check scripts; default 10m
+    timeout = "30m"              # bounds this gate's check scripts (default 10m) and each judge run (default 30m)
     diff_max_bytes = 64000       # bounds the diff in a judge's prompt; default 64000
     placement = "remote:integration"  # a check gate only: run its check on a node
 
@@ -204,12 +204,13 @@ only when no gate rejects or errors.
 
 A gate's result is `error` when its judge could not be asked: the dispatch
 failed (the harness would not start, exited with an error, or settled with
-no answer). An error is not the judge's verdict: `story set` lists it under
+no answer), or the judge ran past its time limit and was stopped. An error is not the judge's verdict: `story set` lists it under
 `could not judge (error)`, not `rejected by`, and the web shows it in the
 warning colour. It still refuses the move (exit 2), but it is not a rejected
 round toward a hold, is not dissent, and is not handed to a re-run as a
-finding; carry never carries over it. A judge or panel member with no fallback
-that could not be asked makes the gate an error, whatever its `combine` and
+finding; carry never carries over it. A judge or panel member that could not
+be asked and has no fallback, or that ran past its time limit and was stopped
+(fallback or not), makes the gate an error, whatever its `combine` and
 whatever the other members answered; the notes open with the binding, its
 model and command, the cause read from the harness output and the fix.
 Otherwise a panel that does not pass is a reject when any member rejected,
@@ -276,7 +277,17 @@ another item's seat is refused, and nothing is judged until the item is
 re-seated. The tree judged is the checkout of the item's live seats; a
 released seat is never judged, an item with no live seat is judged at the
 mapped checkout, and live seats at different checkouts are refused, naming
-each, until all but one are released. When the item's live seat is at a
+each, until all but one are released.
+A gone seat (one satelle classes gone on this machine) does not split the tree
+for a gated move when the item's current state's performer may not change the
+tree and another live seat here with a recorded checkout remains: the gates
+judge that live seat's checkout, and the gone seat is released with reason
+`session-gone` only by a gated move whose gates passed on the live anchoring
+seat's tree with at least one gate accepting it, after the move is recorded.
+A move with no gates leaves
+the gone seat in place. A gone seat that is the item's only seat, or that is
+on a state whose performer may change the tree, is kept.
+When the item's live seat is at a
 linked worktree on another machine (a seat records the machine and host it was
 bound on), satelle does not read that worktree from this machine: a gated move
 for an item seated on another machine is refused here before any gate runs,
@@ -481,9 +492,19 @@ none.
 A gate's `timeout` (a Go duration such as `"30m"` or `"1h30m"`, positive)
 bounds each check script the gate runs — its check skill, its trigger and its
 `after` — each run separately; without it the default of 10m applies.
-`satelle validate --session <session>` refuses a timeout that does not parse, one that is not
-positive, and one on a gate that runs no check script (a judge with no trigger
-and no `after`). A check cut at its bound rejects the gate, and the notes
+
+The same `timeout` key on `[gates.<name>]` is the judge time limit: it bounds
+each judge run the gate dispatches — each panel member and a fallback,
+separately — with a default of 30m when `[gates.<name>]` sets no `timeout`.
+At the bound satelle stops the judge, its process group and every descendant
+process, so a judge's search of the whole home directory does not hold a
+move. A stopped judge is an error, not a reject: it uses no round toward a
+hold, and it does not fall back, as an interrupted run does not. A panel with
+a stopped member is an error. Its notes say `timed out after 30m0s (default;
+set timeout on [gates.review] to raise it)`, or `(gates.review timeout)`.
+
+`satelle validate --session <session>` refuses a timeout that does not parse
+or is not positive. A check cut at its bound rejects the gate, and the notes
 name the bound and where it came from: `timed out after 30m0s (gates.full-test
 timeout)`, or `timed out after 10m0s (default; set timeout on
 [gates.full-test] to raise it)`. A trigger or `after` that times out keeps its

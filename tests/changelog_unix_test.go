@@ -587,20 +587,46 @@ func TestReworkRerunsTheFullSuite(t *testing.T) {
 		if _, err := w.Find("approved", "in_progress", ""); err != nil {
 			t.Errorf("%s: no approved -> in_progress: %v", wf, err)
 		}
-		tr, err := w.Find("integration", "in_review", "")
-		if err != nil {
-			t.Fatalf("%s: %v", wf, err)
-		}
-		found := false
-		for _, g := range tr.Groups {
-			found = found || slices.Contains(g.Gates, "integration-check")
-		}
-		if !found {
-			t.Errorf("%s: integration -> in_review does not run integration-check", wf)
+		if !integrationRunsSuite(w) {
+			t.Errorf("%s: no move out of integration runs integration-check", wf)
 		}
 		g, ok := w.Gates["integration-check"]
 		if !ok || g.Carry {
 			t.Errorf("%s: integration-check %+v (defined %v), want a gate that never carries", wf, g, ok)
+		}
+	}
+}
+
+func integrationRunsSuite(w *workflow.Workflow) bool {
+	for _, tr := range w.Transitions {
+		if !slices.Contains(tr.From, "integration") {
+			continue
+		}
+		for _, g := range tr.Groups {
+			if slices.Contains(g.Gates, "integration-check") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestIntegrationSuiteIsFoundOnEitherRoute(t *testing.T) {
+	for _, c := range []struct {
+		name                string
+		viaReview, declared bool
+		gates               []string
+		want                bool
+	}{
+		{"through in_review", true, true, []string{"pr-pending", "integration-check", "pr-ready", "pr-review"}, true},
+		{"straight to approved", false, false, []string{"pr-pending", "integration-check", "pr-ready", "pr-review", "pr-approval"}, true},
+		{"straight to approved, in_review declared", false, true, []string{"pr-pending", "integration-check", "pr-ready", "pr-review", "pr-approval"}, true},
+		{"through in_review without the suite", true, true, []string{"pr-pending", "pr-ready", "pr-review"}, false},
+		{"straight to approved without the suite", false, false, []string{"pr-pending", "pr-ready", "pr-review", "pr-approval"}, false},
+	} {
+		w := parseRouteWorkflow(t, routeWorkflowTOML(c.viaReview, c.declared, "", c.gates))
+		if got := integrationRunsSuite(w); got != c.want {
+			t.Errorf("%s: integration-check found %v, want %v", c.name, got, c.want)
 		}
 	}
 }

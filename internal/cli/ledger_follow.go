@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/bobmcallan/satelle/internal/config"
+	"github.com/bobmcallan/satelle/internal/hosted"
 	"github.com/bobmcallan/satelle/internal/kernel"
 	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/ledgerstore"
@@ -383,7 +384,8 @@ func (f *follower) waitTurn(ctx context.Context, wake <-chan struct{}, at time.T
 }
 
 func (f *follower) backingOff(err error) {
-	until, _ := f.backoff.fail(time.Now())
+	ra, _ := hosted.RetryAfter(err)
+	until, _ := f.backoff.fail(time.Now(), ra)
 	f.out.printf("%s: satelle.dev %s failing: %v; backing off until %s (shared by every project this machine follows on %s)", f.path, f.b.Server, err, until.Format(time.TimeOnly), f.b.Server)
 }
 

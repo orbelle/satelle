@@ -68,6 +68,21 @@ seat still bound to an item in a terminal state (left by an earlier version, or
 by a release that failed after the move) wherever its session ran, without
 asking, and asks about a seat here whose session never settled an owner, never
 releasing it unasked.
+A gated move of an item whose current state's performer may not change the
+tree (`edits = "attachments"`, or a state with no performer) releases each
+other session's seat on it that satelle classes gone on this machine,
+recording `seat.released` with reason `session-gone`, when another live seat
+here still anchors the judged tree. The gone seat is released only by a gated
+move whose gates passed on the live anchoring seat's tree with at least one
+gate accepting it, just after the move is recorded and only while satelle
+still classes it gone; a move with no gates, a move whose gates only skipped,
+a move that fails to record, and a rejected, held or refused move keep it. A
+gone seat that is the item's only seat is kept, so the gates still judge its
+tree; if that worktree was removed the move is refused as checkout moved until
+`satelle story seat` re-seats the item, which releases the vacated seat. A
+gone seat on an item whose state's performer may change the tree is kept. A
+seat on another machine is elsewhere, never gone, so it is released only from
+a session on its machine.
 
 Always and never:
 

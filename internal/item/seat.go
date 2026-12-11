@@ -22,7 +22,10 @@ type Seat struct {
 
 type SeatRelease struct {
 	Session string `json:"session"`
+	Reason  string `json:"reason,omitempty"`
 }
+
+const ReleaseSessionGone = "session-gone"
 
 type Attachment struct {
 	Item      string         `json:"item,omitempty"`

@@ -85,7 +85,9 @@ ExecStart runs satelled, satelle-follow.service, which keeps
 pushes a write as it is made and pulls other locations' changes within
 seconds, by the rules of 'satelle ledger push' and 'pull', and
 satelle-sync.timer, the fallback, which runs 'satelle ledger autosync' every
-30 seconds (a pass that would overlap another, or follow a pass longer than 30
+30 seconds; each pass waits a random offset of up to 30 seconds before it
+contacts satelle.dev, so machines whose passes start together do not reach it
+in step (a pass that would overlap another, or follow a pass longer than 30
 seconds sooner than that pass took, starts nothing): each of this machine's
 projects whose [ledger] store is not local pushes, then pulls, except a project satelle ledger follow is connected for,
 or whose satelle.dev server follow records in backoff until that backoff
@@ -103,7 +105,9 @@ units and the autosync command are printed instead.
 
 On macOS the same commands manage three launchd agents in the gui/<uid> domain,
 ~/Library/LaunchAgents/dev.satelle.satelled.plist (RunAtLoad, KeepAlive) and
-dev.satelle.sync.plist (satelle ledger autosync every 30 seconds; a pass that
+dev.satelle.sync.plist (satelle ledger autosync every 30 seconds; each pass
+waits a random offset of up to 30 seconds before it contacts satelle.dev, so
+machines whose passes start together do not reach it in step; a pass that
 would overlap another, or follow a pass longer than 30 seconds sooner than
 that pass took, starts nothing) and
 dev.satelle.follow.plist (satelle ledger follow; RunAtLoad, KeepAlive),

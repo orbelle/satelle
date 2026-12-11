@@ -233,6 +233,18 @@ func TestStandingGoneWhenOwnerExited(t *testing.T) {
 	}
 }
 
+func TestRecorderStandingDelegates(t *testing.T) {
+	home := t.TempDir()
+	if err := Own(home, "s1", killed(t)); err != nil {
+		t.Fatal(err)
+	}
+	gotSt, gotEv := Recorder{Home: home}.Standing(here, seat("s1"))
+	wantSt, wantEv := StandingOf(home, here, seat("s1"))
+	if gotSt != Gone || gotSt != wantSt || gotEv != wantEv {
+		t.Fatalf("recorder %s (%s), StandingOf %s (%s)", gotSt, gotEv, wantSt, wantEv)
+	}
+}
+
 func TestStandingWithoutOwner(t *testing.T) {
 	home := t.TempDir()
 	if err := Start(home, "live", []procgroup.Proc{procgroup.Self()}, Meta{}); err != nil {
