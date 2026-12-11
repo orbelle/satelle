@@ -58,7 +58,7 @@ func judgedRun(t *testing.T, k *Kernel, id string) (gate.Run, func(), error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, _, done, err := k.gateRun(it, events, w, tr, it.Status, to)
+	run, _, done, err := k.gateRun(it, events, events, w, tr, it.Status, to)
 	return run, done, err
 }
 
