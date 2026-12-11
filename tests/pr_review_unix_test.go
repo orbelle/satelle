@@ -82,25 +82,203 @@ func repoPRGateSet(t *testing.T) map[string]workflow.Gate {
 
 func repoRouteStates(t *testing.T) (integration, review workflow.State) {
 	t.Helper()
+	integration, review, err := routeStates(repoWorkflow(t, "delivery"), repoWorkflow(t, "chore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return integration, review
+}
+
+func routeReview(w *workflow.Workflow) (integration, review workflow.State, err error) {
+	integration, ok := w.States["integration"]
+	if !ok {
+		return integration, review, fmt.Errorf("%s has no state integration", w.Name)
+	}
+	if _, err := w.Find("integration", "approved", ""); err == nil {
+		return integration, review, nil
+	}
+	if _, err := w.Find("integration", "in_review", ""); err != nil {
+		return integration, review, fmt.Errorf("%s has no route from integration to approved", w.Name)
+	}
+	if _, err := w.Find("in_review", "approved", ""); err != nil {
+		return integration, review, fmt.Errorf("%s moves integration to in_review but not in_review to approved", w.Name)
+	}
+	return integration, w.States["in_review"], nil
+}
+
+func routeStates(delivery, chore *workflow.Workflow) (integration, review workflow.State, err error) {
 	var got [2][2]workflow.State
-	for i, wf := range []string{"delivery", "chore"} {
-		w := repoWorkflow(t, wf)
-		st, ok := w.States["integration"]
-		if !ok {
-			t.Fatalf("%s.toml has no state integration", wf)
-		}
-		got[i][0] = st
-		if _, err := w.Find("integration", "in_review", ""); err == nil {
-			got[i][1] = w.States["in_review"]
+	for i, w := range []*workflow.Workflow{delivery, chore} {
+		if got[i][0], got[i][1], err = routeReview(w); err != nil {
+			return integration, review, err
 		}
 	}
 	for j, name := range []string{"integration", "in_review"} {
 		a, b := got[0][j], got[1][j]
 		if a.Waits != b.Waits || !reflect.DeepEqual(a.Hold, b.Hold) {
-			t.Fatalf("delivery and chore define the state %s differently: %+v vs %+v", name, a, b)
+			return integration, review, fmt.Errorf("delivery and chore define the state %s on their route differently: %+v vs %+v", name, a, b)
 		}
 	}
-	return got[0][0], got[0][1]
+	return got[0][0], got[0][1], nil
+}
+
+func routeWorkflowTOML(viaReview, declareReview bool, waits string, toNext []string) string {
+	b := "name = \"route\"\n[states.backlog]\nstart = true\n[states.in_progress]\n[states.integration]\nhold = { rounds = 3, to = \"blocked\" }\n"
+	if declareReview {
+		b += "[states.in_review]\n"
+		if waits != "" {
+			b += "waits = " + strconv.Quote(waits) + "\n"
+		}
+	}
+	b += "[states.approved]\n[states.blocked]\npark = true\nresumes = true\n[states.done]\nterminal = true\n\n"
+	for _, g := range []string{"pr-pending", "integration-check", "pr-ready", "pr-review", "pr-approval"} {
+		b += "[gates." + g + "]\nskill = \"" + g + "\"\n"
+	}
+	b += "\n[[transition]]\nfrom = [\"backlog\"]\nto = \"in_progress\"\n[[transition]]\nfrom = [\"in_progress\"]\nto = \"integration\"\n"
+	if viaReview {
+		b += "[[transition]]\nfrom = [\"integration\"]\nto = \"in_review\"\n" + sequential(toNext) +
+			"[[transition]]\nfrom = [\"in_review\"]\nto = \"approved\"\n" + sequential([]string{"pr-approval"})
+	} else {
+		b += "[[transition]]\nfrom = [\"integration\"]\nto = \"approved\"\n" + sequential(toNext)
+	}
+	return b + "[[transition]]\nfrom = [\"integration\", \"approved\"]\nto = \"in_progress\"\n[[transition]]\nfrom = [\"blocked\"]\nto = \"@prior\"\n[[transition]]\nfrom = [\"approved\"]\nto = \"done\"\n"
+}
+
+func parseRouteWorkflow(t *testing.T, body string) *workflow.Workflow {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "route.toml")
+	writeFile(t, f, body, 0o644)
+	w, err := workflow.Parse(f)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, body)
+	}
+	return w
+}
+
+func TestRouteStatesFollowTheWorkflow(t *testing.T) {
+	toReview := []string{"pr-pending", "integration-check", "pr-ready", "pr-review"}
+	direct := append(slices.Clone(toReview), "pr-approval")
+	through := parseRouteWorkflow(t, routeWorkflowTOML(true, true, "the approval", toReview))
+	straight := parseRouteWorkflow(t, routeWorkflowTOML(false, false, "", direct))
+	stray := parseRouteWorkflow(t, routeWorkflowTOML(false, true, "", direct))
+	for _, c := range []struct {
+		name            string
+		delivery, chore *workflow.Workflow
+		waits           string
+	}{
+		{"both through in_review", through, through, "the approval"},
+		{"both straight to approved", straight, straight, ""},
+		{"straight to approved with in_review still declared", stray, straight, ""},
+	} {
+		integration, review, err := routeStates(c.delivery, c.chore)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if integration.Hold == nil || integration.Hold.Rounds != 3 || review.Waits != c.waits {
+			t.Fatalf("%s: integration %+v, review %+v, want hold 3 and waits %q", c.name, integration, review, c.waits)
+		}
+		parseRouteWorkflow(t, prSandboxWorkflowFrom("", nil, []string{"pr-pending"}, []string{"pr-approval"}, nil, review.Waits, integration, review))
+	}
+	if _, _, err := routeStates(through, straight); err == nil || !strings.Contains(err.Error(), "in_review") {
+		t.Fatalf("delivery waiting at in_review and chore going straight to approved: %v, want the in_review difference named", err)
+	}
+	broken := parseRouteWorkflow(t, strings.Replace(routeWorkflowTOML(false, false, "", direct), "to = \"approved\"\n", "to = \"done\"\n", 1))
+	if _, _, err := routeStates(broken, broken); err == nil || !strings.Contains(err.Error(), "no route from integration to approved") {
+		t.Fatalf("a workflow with no route to approved: %v", err)
+	}
+}
+
+func TestPRGatesPassWithoutInReview(t *testing.T) {
+	direct := []string{"pr-pending", "integration-check", "pr-ready", "pr-review", "pr-approval"}
+	w := parseRouteWorkflow(t, routeWorkflowTOML(false, false, "", direct))
+	integration, review, err := routeStates(w, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := prNames{pending: "pending-z", ready: "ready-z", approve: "publish-z", approval: "approve-z", queue: "",
+		waits: review.Waits, codeACOnRoute: true, readyOnRoute: true, approveOnRoute: true, states: &[2]workflow.State{integration, review}}
+	p := newPRSandboxNamed(t, n)
+	origin := realDir(t, t.TempDir())
+	p.exec("git", "", "init", "-q", "--bare", origin)
+	p.git("remote", "add", "origin", origin)
+	p.git("push", "-q", "origin", p.old+":refs/heads/stem")
+	p.git("push", "-q", "origin", "HEAD:refs/heads/change")
+	p.exec("git", "", "-C", origin, "symbolic-ref", "HEAD", "refs/heads/stem")
+	p.git("fetch", "-q", "origin")
+	p.serveReviews("none")
+	p.serveStatuses("by-app")
+	served, err := os.ReadFile(filepath.Join(p.fake, "statuses.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := strings.NewReplacer("satelle/pr-approval", "satelle/"+n.approval, "satelle/pr-review", "satelle/"+n.approve, "satelle/pr-ready", "satelle/"+n.ready)
+	writeFile(t, filepath.Join(p.fake, "statuses.json"), renamed.Replace(string(served)), 0o644)
+
+	id := p.item(63, true)
+	if r := p.exec(satelleBin, "### Changed\n- The gates follow a route without in_review\n", "story", "attach", id, "--name", "changelog", "--type", "text/markdown", "--file", "-"); r.code != 0 {
+		t.Fatalf("attach changelog: %s%s", r.out, r.err)
+	}
+	if r := p.run("story", "set", id, "--status", "in_review"); r.code != 0 || p.status(id) != "in_review" {
+		t.Fatalf("integration -> in_review: exit %d, at %s\n%s%s", r.code, p.status(id), r.out, r.err)
+	}
+	if ready := lastRun(p.gateRuns(id), n.ready); ready.Result != "accept" || strings.Contains(ready.Notes, " waits at ") {
+		t.Fatalf("%s %+v", n.ready, ready)
+	}
+	gr := p.githubReviews(id)
+	if len(gr) != 1 || gr[0]["event"] != "APPROVE" {
+		t.Fatalf("github.review %v", gr)
+	}
+	p.serveReviewsAs("approved-on-head", int64(gr[0]["review_id"].(float64)))
+	if r := p.present(id); r.code != 0 || p.status(id) != "approved" {
+		t.Fatalf("in_review -> approved: exit %d\n%s%s", r.code, r.out, r.err)
+	}
+}
+
+func TestPRGatesApproveInOneMoveWithoutInReview(t *testing.T) {
+	direct := []string{"pr-pending", "integration-check", "pr-ready", "pr-review", "pr-approval"}
+	w := parseRouteWorkflow(t, routeWorkflowTOML(false, false, "", direct))
+	integration, review, err := routeStates(w, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := prNames{pending: "pending-d", ready: "ready-d", approve: "publish-d", approval: "approve-d", queue: "",
+		waits: review.Waits, codeACOnRoute: true, readyOnRoute: true, approveOnRoute: true, states: &[2]workflow.State{integration, review}, direct: true}
+	p := newPRSandboxNamed(t, n)
+	sw, err := workflow.Parse(filepath.Join(p.dir, ".satelle", "workflows", "delivery.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sw.States["in_review"]; ok {
+		t.Fatal("the sandbox route declares in_review")
+	}
+	origin := realDir(t, t.TempDir())
+	p.exec("git", "", "init", "-q", "--bare", origin)
+	p.git("remote", "add", "origin", origin)
+	p.git("push", "-q", "origin", p.old+":refs/heads/stem")
+	p.git("push", "-q", "origin", "HEAD:refs/heads/change")
+	p.exec("git", "", "-C", origin, "symbolic-ref", "HEAD", "refs/heads/stem")
+	p.git("fetch", "-q", "origin")
+	p.serveReviewsAs("approved-on-head", 1)
+	p.serveStatuses("by-app")
+	served, err := os.ReadFile(filepath.Join(p.fake, "statuses.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := strings.NewReplacer("satelle/pr-approval", "satelle/"+n.approval, "satelle/pr-review", "satelle/"+n.approve, "satelle/pr-ready", "satelle/"+n.ready)
+	writeFile(t, filepath.Join(p.fake, "statuses.json"), renamed.Replace(string(served)), 0o644)
+
+	id := p.item(64, true)
+	if r := p.exec(satelleBin, "### Changed\n- The gates approve in one move\n", "story", "attach", id, "--name", "changelog", "--type", "text/markdown", "--file", "-"); r.code != 0 {
+		t.Fatalf("attach changelog: %s%s", r.out, r.err)
+	}
+	if r := p.run("story", "set", id, "--status", "approved"); r.code != 0 || p.status(id) != "approved" {
+		t.Fatalf("integration -> approved: exit %d, at %s\n%s%s", r.code, p.status(id), r.out, r.err)
+	}
+	for _, g := range []string{n.pending, n.ready, n.approve, n.approval} {
+		if run := lastRun(p.gateRuns(id), g); run.Result != "accept" || run.Transition != "integration->approved" {
+			t.Errorf("%s %+v", g, run)
+		}
+	}
 }
 
 func holdTOML(h *workflow.Hold) string {
@@ -155,6 +333,8 @@ type prNames struct {
 	queue, base, waits                          string
 	codeACOnRoute, readyOnRoute, approveOnRoute bool
 	route                                       func(gates string) string
+	states                                      *[2]workflow.State
+	direct                                      bool
 }
 
 func repoQueueBase(t *testing.T) string {
@@ -255,6 +435,10 @@ tools = ["Read", "Edit"]
 	}
 	if n.route != nil {
 		s.write(".satelle/workflows/delivery.toml", n.route(gates+gateTOML(t, "reference-review", codeAC)))
+	} else if n.direct {
+		s.write(".satelle/workflows/delivery.toml", prSandboxWorkflowFrom(gates, toIntegration, nil, append(toReview, n.approval), enqueue, n.waits, n.states[0], n.states[1]))
+	} else if n.states != nil {
+		s.write(".satelle/workflows/delivery.toml", prSandboxWorkflowFrom(gates, toIntegration, toReview, []string{n.approval}, enqueue, n.waits, n.states[0], n.states[1]))
 	} else {
 		s.write(".satelle/workflows/delivery.toml", prSandboxWorkflowWith(t, gates, toIntegration, toReview, []string{n.approval}, enqueue, n.waits))
 	}
@@ -344,6 +528,10 @@ func prSandboxWorkflow(t *testing.T, gates string, toIntegration, toReview, toAp
 func prSandboxWorkflowWith(t *testing.T, gates string, toIntegration, toReview, toApproved, enqueue []string, waits string) string {
 	t.Helper()
 	integration, review := repoRouteStates(t)
+	return prSandboxWorkflowFrom(gates, toIntegration, toReview, toApproved, enqueue, waits, integration, review)
+}
+
+func prSandboxWorkflowFrom(gates string, toIntegration, toReview, toApproved, enqueue []string, waits string, integration, review workflow.State) string {
 	approved := "[states.approved]\n"
 	if len(enqueue) > 0 {
 		approved += "enqueue = [" + tomlGates(enqueue) + "]\n"
@@ -352,14 +540,29 @@ func prSandboxWorkflowWith(t *testing.T, gates string, toIntegration, toReview, 
 	if waits != "" {
 		waitsLine = "waits = " + strconv.Quote(waits) + "\n"
 	}
+	reviewState := "[states.in_review]\n" + waitsLine + holdTOML(review.Hold)
+	route := `[[transition]]
+from = ["integration"]
+to = "in_review"
+` + sequential(toReview) + `[[transition]]
+from = ["in_review"]
+to = "approved"
+` + sequential(toApproved)
+	reviewFrom := `, "in_review"`
+	if toReview == nil {
+		reviewState, reviewFrom = "", ""
+		route = `[[transition]]
+from = ["integration"]
+to = "approved"
+` + sequential(toApproved)
+	}
 	return `name = "delivery"
 [states.backlog]
 start = true
 [states.in_progress]
 performer = { agent = "executor", skill = "coder" }
 [states.integration]
-` + holdTOML(integration.Hold) + `[states.in_review]
-` + waitsLine + holdTOML(review.Hold) + approved + `[states.blocked]
+` + holdTOML(integration.Hold) + reviewState + approved + `[states.blocked]
 park = true
 resumes = true
 [states.done]
@@ -372,17 +575,11 @@ to = "in_progress"
 [[transition]]
 from = ["in_progress"]
 to = "integration"
-` + sequential(toIntegration) + `[[transition]]
-from = ["integration"]
-to = "in_review"
-` + sequential(toReview) + `[[transition]]
-from = ["in_review"]
-to = "approved"
-` + sequential(toApproved) + `[[transition]]
-from = ["integration", "in_review", "approved"]
+` + sequential(toIntegration) + route + `[[transition]]
+from = ["integration"` + reviewFrom + `, "approved"]
 to = "in_progress"
 [[transition]]
-from = ["in_progress", "integration", "in_review"]
+from = ["in_progress", "integration"` + reviewFrom + `]
 to = "blocked"
 [[transition]]
 from = ["blocked"]
