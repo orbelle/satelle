@@ -85,10 +85,12 @@ func Dial(server string, store Store, o Options) (*Client, error) {
 		grpc.WithTransportCredentials(tc),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(MaxMessageBytes), grpc.MaxCallSendMsgSize(MaxMessageBytes)),
 	}
-	if !o.Anonymous {
+	if o.Anonymous {
+		dopts = append(dopts, grpc.WithChainUnaryInterceptor(retryRefused))
+	} else {
 		dopts = append(dopts,
 			grpc.WithPerRPCCredentials(bearerCreds{}),
-			grpc.WithUnaryInterceptor(c.unaryAuth),
+			grpc.WithChainUnaryInterceptor(retryRefused, c.unaryAuth),
 			grpc.WithStreamInterceptor(c.streamAuth),
 		)
 	}
@@ -296,6 +298,10 @@ func Describe(op string, err error) error {
 	var us *UnknownSubjectError
 	if errors.Is(err, ErrLoginRequired) || errors.Is(err, ErrNodeTokenRefused) || errors.As(err, &us) {
 		return err
+	}
+	var refused *RefusedError
+	if errors.As(err, &refused) {
+		return fmt.Errorf("%s: %w", op, err)
 	}
 	if st, ok := status.FromError(err); ok {
 		return fmt.Errorf("%s: %s (%s)", op, st.Message(), st.Code())

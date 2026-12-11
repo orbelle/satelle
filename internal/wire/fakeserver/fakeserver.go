@@ -15,11 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/bobmcallan/satelle/internal/ledger"
@@ -62,6 +64,14 @@ type Server struct {
 	down      bool
 	failing   []string
 	refusals  []itemRefusal
+	busy      []busyRefusal
+}
+
+type busyRefusal struct {
+	method string
+	times  int
+	after  time.Duration
+	detail bool
 }
 
 type streamGate struct {
@@ -172,6 +182,34 @@ func (s *Server) RefuseItem(method, item string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refusals = append(s.refusals, itemRefusal{method: method, item: item, err: err})
+}
+
+func (s *Server) RefuseBusy(method string, times int, after time.Duration, detail bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.busy = append(s.busy, busyRefusal{method: method, times: times, after: after, detail: detail})
+}
+
+func (s *Server) busyLocked(ctx context.Context, method string) error {
+	for i := range s.busy {
+		b := &s.busy[i]
+		if b.times == 0 || !strings.Contains(method, b.method) {
+			continue
+		}
+		if b.times > 0 {
+			b.times--
+		}
+		secs := int64((b.after + time.Second - 1) / time.Second)
+		_ = grpc.SetTrailer(ctx, metadata.Pairs("retry-after", strconv.FormatInt(secs, 10)))
+		st := status.New(codes.ResourceExhausted, "database busy")
+		if b.detail {
+			if d, err := st.WithDetails(&errdetails.RetryInfo{RetryDelay: durationpb.New(b.after)}); err == nil {
+				st = d
+			}
+		}
+		return st.Err()
+	}
+	return nil
 }
 
 func itemOf(req any) string {
@@ -330,6 +368,9 @@ func (s *Server) authorize(ctx context.Context, method, item string) error {
 		if strings.Contains(method, f) {
 			return status.Error(codes.Unavailable, "satelle.dev is failing "+method)
 		}
+	}
+	if err := s.busyLocked(ctx, method); err != nil {
+		return err
 	}
 	if tok != "" && s.tokens[tok] {
 		return nil

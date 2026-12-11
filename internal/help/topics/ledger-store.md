@@ -340,6 +340,17 @@ machine follows on that server, and reset only by a successful probe: the
 machine sends that server at most one probe per backoff period. Any other
 drop keeps the short re-dial, within 2 seconds.
 
+A request satelle.dev refuses with ResourceExhausted or Unavailable and a
+Retry-After (a `google.rpc.RetryInfo` detail or a `retry-after` header) is
+retried by every satelle client after that value plus random jitter of up to
+half of it, so clients refused together do not return together. Each repeated
+refusal of the same request doubles the wait, never below the Retry-After, to a
+cap of 60 seconds; after 4 tries the client gives up with an error naming the
+refused call, the number of tries and the server's reason. A refusal without a
+Retry-After is not retried, and a call whose deadline comes before the wait
+returns the refusal at once. Follow's backoff never re-probes a server before
+its Retry-After.
+
 Follow records a project as connected only while its subscription is open and
 satelle.dev answers its probe (one `Chain.Heads` call every 10 seconds, on the
 same connection); a stream the server rejects, a probe it does not answer, or

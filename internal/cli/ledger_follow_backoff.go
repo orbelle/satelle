@@ -3,23 +3,18 @@ package cli
 import (
 	"context"
 	"errors"
-	"math/rand/v2"
 	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/bobmcallan/satelle/internal/hosted"
 	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/syncstate"
 )
 
-var followJitter = func(d time.Duration) time.Duration {
-	if d < 2 {
-		return 0
-	}
-	return time.Duration(rand.Int64N(int64(d / 2)))
-}
+var followJitter = hosted.Jitter
 
 func serverFailing(err error) bool {
 	if err == nil {
@@ -80,7 +75,7 @@ func (b *serverBackoff) persistLocked() {
 	_ = syncstate.RecordServerBackoff(b.dir, b.server, syncstate.ServerBackoff{Delay: b.delay, Until: b.until, Since: b.since})
 }
 
-func (b *serverBackoff) fail(now time.Time) (time.Time, bool) {
+func (b *serverBackoff) fail(now time.Time, floor time.Duration) (time.Time, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if now.Before(b.until) {
@@ -92,7 +87,8 @@ func (b *serverBackoff) fail(now time.Time) (time.Time, bool) {
 	} else {
 		b.delay = min(2*b.delay, mirror.FollowBackoffMax)
 	}
-	b.until = now.Add(b.delay + followJitter(b.delay))
+	wait := max(b.delay, floor)
+	b.until = now.Add(wait + followJitter(wait))
 	b.probing = false
 	b.periods++
 	b.persistLocked()
