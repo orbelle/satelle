@@ -81,18 +81,16 @@ func planGitGuard(worktree string) (gitGuard, error) {
 	if err != nil {
 		return gitGuard{}, err
 	}
-	if err := mkdirAbsent(filepath.Join(commonDir, "logs")); err != nil {
-		return gitGuard{}, err
-	}
-	if rerereEnabled(worktree) {
-		if err := mkdirAbsent(filepath.Join(commonDir, "rr-cache")); err != nil {
-			return gitGuard{}, err
-		}
-	}
+	made := map[string]bool{"logs": true, "rr-cache": rerereEnabled(worktree)}
 	g := gitGuard{common: commonDir, gitDir: gitDir}
 	launch := []string{"--die-with-parent", "--dev-bind", "/", "/", "--ro-bind", commonDir, commonDir}
 	for _, name := range []string{"objects", "refs", "logs", "rr-cache"} {
 		p := filepath.Join(commonDir, name)
+		if made[name] {
+			if err := mkdirAbsent(p); err != nil {
+				return gitGuard{}, err
+			}
+		}
 		fi, err := os.Lstat(p)
 		switch {
 		case errors.Is(err, fs.ErrNotExist) && name != "logs":
