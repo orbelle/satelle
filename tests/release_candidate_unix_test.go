@@ -58,19 +58,33 @@ case "$1 $2" in
         : >"$FAKE_DIR/drafts/$t"
       done
     fi
-    printf '[{"databaseId":7,"headSha":"%s","headBranch":"%s","status":"completed","conclusion":"%s","url":"https://ci.example/7"}]\n' "$sha" "$ref" "$concl" >"$FAKE_DIR/runs.json" ;;
+    at=$(cat "$FAKE_DIR/dispatch-created" 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)
+    [ -f "$FAKE_DIR/runs.json" ] || echo '[]' >"$FAKE_DIR/runs.json"
+    id=$(jq '[7, ((map(.databaseId) | max // 0) + 1)] | max' "$FAKE_DIR/runs.json") || exit 1
+    jq --argjson id "$id" --arg sha "$sha" --arg ref "$ref" --arg c "$concl" --arg at "$at" \
+      '. + [{databaseId: $id, headSha: $sha, headBranch: $ref, event: "workflow_dispatch", createdAt: $at, status: "completed", conclusion: $c, url: "https://ci.example/\($id)"}]' \
+      "$FAKE_DIR/runs.json" >"$FAKE_DIR/runs.json.new" && mv "$FAKE_DIR/runs.json.new" "$FAKE_DIR/runs.json"
+    echo "$id" >"$FAKE_DIR/last-dispatch" ;;
   "run list")
     b=$(opt --branch "$@")
-    if [ -n "$b" ]; then jq --arg b "$b" '[.[] | select(.headBranch == $b)]' "$FAKE_DIR/runs.json" 2>/dev/null || echo '[]'
-    else cat "$FAKE_DIR/runs.json" 2>/dev/null || echo '[]'; fi ;;
+    e=$(opt --event "$@")
+    hide=
+    k=$(cat "$FAKE_DIR/list-lag" 2>/dev/null || echo 0)
+    if [ "$k" -gt 0 ]; then
+      echo $((k - 1)) >"$FAKE_DIR/list-lag"
+      hide=$(cat "$FAKE_DIR/last-dispatch" 2>/dev/null)
+    fi
+    jq --arg b "$b" --arg e "$e" --arg hide "$hide" \
+      '[.[] | select(($b == "" or .headBranch == $b) and ($e == "" or .event == $e) and (($hide == "") or ((.databaseId | tostring) != $hide)))] | sort_by(.createdAt // "") | reverse' \
+      "$FAKE_DIR/runs.json" 2>/dev/null || echo '[]' ;;
   "run watch") exit 0 ;;
   "run view")
     k=$(cat "$FAKE_DIR/pending-views" 2>/dev/null || echo 0)
     if [ "$k" -gt 0 ]; then
       echo $((k - 1)) >"$FAKE_DIR/pending-views"
-      jq '.[0] | .status = "in_progress" | .conclusion = ""' "$FAKE_DIR/runs.json"
+      jq --argjson id "$3" '.[] | select(.databaseId == $id) | .status = "in_progress" | .conclusion = ""' "$FAKE_DIR/runs.json"
     else
-      jq '.[0]' "$FAKE_DIR/runs.json"
+      jq --argjson id "$3" '.[] | select(.databaseId == $id)' "$FAKE_DIR/runs.json"
     fi ;;
   "release view")
     git -C "$ORIGIN" rev-parse -q --verify "refs/tags/$3" >/dev/null || { echo "release not found" >&2; exit 1; }
