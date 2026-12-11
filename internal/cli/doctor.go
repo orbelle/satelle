@@ -851,6 +851,13 @@ func syncPassReport(st syncstate.State, ok bool) ([]doctorIssue, []string) {
 	if ok && st.SyncReason != "" {
 		out = append(out, doctorIssue{Check: "sync", Problem: "the last sync pass failed: " + st.SyncReason, Fix: "satelle ledger status"})
 	}
+	if ok {
+		for _, f := range st.SyncForks {
+			out = append(out, doctorIssue{Check: "sync", item: f.Item,
+				Problem: fmt.Sprintf("%s (recorded by the sync pass at %s)", forkLine(f), st.SyncLastAttempt.Local().Format("2006-01-02 15:04:05")),
+				Fix:     "satelle ledger adopt " + f.Item})
+		}
+	}
 	var notes []string
 	switch {
 	case ok && st.TimerSkipped != "" && !st.TimerPassAt.IsZero():
@@ -870,6 +877,14 @@ func forkedList(f []string) string {
 		return ""
 	}
 	return ": " + strings.Join(f, ", ")
+}
+
+func forkLine(f syncstate.Fork) string {
+	past := "its local events past the fork are not in the store"
+	if f.LocalPast > 0 {
+		past = fmt.Sprintf("%d local event(s) past the fork are not in the store", f.LocalPast)
+	}
+	return fmt.Sprintf("%s diverged from the store at %d: %s; satelle ledger adopt %s sets them aside under forks/ and takes the store's chain", f.Item, f.Seq, past, f.Item)
 }
 
 func heldForks(forks []syncstate.Fork) string {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
+	"github.com/bobmcallan/satelle/internal/ledgerrepl"
 	"github.com/bobmcallan/satelle/internal/mirror"
 	"github.com/bobmcallan/satelle/internal/syncstate"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
@@ -1305,11 +1307,41 @@ func TestAutosyncDoesNotRepullAnUnchangedFork(t *testing.T) {
 			if n := len(srv.Events("shared", "que_release")); n != stored {
 				t.Errorf("satelle.dev holds %d events of que_release, was %d", n, stored)
 			}
-			doc, _ := run(t, "", "doctor")
+			local, err := runtimeLedger(t).Read("que_release")
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := forkOf(t, st, "que_release")
+			if f.LocalPast <= 0 || f.LocalPast != len(local)-f.Seq {
+				t.Errorf("recorded fork %+v counts %d local event(s) past the fork, want %d", f, f.LocalPast, len(local)-f.Seq)
+			}
+			mark = len(srv.Calls())
+			doc, err := run(t, "", "doctor")
+			if ExitCodeOf(err) != 1 {
+				t.Errorf("doctor exited %d over a recorded fork:\n%s", ExitCodeOf(err), doc)
+			}
 			if !strings.Contains(doc, "forked 1: que_release (") || !strings.Contains(doc, "not pulled again while neither head changed: que_release (1 pass(es))") {
 				t.Errorf("doctor does not report the held fork:\n%s", doc)
 			}
+			want := fmt.Sprintf("que_release diverged from the store at %d: %d local event(s) past the fork", f.Seq, f.LocalPast)
+			if !strings.Contains(doc, want) || !strings.Contains(doc, "satelle ledger adopt que_release") {
+				t.Errorf("doctor does not name the fork, its count and adopt (%q):\n%s", want, doc)
+			}
+			if got := calledAny(srv, mark, storeServices...); len(got) != 0 {
+				t.Errorf("doctor contacted the store: %v", got)
+			}
 		})
+	}
+}
+
+func TestRecordForksCountsLocalEventsPastTheFork(t *testing.T) {
+	res := ledgerrepl.SyncResult{Unsynced: []ledgerrepl.ItemStatus{
+		{Item: "a", Local: 45, Store: 50, Fork: 42, State: "diverged at 42", LocalHead: "h1", StoreHead: "h2"},
+		{Item: "b", Local: 3, Store: 0, Fork: -1, State: ledgerrepl.LocalOnly, LocalHead: "h3"},
+	}}
+	got := recordForks(res, nil)
+	if len(got) != 1 || got[0].Item != "a" || got[0].Seq != 42 || got[0].LocalPast != 3 {
+		t.Fatalf("recorded forks %+v, want one fork of a at 42 with 3 local event(s) past it", got)
 	}
 }
 

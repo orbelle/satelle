@@ -144,13 +144,14 @@ type Pass struct {
 }
 
 type Fork struct {
-	Item    string `json:"item"`
-	Local   string `json:"local"`
-	Store   string `json:"store"`
-	State   string `json:"state"`
-	Seq     int    `json:"seq"`
-	Pulled  bool   `json:"pulled,omitempty"`
-	Skipped int    `json:"skipped,omitempty"`
+	Item      string `json:"item"`
+	Local     string `json:"local"`
+	Store     string `json:"store"`
+	State     string `json:"state"`
+	Seq       int    `json:"seq"`
+	Pulled    bool   `json:"pulled,omitempty"`
+	Skipped   int    `json:"skipped,omitempty"`
+	LocalPast int    `json:"local_past,omitempty"`
 }
 
 func RecordPass(globalDir, repoPath string, p Pass, now time.Time) error {

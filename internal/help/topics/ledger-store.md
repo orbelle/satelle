@@ -305,7 +305,7 @@ queue file's mirror events: it is pulled, the store's chain replacing it, and it
 pushed in the same pass. A fork past event 0 whose local events all commute with the store's newer
 events (see pull) is re-based onto the store's head and pushed in the same pass; so is a queue fork
 whose store side holds only setting rewrites already on the local chain; any other such fork
-is named as a conflict with both sides. `satelle ledger adopt <item> --session <session>` resolves any other fork. A write made while the store is unreachable stays in the local
+is named as a conflict with both sides. `satelle ledger adopt <item> --session <session>` resolves any other fork. `satelle doctor --session <session>` reports each fork the last recorded pass names as a sync issue, with its fork point, the count of local events past it and the fix `satelle ledger adopt <item> --session <session>`, and the session-start and prompt context name each such fork on one line, all read from the recorded pass with no store call. A write made while the store is unreachable stays in the local
 ledger and is pushed by the next pass that reaches it. A change on one machine
 therefore reaches satelle.dev within one period plus a pass, and another
 signed-in, bound machine within 90 seconds; after a pass longer than the
