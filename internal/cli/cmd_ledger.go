@@ -325,8 +325,11 @@ func ledgerStatusCmd() *cobra.Command {
 		Long: `Compare every local chain and every chain the [ledger] store holds, by the
 rules push and pull use, and print one row per item: in sync, ahead (push
 appends), behind (pull appends), diverged at <seq> (followed by ": both set
-<fields>" when an item.updated on each side past the fork sets the same field),
-local only or store only.
+<fields>" when an item.updated on each side past the fork sets the same field,
+or by ": both seated: this runtime's session <s> (harness <h>, machine <m>, last
+event <kind> at <seq>), the store's session <s> (...)" when each side past the
+fork holds a seat.bound by a different session; when both hold it reads
+": both set <fields>; both seated: ..."), local only or store only.
 It writes nothing and exits 0. With the local store it says so and makes no
 store or network call.`,
 		Args: cobra.NoArgs,

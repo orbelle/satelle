@@ -33,5 +33,9 @@ func TestHelpNamesTheDescriptiveUpdateRebase(t *testing.T) {
 		if !strings.Contains(out, "diverged at <seq> (followed by : both set <fields>") && !strings.Contains(out, `diverged at <seq> (followed by ": both set <fields>"`) {
 			t.Errorf("satelle %s does not show the annotated diverged state:\n%s", strings.Join(args, " "), out)
 		}
+		set, seated := strings.Index(out, "both set <fields>"), strings.Index(out, "both seated: this runtime's session")
+		if seated < 0 || seated < set {
+			t.Errorf("satelle %s does not describe the both seated suffix beside both set:\n%s", strings.Join(args, " "), out)
+		}
 	}
 }
