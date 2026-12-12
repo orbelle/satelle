@@ -83,7 +83,7 @@ model = "small"
 command = "cursor-agent"
 model = "gpt-x"
 `)
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestGateRunRecordsEffectiveEffortAndPromptBytes(t *testing.T) {
 			if c.tracked != "" {
 				write(t, filepath.Join(root, AgentsFile), overrideAgents+c.tracked)
 			}
-			k, err := Open(Options{Root: root})
+			k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -251,7 +251,7 @@ func TestLocalOverrideRefusals(t *testing.T) {
 		if !strings.Contains(all, c.want) {
 			t.Errorf("%q: validate %q, want %q", c.local, all, c.want)
 		}
-		if _, err := Open(Options{Root: root}); err == nil {
+		if _, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)}); err == nil {
 			t.Errorf("%q: the kernel opened", c.local)
 		}
 	}

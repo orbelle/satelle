@@ -57,7 +57,7 @@ func TestItemOutcomeGateRoundsAndTerminalState(t *testing.T) {
 	if err := Init(root); err != nil {
 		t.Fatal(err)
 	}
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ command = "claude"
 model = "live-j2"
 tools = ["Read"]
 `)
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

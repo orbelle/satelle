@@ -122,6 +122,8 @@ func TestPackInstallOnAFreshRepoWithTheProposedState(t *testing.T) {
 	if out := must(t, "validate"); !strings.Contains(out, "configuration valid") {
 		t.Fatalf("validate with the proposed state:\n%s", out)
 	}
+	landFixture(t, m.dir)
+	must(t, "story", "seat", id, "--session", "s-1", "--base", "origin/main")
 	must(t, "story", "set", id, "--status", "in_progress")
 	must(t, "story", "seat", id, "--session", "s-1")
 

@@ -46,7 +46,7 @@ func reviewKernel(t *testing.T, class string, d agent.Dispatcher) (*Kernel, stri
 	write(t, filepath.Join(root, "skills", "review-request.md"), "Review the request.\n")
 	write(t, filepath.Join(root, "skills", "assess-risk.md"), "Assess the request's risk.\n")
 	write(t, filepath.Join(root, RequestsDir, "guarded.toml"), "title = \"Guarded\"\n"+class)
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -75,7 +75,7 @@ func writePartSkills(t *testing.T, root, x string) {
 
 func openSkills(t *testing.T, root string) (*Kernel, *fakeDispatcher) {
 	t.Helper()
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestPartSkillsServeTheirRepository(t *testing.T) {
 		t.Errorf("repo x read %+v, want chk %q, PART-REV, PART-PERF and the shared after", got, wantChk)
 	}
 	it := newSkillItem(t, k, "x")
-	dry, err := k.GateDry(context.Background(), GateDryRequest{Workflow: "flow", Gate: "rev", Item: it.ID, ShowInput: true})
+	dry, err := k.GateDry(context.Background(), GateDryRequest{Ref: "flow/rev", Item: it.ID, ShowInput: true})
 	if err != nil || dry.Input == nil || !strings.HasPrefix(dry.Input.SkillPath, filepath.Join(root, PartsDir, "x", SkillsDir)+string(filepath.Separator)) {
 		t.Errorf("dry input for repo x: %+v %v", dry.Input, err)
 	}
@@ -427,7 +427,7 @@ func TestPartSkillProblems(t *testing.T) {
 			if _, err := k.Transition(context.Background(), early.ID, "work", "me"); !errors.As(err, &refused) {
 				t.Errorf("transition: %v", err)
 			}
-			if _, err := k.GateDry(context.Background(), GateDryRequest{Workflow: "flow", Gate: "rev", Item: early.ID}); !errors.As(err, &refused) {
+			if _, err := k.GateDry(context.Background(), GateDryRequest{Ref: "flow/rev", Item: early.ID}); !errors.As(err, &refused) {
 				t.Errorf("dry gate: %v", err)
 			}
 			if sk, err := k.SkillsFor(early); !errors.As(err, &refused) || sk != nil {

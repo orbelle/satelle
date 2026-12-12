@@ -46,7 +46,7 @@ func riskRoot(t *testing.T, class string) string {
 
 func riskKernel(t *testing.T, assess string, d agent.Dispatcher) (*Kernel, string) {
 	t.Helper()
-	k, err := Open(Options{Root: riskRoot(t, riskyAccept+"[assess]\n"+assess)})
+	k, err := Open(Options{Root: riskRoot(t, riskyAccept+"[assess]\n"+assess), Runtime: outsideRuntime(t, riskRoot(t, riskyAccept+"[assess]\n"+assess))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestAssessIgnoresAReviewPanelOfTheSameName(t *testing.T) {
 
 func TestAssessGateWithAnUnknownAgentFailsOpen(t *testing.T) {
 	root := riskRoot(t, riskyAccept+"[assess]\nskill = \"assess-risk\"\nagent = \"stranger\"\n")
-	_, err := Open(Options{Root: root})
+	_, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err == nil || !strings.Contains(err.Error(), filepath.Join(RequestsDir, "risky.toml")) || !strings.Contains(err.Error(), `agent "stranger" is not in the agents catalog`) {
 		t.Errorf("open: %v", err)
 	}

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/item"
 )
 
@@ -40,8 +39,7 @@ func TestStorySetMovesABaselessItemToAJudgedTerminalState(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	gittest.Git(t, dir, "add", "-A")
-	gittest.Git(t, dir, "commit", "-q", "-m", "config")
+	pinFixture(t, dir)
 
 	k, _, err := openKernel()
 	if err != nil {

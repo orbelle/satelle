@@ -61,7 +61,7 @@ groups = [{ gates = ["g"] }]
 			t.Errorf("%s: want %q in:\n%s", c.gate, c.want, p)
 		}
 	}
-	if _, err := Open(Options{Root: root}); err == nil || !strings.Contains(err.Error(), "remote broken") {
+	if _, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)}); err == nil || !strings.Contains(err.Error(), "remote broken") {
 		t.Fatalf("open: %v", err)
 	}
 }

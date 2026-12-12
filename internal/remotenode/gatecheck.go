@@ -28,6 +28,8 @@ const (
 	gateWrapper = "run-check"
 	gateExit    = "exit"
 	gateLog     = "log"
+
+	gateSubstrate = nodeSubstrateDir
 )
 
 const (
@@ -70,7 +72,11 @@ func (g GateChecker) RunRemote(ctx context.Context, c gate.RemoteCheck) (gate.Re
 	if out == nil {
 		out = io.Discard
 	}
-	def, bundle, err := LoadLocal(g.DataDir, c.Remote)
+	src := g.DataDir
+	if c.Env.SubstrateCopy && c.Env.Substrate != "" {
+		src = c.Env.Substrate
+	}
+	def, bundle, err := LoadLocal(src, c.Remote)
 	if err != nil {
 		return gate.RemoteOutcome{}, err
 	}
@@ -193,25 +199,33 @@ func (g GateChecker) RunRemote(ctx context.Context, c gate.RemoteCheck) (gate.Re
 	}
 	defer os.RemoveAll(tmp)
 	in := filepath.Join(tmp, "in")
-	shallow, skill, err := stageGate(g.Tree, in, c)
+	shallow, skill, substrate, err := stageGate(g.Tree, in, c)
 	if err != nil {
 		return fail(err, "")
 	}
-	if res.SubstrateDigest, err = kernel.SubstrateDigestOf(in, gateScript, gateSkill); err != nil {
+	if res.SubstrateDigest, err = kernel.SubstrateDigestOf(in, gateScript, gateSkill, gateSubstrate); err != nil {
 		return fail(err, "")
 	}
 	if _, err := h.Exec(ctx, "mkdir", "-p", root); err != nil {
 		return fail(err, "")
 	}
-	nodeSkill := path.Join(root, "in", gateSkill)
-	if b, err := h.Exec(ctx, "rm", "-rf", nodeSkill); err != nil {
-		return fail(err, string(b))
+	nodeSkill, nodeSubstrate := path.Join(root, "in", gateSkill), path.Join(root, "in", gateSubstrate)
+	for _, d := range []string{nodeSkill, nodeSubstrate} {
+		if b, err := h.Exec(ctx, "rm", "-rf", d); err != nil {
+			return fail(err, string(b))
+		}
 	}
 	if err := h.CopyIn(ctx, in, path.Join(root, "in")); err != nil {
 		return fail(err, "")
 	}
-	if skill {
-		if b, err := h.Exec(ctx, "find", nodeSkill, "-type", "f", "-exec", "chmod", "a-w", "{}", "+"); err != nil {
+	for _, d := range []struct {
+		dir    string
+		staged bool
+	}{{nodeSkill, skill}, {nodeSubstrate, substrate}} {
+		if !d.staged {
+			continue
+		}
+		if b, err := h.Exec(ctx, "find", d.dir, "-type", "f", "-exec", "chmod", "a-w", "{}", "+"); err != nil {
 			return fail(err, string(b))
 		}
 	}
@@ -324,34 +338,41 @@ func resolveAbsPath(p string) (string, error) {
 	return abs, nil
 }
 
-func stageGate(tree, in string, c gate.RemoteCheck) (shallow, skill bool, err error) {
+func stageGate(tree, in string, c gate.RemoteCheck) (shallow, skill, substrate bool, err error) {
 	if err := os.MkdirAll(in, 0o755); err != nil {
-		return false, false, err
+		return false, false, false, err
 	}
 	substrateRel := ""
 	if c.Env.SkillDir != "" {
 		c.Script = gate.ResolveSkillScript(c.Script)
 		if err := stageSkill(c.Env.SkillDir, filepath.Join(in, gateSkill)); err != nil {
-			return false, false, fmt.Errorf("gate %s: %w", c.Gate, err)
+			return false, false, false, fmt.Errorf("gate %s: %w", c.Gate, err)
 		}
 		skill = true
 		c.Env.SkillDir = ""
 	}
-	if c.Env.Substrate != "" {
+	switch {
+	case c.Env.Substrate != "" && c.Env.SubstrateCopy:
+		if err := stageSkill(c.Env.Substrate, filepath.Join(in, gateSubstrate)); err != nil {
+			return false, false, false, fmt.Errorf("gate %s: the base substrate: %w", c.Gate, err)
+		}
+		substrate = true
+		c.Env.Substrate = ""
+	case c.Env.Substrate != "":
 		rel, err := treeRel("substrate directory", tree, c.Env.Substrate)
 		if err != nil {
-			return false, false, err
+			return false, false, false, err
 		}
 		substrateRel = rel
 		c.Env.Substrate = ""
 	}
 	shallow, err = stageHead(tree, in, c.Head.Ref)
 	if err != nil {
-		return false, false, err
+		return false, false, false, err
 	}
-	wrapper, err := gateWrapperScript(c.Env, c.Script, skill, substrateRel)
+	wrapper, err := gateWrapperScript(c.Env, c.Script, skill, substrate, substrateRel)
 	if err != nil {
-		return false, false, err
+		return false, false, false, err
 	}
 	for name, b := range map[string]string{
 		gateScript:  c.Script,
@@ -359,13 +380,13 @@ func stageGate(tree, in string, c gate.RemoteCheck) (shallow, skill bool, err er
 		gateWrapper: wrapper,
 	} {
 		if err := os.WriteFile(filepath.Join(in, name), []byte(b), 0o644); err != nil {
-			return false, false, err
+			return false, false, false, err
 		}
 	}
-	return shallow, skill, nil
+	return shallow, skill, substrate, nil
 }
 
-func gateWrapperScript(env gate.CheckEnv, script string, skill bool, substrateRel string) (string, error) {
+func gateWrapperScript(env gate.CheckEnv, script string, skill, substrateStaged bool, substrateRel string) (string, error) {
 	if substrateRel != "" {
 		if err := validateTreeRel("substrate directory", substrateRel); err != nil {
 			return "", err
@@ -384,7 +405,10 @@ func gateWrapperScript(env gate.CheckEnv, script string, skill bool, substrateRe
 	if skill {
 		b.WriteString(`export SATELLE_SKILL_DIR="$root/in/` + gateSkill + `"` + "\n")
 	}
-	if substrateRel != "" {
+	switch {
+	case substrateStaged:
+		b.WriteString("export " + config.SubstrateDirEnv + `="$root/in/` + gateSubstrate + `"` + "\n")
+	case substrateRel != "":
 		fmt.Fprintf(&b, "export %s=\"$root/work/\"%s\n", config.SubstrateDirEnv, shq.Quote(substrateRel))
 	}
 	b.WriteString("cd \"$root/work\" || exit 1\n")

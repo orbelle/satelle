@@ -759,6 +759,7 @@ func writePartX(t *testing.T, sat string) {
 	writeFile(t, filepath.Join(part, "satelle.toml"), "[[workflows.rule]]\nworkflow = \"infra\"\ncategory = \"c\"\n")
 	writeFile(t, filepath.Join(part, "workflows", "infra.toml"), movedPartWorkflow)
 	writeFile(t, filepath.Join(part, "skills", "part-ok.md"), "---\ntype: check\n---\n```sh\necho part-gate-ran\n```\n")
+	landIfPinned(t, filepath.Dir(sat))
 }
 
 func partMachineWith(t *testing.T, root string, names []string, origins map[string]string, withPart bool) (checkouts map[string]string) {

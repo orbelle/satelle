@@ -130,7 +130,7 @@ from = ["st-dispatched"]
 to = "st-done"
 groups = [{ gates = ["panel"] }]
 `)
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

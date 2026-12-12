@@ -63,6 +63,7 @@ func newGoneFix(t *testing.T) *goneFix {
 	f, w, _ := linkedFix(t)
 	f.extra = goneExtra
 	k, d := f.open(t)
+	f.pin(t, k)
 	k.Machine = "m1"
 	home := t.TempDir()
 	k.Sessions = seatlife.Recorder{Home: home}

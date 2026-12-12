@@ -12,7 +12,7 @@ func TestUnplainRequestFieldsOnlyForOptionClasses(t *testing.T) {
 	}
 	write(t, filepath.Join(root, RequestsDir, "decision.toml"), "title = \"Decision\"\nanswer = \"option\"\n")
 	write(t, filepath.Join(root, RequestsDir, "approval.toml"), "title = \"Approval\"\n")
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

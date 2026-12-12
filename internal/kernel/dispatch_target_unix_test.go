@@ -123,7 +123,7 @@ from = ["b"]
 to = "c"
 groups = [{ gates = ["code-ac"] }]
 `)
-	k, err := Open(Options{Root: root, Dir: f.ctl})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root), Dir: f.ctl})
 	if err != nil {
 		t.Fatal(err)
 	}

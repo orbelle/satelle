@@ -959,3 +959,63 @@ func TestPathHistory(t *testing.T) {
 		}
 	}
 }
+
+func pinnedBare(t *testing.T, msg string) (bare, head string) {
+	t.Helper()
+	seed, root := t.TempDir(), t.TempDir()
+	gittest.Git(t, seed, "init", "-q", "-b", "main")
+	gittest.Git(t, seed, "commit", "-q", "--allow-empty", "-m", msg)
+	bare = filepath.Join(root, msg+".git")
+	gittest.Git(t, root, "clone", "-q", "--bare", seed, bare)
+	return bare, gittest.Git(t, bare, "rev-parse", "refs/heads/main")
+}
+
+func TestPinnedRemoteHeadIgnoresRepoConfig(t *testing.T) {
+	o, oHead := pinnedBare(t, "o")
+	e, eHead := pinnedBare(t, "e")
+	if oHead == eHead {
+		t.Fatal("fixture: o and e must differ")
+	}
+	repo := t.TempDir()
+	gittest.Git(t, repo, "init", "-q")
+	gittest.Git(t, repo, "config", "url."+e+".insteadOf", o)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[url \""+e+"\"]\n\tinsteadOf = "+o+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	t.Setenv("GIT_DIR", filepath.Join(repo, ".git"))
+	t.Chdir(repo)
+	got, err := PinnedRemoteHead(o, "refs/heads/main", 10*time.Second)
+	if err != nil || got != oHead {
+		t.Fatalf("PinnedRemoteHead(o) = %q, %v; want o's main %s (e's is %s)", got, err, oHead, eHead)
+	}
+}
+
+func TestPinnedRemoteHeadFailsClosed(t *testing.T) {
+	o, _ := pinnedBare(t, "o")
+	shadow := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "ran")
+	if err := os.WriteFile(filepath.Join(shadow, "git"), []byte("#!/bin/sh\ntouch "+marker+"\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shadow+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	if got, err := PinnedRemoteHead(o, "refs/heads/main", 10*time.Second); err == nil {
+		t.Fatalf("PinnedRemoteHead with no temporary directory = %q, want an error", got)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("git ran although no temporary directory could be made")
+	}
+	if _, err := PinnedRemoteHead("--upload-pack=x", "refs/heads/main", time.Second); err == nil {
+		t.Fatal("a URL that starts with - must be refused")
+	}
+}
+
+func TestPinnedRemoteHeadNeverNamesTheURL(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "tok-SECRET.git")
+	_, err := PinnedRemoteHead(missing, "refs/heads/main", 10*time.Second)
+	if err == nil || strings.Contains(err.Error(), "SECRET") {
+		t.Fatalf("PinnedRemoteHead of a missing repository = %v; want an error that does not name the URL", err)
+	}
+}
