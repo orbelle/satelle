@@ -70,6 +70,7 @@ func Open(r Repo, o Options) (*kernel.Kernel, error) {
 		return nil, err
 	}
 	k.User = func() string { return SeatUser(k.Host) }
+	k.NodeRun = o.Node
 	return k, nil
 }
 

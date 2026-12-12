@@ -102,20 +102,44 @@ func localRemote(r repo, id string) (def remotedef.Definition, bundle []byte, ok
 	return def, bundle, remotenode.RunsHere(def), nil
 }
 
-func takeFireSecrets(id string) (remotenode.Secrets, error) {
+func holdFireSecrets(id string) map[string]string {
 	dataDir, ok := config.FindDataDir("")
 	if !ok {
-		return remotenode.Secrets{}, nil
+		return nil
 	}
 	def, _, err := remotenode.LoadLocal(dataDir, id)
 	if err != nil || !remotenode.RunsHere(def) {
-		return remotenode.Secrets{}, nil
+		return nil
 	}
-	s, err := remotenode.TakeSecrets(def, os.LookupEnv, dataDir)
-	if err != nil {
-		return remotenode.Secrets{}, fmt.Errorf("remote %s: %w", id, err)
+	return remotenode.HoldShellSecrets(def, os.LookupEnv)
+}
+
+func heldThenEnv(held map[string]string) func(string) (string, bool) {
+	return func(n string) (string, bool) {
+		if v, ok := held[n]; ok {
+			return v, true
+		}
+		return os.LookupEnv(n)
 	}
-	return s, nil
+}
+
+func governedRemote(k *kernel.Kernel, r repo, id, itemID string) (gs kernel.GovernedSubstrate, def remotedef.Definition, bundle []byte, local bool, err error) {
+	gs, gerr := k.GoverningSubstrate(itemID)
+	if gerr == nil && !gs.Worktree {
+		def, bundle, err = remotenode.LoadGoverned(gs.Files, id)
+		if errors.Is(err, fs.ErrNotExist) {
+			return gs, def, nil, false, nil
+		}
+		if err != nil {
+			return gs, def, nil, false, err
+		}
+		return gs, def, bundle, remotenode.RunsHere(def), nil
+	}
+	def, bundle, local, err = localRemote(r, id)
+	if err != nil || !local {
+		return gs, def, bundle, local, err
+	}
+	return gs, def, bundle, true, gerr
 }
 
 func takeHeldSecrets(id, itemID string) (remotenode.Secrets, string, error) {
@@ -174,32 +198,39 @@ func remoteFireCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "fire <remote-id> <item-or-task>",
 		Short: "Fire a run of the remote for the item, or of its task (a docker-local or command remote runs here)",
-		Args:  cobra.ExactArgs(2),
+		Long: `Fire a run of the remote for the item, or of its task. A docker-local or
+command node runs here: it is given the base commit's remote definition,
+overlay and .satelle (the copy a gated move here would judge with), and the
+fire is refused when a gated move here would be refused. A remote added or
+changed on a branch fires that way only once it is on the base. Any other
+remote is fired on the server. See satelle help remotes.`,
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if steps < 0 {
 				return fmt.Errorf("--steps %d: a step count is 0 or more", steps)
 			}
-			secrets, err := takeFireSecrets(args[0])
-			if err != nil {
-				return err
-			}
+			held := holdFireSecrets(args[0])
 			k, r, err := openKernel()
 			if err != nil {
 				return err
 			}
 			defer k.Close()
-			def, bundle, local, err := localRemote(r, args[0])
+			gs, def, bundle, local, err := governedRemote(k, r, args[0], args[1])
 			if err != nil {
 				return err
 			}
 			if local {
+				secrets, err := remotenode.TakeSecrets(def, heldThenEnv(held), r.DataDir)
+				if err != nil {
+					return fmt.Errorf("remote %s: %w", args[0], err)
+				}
 				ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 				defer stop()
 				run, err := remotenode.FireLocal(ctx, remotenode.FireOptions{
 					Kernel: k, Tree: r.Tree, DataDir: r.DataDir, Runs: localRuns(r),
 					Remote: args[0], Definition: def, Bundle: bundle, Item: args[1], Steps: steps, Detach: detach, Actor: actor(),
 					Out: cmd.OutOrStdout(), Secrets: secrets, Docker: provider.DockerLocal{Egress: firingBinary()},
-					Binary: firingBinary(), BinaryVersion: buildinfo.Resolve().String(),
+					Binary: firingBinary(), BinaryVersion: buildinfo.Resolve().String(), Governed: &gs,
 				})
 				if err != nil {
 					return err

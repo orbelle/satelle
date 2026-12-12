@@ -30,6 +30,7 @@ type CheckEnv struct {
 	Binding, Notes       string
 	SkillDir             string
 	Substrate            string
+	SubstrateCopy        bool
 	Worktree             string
 	Control              string
 	TargetEnv            []string

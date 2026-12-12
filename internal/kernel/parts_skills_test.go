@@ -90,7 +90,7 @@ func TestPartWorkflowNamesPartOnlySkill(t *testing.T) {
 	if p := cfg.Parts["x"]; p == nil || len(p.Problems) > 0 {
 		t.Fatalf("part x %+v", p)
 	}
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestPartWorkflowNamesPartOnlySkill(t *testing.T) {
 	if all := errors.Join(cfg.Problems()...); all == nil || !strings.Contains(all.Error(), "workflow shared: gate \"g\": skill \"xonly\" is not in skills/") {
 		t.Errorf("a shared workflow naming a part-only skill: %v", all)
 	}
-	if k, err := Open(Options{Root: root}); err == nil {
+	if k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)}); err == nil {
 		k.Close()
 		t.Error("open accepted a shared workflow naming a part-only skill")
 	}
