@@ -465,6 +465,8 @@ exit 1
 `)
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "wire the security gate")
+	s.pushMain()
+	s.must("story", "seat", setup, "--base", "origin/main")
 	s.mustConfigValid()
 	installed, err := workflow.LoadSkills(filepath.Join(s.dir, ".satelle", "skills"))
 	if err != nil {
@@ -489,6 +491,7 @@ exit 1
 	if st := s.get(setup).Status; st != "landed" {
 		t.Errorf("status = %q, want landed", st)
 	}
+	s.pushMain()
 
 	docs := s.create("story", "--title", "docs only", "--workflow", "taker").ID
 	s.must("story", "seat", docs)

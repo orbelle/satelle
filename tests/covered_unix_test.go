@@ -205,6 +205,7 @@ func judgedEntry(s *sandbox, id string) judgedJSON {
 func TestTheDiffReportsJudgedChanges(t *testing.T) {
 	t.Parallel()
 	s := coveredSandbox(t, false)
+	s.git("checkout", "-q", "-b", "feat/local")
 	id := reviewedItem(s)
 	if j := judgedEntry(s, id); j.Now != j.Judged || j.PushedHead != "" {
 		t.Fatalf("before a later commit: %+v, want now == judged and no pushed_head", j)

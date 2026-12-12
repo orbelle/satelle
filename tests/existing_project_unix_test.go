@@ -43,6 +43,7 @@ func TestExistingSingleRepoProject(t *testing.T) {
 	copyFixtureDir(t, filepath.Join(existingFixture, "repo", "satelle"), filepath.Join(s.dir, ".satelle"))
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "a single-repo project")
+	s.pushMain()
 
 	key := existingRepoKey(t, s.dir)
 	runtime := filepath.Join(s.env["SATELLE_HOME"], key)

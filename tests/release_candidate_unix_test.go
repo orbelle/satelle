@@ -187,6 +187,7 @@ to = "done"
 groups = [{ mode = "sequential", gates = ["release-run"] }]
 `)
 	s.must("validate")
+	c.publishBase()
 
 	c.fake = realDir(t, t.TempDir())
 	writeFile(t, filepath.Join(c.fake, "gh"), releaseGH, 0o755)
@@ -845,6 +846,7 @@ from = ["*"]
 to = "cancelled"
 `)
 	c.must("validate")
+	c.publishBase()
 	return c
 }
 

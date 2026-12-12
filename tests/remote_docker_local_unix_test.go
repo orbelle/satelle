@@ -548,7 +548,6 @@ func taskSandbox(t *testing.T, withFake bool) (s *sandbox, task, input, fake str
 	s.write(".satelle/skills/probe-fail-check.md", failCheck)
 	s.write(".satelle/remotes/docker-task-fail/satelle.toml", "[workflows]\ndefault = \"probe-fail\"\n")
 	task = s.create("task", "--title", "Probe a docker-local task drive", "--input-kind", "story", "--input-tag", "remote-probe").ID
-	input = s.create("story", "--title", "a probe input", "--tag", "remote-probe").ID
 	def, err := os.ReadFile(filepath.Join(s.dir, ".satelle", "remotes", "docker-task-probe", "remote.toml"))
 	if err != nil {
 		t.Fatal(err)
@@ -559,6 +558,7 @@ func taskSandbox(t *testing.T, withFake bool) (s *sandbox, task, input, fake str
 	s.git("add", ".satelle")
 	s.git("commit", "-q", "-m", "task probe")
 	s.pushMain()
+	input = s.create("story", "--title", "a probe input", "--tag", "remote-probe").ID
 	return s, task, input, fake
 }
 

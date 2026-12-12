@@ -103,14 +103,10 @@ func TestRebaseRefusesUntilSeatedOnTheStackedParent(t *testing.T) {
 	oldBase := strings.TrimSpace(s.git("rev-parse", "HEAD"))
 	s.git("rebase", "-q", "chore/parent")
 	head := strings.TrimSpace(s.git("rev-parse", "HEAD"))
-	before := len(s.gateRuns(id))
-	r := s.run("story", "set", id, "--status", "review")
-	if r.code != 1 || !strings.Contains(r.err, oldBase) || !strings.Contains(r.err, head) || !strings.Contains(r.err, "seat "+id+" --base") {
-		t.Fatalf("the stale move: exit %d\n%s%s", r.code, r.out, r.err)
+	if head == oldBase {
+		t.Fatalf("the rebase left HEAD at the old base %s", head)
 	}
-	if n := len(s.gateRuns(id)); n != before {
-		t.Errorf("a gate ran on the stale base (%d gate.run, was %d)", n, before)
-	}
+	s.offMainRefused(id, "story", oldBase, "review")
 	if st := s.get(id).Status; st != "work" {
 		t.Errorf("the refused item moved to %s", st)
 	}
@@ -119,6 +115,8 @@ func TestRebaseRefusesUntilSeatedOnTheStackedParent(t *testing.T) {
 	}
 
 	parent := strings.TrimSpace(s.git("rev-parse", "chore/parent"))
+	s.git("push", "-q", "origin", "chore/parent:refs/heads/main")
+	s.git("fetch", "-q", "origin", "main")
 	if out := s.must("story", "seat", id, "--session", "s1", "--base", "chore/parent"); !strings.Contains(out, "(base "+parent[:12]+")") {
 		t.Errorf("seat --base printed %q", out)
 	}
@@ -162,6 +160,7 @@ func TestASkipOnAShrunkDiffIsReported(t *testing.T) {
 	s.must("story", "set", id, "--status", "review")
 
 	s.must("story", "set", id, "--status", "work")
+	s.pushMain()
 	s.must("story", "seat", id, "--session", "s1", "--base", "HEAD")
 	s.write("docs/b.md", "b\n")
 	s.git("add", "-A")
@@ -225,13 +224,12 @@ func TestTaskRunRecordsAndPrintsItsBase(t *testing.T) {
 	}
 	s.git("checkout", "-q", "main")
 	s.must("execution", "set", rel.ID, "--status", "doing")
-	if r := s.run("execution", "set", def.ID, "--status", "doing"); r.code != 1 || !strings.Contains(r.err, "not in HEAD's history") {
-		t.Errorf("the story-branch run on main: exit %d %s", r.code, r.err)
-	}
+	s.offMainRefused(def.ID, "execution", story, "doing")
 
 	s.write("main.txt", "later\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "main moves")
+	s.pushMain()
 	later := strings.TrimSpace(s.git("rev-parse", "main"))
 	s.git("checkout", "-q", "feat/story")
 	var moved taskRunJSON

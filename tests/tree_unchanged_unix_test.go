@@ -230,7 +230,9 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.git("checkout", "-q", "-b", id)
 			s.commit("code.go", "package x\n")
 			s.must("story", "seat", id)
-			s.refused(id, []string{"code.go"}, nil, nil)
+			s.offMain(id, s.rev("HEAD"))
+			s.must("story", "seat", id, "--base", "origin/main")
+			s.refused(id, []string{"code.go"}, []string{"left origin/main"}, nil)
 		}},
 		{"re-seated with --base HEAD", func(t *testing.T, s *treeSandbox) {
 			id := s.item("a")
@@ -238,7 +240,9 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.must("story", "seat", id)
 			s.commit("code.go", "package x\n")
 			s.must("story", "seat", id, "--base", "HEAD")
-			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed("HEAD"), "not the branch of an item", "The base used is origin/main"}, nil)
+			s.offMain(id, s.rev("HEAD"))
+			s.must("story", "seat", id, "--base", "origin/main")
+			s.refused(id, []string{"code.go"}, []string{"left origin/main"}, []string{"is not used"})
 		}},
 		{"re-seated at the coded commit by other refs", func(t *testing.T, s *treeSandbox) {
 			id := s.item("a")
@@ -246,11 +250,16 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.commit("code.go", "package x\n")
 			head := strings.TrimSpace(s.git("rev-parse", "HEAD"))
 			s.must("story", "seat", id, "--base", head)
-			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed(head), "The base used is origin/main"}, nil)
+			s.offMain(id, head)
 			s.git("branch", "coded", "HEAD")
 			s.must("story", "seat", id, "--base", "coded")
-			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed("coded"), "The base used is origin/main"}, nil)
+			s.offMain(id, head)
 			s.git("branch", "origin/main", "HEAD")
+			s.must("story", "seat", id, "--base", "refs/remotes/origin/main")
+			if r := s.run("story", "set", id, "--status", "build"); r.code != 1 || !strings.Contains(r.err, "origin/main does not name refs/remotes/origin/main") {
+				t.Fatalf("a local branch named origin/main: exit %d, want the default branch unproved\n%s%s", r.code, r.out, r.err)
+			}
+			s.git("branch", "-D", "origin/main")
 			s.must("story", "seat", id, "--base", "origin/main")
 			s.refused(id, []string{"code.go"}, []string{"left origin/main"}, []string{notUsed("origin/main"), "is not used"})
 			s.must("story", "seat", id, "--base", "refs/remotes/origin/main")
@@ -262,7 +271,7 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.commit("code.go", "package x\n")
 			s.git("push", "-q", "origin", "HEAD:scratch")
 			s.must("story", "seat", id, "--base", "origin/scratch")
-			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed("origin/scratch"), "not the branch of an item", "The base used is origin/main"}, nil)
+			s.offMain(id, s.rev("HEAD"))
 		}},
 		{"the item's own branch as base", func(t *testing.T, s *treeSandbox) {
 			id := s.item("a")
@@ -270,50 +279,52 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.commit("code.go", "package x\n")
 			s.git("push", "-q", "origin", id)
 			s.must("story", "seat", id, "--base", "origin/"+id)
-			s.refused(id, []string{"code.go"}, []string{"left origin/main", "the item's own branch"}, nil)
+			s.offMain(id, s.rev("HEAD"))
 		}},
 		{"stacked on a parent still in plan", func(t *testing.T, s *treeSandbox) {
 			p := s.parent([]string{"plan"}, nil, true)
-			id := s.item("a")
+			id := s.itemOnMain("a")
 			s.git("checkout", "-q", "-b", id, p)
 			s.must("story", "seat", id, "--base", "origin/"+p)
-			s.refused(id, []string{"parent.go"}, []string{"left origin/main", notUsed("origin/" + p), "has not passed its own plan", "The base used is origin/main"}, nil)
+			s.offMain(id, s.rev(p))
 		}},
 		{"stacked on a parent still in backlog", func(t *testing.T, s *treeSandbox) {
 			p := s.parent(nil, nil, true)
-			id := s.item("a")
+			id := s.itemOnMain("a")
 			s.git("checkout", "-q", "-b", id, p)
 			s.must("story", "seat", id, "--base", "origin/"+p)
-			s.refused(id, []string{"parent.go"}, []string{"left origin/main", notUsed("origin/" + p), "is in open", "The base used is origin/main"}, nil)
+			s.offMain(id, s.rev(p))
 		}},
 		{"stacked on a parent returned to plan", func(t *testing.T, s *treeSandbox) {
 			p := s.parent([]string{"plan", "build"}, []string{"plan"}, true)
-			id := s.item("a")
+			id := s.itemOnMain("a")
 			s.git("checkout", "-q", "-b", id, p)
 			s.must("story", "seat", id, "--base", "origin/"+p)
-			s.refused(id, []string{"parent.go"}, []string{"left origin/main", notUsed("origin/" + p), "has not passed its own plan", "The base used is origin/main"}, nil)
+			s.offMain(id, s.rev(p))
 		}},
 		{"stacked on a parent past plan not on origin", func(t *testing.T, s *treeSandbox) {
 			p := s.parent([]string{"plan", "build"}, nil, false)
-			id := s.item("a")
+			id := s.itemOnMain("a")
 			s.git("checkout", "-q", "-b", id, p)
 			s.must("story", "seat", id, "--base", p)
-			s.refused(id, []string{"parent.go"}, []string{"left origin/main", p + " has no branch on origin"}, nil)
+			s.offMain(id, s.rev(p))
 		}},
 		{"an older qualifying seat", func(t *testing.T, s *treeSandbox) {
 			p := s.parent([]string{"plan", "build"}, nil, true)
-			id := s.item("a")
+			id := s.itemOnMain("a")
 			s.git("checkout", "-q", "-b", id, p)
 			s.must("story", "seat", id, "--base", "origin/"+p)
 			s.must("story", "release", id)
 			s.git("push", "-q", "origin", "HEAD:scratch")
 			s.must("story", "seat", id, "--base", "origin/scratch")
 			s.commit("own.go", "package own\n")
+			s.offMain(id, s.rev(p))
+			s.land(p)
 			s.refused(id, []string{"own.go"}, []string{"left origin/" + p, notUsed("origin/scratch"), "The base used is origin/" + p}, []string{"parent.go"})
 		}},
 		{"origin/main named after a qualifying parent", func(t *testing.T, s *treeSandbox) {
 			p := s.parent([]string{"plan", "build"}, nil, true)
-			id := s.item("a")
+			id := s.itemOnMain("a")
 			s.git("checkout", "-q", "-b", id, p)
 			s.must("story", "seat", id, "--base", "origin/"+p)
 			s.must("story", "release", id)
@@ -325,9 +336,9 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.git("checkout", "-q", "-b", id)
 			s.commit("code.go", "package x\n")
 			s.must("story", "seat", id)
-			s.refused(id, []string{"code.go"}, nil, nil)
+			s.offMain(id, s.rev("HEAD"))
 			s.must("story", "seat", id)
-			s.refused(id, []string{"code.go"}, nil, nil)
+			s.offMain(id, s.rev("HEAD"))
 			s.must("story", "release", id)
 			s.refused(id, []string{"code.go"}, nil, nil)
 		}},
@@ -348,11 +359,19 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 		}},
 		{"stacked on a parent past plan, with its own commit", func(t *testing.T, s *treeSandbox) {
 			p := s.parent([]string{"plan", "build"}, nil, true)
+			seated := map[string]string{}
 			for _, base := range []string{"origin/" + p, p} {
-				id := s.item("a")
+				id := s.itemOnMain("a")
 				s.git("checkout", "-q", "-b", id, p)
 				s.must("story", "seat", id, "--base", base)
 				s.commit("own-"+id+".go", "package own\n")
+				s.offMain(id, s.rev(p))
+				seated[id] = base
+			}
+			s.land(p)
+			for id, base := range seated {
+				s.git("checkout", "-q", id)
+				s.must("story", "seat", id, "--base", base)
 				s.refused(id, []string{"own-" + id + ".go"}, []string{"left origin/" + p}, []string{"parent.go"})
 			}
 		}},
@@ -410,9 +429,11 @@ func TestTreeUnchangedAcceptsAnUnchangedTree(t *testing.T) {
 		}},
 		{"stacked on a parent that passed its plan", func(t *testing.T, s *treeSandbox) {
 			p := s.parent([]string{"plan", "build"}, nil, true)
-			id := s.item("a")
+			id := s.itemOnMain("a")
 			s.git("checkout", "-q", "-b", id, p)
 			s.must("story", "seat", id, "--base", "origin/"+p)
+			s.offMain(id, s.rev(p))
+			s.land(p)
 			s.accepted(id, "origin/"+p)
 		}},
 	} {
@@ -456,13 +477,20 @@ func TestTreeUnchangedNamesEveryPath(t *testing.T) {
 
 func TestTreeUnchangedFailsClosedWithoutOrigin(t *testing.T) {
 	t.Parallel()
-	s := newTreeSandbox(t, false)
+	s := newTreeSandbox(t, true)
 	id := s.item("a")
+	s.git("remote", "remove", "origin")
 	for _, seat := range [][]string{nil, {"--base", "HEAD"}} {
 		s.must(append([]string{"story", "seat", id}, seat...)...)
-		code, g := s.present(id)
-		if code != 2 || g.Result != "reject" || !strings.Contains(g.Notes, "origin/main") {
-			t.Fatalf("seat %v: exit %d, gate %+v; want a refusal naming origin/main", seat, code, g)
+		r := s.run("story", "set", id, "--status", "build")
+		if r.code != 1 || !strings.Contains(r.err, "origin") {
+			t.Fatalf("seat %v: exit %d; want a refusal naming origin\n%s%s", seat, r.code, r.out, r.err)
+		}
+		if n := len(s.gateRuns(id)); n != 0 {
+			t.Fatalf("seat %v: %d gate.run with no origin, want none", seat, n)
+		}
+		if st := s.get(id).Status; st != "plan" {
+			t.Fatalf("seat %v: status %q after a refusal, want plan", seat, st)
 		}
 	}
 }
@@ -470,7 +498,7 @@ func TestTreeUnchangedFailsClosedWithoutOrigin(t *testing.T) {
 func treeToolBin(t *testing.T, shasum bool) string {
 	t.Helper()
 	bin := realDir(t, t.TempDir())
-	for _, tool := range []string{"sh", "git", "jq", "awk", "sort", "cut", "wc", "tr"} {
+	for _, tool := range []string{"sh", "git", "jq", "awk", "sort", "cut", "wc", "tr", "basename"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
 			t.Fatalf("%s is required by %s and is not on PATH", tool, treeCheck)
@@ -508,7 +536,7 @@ func TestTreeUnchangedHashesWithShasum(t *testing.T) {
 		id := s.item("a")
 		s.git("checkout", "-q", "-b", id)
 		s.must("story", "seat", id)
-		s.env["PATH"] = treeToolBin(t, true)
+		s.env["PATH"] = treeToolBin(t, true) + string(os.PathListSeparator) + s.sshShimDir()
 		s.accepted(id, "origin/main")
 		s.must("story", "set", id, "--status", "plan")
 		s.write("new.go", "package changed\n")
@@ -527,7 +555,7 @@ func TestTreeUnchangedHashesWithShasum(t *testing.T) {
 		id := s.item("a")
 		s.git("checkout", "-q", "-b", id)
 		s.must("story", "seat", id)
-		s.env["PATH"] = treeToolBin(t, false)
+		s.env["PATH"] = treeToolBin(t, false) + string(os.PathListSeparator) + s.sshShimDir()
 		code, g := s.present(id)
 		if code != 2 || g.Result != "reject" || !strings.Contains(g.Notes, "sha256sum") || !strings.Contains(g.Notes, "shasum") {
 			t.Fatalf("exit %d, gate %+v; want a refusal naming sha256sum and shasum", code, g)

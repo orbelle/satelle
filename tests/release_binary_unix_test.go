@@ -150,9 +150,6 @@ func newBinarySandbox(t *testing.T) *binarySandbox {
 	}
 	c := newCandidateSandboxWith(t, false, binaryModule(t))
 	b := &binarySandbox{candidateSandbox: c, origin: c.origin}
-	c.git("tag", "v1.0.0", c.base)
-	c.git("tag", "serve-v1.0.0", c.base)
-	c.git("push", "-q", "origin", "v1.0.0", "serve-v1.0.0")
 
 	writeFile(t, filepath.Join(c.fake, "go"), `#!/bin/sh
 if [ "$1" = build ]; then
@@ -174,6 +171,10 @@ exec `+realGo+` "$@"
 	c.write(".satelle/workflows/flow.toml", binaryFlow)
 	c.write(".satelle/workflows/runbook.toml", binaryRunbook)
 	c.must("validate")
+	c.publishBase()
+	c.git("tag", "v1.0.0", c.base)
+	c.git("tag", "serve-v1.0.0", c.base)
+	c.git("push", "-q", "origin", "v1.0.0", "serve-v1.0.0")
 	b.installed("1.0.0", c.base)
 	return b
 }
@@ -387,6 +388,7 @@ func TestReleaseBinaryChangedStillRefusesSkippedSteps(t *testing.T) {
 		t.Fatalf("the bump wrote .version:\n%s", got)
 	}
 	b.exec("git", "", "-C", wt, "push", "-q", "origin", "HEAD:refs/heads/main")
+	b.git("fetch", "-q", "origin")
 	b.refused(idX, "ci-published", "no successful release.yml run")
 	if g := latestRun(b.sandbox, idX, "version-stamp"); g.Result != "accept" {
 		t.Fatalf("version-stamp with the bump: %+v", g)
@@ -413,6 +415,7 @@ func TestReleaseCarriesUnchangedRunsChangelog(t *testing.T) {
 		t.Fatalf("run U decided %s", first)
 	}
 	b.mustLand(runU)
+	b.git("fetch", "-q", "origin")
 	if r := b.done(idA); r.code != 0 {
 		t.Fatalf("done %s: exit %d\n%s%s", idA, r.code, r.out, r.err)
 	}

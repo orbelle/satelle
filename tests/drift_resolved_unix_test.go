@@ -44,6 +44,7 @@ func newDriftStorySandbox(t *testing.T) *driftSandbox {
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "drift workflow")
 	d.pushMain()
+	d.releaseOnSubstrate()
 	return d
 }
 
@@ -235,6 +236,7 @@ func TestDriftResolvedCarriedOnThePartDriftWorkflow(t *testing.T) {
 	d.must("validate")
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "part x")
+	d.pushMain()
 	lines := strings.Split(strings.TrimSpace(driftFindings), "\n")
 	present := func(id, wantResult, wantNotes string) {
 		t.Helper()

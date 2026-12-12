@@ -1357,12 +1357,11 @@ func TestPRApproveFromReviewTakesTheRouteValues(t *testing.T) {
 	refGate := repoPRGateSet(t)["code-ac"]
 	refGate.Panel = []string{p.reviewer}
 	refReview := gateTOML(t, "reference-review", refGate)
-	p.write(".satelle/workflows/substrate.toml", substrateRoute("substrate", refReview))
-	p.write(".satelle/satelle.toml", prSandboxConfig(t)+"\n[[workflows.rule]]\nworkflow = \"substrate\"\ncategory = \"substrate\"\n")
-	p.git("add", "-A")
-	p.git("commit", "-q", "-m", "the substrate route")
+	p.underTheChange("the substrate route", func() {
+		p.write(".satelle/workflows/substrate.toml", substrateRoute("substrate", refReview))
+		p.write(".satelle/satelle.toml", prSandboxConfig(t)+"\n[[workflows.rule]]\nworkflow = \"substrate\"\ncategory = \"substrate\"\n")
+	})
 	p.mustConfigValid()
-	p.head = strings.TrimSpace(p.git("rev-parse", "HEAD"))
 	short := p.head[:12]
 
 	pushRoutes := func(body string) {
@@ -1776,8 +1775,9 @@ func idBlock(t *testing.T, rel, heading, id string) string {
 
 func TestGateStatusEveryResultThroughTheGates(t *testing.T) {
 	p := newPRSandbox(t)
-	p.write(".satelle/skills/stub-ready.md", "---\ntype: check\n---\n```sh\nmode=$(cat \"$FAKE_DIR/ready\" 2>/dev/null)\ncase \"$mode\" in\n  fail) echo not ready; exit 1 ;;\n  hang) sleep 30 ;;\nesac\necho ready\n```\n")
-	p.write(".satelle/workflows/delivery.toml", prSandboxWorkflow(t, `[gates.pr-ready]
+	p.underTheChange("stub gates", func() {
+		p.write(".satelle/skills/stub-ready.md", "---\ntype: check\n---\n```sh\nmode=$(cat \"$FAKE_DIR/ready\" 2>/dev/null)\ncase \"$mode\" in\n  fail) echo not ready; exit 1 ;;\n  hang) sleep 30 ;;\nesac\necho ready\n```\n")
+		p.write(".satelle/workflows/delivery.toml", prSandboxWorkflow(t, `[gates.pr-ready]
 skill = "stub-ready"
 timeout = "3s"
 after = ["`+statusSkill+`"]
@@ -1786,9 +1786,7 @@ skill = "satelle-code-ac-review"
 agent = "`+p.reviewer+`"
 after = ["`+statusSkill+`"]
 `, nil, []string{"pr-ready"}, []string{"pr-review"}))
-	p.git("add", "-A")
-	p.git("commit", "-q", "-m", "stub gates")
-	p.head = strings.TrimSpace(p.git("rev-parse", "HEAD"))
+	})
 	p.serveStatuses("by-app")
 
 	ready := filepath.Join(p.fake, "ready")

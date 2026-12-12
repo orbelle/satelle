@@ -455,6 +455,7 @@ func TestCommandRemoteDefinitionRefused(t *testing.T) {
 		if r := b.s.run("validate"); r.code == 0 || !strings.Contains(r.out+r.err, "remotes/command-bad/remote.toml: "+c.key) {
 			t.Fatalf("%s: validate exit %d\n%s%s", c.key, r.code, r.out, r.err)
 		}
+		b.s.publish()
 		f := b.s.run("remote", "fire", "command-bad", b.task)
 		if f.code == 0 || !strings.Contains(f.err, c.key) {
 			t.Fatalf("%s: fire exit %d\n%s%s", c.key, f.code, f.out, f.err)

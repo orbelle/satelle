@@ -76,6 +76,7 @@ decision: deny
 reason: satelle: edit to main.go blocked. Edits are allowed only while this session holds a seat at local:$REPO on an item whose current state's performer may change the tree. Seat one with `satelle story seat <id> --session <session>` (see `satelle status --session <session>` and `satelle help edit-gate --session <session>`).
 === state files
 builds.json
+config.toml
 machine-id
 sessions/s-existing.json
 sessions/s-other.json
