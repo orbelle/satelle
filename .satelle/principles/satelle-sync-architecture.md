@@ -44,7 +44,9 @@ not fit is rejected, or the architecture is amended first (see "Amending").
 - Offline appends wait for the next automatic pass that reaches the store. A
   local fork of a chain another location extended re-bases onto the store's head
   when every local event after the fork commutes with each newer store event, by
-  a closed allowlist (`item.Commutes`): a seat release, a queue add the store's
+  a closed allowlist (`item.Commutes`): a seat release of this session, past
+  any store event but a `seat.released` or `seat.bound` of the same session, a
+  queue add the store's
   newer events neither claimed nor kept, and a request event whose request they
   do not touch; any local event commutes with a store `attachment.added` by
   another session unless the local tail or the shared prefix carries an
@@ -52,7 +54,11 @@ not fit is rejected, or the architecture is amended first (see "Amending").
   `item.updated` that sets only descriptive fields (title, body, criteria,
   tags, category, parent, assignees or assignee) and none a local
   `item.updated` past the fork also sets, while one sharing such a field,
-  setting any other field or carrying `moved_state` conflicts. A queue's fork is
+  setting any other field or carrying `moved_state` conflicts. A local
+  `attachment.added` of a name not on the store chain, other than an operator
+  attachment (state scoped, so it conflicts), commutes with a store
+  `item.transitioned` and with a store `item.updated` carrying no
+  `moved_state`. A queue's fork is
   also re-based when every store event past it is a queue file's setting rewrite
   whose settings the local chain already held
   (`item.QueueSettingsRewritesOnly`): an `item.updated` by actor `satelle` with
