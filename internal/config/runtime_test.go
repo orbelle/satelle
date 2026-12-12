@@ -155,7 +155,7 @@ func TestReservedEnvName(t *testing.T) {
 			t.Errorf("ReservedEnvName(%q) = false, want true", name)
 		}
 	}
-	for _, name := range []string{"A", "API_TOKEN", "EXTRA", "GITHUB_TOKEN", "PATHX"} {
+	for _, name := range []string{"A", "API_TOKEN", "EXTRA", "GITHUB_TOKEN", "PATHX", "SATELLE_PROBE_SECRET"} {
 		if ReservedEnvName(name) {
 			t.Errorf("ReservedEnvName(%q) = true, want false", name)
 		}

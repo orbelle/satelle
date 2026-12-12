@@ -152,6 +152,7 @@ func migrateThroughStore(t *testing.T, state func(w *workflow.Workflow) string) 
 	appendMoved(t, id, want)
 	must(t, "ledger", "push")
 	b := newMachine(t)
+	b.share(t, a)
 	storeOn(t, b, root)
 	if out := must(t, "ledger", "pull"); !strings.Contains(out, "Placed 1 item(s)") {
 		t.Fatalf("pull:\n%s", out)
