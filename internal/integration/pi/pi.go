@@ -33,7 +33,6 @@ func (Dispatch) Confinement() common.Confinement {
 		ProjectFiles: []string{".pi"},
 		AuthEnv:      piAuthEnv,
 		Context:      true,
-		HomeDirs:     []string{".pi"},
 	}
 }
 
@@ -233,9 +232,6 @@ func (p Dispatch) Run(ctx context.Context, req common.Request) (common.Result, e
 		return common.Result{}, err
 	}
 	defer codemodeCleanup()
-	if argv, err = common.Wrap(req, argv); err != nil {
-		return common.Result{}, err
-	}
 	req.Trace.Argv(argv)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = req.Dir
