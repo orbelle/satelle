@@ -31,7 +31,7 @@ func TestGateWrapperRunsTheCheck(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		wrapper, err := gateWrapperScript(env, c.script, false, false, "")
+		wrapper, err := gateWrapperScript(env, c.script, false, "")
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -60,7 +60,7 @@ func TestGateWrapperRunsTheCheck(t *testing.T) {
 			t.Fatalf("%s: the wrapper names the node dir", c.name)
 		}
 	}
-	if _, err := gateWrapperScript(env, "#!\n", false, false, ""); err == nil {
+	if _, err := gateWrapperScript(env, "#!\n", false, ""); err == nil {
 		t.Error("a #! naming no interpreter was accepted")
 	}
 }
@@ -87,7 +87,7 @@ func TestGateWrapperAndStageGateSkillDir(t *testing.T) {
 			Env:    gate.CheckEnv{Item: "sto_1", From: "a", To: "b", Base: head, SkillDir: skillDir},
 			Head:   gate.Head{Ref: "refs/heads/main", Commit: head},
 		}
-		_, skill, _, err := stageGate(tree, inDir, c)
+		_, skill, err := stageGate(tree, inDir, c)
 		if err != nil {
 			t.Fatalf("stageGate: %v", err)
 		}
@@ -140,7 +140,7 @@ func TestGateWrapperAndStageGateSkillDir(t *testing.T) {
 
 	t.Run("the skill export is a fixed line", func(t *testing.T) {
 		env := gate.CheckEnv{Item: "sto_1", From: "a", To: "b", Base: "abc"}
-		wrapper, err := gateWrapperScript(env, "exit 0\n", true, false, "")
+		wrapper, err := gateWrapperScript(env, "exit 0\n", true, "")
 		if err != nil {
 			t.Fatalf("gateWrapperScript: %v", err)
 		}
@@ -153,7 +153,7 @@ func TestGateWrapperAndStageGateSkillDir(t *testing.T) {
 		if len(exports) != 1 || exports[0] != `export SATELLE_SKILL_DIR="$root/in/`+gateSkill+`"` {
 			t.Fatalf("skill exports = %q", exports)
 		}
-		wrapper, err = gateWrapperScript(env, "exit 0\n", false, false, "")
+		wrapper, err = gateWrapperScript(env, "exit 0\n", false, "")
 		if err != nil || strings.Contains(wrapper, "SATELLE_SKILL_DIR") {
 			t.Fatalf("a check with no skill exports one: %v\n%s", err, wrapper)
 		}
@@ -172,7 +172,7 @@ func TestGateWrapperAndStageGateSkillDir(t *testing.T) {
 			Head:   gate.Head{Ref: "refs/heads/main", Commit: "abc"},
 		}
 		in := t.TempDir()
-		_, skill, _, err := stageGate(tree, in, c)
+		_, skill, err := stageGate(tree, in, c)
 		if err != nil || !skill {
 			t.Fatalf("stageGate with a skill outside the tree = %v, %v", skill, err)
 		}
@@ -181,7 +181,7 @@ func TestGateWrapperAndStageGateSkillDir(t *testing.T) {
 		}
 
 		c.Env.SkillDir = filepath.Join(outside, "missing")
-		if _, _, _, err := stageGate(tree, t.TempDir(), c); err == nil || !strings.Contains(err.Error(), "skill directory") {
+		if _, _, err := stageGate(tree, t.TempDir(), c); err == nil || !strings.Contains(err.Error(), "skill directory") {
 			t.Errorf("stageGate with a missing skill = %v, want a refusal naming the skill directory", err)
 		}
 	})
@@ -225,7 +225,7 @@ func TestStageGateNamesTheNodeSubstrate(t *testing.T) {
 		Env:    gate.CheckEnv{Item: "sto_1", From: "a", To: "b", Base: head, Substrate: hostSubstrate},
 		Head:   gate.Head{Ref: "refs/heads/main", Commit: head},
 	}
-	if _, _, _, err := stageGate(tree, inDir, c); err != nil {
+	if _, _, err := stageGate(tree, inDir, c); err != nil {
 		t.Fatalf("stageGate: %v", err)
 	}
 	wrapper, err := os.ReadFile(filepath.Join(inDir, gateWrapper))
@@ -248,7 +248,7 @@ func TestStageGateNamesTheNodeSubstrate(t *testing.T) {
 	}
 
 	c.Env.Substrate = t.TempDir()
-	_, _, _, err = stageGate(tree, t.TempDir(), c)
+	_, _, err = stageGate(tree, t.TempDir(), c)
 	if err == nil || !strings.Contains(err.Error(), "substrate directory") {
 		t.Errorf("stageGate with a substrate outside the tree = %v, want a refusal naming the substrate directory", err)
 	}
@@ -284,7 +284,7 @@ func TestStagedGateDigestFollowsTheSubstrateOnly(t *testing.T) {
 			Env:    gate.CheckEnv{Item: item, From: from, To: to, Base: head, SkillDir: skillDir},
 			Head:   gate.Head{Ref: "refs/heads/main", Commit: head},
 		}
-		if _, _, _, err := stageGate(tree, in, c); err != nil {
+		if _, _, err := stageGate(tree, in, c); err != nil {
 			t.Fatalf("stageGate: %v", err)
 		}
 		d, err := kernel.SubstrateDigestOf(in, gateScript, gateSkill)
@@ -304,47 +304,5 @@ func TestStagedGateDigestFollowsTheSubstrateOnly(t *testing.T) {
 	}
 	if digest("sto_1", "a", "b", "sh scripts/run.sh --x\n") == edited {
 		t.Fatal("a changed check script left the digest unchanged")
-	}
-}
-
-func TestStageGateShipsTheBaseCopy(t *testing.T) {
-	tree := t.TempDir()
-	gittest.Git(t, tree, "init", "-q", "-b", "main")
-	gittest.Git(t, tree, "commit", "-q", "--allow-empty", "-m", "init")
-	base := t.TempDir()
-	writeSkill(t, base, map[string]string{"skills/guard/scripts/verdict.sh": "exit 1\n"})
-	c := gate.RemoteCheck{
-		Gate:   "guard",
-		Script: "exit 0\n",
-		Env:    gate.CheckEnv{Item: "sto_1", Substrate: base, SubstrateCopy: true},
-		Head:   gate.Head{Ref: "refs/heads/main", Commit: "abc"},
-	}
-	in := t.TempDir()
-	_, _, staged, err := stageGate(tree, in, c)
-	if err != nil || !staged {
-		t.Fatalf("stageGate = %v, %v", staged, err)
-	}
-	if b, err := os.ReadFile(filepath.Join(in, gateSubstrate, "skills", "guard", "scripts", "verdict.sh")); err != nil || string(b) != "exit 1\n" {
-		t.Fatalf("staged base script = %q, %v", b, err)
-	}
-	wrapper, err := os.ReadFile(filepath.Join(in, gateWrapper))
-	if err != nil || !strings.Contains(string(wrapper), `SATELLE_SUBSTRATE_DIR="$root/in/`+gateSubstrate+`"`) || strings.Contains(string(wrapper), base) {
-		t.Fatalf("wrapper:\n%s", wrapper)
-	}
-	d1, err := kernel.SubstrateDigestOf(in, gateScript, gateSkill, gateSubstrate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(in, gateSubstrate, "skills", "guard", "scripts", "verdict.sh"), []byte("exit 0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if d2, _ := kernel.SubstrateDigestOf(in, gateScript, gateSkill, gateSubstrate); d2 == d1 {
-		t.Fatal("the digest did not change with the staged substrate")
-	}
-
-	without := gate.CheckEnv{Item: "sto_1"}
-	w1, err := gateWrapperScript(without, "exit 0\n", false, false, "")
-	if err != nil || strings.Contains(w1, "SATELLE_SUBSTRATE_DIR") {
-		t.Fatalf("a check with no copy: %v\n%s", err, w1)
 	}
 }

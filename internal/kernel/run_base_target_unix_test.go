@@ -34,7 +34,7 @@ func baseTargetKernel(t *testing.T) (*targetFix, *Kernel) {
 	root := filepath.Join(f.ctl, ".satelle")
 	write(t, filepath.Join(root, "skills", "base-ok.md"), "---\ntype: check\n---\n```sh\nexit 0\n```\n")
 	write(t, filepath.Join(root, "workflows", "line.toml"), gatedLine)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root), Dir: f.ctl})
+	k, err := Open(Options{Root: root, Dir: f.ctl})
 	if err != nil {
 		t.Fatal(err)
 	}

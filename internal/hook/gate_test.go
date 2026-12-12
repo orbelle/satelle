@@ -1187,21 +1187,6 @@ func TestOwnerAndRebindArePersonsVerbs(t *testing.T) {
 			t.Errorf("%q refused as a handover", c)
 		}
 	}
-	for _, c := range []string{
-		"satelle project pin-origin",
-		"satelle project pin-origin --replace --session s",
-		"env -u SATELLE_SESSION satelle project pin-origin",
-		"bash -c 'satelle project pin-origin --replace'",
-	} {
-		for _, g := range []Gate{team, {Root: root, Grant: grant}} {
-			if v := g.Bash(c, root); v.Allow || v.Reason != OriginPinDenied {
-				t.Errorf("%q: %+v", c, v)
-			}
-		}
-	}
-	if v := team.Bash("echo 'satelle project pin-origin'", root); v.Reason == OriginPinDenied {
-		t.Error("prose naming pin-origin refused as a pin")
-	}
 	if !strings.Contains(OwnerSetDenied, "person's verb") || !strings.Contains(ProjectRebindDenied, "team workspace") {
 		t.Error("the refusals do not say why")
 	}

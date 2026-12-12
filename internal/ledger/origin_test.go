@@ -201,13 +201,6 @@ func TestOriginIsNotReadOutsideItsWriters(t *testing.T) {
 		"cli/cmd_repo.go":     true,
 		"reporeg/checkout.go": true,
 	}
-	pinnedRemote := map[string]bool{
-		"kernel/origin_pin.go":     true,
-		"kernel/base_substrate.go": true,
-		"cli/cmd_project.go":       true,
-		"hook/bashscan.go":         true,
-		"hook/gate.go":             true,
-	}
 	needles := []string{"OriginKey", ".Origin", "ledger.Origin", "EnvRole", "WorkerFromEnv", "WorkerEnv", `"origin"`}
 	root := ".."
 	var hits []string
@@ -232,9 +225,6 @@ func TestOriginIsNotReadOutsideItsWriters(t *testing.T) {
 		}
 		for _, n := range needles {
 			if n == `"origin"` && gitRemote[rel] {
-				continue
-			}
-			if (n == `"origin"` || n == ".Origin") && pinnedRemote[rel] {
 				continue
 			}
 			if strings.Contains(string(b), n) {

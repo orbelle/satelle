@@ -33,13 +33,9 @@ smallest one is `docker-probe`:
 `remote fire` builds the node image from the repo's Dockerfile as
 `satelle-node:local`, unless `[machine] image` names another, starts the
 container `satelle-node-<node>` with no network, seats the item at
-`remote:<node>`, and hands the node its definition and overlay and the base
-commit's `.satelle` (the copy a gated move here would judge with; see
-`satelle help workflows --session <session>`, "Gates come from the base"), its run and the item's
-chain. The definition and overlay come from the same base copy, never from the
-work tree, so a remote added or changed on a branch fires that way only once it
-is on the base, and the fire is refused when a gated move here would be. Those
-files are the node's substrate, unpacked read-only (files 0444) at `/node/substrate`, apart from
+`remote:<node>`, and hands the node its definition, the repo's tracked
+`.satelle` files, its run and the item's chain. Those files are the node's
+substrate, unpacked read-only (files 0444) at `/node/substrate`, apart from
 its work tree `/node/work`. A firing satelle and a node of another node layout
 are refused before setup. The run file carries the SHA-256 substrate digest of
 what the fire staged, overlay included; the node refuses the run before setup
@@ -183,7 +179,7 @@ A docker-local task remote may set `[drive] checkout = true`: the fire bundles
 the firing tree's HEAD commit and checks it out, detached, at the node's work
 tree `/node/work` before setup, with no network; the commit's own `.satelle`
 stays there unchanged for the task to read, and the substrate governing the
-run is the base commit's copy the fire shipped, at `/node/substrate`. Record folders for
+run is still the firing tree's, at `/node/substrate`. Record folders for
 performers are made at `/node/work/.satelle/runs`; a commit that tracks a
 symlink at `.satelle`, or anything at `.satelle/runs`, is refused.
 `docker-drift-check` uses it to run `scripts/drift-check.sh` on the commit.

@@ -203,7 +203,6 @@ groups = [{ gates = ["g1"] }]
 	if _, err := f.WriteString("\n[gate]\nedit_exempt_paths = [\"notes/**\"]\nlocked_paths = [\".satelle/**\"]\n"); err != nil {
 		t.Fatal(err)
 	}
-	landIfPinned(t, dir)
 }
 
 func TestRejectedTransitionExitsBlockedWithNotes(t *testing.T) {
@@ -211,7 +210,6 @@ func TestRejectedTransitionExitsBlockedWithNotes(t *testing.T) {
 	must(t, "init")
 	writeGatedWorkflow(t, dir)
 	must(t, "validate")
-	pinFixture(t, dir)
 	id := createID(t, "story", "create", "--title", "gated", "--workflow", "gated")
 	must(t, "story", "set", id, "--status", "st-two")
 	_, err := run(t, "", "story", "set", id, "--status", "st-three")
@@ -607,7 +605,6 @@ to = "st-done"
 	if _, err := f.WriteString("\n[gate]\nedit_exempt_paths = [\"notes/**\"]\nlocked_paths = [\"locked/**\"]\n"); err != nil {
 		t.Fatal(err)
 	}
-	landIfPinned(t, dir)
 }
 
 func TestValidateEditsKey(t *testing.T) {

@@ -140,13 +140,7 @@ type Config struct {
 	PartWarnings   []PartWarning
 	UnknownKeys    []workflow.UnknownKey
 
-	head   *headTree
-	ruleAt *ruleAt
-}
-
-type ruleAt struct {
-	root, commit string
-	files        []GovernedFile
+	head *headTree
 }
 
 type HarnessSettings struct {
@@ -389,16 +383,8 @@ func LoadConfig(root string) (*Config, error) {
 	return loadConfig(root, filepath.Join(root, SkillsDir))
 }
 
-func LoadConfigAt(copyRoot, gitRoot, commit string, files []GovernedFile) (*Config, error) {
-	return loadConfigWith(copyRoot, filepath.Join(copyRoot, SkillsDir), &ruleAt{root: gitRoot, commit: commit, files: files})
-}
-
 func loadConfig(root, skillsDir string) (*Config, error) {
-	return loadConfigWith(root, skillsDir, nil)
-}
-
-func loadConfigWith(root, skillsDir string, at *ruleAt) (*Config, error) {
-	c := &Config{ruleAt: at, Root: root, Workflows: map[string]*workflow.Workflow{}, Skills: map[string]workflow.Skill{}, Packs: map[string]workflow.Pack{}, Agents: agent.Catalog{},
+	c := &Config{Root: root, Workflows: map[string]*workflow.Workflow{}, Skills: map[string]workflow.Skill{}, Packs: map[string]workflow.Pack{}, Agents: agent.Catalog{},
 		Queues: map[string]*workflow.Queue{}, RequestClasses: map[string]*workflow.RequestClass{}}
 	var errs []error
 	var unknown []workflow.UnknownKey

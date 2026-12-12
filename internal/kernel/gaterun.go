@@ -237,13 +237,10 @@ func (rc *recorder) failed() error {
 	return rc.err
 }
 
-const FromWorktreeSubstrate = "worktree: --from-worktree"
-
 type GateDryRequest struct {
-	Ref, Item    string
-	From, To     string
-	ShowInput    bool
-	FromWorktree bool
+	Workflow, Gate, Item string
+	From, To             string
+	ShowInput            bool
 }
 
 func (k *Kernel) GateRef(ref string) (wf, name string, ok bool) {
@@ -266,40 +263,23 @@ type GateDryResult struct {
 	Item, Workflow, Gate, From, To string
 	Result                         *gate.Result
 	Input                          *gate.Input
-	Substrate, SubstrateDir        string
 }
 
 func (k *Kernel) GateDry(ctx context.Context, req GateDryRequest) (GateDryResult, error) {
-	out := GateDryResult{Item: req.Item}
+	out := GateDryResult{Item: req.Item, Workflow: req.Workflow, Gate: req.Gate}
 	it, events, err := k.load(req.Item)
 	if err != nil {
 		return out, err
 	}
-	bv := baseView{kv: k, from: FromWorktreeSubstrate}
-	if !req.FromWorktree {
-		view, dropBase, err := k.gateView(it, events)
-		if err != nil {
-			return out, err
-		}
-		defer dropBase()
-		bv = view
-	}
-	kv := bv.kv
-	wf, name, ok := kv.GateRef(req.Ref)
+	w, ok := k.Workflows[req.Workflow]
 	if !ok {
-		return out, fmt.Errorf("%q is not <workflow>/<gate>", req.Ref)
+		return out, fmt.Errorf("no workflow %q; configured: %s", req.Workflow, strings.Join(sortedKeys(k.Workflows), ", "))
 	}
-	out.Workflow, out.Gate = wf, name
-	out.Substrate, out.SubstrateDir = bv.from, kv.SubstrateDir()
-	w, ok := kv.Workflows[wf]
-	if !ok {
-		return out, fmt.Errorf("no workflow %q; configured: %s", wf, strings.Join(sortedKeys(kv.Workflows), ", "))
-	}
-	if err := kv.Resolver().Serves(w, it); err != nil {
+	if err := k.Resolver().Serves(w, it); err != nil {
 		return out, err
 	}
-	if _, ok := w.Gates[name]; !ok {
-		return out, fmt.Errorf("workflow %s has no gate %q; configured: %s", w.Name, name, strings.Join(sortedKeys(w.Gates), ", "))
+	if _, ok := w.Gates[req.Gate]; !ok {
+		return out, fmt.Errorf("workflow %s has no gate %q; configured: %s", w.Name, req.Gate, strings.Join(sortedKeys(w.Gates), ", "))
 	}
 	from := req.From
 	if from == "" {
@@ -309,19 +289,18 @@ func (k *Kernel) GateDry(ctx context.Context, req GateDryRequest) (GateDryResult
 		return out, fmt.Errorf("%q is not a state of workflow %s (the item is at %q; name one with --from)", from, w.Name, it.Status)
 	}
 	prior := item.PriorStatus(events)
-	to, tr, err := dryTransition(w, name, from, req.To, prior)
+	to, tr, err := dryTransition(w, req.Gate, from, req.To, prior)
 	if err != nil {
 		return out, err
 	}
 	out.From, out.To = from, to
-	run, _, done, err := kv.gateRun(it, events, events, w, tr, from, to)
+	run, _, done, err := k.gateRun(it, events, events, w, tr, from, to)
 	if err != nil {
 		return out, err
 	}
 	defer done()
-	run.SubstrateFrom, run.SubstrateCopy = bv.from, kv.substrate != ""
 	if req.ShowInput {
-		in, err := run.Input(name)
+		in, err := run.Input(req.Gate)
 		if err != nil {
 			return out, err
 		}
@@ -333,7 +312,7 @@ func (k *Kernel) GateDry(ctx context.Context, req GateDryRequest) (GateDryResult
 		return out, err
 	}
 	defer unmark()
-	res := run.Gate(ctx, name)
+	res := run.Gate(ctx, req.Gate)
 	out.Result = &res
 	return out, nil
 }

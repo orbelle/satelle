@@ -102,7 +102,7 @@ func TestPartReviewPanelsJudgeTheirRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dry, err := k.GateDry(context.Background(), GateDryRequest{Ref: "flow/review", Item: it.ID, ShowInput: true})
+	dry, err := k.GateDry(context.Background(), GateDryRequest{Workflow: "flow", Gate: "review", Item: it.ID, ShowInput: true})
 	if err != nil || dry.Input == nil || strings.Join(dry.Input.Judges, ",") != "reviewer" || dry.Input.Tier != "high" {
 		t.Errorf("dry input for x: %+v %v", dry.Input, err)
 	}
@@ -167,7 +167,7 @@ func TestPartReviewUnresolvedRefuses(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			root := partReviewRoot(t, partReviewRule)
 			write(t, filepath.Join(root, PartsDir, "x", AgentsFile), partAgentsFile+"[agents.partonly]\ncommand = \"claude\"\nmodel = \"x-only\"\ntools = [\"Read\"]\n")
-			k0, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+			k0, err := Open(Options{Root: root})
 			if err != nil {
 				t.Fatal(err)
 			}

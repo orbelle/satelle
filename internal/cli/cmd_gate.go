@@ -131,7 +131,7 @@ func printWindow(w io.Writer, since, until time.Time) {
 
 func gateRunCmd() *cobra.Command {
 	var itemID, from, to string
-	var showInput, fromWorktree bool
+	var showInput bool
 	cmd := &cobra.Command{
 		Use:   "run <workflow>/<gate> --item <id>",
 		Short: "Run one gate against an item as its transition would, recording nothing",
@@ -145,13 +145,6 @@ A part workflow is named <part>/<workflow>, so its gate is <part>/<workflow>/<ga
 --from defaults to the item's state and --to to the one transition from it
 that runs the gate. --show-input prints what the gate would receive and starts
 nothing.
-
-The gate is read from the base commit, as a gated move reads it: the workflow,
-gate, check skill and scripts, binding and rule files of the governing
-.satelle, as a read-only copy. --from-worktree dry-runs the work tree's .satelle
-instead, to try a gate a branch adds or changes before it is on the base; that
-run is printed as such and is never recorded, and a gated move still reads the
-base.
 
 Exit codes: 0 the gate accepted, skipped or carried; 2 it rejected or could
 not judge; 1 the command failed.`,
@@ -172,8 +165,9 @@ not judge; 1 the command failed.`,
 				return err
 			}
 			defer k.Close()
+			wf, name, _ := k.GateRef(args[0])
 			res, err := k.GateDry(cmd.Context(), kernel.GateDryRequest{
-				Ref: args[0], Item: itemID, From: from, To: to, ShowInput: showInput, FromWorktree: fromWorktree,
+				Workflow: wf, Gate: name, Item: itemID, From: from, To: to, ShowInput: showInput,
 			})
 			if err != nil {
 				return err
@@ -192,7 +186,6 @@ not judge; 1 the command failed.`,
 	cmd.Flags().StringVar(&from, "from", "", "the state the move leaves (default the item's state)")
 	cmd.Flags().StringVar(&to, "to", "", "the state the move enters (default the one transition that runs the gate)")
 	cmd.Flags().BoolVar(&showInput, "show-input", false, "print what the gate would receive, without running it")
-	cmd.Flags().BoolVar(&fromWorktree, "from-worktree", false, "dry-run the work tree's .satelle instead of the base commit's; a gated move always reads the base")
 	return cmd
 }
 
@@ -334,12 +327,7 @@ func printItemOutcome(w io.Writer, out kernel.ItemOutcome) {
 
 func printGateResult(w io.Writer, res kernel.GateDryResult) error {
 	r := *res.Result
-	if res.Substrate == kernel.FromWorktreeSubstrate {
-		fmt.Fprintf(w, "gate %s  %s  (%s -> %s; dry run of the work tree's .satelle, nothing recorded)\n", r.Gate, r.Result, res.From, res.To)
-		fmt.Fprintf(w, "substrate: %s (work tree; a gated move reads the base commit)\n", res.SubstrateDir)
-	} else {
-		fmt.Fprintf(w, "gate %s  %s  (%s -> %s; dry run, nothing recorded)\n", r.Gate, r.Result, res.From, res.To)
-	}
+	fmt.Fprintf(w, "gate %s  %s  (%s -> %s; dry run, nothing recorded)\n", r.Gate, r.Result, res.From, res.To)
 	if r.Tier != "" {
 		fmt.Fprintf(w, "  tier %s\n", r.Tier)
 	}

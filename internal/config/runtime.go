@@ -200,19 +200,11 @@ func GitLookupEnv(environ, withhold []string) []string {
 		if !ok || slices.Contains(withhold, name) || credentialName(name) {
 			continue
 		}
-		if gitLocating(name) {
+		if name == "PATH" || name == "HOME" || name == "XDG_CONFIG_HOME" || strings.HasPrefix(name, "GIT_") {
 			out = append(out, kv)
 		}
 	}
 	return out
-}
-
-func gitLocating(name string) bool {
-	return name == "PATH" || name == "HOME" || name == "XDG_CONFIG_HOME" || strings.HasPrefix(name, "GIT_")
-}
-
-func ReservedEnvName(name string) bool {
-	return gitLocating(name) || name == "TMPDIR" || strings.HasPrefix(name, "SATELLE_")
 }
 
 func WithheldNames(environ []string) []string {

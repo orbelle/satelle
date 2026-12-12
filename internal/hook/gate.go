@@ -85,10 +85,6 @@ const ProjectRebindDenied = "satelle: this repo's project binding records a team
 	"because rebinding would change who may seat its stories. Ask a person to rebind it from their own terminal. " +
 	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
 
-const OriginPinDenied = "satelle: pinning the governing origin is a person's verb; an agent session may not run `satelle project pin-origin`. " +
-	"Ask a person to run it from their own terminal, outside any agent session. " +
-	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
-
 const CdWriteDenied = "satelle: refused under the edit gate's cd rule: this line holds cd, pushd or popd together with a write " +
 	"(a redirect, a path a command writes, a -C directory, an inline program, or a git command that is not read-only), " +
 	"and the gate does not follow a change of directory for writes. Use an absolute path or git -C <dir> instead. " +
@@ -175,9 +171,6 @@ func (g Gate) Bash(command, cwd string) Verdict {
 	}
 	if t.OwnerSet {
 		return Verdict{Reason: OwnerSetDenied}
-	}
-	if t.OriginPin {
-		return Verdict{Reason: OriginPinDenied}
 	}
 	if t.ProjectBind && g.TeamBound != nil && g.TeamBound() {
 		return Verdict{Reason: ProjectRebindDenied}

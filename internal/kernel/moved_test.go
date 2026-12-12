@@ -17,7 +17,7 @@ func movedKernel(t *testing.T) (*Kernel, item.Item) {
 	if err := Init(root); err != nil {
 		t.Fatal(err)
 	}
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}

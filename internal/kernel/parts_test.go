@@ -54,7 +54,7 @@ func openPart(t *testing.T) *Kernel {
 	t.Helper()
 	root := partRoot(t, true)
 	writePart(t, root)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestExplicitWorkflowOverPartPlacementIsRefused(t *testing.T) {
 	root := partRoot(t, true)
 	writePart(t, root)
 	write(t, filepath.Join(root, PartsDir, "x", WorkflowsDir, "alt.toml"), partInfra)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestPartWorkflowServesOnlyItsRepository(t *testing.T) {
 	if _, err := k.Transition(context.Background(), it.ID, "build", "me"); !errors.As(err, &mismatch) {
 		t.Errorf("transition of a mismatched item: %v", err)
 	}
-	if _, err := k.GateDry(context.Background(), GateDryRequest{Ref: "x/infra/any", Item: it.ID}); !errors.As(err, &mismatch) {
+	if _, err := k.GateDry(context.Background(), GateDryRequest{Workflow: "x/infra", Gate: "any", Item: it.ID}); !errors.As(err, &mismatch) {
 		t.Errorf("dry gate of a mismatched item: %v", err)
 	}
 	if mv, err := k.NextMove(it.ID, "s"); err != nil || mv.Act != "" {
@@ -236,7 +236,7 @@ func TestNoPartsDirectoryPlacesAsToday(t *testing.T) {
 				t.Errorf("workflow %s has part %q", n, w.Part)
 			}
 		}
-		k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+		k, err := Open(Options{Root: root})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -302,7 +302,7 @@ func TestPartUnregisteredIsIgnored(t *testing.T) {
 	if _, ok := cfg.Workflows["infra/delivery"]; ok {
 		t.Error("an unregistered part's workflow loaded")
 	}
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func foreignRoot(t *testing.T) string {
 
 func TestPartUnresolvedRefusesItsStories(t *testing.T) {
 	root := foreignRoot(t)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +382,7 @@ func TestPartUnresolvedRefusesItsStories(t *testing.T) {
 			t.Errorf("part problems lack %q: %s", want, all)
 		}
 	}
-	k, err = Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err = Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestPartUnresolvedRefusesItsStories(t *testing.T) {
 	if _, err := k.Transition(context.Background(), early.ID, "done", "me"); !errors.As(err, &refused) {
 		t.Errorf("transition: %v", err)
 	}
-	if _, err := k.GateDry(context.Background(), GateDryRequest{Ref: "default/any", Item: early.ID}); !errors.As(err, &refused) {
+	if _, err := k.GateDry(context.Background(), GateDryRequest{Workflow: "default", Gate: "any", Item: early.ID}); !errors.As(err, &refused) {
 		t.Errorf("dry gate: %v", err)
 	}
 	if _, err := k.Update(self.ID, item.Fields{Repo: ptr("infra")}, "me"); !errors.As(err, &refused) {
@@ -522,7 +522,7 @@ func TestPartLoadProblems(t *testing.T) {
 			if w, ok := cfg.Workflows["x/infra"]; ok && w.Part == "x" {
 				t.Error("an unresolved part's workflow loaded")
 			}
-			k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+			k, err := Open(Options{Root: root})
 			if err != nil {
 				t.Fatalf("open: %v", err)
 			}
@@ -544,7 +544,7 @@ func TestPartsDirectoryUnreadableFailsClosed(t *testing.T) {
 	if _, err := LoadConfig(root); err == nil || !strings.Contains(err.Error(), "repos: not a directory") {
 		t.Errorf("load: %v", err)
 	}
-	if _, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)}); err == nil {
+	if _, err := Open(Options{Root: root}); err == nil {
 		t.Error("Open accepted a linked repos/")
 	}
 }

@@ -11,7 +11,7 @@ import (
 func TestReadOnlyOpenWritesNothing(t *testing.T) {
 	root, _ := queueKernel(t)
 	queueFile(t, root, "inbox", "title = \"Inbox\"\n[filter]\nkind = \"story\"\n")
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root), ReadOnly: "a dry run"})
+	k, err := Open(Options{Root: root, ReadOnly: "a dry run"})
 	if err != nil {
 		t.Fatal(err)
 	}

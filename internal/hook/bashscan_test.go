@@ -1205,31 +1205,6 @@ func TestProjectBindScan(t *testing.T) {
 	}
 }
 
-func TestOriginPinScan(t *testing.T) {
-	noFile := func(string) bool { return false }
-	for _, c := range []string{
-		"satelle project pin-origin",
-		"satelle project pin-origin --replace",
-		"satelle --json project pin-origin",
-		"env -u SATELLE_SESSION satelle project pin-origin --replace",
-		"SATELLE_SESSION= satelle project pin-origin",
-		"bash -c 'satelle project pin-origin'",
-		"sh -c \"satelle project pin-origin --replace\"",
-	} {
-		if !ScanBash(c, "/w", "/w", noFile).OriginPin {
-			t.Errorf("%q: not read as pinning the origin", c)
-		}
-		if !originPinText.MatchString(c) {
-			t.Errorf("%q: the text form does not name the pin", c)
-		}
-	}
-	for _, c := range []string{"satelle project show", "satelle project bind p", "echo 'satelle project pin-origin'"} {
-		if ScanBash(c, "/w", "/w", noFile).OriginPin {
-			t.Errorf("%q: read as pinning the origin", c)
-		}
-	}
-}
-
 const (
 	answerG = "grpcurl -plaintext 127.0.0.1:7070"
 	answerN = "satelle.local.v1.AnswerService/AnswerRequest"

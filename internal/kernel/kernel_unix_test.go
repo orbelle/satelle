@@ -135,7 +135,7 @@ to = "hold"
 from = ["hold"]
 to = "@prior"
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +386,7 @@ groups = [{ mode = "sequential", gates = ["strict"] }]
 from = ["blk"]
 to = "@prior"
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -639,7 +639,7 @@ to = "held"
 from = ["held"]
 to = "@prior"
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -716,7 +716,7 @@ func TestDispatchErrorRefusesButIsNotARound(t *testing.T) {
 
 func TestJudgeDispatchLogsUnderRuntime(t *testing.T) {
 	k, d := capped(t, "")
-	if want := filepath.Join(outsideRuntime(t, k.Root), "logs"); k.Logs != want {
+	if want := filepath.Join(k.Root, "runtime", "logs"); k.Logs != want {
 		t.Fatalf("Logs %q, want %q", k.Logs, want)
 	}
 	it, _ := k.Create(item.Fields{Kind: ptr("thing"), Title: ptr("t")}, "me")
@@ -756,7 +756,7 @@ to = "a2"
 groups = [{ gates = ["no"] }]
 `)
 	write(t, filepath.Join(root, "workflows", "wb.toml"), "[states.b0]\nstart = true\n[states.b5]\n[states.b9]\nterminal = true\n[[transition]]\nfrom = [\"b0\"]\nto = \"b5\"\n[[transition]]\nfrom = [\"b0\"]\nto = \"b9\"\n")
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}

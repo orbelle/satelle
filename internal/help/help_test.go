@@ -1510,37 +1510,3 @@ func TestJudgeTimeLimitDocumented(t *testing.T) {
 		}
 	}
 }
-
-func TestGatesFromTheBaseDocumented(t *testing.T) {
-	flat := func(name string) string {
-		top, ok := Get(name)
-		if !ok {
-			t.Fatalf("no %s topic", name)
-		}
-		return strings.Join(strings.Fields(top.Body), " ")
-	}
-	wf := flat("workflows")
-	for _, want := range []string{
-		"comes from the base commit", "read-only copy", "`SATELLE_SUBSTRATE_DIR` names the read-only base copy",
-		"--from-worktree", "takes effect only once it is on the base", "on the default branch", "check skill",
-		"binding", "principles", "pinned origin", "satelle project pin-origin", "Only a person",
-		"exact commit the pinned origin answered", "ships the base copy", "git cannot read",
-		"hostile program already running as your OS user", "sto_f1fa28ff",
-	} {
-		if !strings.Contains(wf, want) {
-			t.Errorf("the workflows topic lacks %q", want)
-		}
-	}
-	for _, gone := range []string{"as committed at HEAD", "it is `<worktree>/.satelle`"} {
-		if strings.Contains(wf, gone) {
-			t.Errorf("the workflows topic still says %q", gone)
-		}
-	}
-	rem := flat("remotes")
-	if !strings.Contains(rem, "base commit's `.satelle`") || strings.Contains(rem, "still the firing tree's") {
-		t.Error("the remotes topic does not say a fire ships the base commit's .satelle")
-	}
-	if !strings.Contains(flat("edit-gate"), "satelle project pin-origin") {
-		t.Error("the edit-gate topic does not list satelle project pin-origin as a person's verb")
-	}
-}

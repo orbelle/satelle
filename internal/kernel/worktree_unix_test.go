@@ -77,13 +77,6 @@ func targetFixture(t *testing.T, floor bool) *targetFix {
 	return f
 }
 
-func (f *targetFix) pin(t *testing.T, k *Kernel) {
-	t.Helper()
-	gittest.Git(t, f.ctl, "add", "-A", ".satelle")
-	gittest.Git(t, f.ctl, "commit", "-q", "-m", "satelle")
-	pinTestOrigin(t, f.ctl, filepath.Dir(k.OriginPinFile))
-}
-
 func (f *targetFix) mapTo(t *testing.T, path string) {
 	t.Helper()
 	local := filepath.Join(f.ctl, ".satelle", reporeg.LocalFile)
@@ -118,7 +111,7 @@ from = ["b"]
 to = "c"
 groups = [{ gates = [`+f.group+`] }]
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root), Dir: f.ctl})
+	k, err := Open(Options{Root: root, Dir: f.ctl})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +168,7 @@ func checkoutState(t *testing.T, err error, state string) *TargetCheckoutError {
 
 func dryInput(t *testing.T, k *Kernel, id, gateName string) (GateDryResult, error) {
 	t.Helper()
-	return k.GateDry(context.Background(), GateDryRequest{Ref: "line/" + gateName, Item: id, To: "c", ShowInput: true})
+	return k.GateDry(context.Background(), GateDryRequest{Workflow: "line", Gate: gateName, Item: id, To: "c", ShowInput: true})
 }
 
 type gitCall struct {
@@ -256,7 +249,6 @@ func TestTargetItemGitFactsComeFromTarget(t *testing.T) {
 				f.mapTo(t, "")
 			}
 			k, d := f.open(t)
-			f.pin(t, k)
 			g, o, repo := f.tgt, f.ctl, "web"
 			if mode != "target" {
 				g, o, repo = f.ctl, f.tgt, ""
@@ -322,8 +314,6 @@ func TestTargetItemGitFactsComeFromTarget(t *testing.T) {
 
 			if mode == "target" {
 				publishTarget(t, g)
-			} else {
-				landMain(t, g)
 			}
 			j := atB(t, k, repo)
 			f.seat(t, k, j.ID)
@@ -348,8 +338,6 @@ func TestTargetItemGitFactsComeFromTarget(t *testing.T) {
 			gittest.Git(t, g, "checkout", "-q", "main")
 			if mode == "target" {
 				publishTarget(t, g)
-			} else {
-				landMain(t, g)
 			}
 			c := atB(t, k, repo)
 			col, err := k.Collect(c.ID, "feature", "", "ada")
@@ -369,9 +357,6 @@ func TestTargetItemGitFactsComeFromTarget(t *testing.T) {
 			gittest.Git(t, g, "checkout", "-q", "main")
 			if mode == "target" {
 				publishTarget(t, g)
-			} else {
-				gittest.Git(t, g, "push", "-q", "-f", "origin", "main:main")
-				gittest.Git(t, g, "fetch", "-q", "origin", "main")
 			}
 			s2 := atB(t, k, repo)
 			if _, err := k.Ledger.Append(s2.ID, item.KindSeatBound, "ada", item.Seat{Session: "s9", Location: "local:" + f.ctl, Base: headG, Checkout: map[bool]string{true: f.tgt}[mode == "target"]}); err != nil {
@@ -382,13 +367,7 @@ func TestTargetItemGitFactsComeFromTarget(t *testing.T) {
 			if err != nil || stale == nil || stale.Head != gittest.Git(t, g, "rev-parse", "HEAD") {
 				t.Fatalf("stale %+v %v", stale, err)
 			}
-			_, err = k.Transition(ctx, s2.ID, "c", "ada")
-			var gbe *GoverningBaseError
-			refused := errors.As(err, new(*StaleBaseError))
-			if mode != "target" {
-				refused = errors.As(err, &gbe) && gbe.Reason == GovernOffDefault
-			}
-			if !refused || len(d.calls) != calls {
+			if _, err := k.Transition(ctx, s2.ID, "c", "ada"); !errors.As(err, new(*StaleBaseError)) || len(d.calls) != calls {
 				t.Fatalf("stale transition %v, calls %v", err, d.calls[calls:])
 			}
 		})
@@ -1096,7 +1075,6 @@ func TestTargetCheckoutPathShellSafe(t *testing.T) {
 func TestTargetCheckoutMovedSinceSeat(t *testing.T) {
 	f := targetFixture(t, true)
 	k, d := f.open(t)
-	f.pin(t, k)
 	it := atB(t, k, "web")
 	if s := f.seat(t, k, it.ID); s.Checkout != f.tgt {
 		t.Fatalf("seat %+v", s)
@@ -1598,7 +1576,7 @@ func TestSeatRefusesOtherMissingCheckouts(t *testing.T) {
 		const bad = "https://tok@github.com/o/web"
 		tracked := filepath.Join(f.ctl, ".satelle", reporeg.TrackedFile)
 		write(t, tracked, "[repos.web]\norigin = \""+bad+"\"\n")
-		if _, err := Open(Options{Root: filepath.Join(f.ctl, ".satelle"), Runtime: outsideRuntime(t, filepath.Join(f.ctl, ".satelle")), Dir: f.ctl}); err == nil {
+		if _, err := Open(Options{Root: filepath.Join(f.ctl, ".satelle"), Dir: f.ctl}); err == nil {
 			t.Fatal("opened a configuration whose registered origin fails CheckOrigin")
 		}
 		write(t, tracked, "[repos.web]\norigin = \""+webOrigin+"\"\n")
@@ -1649,7 +1627,6 @@ func TestTargetLinkedWorktreeSeat(t *testing.T) {
 	f.extra = "[gates.git-facts]\nskill = \"facts\"\n[gates.tree]\nskill = \"tree\"\n"
 	f.group = `"git-facts", "tree", "code-ac"`
 	k, d := f.open(t)
-	f.pin(t, k)
 	gittest.Git(t, f.tgt, "checkout", "-q", "-b", "other")
 	commitFile(t, f.tgt, "foreign/z.go", "package foreign\n")
 	publishTarget(t, f.tgt)

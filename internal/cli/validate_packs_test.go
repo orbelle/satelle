@@ -289,7 +289,6 @@ scripts = ["sh"]
 	if out := must(t, "validate"); !strings.Contains(out, "configuration valid") {
 		t.Fatalf("validate v1:\n%s", out)
 	}
-	pinFixture(t, dir)
 
 	id1 := createID(t, "story", "create", "--title", "v1", "--criteria", "c")
 	must(t, "story", "set", id1, "--status", "done")
@@ -308,7 +307,6 @@ scripts = ["sh"]
 		t.Fatalf("validate v2:\n%s", out)
 	}
 	must(t, "status")
-	landFixture(t, dir)
 
 	id2 := createID(t, "story", "create", "--title", "v2", "--criteria", "c")
 	must(t, "story", "set", id2, "--status", "done")

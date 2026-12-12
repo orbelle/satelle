@@ -40,7 +40,7 @@ from = ["b"]
 to = "c"
 groups = [{ gates = ["code-ac"] }]
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root), Dir: dir})
+	k, err := Open(Options{Root: root, Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ to = "held"
 from = ["build"]
 to = "done"
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root), Dir: dir})
+	k, err := Open(Options{Root: root, Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

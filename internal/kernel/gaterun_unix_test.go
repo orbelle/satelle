@@ -93,7 +93,7 @@ to = "held"
 from = ["held"]
 to = "@prior"
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func dry(t *testing.T, k *Kernel, req GateDryRequest) GateDryResult {
 func TestGateDryCheckGetsTheTransitionsInput(t *testing.T) {
 	k, _, dumps := dryFixture(t)
 	it := newThing(t, k)
-	res := dry(t, k, GateDryRequest{Ref: "flow/probe", Item: it.ID})
+	res := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "probe", Item: it.ID})
 	if res.From != "open" || res.To != "work" || res.Result.Result != gate.Accept || res.Result.Notes != "probed" {
 		t.Fatalf("dry run %+v %+v", res, res.Result)
 	}
@@ -183,7 +183,7 @@ func TestGateDryJudgeGetsTheTransitionsPrompt(t *testing.T) {
 	it := newThing(t, k)
 	moveTo(t, k, it.ID, "plan")
 	mustAttach(t, k, it.ID, "plan", "the plan\n")
-	res := dry(t, k, GateDryRequest{Ref: "flow/review", Item: it.ID})
+	res := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "review", Item: it.ID})
 	if res.To != "work" || res.Result.Result != gate.Accept || res.Result.Binding != "r1" {
 		t.Fatalf("dry run %+v", res.Result)
 	}
@@ -222,18 +222,18 @@ func TestGateDryRecordsNothing(t *testing.T) {
 		}
 	}
 	for i := 0; i < 3; i++ {
-		if res := dry(t, k, GateDryRequest{Ref: "flow/panel", Item: it.ID}); res.Result.Result != gate.Reject {
+		if res := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "panel", Item: it.ID}); res.Result.Result != gate.Reject {
 			t.Fatalf("panel %+v", res.Result)
 		}
 		unchanged("reject")
 	}
-	if res := dry(t, k, GateDryRequest{Ref: "flow/pick", Item: it.ID, To: "closed"}); res.Result.Result != gate.Accept {
+	if res := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "pick", Item: it.ID, To: "closed"}); res.Result.Result != gate.Accept {
 		t.Fatalf("pick %+v", res.Result)
 	}
 	unchanged("accept")
 	delete(d.answers, "r1")
 	delete(d.answers, "r2")
-	if res := dry(t, k, GateDryRequest{Ref: "flow/panel", Item: it.ID}); res.Result.Result != gate.Error {
+	if res := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "panel", Item: it.ID}); res.Result.Result != gate.Error {
 		t.Fatalf("errored panel %+v", res.Result)
 	}
 	unchanged("error")
@@ -295,13 +295,13 @@ func TestGateDrySelectsTheTransition(t *testing.T) {
 	moveTo(t, k, working.ID, "work")
 	before := len(dumpsOf(t, dumps))
 
-	if res := dry(t, k, GateDryRequest{Ref: "flow/panel", Item: working.ID}); res.From != "work" || res.To != "closed" {
+	if res := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "panel", Item: working.ID}); res.From != "work" || res.To != "closed" {
 		t.Fatalf("default: %s -> %s", res.From, res.To)
 	}
-	if res := dry(t, k, GateDryRequest{Ref: "flow/panel", Item: opened.ID, From: "work"}); res.From != "work" || res.To != "closed" {
+	if res := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "panel", Item: opened.ID, From: "work"}); res.From != "work" || res.To != "closed" {
 		t.Fatalf("--from: %s -> %s", res.From, res.To)
 	}
-	if res := dry(t, k, GateDryRequest{Ref: "flow/pick", Item: working.ID, To: "plan"}); res.To != "plan" || res.Result.Result != gate.Accept {
+	if res := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "pick", Item: working.ID, To: "plan"}); res.To != "plan" || res.Result.Result != gate.Accept {
 		t.Fatalf("--to: %+v", res)
 	}
 	calls := len(d.calls)
@@ -310,12 +310,12 @@ func TestGateDrySelectsTheTransition(t *testing.T) {
 		req  GateDryRequest
 		want []string
 	}{
-		{"two transitions", GateDryRequest{Ref: "flow/pick", Item: working.ID}, []string{"closed, plan", "--to"}},
-		{"unknown workflow", GateDryRequest{Ref: "nope/pick", Item: working.ID}, []string{`"nope"`, "flow"}},
-		{"unknown gate", GateDryRequest{Ref: "flow/nope", Item: working.ID}, []string{`"nope"`, "guarded, panel, pick, probe, review"}},
-		{"not a state", GateDryRequest{Ref: "flow/panel", Item: working.ID, From: "nope"}, []string{`"nope"`, "--from"}},
-		{"no transition from the state", GateDryRequest{Ref: "flow/panel", Item: opened.ID}, []string{`"open"`, "--from"}},
-		{"--to does not run the gate", GateDryRequest{Ref: "flow/panel", Item: working.ID, To: "held"}, []string{"work -> held", "panel"}},
+		{"two transitions", GateDryRequest{Workflow: "flow", Gate: "pick", Item: working.ID}, []string{"closed, plan", "--to"}},
+		{"unknown workflow", GateDryRequest{Workflow: "nope", Gate: "pick", Item: working.ID}, []string{`"nope"`, "flow"}},
+		{"unknown gate", GateDryRequest{Workflow: "flow", Gate: "nope", Item: working.ID}, []string{`"nope"`, "guarded, panel, pick, probe, review"}},
+		{"not a state", GateDryRequest{Workflow: "flow", Gate: "panel", Item: working.ID, From: "nope"}, []string{`"nope"`, "--from"}},
+		{"no transition from the state", GateDryRequest{Workflow: "flow", Gate: "panel", Item: opened.ID}, []string{`"open"`, "--from"}},
+		{"--to does not run the gate", GateDryRequest{Workflow: "flow", Gate: "panel", Item: working.ID, To: "held"}, []string{"work -> held", "panel"}},
 	} {
 		_, err := k.GateDry(context.Background(), c.req)
 		if err == nil {
@@ -336,13 +336,13 @@ func TestGateDrySelectsTheTransition(t *testing.T) {
 func TestGateDryShowInputRunsNothing(t *testing.T) {
 	k, d, dumps := dryFixture(t)
 	it := newThing(t, k)
-	show := dry(t, k, GateDryRequest{Ref: "flow/probe", Item: it.ID, ShowInput: true})
+	show := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "probe", Item: it.ID, ShowInput: true})
 	if show.Result != nil || show.Input == nil || show.Input.Kind != gate.InputCheck || show.Input.Check == nil {
 		t.Fatalf("show-input %+v", show)
 	}
 	guarded := newThing(t, k)
 	moveTo(t, k, guarded.ID, "work")
-	trig := dry(t, k, GateDryRequest{Ref: "flow/guarded", Item: guarded.ID, ShowInput: true})
+	trig := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "guarded", Item: guarded.ID, ShowInput: true})
 	if trig.Input.Trigger == nil || trig.Input.Trigger.Skill != "probe" || trig.To != "plan" {
 		t.Fatalf("trigger input %+v", trig.Input)
 	}
@@ -362,7 +362,7 @@ func TestGateDryShowInputRunsNothing(t *testing.T) {
 
 	judged := newThing(t, k)
 	moveTo(t, k, judged.ID, "plan")
-	in := dry(t, k, GateDryRequest{Ref: "flow/review", Item: judged.ID, ShowInput: true}).Input
+	in := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "review", Item: judged.ID, ShowInput: true}).Input
 	if len(d.calls) != 0 || in.Kind != gate.InputJudge || len(in.Judges) != 1 || in.Judges[0] != "r1" {
 		t.Fatalf("judge input %+v, calls %v", in, d.calls)
 	}
@@ -378,7 +378,7 @@ func TestGateDryShowInputListsUntrackedApart(t *testing.T) {
 	k.Git = fakeGit{changed: []string{"src/a.go"}, untracked: []string{"scratch.txt"}}
 	it := newThing(t, k)
 	moveTo(t, k, it.ID, "plan")
-	in := dry(t, k, GateDryRequest{Ref: "flow/review", Item: it.ID, ShowInput: true}).Input
+	in := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "review", Item: it.ID, ShowInput: true}).Input
 	if len(d.calls) != 0 || in == nil || in.Kind != gate.InputJudge {
 		t.Fatalf("judge input %+v, calls %v", in, d.calls)
 	}
@@ -399,9 +399,9 @@ func TestGateDryJudgesAnUnpresentedPlan(t *testing.T) {
 	moveTo(t, k, it.ID, "plan")
 	start, _ := chain(t, k, it.ID)
 	mustAttach(t, k, it.ID, "plan", "draft one\n")
-	dry(t, k, GateDryRequest{Ref: "flow/review", Item: it.ID})
+	dry(t, k, GateDryRequest{Workflow: "flow", Gate: "review", Item: it.ID})
 	mustAttach(t, k, it.ID, "plan", "draft two\n")
-	dry(t, k, GateDryRequest{Ref: "flow/review", Item: it.ID})
+	dry(t, k, GateDryRequest{Workflow: "flow", Gate: "review", Item: it.ID})
 	if len(d.reqs) != 2 || !strings.Contains(d.reqs[0].Prompt, "attachments/plan") {
 		t.Fatalf("prompts %d", len(d.reqs))
 	}
@@ -490,7 +490,7 @@ to = "held"
 from = ["held"]
 to = "@prior"
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1032,7 +1032,7 @@ tools = ["Read"]
 		t.Fatalf("Validate with brief: %v", errs)
 	}
 	k0.Close()
-	k, err := Open(Options{Root: k0.Root, Runtime: outsideRuntime(t, k0.Root)})
+	k, err := Open(Options{Root: k0.Root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1043,7 +1043,7 @@ tools = ["Read"]
 
 	it := newThing(t, k)
 	moveTo(t, k, it.ID, "plan")
-	in := dry(t, k, GateDryRequest{Ref: "flow/review", Item: it.ID, ShowInput: true}).Input
+	in := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "review", Item: it.ID, ShowInput: true}).Input
 	if in == nil || !strings.Contains(in.Prompt, "Brief:\nRead only the diff and files it touches.\n\nKind:") {
 		t.Fatalf("show-input without brief: %+v", in)
 	}
@@ -1058,7 +1058,7 @@ tools = ["Read"]
 		t.Fatalf("show-input differs from transition:\n--- shown\n%s\n--- dispatched\n%s", in.Prompt, d.reqs[0].Prompt)
 	}
 
-	pin := dry(t, k, GateDryRequest{Ref: "flow/panel", Item: it.ID, ShowInput: true}).Input
+	pin := dry(t, k, GateDryRequest{Workflow: "flow", Gate: "panel", Item: it.ID, ShowInput: true}).Input
 	if pin == nil || !strings.Contains(pin.Prompts["r1"], "Brief:\nRead only the diff and files it touches.\n\nKind:") || strings.Contains(pin.Prompts["r2"], "Brief:") || pin.Prompt != pin.Prompts["r2"] {
 		t.Fatalf("panel show-input: %+v", pin)
 	}

@@ -51,7 +51,6 @@ func seededReport(t *testing.T) string {
 	dir := isolate(t)
 	must(t, "init")
 	writeDryWorkflow(t, dir)
-	pinFixture(t, dir)
 	id := createID(t, "story", "create", "--title", "report")
 	seedGateRun(t, id, `{"transition":"a->b","gate":"seeded","binding":"j","model":"seeded-m","result":"reject","coverage":"c1","tokens_in":40,"tokens_out":4,"duration_ms":3000}`)
 	seedGateRun(t, id, `{"transition":"a->b","gate":"seeded","binding":"j","model":"seeded-m","result":"accept","coverage":"c2","tokens_in":60,"tokens_out":6,"duration_ms":5000}`)
@@ -295,7 +294,6 @@ func TestGateReportItemOutcome(t *testing.T) {
 	dir := isolate(t)
 	must(t, "init")
 	perfCmd, flipCmd, p1Cmd, p2Cmd := writeOutcomeWorkflow(t, dir)
-	pinFixture(t, dir)
 	id := createID(t, "story", "create", "--title", "outcome", "--workflow", "outcome")
 	must(t, "story", "perform", id)
 	seedPerformerRun(t, id, `{"state":"st-mid","binding":"perf-mid","skill":"s","command":"codex","model":"m-perf-mid"}`)
@@ -373,7 +371,6 @@ func TestGateReportItemJSONMatchesTheTable(t *testing.T) {
 	dir := isolate(t)
 	must(t, "init")
 	writeOutcomeWorkflow(t, dir)
-	pinFixture(t, dir)
 	id := createID(t, "story", "create", "--title", "json outcome", "--workflow", "outcome")
 	must(t, "story", "perform", id)
 	if _, err := run(t, "", "story", "set", id, "--status", "st-b"); err == nil {

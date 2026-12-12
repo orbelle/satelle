@@ -4,16 +4,6 @@ text = "satelle story record <id> --file F"
 why = "E2: the operator's verb; a named session is refused"
 
 [[exception]]
-file = "internal/help/topics/workflows.md"
-text = "satelle project pin-origin"
-why = "E2: a person's verb; a named session is refused"
-
-[[exception]]
-file = "internal/help/topics/edit-gate.md"
-text = "satelle project pin-origin"
-why = "E2: a person's verb; a named session is refused"
-
-[[exception]]
 file = "*"
 text = "satelle hook gate"
 why = "E3: the harness's call; the session arrives in its payload"
