@@ -217,7 +217,7 @@ func apply(home, satelleHome string, force, refresh bool) (Result, error) {
 			res.Kept = append(res.Kept, Kept{p, ReasonMissing})
 			keep(now, was, f.Rel)
 			continue
-		case err == nil && !force && sum(have) != was[f.Rel]:
+		case err == nil && !force && edited(have, was[f.Rel]):
 			res.Kept = append(res.Kept, Kept{p, ReasonChanged})
 			keep(now, was, f.Rel)
 			continue
@@ -248,7 +248,7 @@ func apply(home, satelleHome string, force, refresh bool) (Result, error) {
 			errs = append(errs, err)
 			keep(now, was, rel)
 			continue
-		case !force && sum(have) != was[rel]:
+		case !force && edited(have, was[rel]):
 			res.Kept = append(res.Kept, Kept{p, ReasonRetired})
 			keep(now, was, rel)
 			continue
@@ -265,6 +265,41 @@ func apply(home, satelleHome string, force, refresh bool) (Result, error) {
 		errs = append(errs, fmt.Errorf("record %s: %w", recordPath(satelleHome), err))
 	}
 	return res, errors.Join(errs...)
+}
+
+func edited(have []byte, recorded string) bool { return sum(have) != recorded }
+
+func Changed(home, satelleHome string) (kept []Kept, recorded bool, err error) {
+	rec, err := loadRecord(satelleHome)
+	if err != nil {
+		return nil, false, err
+	}
+	key := homeKey(home)
+	was, ok := rec.Homes[key]
+	if !ok {
+		return nil, false, nil
+	}
+	var errs []error
+	check := func(rels []string, reason string) {
+		for _, rel := range rels {
+			h, ok := was[rel]
+			if !ok {
+				continue
+			}
+			p := filepath.Join(key, filepath.FromSlash(rel))
+			have, err := os.ReadFile(p)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+			case err != nil:
+				errs = append(errs, err)
+			case edited(have, h):
+				kept = append(kept, Kept{p, reason})
+			}
+		}
+	}
+	check(order, ReasonChanged)
+	check(retired, ReasonRetired)
+	return kept, true, errors.Join(errs...)
 }
 
 func keep(now, was map[string]string, rel string) {
