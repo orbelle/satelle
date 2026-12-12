@@ -122,7 +122,7 @@ const SAMPLE_VERSION = "satelle 0.0.0 (sample)";
 
 const REQ_LIST = ["request", "list", "--json"];
 const REQ_ANSWER = ["request", "answer"], ANSWER_OPTION_FLAG = "--option", ANSWER_VERSION_FLAG = "--version", ANSWER_COMMENT_FLAG = "--comment";
-const REQ_NOTE = ["request", "note"], NOTE_TEXT_FLAG = "--body";
+const REQ_NOTE = ["request", "note"], NOTE_TEXT_FLAG = "--body", PERSON_NOTE_FLAG = "--person";
 const REQ_GET = ["request", "get"], REQ_GET_JSON = "--json";
 const REJECT_ALL = "reject", REJECT_ALL_LABEL = "Reject all", ACK = "ack", ACK_LABEL = "Ack";
 const NO_SESSION = ["-u", "SATELLE_SESSION"];
@@ -590,7 +590,7 @@ export default class Satelle extends View {
   note(row, cx) {
     const id = row.id, box = this.noteInput(id), text = box.value().trim();
     if (!text || this.noting?.[id]) return;
-    (this.noting ??= {})[id] = this.asPerson([...REQ_NOTE, id, NOTE_TEXT_FLAG, text], cx, (r) => {
+    (this.noting ??= {})[id] = this.asPerson([...REQ_NOTE, id, NOTE_TEXT_FLAG, text, PERSON_NOTE_FLAG], cx, (r) => {
       this.noting[id] = false;
       if (r.code === 0) { if (this.noteInputs[id] === box) box.set_value(""); delete this.noteRefusals[id]; this.setBanner(firstLine(r.stdout) || "noted " + id); }
       else this.noteRefusals[id] = refusalOf(r);

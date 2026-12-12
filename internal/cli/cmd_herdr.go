@@ -31,7 +31,8 @@ so satelle's own proof and refusals stand; it writes no attachment and moves
 no item itself. herdr may send an answer to satelled's gRPC answer call
 instead, falling back to 'satelle request answer' for the requests satelled
 refuses as needing it; today the panel runs 'satelle request answer' and
-'satelle request note'.
+'satelle request note --person', the person's own note, which the class's
+review gate does not judge.
 
 The panel shows the focused folder's project while that folder is governed or
 mapped (a satelle repo, or a checkout a control repository maps, or a linked
@@ -98,7 +99,7 @@ everyone counts show the filtered numbers, while the tab's own count stays the
 unfiltered count of open requests waiting on you.
 
 Selecting an option runs 'satelle request answer' as the person, and the note
-box runs 'satelle request note'; a banner under the header shows the time and
+box runs 'satelle request note --person'; a banner under the header shows the time and
 the outcome line of the last answer or note until the next one, and a refusal
 shows on the card, naming the option that was refused, with the request still
 open. A request reworded after the tab first read it (its body_version rose) is
@@ -240,7 +241,7 @@ other non-JSON body shows as plain muted text, an open non-JSON request keeps
 ack and reject all, and a settled one shows neither. The tab shows the count of open requests waiting on you and
 refreshes on r and every 60 seconds. Selecting an option runs 'satelle request
 answer' as the signed-in person with SATELLE_SESSION unset, and a note runs
-'satelle request note' the same way.
+'satelle request note --person' the same way.
 A request reworded after the tab first read it (its body_version rose) is
 marked reworded, on its row and at the top of its card with the old and new
 version, asking the person to read it again before choosing; an answer refused

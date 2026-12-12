@@ -1039,7 +1039,7 @@ func TestEditGateTopicNamesTheOperatorScanLimits(t *testing.T) {
 	if !ok {
 		t.Fatal("no edit-gate topic")
 	}
-	for _, want := range []string{"satelle request answer", "best-effort", "--json", "IFS", "<<<", "eval", "unverified", "sto_d055f1f8"} {
+	for _, want := range []string{"satelle request answer", "best-effort", "--json", "IFS", "<<<", "eval", "unverified", "sto_d055f1f8", "satelle request note … --person"} {
 		if !strings.Contains(top.Body, want) {
 			t.Errorf("the edit-gate topic lacks %q", want)
 		}
@@ -1384,7 +1384,8 @@ func TestRequestsTopicDocumentsRisk(t *testing.T) {
 		"first assessment", "always counts", "accept_by_risk[risk]", "not trusted", "risk:<risk>", "`risk_by`",
 		"(class <c>, risk <r>) accepts <kinds>", "no verb an agent session may run lowers a risk",
 		"[review]", "refuses the open", "the repository's substrate", "could not be run", "before request.opened",
-		"request amend", "request note"} {
+		"request amend", "request note", "an agent note, an open and an amend", "not a note the person writes",
+		"own note with `satelle request note`, giving the request, `--body` and `--person`", "herdr Approvals tab"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}
