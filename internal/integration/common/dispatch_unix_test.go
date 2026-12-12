@@ -106,7 +106,7 @@ func TestRunOnceLaunchPrefix(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	argv := []string{"satelle-launch-fake", "a", "b"}
 	for launch, want := range map[string]string{"": "wrapped= args=a b", "env SATELLE_WRAPPED=1": "wrapped=1 args=a b"} {
-		req := Request{Dir: t.TempDir(), Target: &Target{Environ: []string{}, Launch: strings.Fields(launch)}}
+		req := Request{Dir: t.TempDir(), Target: &Target{Environ: []string{}}, Launch: strings.Fields(launch)}
 		out, err := RunOnce(context.Background(), argv, "", req)
 		if err != nil || string(out) != want {
 			t.Errorf("launch %q: %q %v, want %q", launch, out, err, want)

@@ -31,6 +31,8 @@ func (Dispatch) Confinement() common.Confinement {
 		ProjectFiles: []string{".grok"},
 		AuthEnv:      []string{"XAI_API_KEY", "GROK_API_KEY"},
 		Refuse:       "its argv has no flag that stops it loading the checkout's AGENTS.md, and the harness record shows none",
+		HomeDirs:     []string{".grok"},
+		FreshDirs:    []string{".grok/agent-host"},
 	}
 }
 

@@ -29,6 +29,7 @@ func (Dispatch) Confinement() common.Confinement {
 		FileTools:     true,
 		Shell:         true,
 		LoadsReadDirs: true,
+		HomeDirs:      []string{".claude", ".claude.json"},
 	}
 }
 

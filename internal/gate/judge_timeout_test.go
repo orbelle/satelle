@@ -131,3 +131,34 @@ func TestJudgeBound(t *testing.T) {
 		t.Fatalf("x: %v, bound %v", err, berr)
 	}
 }
+
+type boundRecorder struct {
+	*fakeDispatcher
+	bound [][]string
+}
+
+func (b *boundRecorder) Dispatch(ctx context.Context, role agent.Role, req agent.Request) (agent.Result, error) {
+	b.bound = append(b.bound, req.ReadBound)
+	return b.fakeDispatcher.Dispatch(ctx, role, req)
+}
+
+func TestAskSetsReadBound(t *testing.T) {
+	for name, c := range map[string]struct {
+		worktree, scratch string
+		want              []string
+	}{
+		"this repository": {want: []string{"/repo", "/record", "/repo/.satelle"}},
+		"target":          {worktree: "/wt", scratch: "/scratch", want: []string{"/wt", "/record", "/scratch", "/repo/.satelle"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, d := fallbackRun(workflow.Gate{Skill: "judge", Agent: "y1"}, nil)
+			rec := &boundRecorder{fakeDispatcher: d}
+			r.Dispatcher = rec
+			r.Dir, r.RecordDir, r.Substrate, r.Worktree, r.Scratch = "/repo", "/record", "/repo/.satelle", c.worktree, c.scratch
+			r.Execute(context.Background())
+			if len(rec.bound) != 1 || !slices.Equal(rec.bound[0], c.want) {
+				t.Fatalf("read bound %q, want %q", rec.bound, c.want)
+			}
+		})
+	}
+}
