@@ -22,6 +22,8 @@ func Commutes(before []ledger.Event, fork int, local, store ledger.Event) (bool,
 		return storeAttachmentCommutes(before[:fork], local, store)
 	case descriptiveUpdate(store):
 		return updateCommutes(local, store)
+	case local.Kind == KindAttachmentAdd && (store.Kind == KindTransitioned || (store.Kind == KindUpdated && movedState(store) == "")):
+		return newAttachmentCommutes(before, local)
 	case local.Kind == KindQueueAdded:
 		return queueAddCommutes(before, local, store)
 	case store.Kind == KindRequestAnswered || store.Kind == KindRequestNoted:
@@ -122,18 +124,9 @@ func storeAttachmentCommutes(shared []ledger.Event, local, store ledger.Event) (
 	if err := store.Decode(&s); err != nil {
 		return false, err
 	}
-	onPrefix := false
-	for _, e := range shared {
-		if e.Kind != KindAttachmentAdd {
-			continue
-		}
-		var a Attachment
-		if err := e.Decode(&a); err != nil {
-			return false, err
-		}
-		if a.Name == s.Name {
-			onPrefix = true
-		}
+	onPrefix, err := nameAttached(shared, s.Name)
+	if err != nil {
+		return false, err
 	}
 	if local.Kind == KindAttachmentAdd {
 		var l Attachment
@@ -148,6 +141,38 @@ func storeAttachmentCommutes(shared []ledger.Event, local, store ledger.Event) (
 		return local.Kind != KindGateStart && local.Kind != KindGateRun, nil
 	}
 	return true, nil
+}
+
+func nameAttached(events []ledger.Event, name string) (bool, error) {
+	found := false
+	for _, e := range events {
+		if e.Kind != KindAttachmentAdd {
+			continue
+		}
+		var a Attachment
+		if err := e.Decode(&a); err != nil {
+			return false, err
+		}
+		if a.Name == name {
+			found = true
+		}
+	}
+	return found, nil
+}
+
+func newAttachmentCommutes(before []ledger.Event, local ledger.Event) (bool, error) {
+	var l Attachment
+	if err := local.Decode(&l); err != nil {
+		return false, err
+	}
+	if l.Operator {
+		return false, nil
+	}
+	on, err := nameAttached(before, l.Name)
+	if err != nil {
+		return false, err
+	}
+	return !on, nil
 }
 
 func isRequestKind(kind string) bool {
@@ -254,14 +279,24 @@ func releaseCommutes(local, store ledger.Event) (bool, error) {
 	if err := local.Decode(&r); err != nil {
 		return false, err
 	}
-	if store.Kind != KindSeatBound {
+	var session string
+	switch store.Kind {
+	case KindSeatBound:
+		var s Seat
+		if err := store.Decode(&s); err != nil {
+			return false, err
+		}
+		session = s.Session
+	case KindSeatReleased:
+		var s SeatRelease
+		if err := store.Decode(&s); err != nil {
+			return false, err
+		}
+		session = s.Session
+	default:
 		return true, nil
 	}
-	var s Seat
-	if err := store.Decode(&s); err != nil {
-		return false, err
-	}
-	return s.Session != r.Session, nil
+	return session != r.Session, nil
 }
 
 func queueAddCommutes(before []ledger.Event, local, store ledger.Event) (bool, error) {

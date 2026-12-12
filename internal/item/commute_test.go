@@ -77,7 +77,7 @@ func TestCommutesAllowlist(t *testing.T) {
 
 	seatPrefix := cat(one(queueCreated(t, nil)), one(bound(t, "S"), bound(t, "T")))
 	for name, s := range map[string]ledger.Event{
-		"release S": released(t, "S"), "release T": released(t, "T"), "bind T": bound(t, "T"),
+		"release T": released(t, "T"), "bind T": bound(t, "T"),
 		"transition": moved(t, "a", "b"), "update": upd, "gate": gate,
 		"operator attachment": op, "attachment": att, "fire": fired(t),
 	} {
@@ -193,7 +193,6 @@ func TestCommutesRefuses(t *testing.T) {
 		{"seat.bound", bound(t, "T"), released(t, "S"), false},
 		{"item.updated", ev(t, KindUpdated, Fields{}), store, false},
 		{"operator attachment", ev(t, KindAttachmentAdd, Attachment{Name: "n", Operator: true}), store, false},
-		{"attachment", ev(t, KindAttachmentAdd, Attachment{Name: "n"}), store, false},
 		{"queue.fired", fired(t), released(t, "S"), false},
 		{"queue.removed", removed(t, "id"), released(t, "S"), false},
 		{"branch.collected", ev(t, "branch.collected", map[string]string{}), released(t, "S"), false},
@@ -205,6 +204,8 @@ func TestCommutesRefuses(t *testing.T) {
 		{"add past add of another cause", l, added(t, "id", "c2"), false},
 		{"add past remove of it", l, removed(t, "id"), false},
 		{"release past bind of the session", released(t, "S"), bound(t, "S"), false},
+		{"release past a release of the session", released(t, "S"), released(t, "S"), false},
+		{"release past an undecodable store release", released(t, "S"), raw(KindSeatReleased, `{"session":1}`), true},
 		{"transition past an update setting workflow", moved(t, "plan", "in_progress"), ev(t, KindUpdated, Fields{Workflow: new(string)}), false},
 		{"transition past an update setting status", moved(t, "plan", "in_progress"), ev(t, KindUpdated, Fields{Status: new(string)}), false},
 		{"transition past an update setting repo", moved(t, "plan", "in_progress"), ev(t, KindUpdated, Fields{Repo: new(string)}), false},
@@ -734,6 +735,80 @@ func TestCommutesRefusesBesideAStoreAttachment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ok, err := Commutes(tc.before, tc.fork, tc.local, tc.store)
 			if ok || err == nil {
+				t.Fatalf("Commutes %v %v, want false with an error", ok, err)
+			}
+		})
+	}
+}
+
+func TestCommutesANewLocalAttachmentPastAStoreMove(t *testing.T) {
+	prefix := storyPrefix(t, attached(t, "old", false))
+	l := attached(t, "m", false)
+	for name, s := range map[string]ledger.Event{
+		"transition":         moved(t, "plan", "in_progress"),
+		"update of workflow": ev(t, KindUpdated, Fields{Workflow: new(string)}),
+		"update of status":   ev(t, KindUpdated, Fields{Status: new(string)}),
+		"update of repo":     ev(t, KindUpdated, Fields{Repo: new(string)}),
+		"empty update":       ev(t, KindUpdated, Fields{}),
+		"queue-file rewrite": titleRewrite(t),
+		"descriptive update": ev(t, KindUpdated, Fields{Title: new(string)}),
+	} {
+		ok, err := Commutes(prefix, len(prefix), l, s)
+		if err != nil || !ok {
+			t.Errorf("a new attachment beside a store %s: %v %v", name, ok, err)
+			continue
+		}
+		ab, ba := cat(prefix, one(l, s)), cat(prefix, one(s, l))
+		x, errA := Fold(ab)
+		y, errB := Fold(ba)
+		if errA != nil || errB != nil || !reflect.DeepEqual(x, y) {
+			t.Errorf("a new attachment beside a store %s folds %+v (%v) one way and %+v (%v) the other", name, x, errA, y, errB)
+		}
+		if a, b := FoldSeats(ab), FoldSeats(ba); !slices.Equal(a, b) {
+			t.Errorf("a new attachment beside a store %s folds the seats %v one way and %v the other", name, a, b)
+		}
+		if a, b := latestByName(ab), latestByName(ba); !maps.Equal(a, b) {
+			t.Errorf("a new attachment beside a store %s holds %v one way and %v the other", name, a, b)
+		}
+	}
+}
+
+func TestCommutesRefusesALocalAttachmentPastAStoreMove(t *testing.T) {
+	prefix := storyPrefix(t, attached(t, "old", false))
+	toWork := moved(t, "plan", "in_progress")
+	m := attached(t, "m", false)
+	withN := storyPrefix(t, attached(t, "n", false))
+	for _, tc := range []struct {
+		name   string
+		before []ledger.Event
+		fork   int
+		local  ledger.Event
+		store  ledger.Event
+	}{
+		{"name on the chain past a transition", withN, len(withN), attached(t, "n", false), toWork},
+		{"name an earlier store event attached", cat(prefix, one(m)), len(prefix), m, toWork},
+		{"past a migration update", prefix, len(prefix), m, ev(t, KindUpdated, map[string]string{"title": "t", "moved_state": "build"})},
+		{"operator attachment past a workflow update", prefix, len(prefix), attached(t, "m", true), ev(t, KindUpdated, Fields{Workflow: new(string)})},
+		{"operator attachment past a transition", prefix, len(prefix), attached(t, "m", true), toWork},
+		{"past a store release", prefix, len(prefix), m, released(t, "T")},
+		{"past a store bind", prefix, len(prefix), m, bound(t, "T")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if ok, err := Commutes(tc.before, tc.fork, tc.local, tc.store); ok || err != nil {
+				t.Fatalf("Commutes %v %v, want false with no error", ok, err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name   string
+		before []ledger.Event
+		local  ledger.Event
+	}{
+		{"undecodable local attachment", prefix, raw(KindAttachmentAdd, `{"name":1}`)},
+		{"undecodable chain attachment", storyPrefix(t, raw(KindAttachmentAdd, `{"name":1}`)), m},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if ok, err := Commutes(tc.before, len(tc.before), tc.local, toWork); ok || err == nil {
 				t.Fatalf("Commutes %v %v, want false with an error", ok, err)
 			}
 		})
