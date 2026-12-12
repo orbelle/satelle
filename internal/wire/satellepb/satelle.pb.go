@@ -3394,6 +3394,522 @@ func (x *PullRequestEvent) GetReceivedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+type CreateAgentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Projects      []string               `protobuf:"bytes,3,rep,name=projects,proto3" json:"projects,omitempty"`
+	Sync          bool                   `protobuf:"varint,4,opt,name=sync,proto3" json:"sync,omitempty"`
+	StoryList     bool                   `protobuf:"varint,5,opt,name=story_list,json=storyList,proto3" json:"story_list,omitempty"`
+	ReadOnly      bool                   `protobuf:"varint,6,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	TtlDays       int32                  `protobuf:"varint,7,opt,name=ttl_days,json=ttlDays,proto3" json:"ttl_days,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateAgentRequest) Reset() {
+	*x = CreateAgentRequest{}
+	mi := &file_satelle_v1_satelle_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAgentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAgentRequest) ProtoMessage() {}
+
+func (x *CreateAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_satelle_v1_satelle_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAgentRequest.ProtoReflect.Descriptor instead.
+func (*CreateAgentRequest) Descriptor() ([]byte, []int) {
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *CreateAgentRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *CreateAgentRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateAgentRequest) GetProjects() []string {
+	if x != nil {
+		return x.Projects
+	}
+	return nil
+}
+
+func (x *CreateAgentRequest) GetSync() bool {
+	if x != nil {
+		return x.Sync
+	}
+	return false
+}
+
+func (x *CreateAgentRequest) GetStoryList() bool {
+	if x != nil {
+		return x.StoryList
+	}
+	return false
+}
+
+func (x *CreateAgentRequest) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
+}
+
+func (x *CreateAgentRequest) GetTtlDays() int32 {
+	if x != nil {
+		return x.TtlDays
+	}
+	return 0
+}
+
+type Agent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Workspace     string                 `protobuf:"bytes,2,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Projects      []string               `protobuf:"bytes,4,rep,name=projects,proto3" json:"projects,omitempty"`
+	Sync          bool                   `protobuf:"varint,5,opt,name=sync,proto3" json:"sync,omitempty"`
+	StoryList     bool                   `protobuf:"varint,6,opt,name=story_list,json=storyList,proto3" json:"story_list,omitempty"`
+	ReadOnly      bool                   `protobuf:"varint,7,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	LastUsedAt    *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Agent) Reset() {
+	*x = Agent{}
+	mi := &file_satelle_v1_satelle_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Agent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Agent) ProtoMessage() {}
+
+func (x *Agent) ProtoReflect() protoreflect.Message {
+	mi := &file_satelle_v1_satelle_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Agent.ProtoReflect.Descriptor instead.
+func (*Agent) Descriptor() ([]byte, []int) {
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *Agent) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Agent) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *Agent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Agent) GetProjects() []string {
+	if x != nil {
+		return x.Projects
+	}
+	return nil
+}
+
+func (x *Agent) GetSync() bool {
+	if x != nil {
+		return x.Sync
+	}
+	return false
+}
+
+func (x *Agent) GetStoryList() bool {
+	if x != nil {
+		return x.StoryList
+	}
+	return false
+}
+
+func (x *Agent) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
+}
+
+func (x *Agent) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *Agent) GetLastUsedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastUsedAt
+	}
+	return nil
+}
+
+type CreateAgentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Agent         *Agent                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	Token         string                 `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateAgentResponse) Reset() {
+	*x = CreateAgentResponse{}
+	mi := &file_satelle_v1_satelle_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAgentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAgentResponse) ProtoMessage() {}
+
+func (x *CreateAgentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_satelle_v1_satelle_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAgentResponse.ProtoReflect.Descriptor instead.
+func (*CreateAgentResponse) Descriptor() ([]byte, []int) {
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *CreateAgentResponse) GetAgent() *Agent {
+	if x != nil {
+		return x.Agent
+	}
+	return nil
+}
+
+func (x *CreateAgentResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+type TrustAgentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Agent         string                 `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
+	Issuer        string                 `protobuf:"bytes,3,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	Subject       string                 `protobuf:"bytes,4,opt,name=subject,proto3" json:"subject,omitempty"`
+	Audience      string                 `protobuf:"bytes,5,opt,name=audience,proto3" json:"audience,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrustAgentRequest) Reset() {
+	*x = TrustAgentRequest{}
+	mi := &file_satelle_v1_satelle_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrustAgentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrustAgentRequest) ProtoMessage() {}
+
+func (x *TrustAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_satelle_v1_satelle_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrustAgentRequest.ProtoReflect.Descriptor instead.
+func (*TrustAgentRequest) Descriptor() ([]byte, []int) {
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *TrustAgentRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *TrustAgentRequest) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *TrustAgentRequest) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *TrustAgentRequest) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *TrustAgentRequest) GetAudience() string {
+	if x != nil {
+		return x.Audience
+	}
+	return ""
+}
+
+type AgentTrust struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Workspace     string                 `protobuf:"bytes,2,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Agent         string                 `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
+	Issuer        string                 `protobuf:"bytes,4,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	Subject       string                 `protobuf:"bytes,5,opt,name=subject,proto3" json:"subject,omitempty"`
+	Audience      string                 `protobuf:"bytes,6,opt,name=audience,proto3" json:"audience,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	LastUsedAt    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentTrust) Reset() {
+	*x = AgentTrust{}
+	mi := &file_satelle_v1_satelle_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentTrust) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentTrust) ProtoMessage() {}
+
+func (x *AgentTrust) ProtoReflect() protoreflect.Message {
+	mi := &file_satelle_v1_satelle_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentTrust.ProtoReflect.Descriptor instead.
+func (*AgentTrust) Descriptor() ([]byte, []int) {
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *AgentTrust) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AgentTrust) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *AgentTrust) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *AgentTrust) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *AgentTrust) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *AgentTrust) GetAudience() string {
+	if x != nil {
+		return x.Audience
+	}
+	return ""
+}
+
+func (x *AgentTrust) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *AgentTrust) GetLastUsedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastUsedAt
+	}
+	return nil
+}
+
+type ListAgentTrustsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAgentTrustsRequest) Reset() {
+	*x = ListAgentTrustsRequest{}
+	mi := &file_satelle_v1_satelle_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAgentTrustsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAgentTrustsRequest) ProtoMessage() {}
+
+func (x *ListAgentTrustsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_satelle_v1_satelle_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAgentTrustsRequest.ProtoReflect.Descriptor instead.
+func (*ListAgentTrustsRequest) Descriptor() ([]byte, []int) {
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *ListAgentTrustsRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+type ListAgentTrustsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Trusts        []*AgentTrust          `protobuf:"bytes,1,rep,name=trusts,proto3" json:"trusts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAgentTrustsResponse) Reset() {
+	*x = ListAgentTrustsResponse{}
+	mi := &file_satelle_v1_satelle_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAgentTrustsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAgentTrustsResponse) ProtoMessage() {}
+
+func (x *ListAgentTrustsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_satelle_v1_satelle_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAgentTrustsResponse.ProtoReflect.Descriptor instead.
+func (*ListAgentTrustsResponse) Descriptor() ([]byte, []int) {
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *ListAgentTrustsResponse) GetTrusts() []*AgentTrust {
+	if x != nil {
+		return x.Trusts
+	}
+	return nil
+}
+
 type Pack struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Ref              string                 `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
@@ -3410,7 +3926,7 @@ type Pack struct {
 
 func (x *Pack) Reset() {
 	*x = Pack{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[54]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3422,7 +3938,7 @@ func (x *Pack) String() string {
 func (*Pack) ProtoMessage() {}
 
 func (x *Pack) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[54]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3435,7 +3951,7 @@ func (x *Pack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pack.ProtoReflect.Descriptor instead.
 func (*Pack) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{54}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *Pack) GetRef() string {
@@ -3505,7 +4021,7 @@ type PackSource struct {
 
 func (x *PackSource) Reset() {
 	*x = PackSource{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[55]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3517,7 +4033,7 @@ func (x *PackSource) String() string {
 func (*PackSource) ProtoMessage() {}
 
 func (x *PackSource) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[55]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3530,7 +4046,7 @@ func (x *PackSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackSource.ProtoReflect.Descriptor instead.
 func (*PackSource) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{55}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *PackSource) GetRepo() string {
@@ -3566,7 +4082,7 @@ type PackFileRef struct {
 
 func (x *PackFileRef) Reset() {
 	*x = PackFileRef{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[56]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3578,7 +4094,7 @@ func (x *PackFileRef) String() string {
 func (*PackFileRef) ProtoMessage() {}
 
 func (x *PackFileRef) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[56]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3591,7 +4107,7 @@ func (x *PackFileRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackFileRef.ProtoReflect.Descriptor instead.
 func (*PackFileRef) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{56}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *PackFileRef) GetPath() string {
@@ -3635,7 +4151,7 @@ type PackNeeds struct {
 
 func (x *PackNeeds) Reset() {
 	*x = PackNeeds{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[57]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3647,7 +4163,7 @@ func (x *PackNeeds) String() string {
 func (*PackNeeds) ProtoMessage() {}
 
 func (x *PackNeeds) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[57]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3660,7 +4176,7 @@ func (x *PackNeeds) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackNeeds.ProtoReflect.Descriptor instead.
 func (*PackNeeds) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{57}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *PackNeeds) GetScripts() []string {
@@ -3713,7 +4229,7 @@ type PackManifest struct {
 
 func (x *PackManifest) Reset() {
 	*x = PackManifest{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[58]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3725,7 +4241,7 @@ func (x *PackManifest) String() string {
 func (*PackManifest) ProtoMessage() {}
 
 func (x *PackManifest) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[58]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3738,7 +4254,7 @@ func (x *PackManifest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackManifest.ProtoReflect.Descriptor instead.
 func (*PackManifest) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{58}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *PackManifest) GetName() string {
@@ -3802,7 +4318,7 @@ type PackVersion struct {
 
 func (x *PackVersion) Reset() {
 	*x = PackVersion{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[59]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3814,7 +4330,7 @@ func (x *PackVersion) String() string {
 func (*PackVersion) ProtoMessage() {}
 
 func (x *PackVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[59]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3827,7 +4343,7 @@ func (x *PackVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackVersion.ProtoReflect.Descriptor instead.
 func (*PackVersion) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{59}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *PackVersion) GetPack() *Pack {
@@ -3869,7 +4385,7 @@ type PackFile struct {
 
 func (x *PackFile) Reset() {
 	*x = PackFile{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[60]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3881,7 +4397,7 @@ func (x *PackFile) String() string {
 func (*PackFile) ProtoMessage() {}
 
 func (x *PackFile) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[60]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3894,7 +4410,7 @@ func (x *PackFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackFile.ProtoReflect.Descriptor instead.
 func (*PackFile) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{60}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *PackFile) GetPath() string {
@@ -3928,7 +4444,7 @@ type PackBundle struct {
 
 func (x *PackBundle) Reset() {
 	*x = PackBundle{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[61]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3940,7 +4456,7 @@ func (x *PackBundle) String() string {
 func (*PackBundle) ProtoMessage() {}
 
 func (x *PackBundle) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[61]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3953,7 +4469,7 @@ func (x *PackBundle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackBundle.ProtoReflect.Descriptor instead.
 func (*PackBundle) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{61}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *PackBundle) GetVersion() *PackVersion {
@@ -3980,7 +4496,7 @@ type ListPacksRequest struct {
 
 func (x *ListPacksRequest) Reset() {
 	*x = ListPacksRequest{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[62]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3992,7 +4508,7 @@ func (x *ListPacksRequest) String() string {
 func (*ListPacksRequest) ProtoMessage() {}
 
 func (x *ListPacksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[62]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4005,7 +4521,7 @@ func (x *ListPacksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPacksRequest.ProtoReflect.Descriptor instead.
 func (*ListPacksRequest) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{62}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ListPacksRequest) GetOwnerWorkspaceId() string {
@@ -4031,7 +4547,7 @@ type ListPacksResponse struct {
 
 func (x *ListPacksResponse) Reset() {
 	*x = ListPacksResponse{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[63]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4043,7 +4559,7 @@ func (x *ListPacksResponse) String() string {
 func (*ListPacksResponse) ProtoMessage() {}
 
 func (x *ListPacksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[63]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4056,7 +4572,7 @@ func (x *ListPacksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPacksResponse.ProtoReflect.Descriptor instead.
 func (*ListPacksResponse) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{63}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ListPacksResponse) GetPacks() []*Pack {
@@ -4076,7 +4592,7 @@ type GetPackRequest struct {
 
 func (x *GetPackRequest) Reset() {
 	*x = GetPackRequest{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[64]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4088,7 +4604,7 @@ func (x *GetPackRequest) String() string {
 func (*GetPackRequest) ProtoMessage() {}
 
 func (x *GetPackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[64]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4101,7 +4617,7 @@ func (x *GetPackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPackRequest.ProtoReflect.Descriptor instead.
 func (*GetPackRequest) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{64}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *GetPackRequest) GetRef() string {
@@ -4131,7 +4647,7 @@ type PublishPackRequest struct {
 
 func (x *PublishPackRequest) Reset() {
 	*x = PublishPackRequest{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[65]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4143,7 +4659,7 @@ func (x *PublishPackRequest) String() string {
 func (*PublishPackRequest) ProtoMessage() {}
 
 func (x *PublishPackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[65]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4156,7 +4672,7 @@ func (x *PublishPackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishPackRequest.ProtoReflect.Descriptor instead.
 func (*PublishPackRequest) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{65}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *PublishPackRequest) GetOwnerWorkspaceId() string {
@@ -4205,7 +4721,7 @@ type SetPackVisibilityRequest struct {
 
 func (x *SetPackVisibilityRequest) Reset() {
 	*x = SetPackVisibilityRequest{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[66]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4217,7 +4733,7 @@ func (x *SetPackVisibilityRequest) String() string {
 func (*SetPackVisibilityRequest) ProtoMessage() {}
 
 func (x *SetPackVisibilityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[66]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4230,7 +4746,7 @@ func (x *SetPackVisibilityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPackVisibilityRequest.ProtoReflect.Descriptor instead.
 func (*SetPackVisibilityRequest) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{66}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *SetPackVisibilityRequest) GetRef() string {
@@ -4268,7 +4784,7 @@ type PackEvent struct {
 
 func (x *PackEvent) Reset() {
 	*x = PackEvent{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[67]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4280,7 +4796,7 @@ func (x *PackEvent) String() string {
 func (*PackEvent) ProtoMessage() {}
 
 func (x *PackEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[67]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4293,7 +4809,7 @@ func (x *PackEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PackEvent.ProtoReflect.Descriptor instead.
 func (*PackEvent) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{67}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *PackEvent) GetKind() PackEventKind {
@@ -4349,7 +4865,7 @@ type ListPackEventsRequest struct {
 
 func (x *ListPackEventsRequest) Reset() {
 	*x = ListPackEventsRequest{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[68]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4361,7 +4877,7 @@ func (x *ListPackEventsRequest) String() string {
 func (*ListPackEventsRequest) ProtoMessage() {}
 
 func (x *ListPackEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[68]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4374,7 +4890,7 @@ func (x *ListPackEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPackEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListPackEventsRequest) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{68}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ListPackEventsRequest) GetRef() string {
@@ -4408,7 +4924,7 @@ type ListPackEventsResponse struct {
 
 func (x *ListPackEventsResponse) Reset() {
 	*x = ListPackEventsResponse{}
-	mi := &file_satelle_v1_satelle_proto_msgTypes[69]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4420,7 +4936,7 @@ func (x *ListPackEventsResponse) String() string {
 func (*ListPackEventsResponse) ProtoMessage() {}
 
 func (x *ListPackEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_satelle_v1_satelle_proto_msgTypes[69]
+	mi := &file_satelle_v1_satelle_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4433,7 +4949,7 @@ func (x *ListPackEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPackEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListPackEventsResponse) Descriptor() ([]byte, []int) {
-	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{69}
+	return file_satelle_v1_satelle_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *ListPackEventsResponse) GetEvents() []*PackEvent {
@@ -4713,7 +5229,54 @@ const file_satelle_v1_satelle_proto_rawDesc = "" +
 	"\bbase_ref\x18\a \x01(\tR\abaseRef\x12\x16\n" +
 	"\x06sender\x18\b \x01(\tR\x06sender\x12;\n" +
 	"\vreceived_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"receivedAt\"\x9c\x02\n" +
+	"receivedAt\"\xcd\x01\n" +
+	"\x12CreateAgentRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
+	"\bprojects\x18\x03 \x03(\tR\bprojects\x12\x12\n" +
+	"\x04sync\x18\x04 \x01(\bR\x04sync\x12\x1d\n" +
+	"\n" +
+	"story_list\x18\x05 \x01(\bR\tstoryList\x12\x1b\n" +
+	"\tread_only\x18\x06 \x01(\bR\breadOnly\x12\x19\n" +
+	"\bttl_days\x18\a \x01(\x05R\attlDays\"\xae\x02\n" +
+	"\x05Agent\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
+	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1a\n" +
+	"\bprojects\x18\x04 \x03(\tR\bprojects\x12\x12\n" +
+	"\x04sync\x18\x05 \x01(\bR\x04sync\x12\x1d\n" +
+	"\n" +
+	"story_list\x18\x06 \x01(\bR\tstoryList\x12\x1b\n" +
+	"\tread_only\x18\a \x01(\bR\breadOnly\x129\n" +
+	"\n" +
+	"expires_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12<\n" +
+	"\flast_used_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"lastUsedAt\"T\n" +
+	"\x13CreateAgentResponse\x12'\n" +
+	"\x05agent\x18\x01 \x01(\v2\x11.satelle.v1.AgentR\x05agent\x12\x14\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token\"\x95\x01\n" +
+	"\x11TrustAgentRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
+	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x16\n" +
+	"\x06issuer\x18\x03 \x01(\tR\x06issuer\x12\x18\n" +
+	"\asubject\x18\x04 \x01(\tR\asubject\x12\x1a\n" +
+	"\baudience\x18\x05 \x01(\tR\baudience\"\x97\x02\n" +
+	"\n" +
+	"AgentTrust\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
+	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x14\n" +
+	"\x05agent\x18\x03 \x01(\tR\x05agent\x12\x16\n" +
+	"\x06issuer\x18\x04 \x01(\tR\x06issuer\x12\x18\n" +
+	"\asubject\x18\x05 \x01(\tR\asubject\x12\x1a\n" +
+	"\baudience\x18\x06 \x01(\tR\baudience\x129\n" +
+	"\n" +
+	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12<\n" +
+	"\flast_used_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"lastUsedAt\"6\n" +
+	"\x16ListAgentTrustsRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"I\n" +
+	"\x17ListAgentTrustsResponse\x12.\n" +
+	"\x06trusts\x18\x01 \x03(\v2\x16.satelle.v1.AgentTrustR\x06trusts\"\x9c\x02\n" +
 	"\x04Pack\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\x12,\n" +
 	"\x12owner_workspace_id\x18\x02 \x01(\tR\x10ownerWorkspaceId\x12\x12\n" +
@@ -4853,7 +5416,12 @@ const file_satelle_v1_satelle_proto_rawDesc = "" +
 	"\rPublishStatus\x12 .satelle.v1.PublishStatusRequest\x1a!.satelle.v1.PublishStatusResponse\x12l\n" +
 	"\x15ListPullRequestEvents\x12(.satelle.v1.ListPullRequestEventsRequest\x1a).satelle.v1.ListPullRequestEventsResponse\x12W\n" +
 	"\x0eBindRepository\x12!.satelle.v1.BindRepositoryRequest\x1a\".satelle.v1.BindRepositoryResponse\x12]\n" +
-	"\x10UnbindRepository\x12#.satelle.v1.UnbindRepositoryRequest\x1a$.satelle.v1.UnbindRepositoryResponse2\xc6\x03\n" +
+	"\x10UnbindRepository\x12#.satelle.v1.UnbindRepositoryRequest\x1a$.satelle.v1.UnbindRepositoryResponse2\xff\x01\n" +
+	"\fAgentService\x12N\n" +
+	"\vCreateAgent\x12\x1e.satelle.v1.CreateAgentRequest\x1a\x1f.satelle.v1.CreateAgentResponse\x12C\n" +
+	"\n" +
+	"TrustAgent\x12\x1d.satelle.v1.TrustAgentRequest\x1a\x16.satelle.v1.AgentTrust\x12Z\n" +
+	"\x0fListAgentTrusts\x12\".satelle.v1.ListAgentTrustsRequest\x1a#.satelle.v1.ListAgentTrustsResponse2\xc6\x03\n" +
 	"\vPackService\x12H\n" +
 	"\tListPacks\x12\x1c.satelle.v1.ListPacksRequest\x1a\x1d.satelle.v1.ListPacksResponse\x12>\n" +
 	"\aGetPack\x12\x1a.satelle.v1.GetPackRequest\x1a\x17.satelle.v1.PackVersion\x12?\n" +
@@ -4875,7 +5443,7 @@ func file_satelle_v1_satelle_proto_rawDescGZIP() []byte {
 }
 
 var file_satelle_v1_satelle_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_satelle_v1_satelle_proto_msgTypes = make([]protoimpl.MessageInfo, 70)
+var file_satelle_v1_satelle_proto_msgTypes = make([]protoimpl.MessageInfo, 77)
 var file_satelle_v1_satelle_proto_goTypes = []any{
 	(PackVisibility)(0),                   // 0: satelle.v1.PackVisibility
 	(PackEventKind)(0),                    // 1: satelle.v1.PackEventKind
@@ -4933,122 +5501,141 @@ var file_satelle_v1_satelle_proto_goTypes = []any{
 	(*ListPullRequestEventsRequest)(nil),  // 53: satelle.v1.ListPullRequestEventsRequest
 	(*ListPullRequestEventsResponse)(nil), // 54: satelle.v1.ListPullRequestEventsResponse
 	(*PullRequestEvent)(nil),              // 55: satelle.v1.PullRequestEvent
-	(*Pack)(nil),                          // 56: satelle.v1.Pack
-	(*PackSource)(nil),                    // 57: satelle.v1.PackSource
-	(*PackFileRef)(nil),                   // 58: satelle.v1.PackFileRef
-	(*PackNeeds)(nil),                     // 59: satelle.v1.PackNeeds
-	(*PackManifest)(nil),                  // 60: satelle.v1.PackManifest
-	(*PackVersion)(nil),                   // 61: satelle.v1.PackVersion
-	(*PackFile)(nil),                      // 62: satelle.v1.PackFile
-	(*PackBundle)(nil),                    // 63: satelle.v1.PackBundle
-	(*ListPacksRequest)(nil),              // 64: satelle.v1.ListPacksRequest
-	(*ListPacksResponse)(nil),             // 65: satelle.v1.ListPacksResponse
-	(*GetPackRequest)(nil),                // 66: satelle.v1.GetPackRequest
-	(*PublishPackRequest)(nil),            // 67: satelle.v1.PublishPackRequest
-	(*SetPackVisibilityRequest)(nil),      // 68: satelle.v1.SetPackVisibilityRequest
-	(*PackEvent)(nil),                     // 69: satelle.v1.PackEvent
-	(*ListPackEventsRequest)(nil),         // 70: satelle.v1.ListPackEventsRequest
-	(*ListPackEventsResponse)(nil),        // 71: satelle.v1.ListPackEventsResponse
-	(*timestamppb.Timestamp)(nil),         // 72: google.protobuf.Timestamp
+	(*CreateAgentRequest)(nil),            // 56: satelle.v1.CreateAgentRequest
+	(*Agent)(nil),                         // 57: satelle.v1.Agent
+	(*CreateAgentResponse)(nil),           // 58: satelle.v1.CreateAgentResponse
+	(*TrustAgentRequest)(nil),             // 59: satelle.v1.TrustAgentRequest
+	(*AgentTrust)(nil),                    // 60: satelle.v1.AgentTrust
+	(*ListAgentTrustsRequest)(nil),        // 61: satelle.v1.ListAgentTrustsRequest
+	(*ListAgentTrustsResponse)(nil),       // 62: satelle.v1.ListAgentTrustsResponse
+	(*Pack)(nil),                          // 63: satelle.v1.Pack
+	(*PackSource)(nil),                    // 64: satelle.v1.PackSource
+	(*PackFileRef)(nil),                   // 65: satelle.v1.PackFileRef
+	(*PackNeeds)(nil),                     // 66: satelle.v1.PackNeeds
+	(*PackManifest)(nil),                  // 67: satelle.v1.PackManifest
+	(*PackVersion)(nil),                   // 68: satelle.v1.PackVersion
+	(*PackFile)(nil),                      // 69: satelle.v1.PackFile
+	(*PackBundle)(nil),                    // 70: satelle.v1.PackBundle
+	(*ListPacksRequest)(nil),              // 71: satelle.v1.ListPacksRequest
+	(*ListPacksResponse)(nil),             // 72: satelle.v1.ListPacksResponse
+	(*GetPackRequest)(nil),                // 73: satelle.v1.GetPackRequest
+	(*PublishPackRequest)(nil),            // 74: satelle.v1.PublishPackRequest
+	(*SetPackVisibilityRequest)(nil),      // 75: satelle.v1.SetPackVisibilityRequest
+	(*PackEvent)(nil),                     // 76: satelle.v1.PackEvent
+	(*ListPackEventsRequest)(nil),         // 77: satelle.v1.ListPackEventsRequest
+	(*ListPackEventsResponse)(nil),        // 78: satelle.v1.ListPackEventsResponse
+	(*timestamppb.Timestamp)(nil),         // 79: google.protobuf.Timestamp
 }
 var file_satelle_v1_satelle_proto_depIdxs = []int32{
 	5,  // 0: satelle.v1.Project.repositories:type_name -> satelle.v1.RepositoryBinding
 	4,  // 1: satelle.v1.ListProjectsResponse.projects:type_name -> satelle.v1.Project
 	10, // 2: satelle.v1.ListWorkspacesResponse.workspaces:type_name -> satelle.v1.Workspace
-	72, // 3: satelle.v1.Item.updated_at:type_name -> google.protobuf.Timestamp
+	79, // 3: satelle.v1.Item.updated_at:type_name -> google.protobuf.Timestamp
 	15, // 4: satelle.v1.PutItemsRequest.items:type_name -> satelle.v1.Item
-	72, // 5: satelle.v1.Attachment.stored_at:type_name -> google.protobuf.Timestamp
+	79, // 5: satelle.v1.Attachment.stored_at:type_name -> google.protobuf.Timestamp
 	18, // 6: satelle.v1.PutAttachmentRequest.attachment:type_name -> satelle.v1.Attachment
 	18, // 7: satelle.v1.ListAttachmentChangesResponse.attachments:type_name -> satelle.v1.Attachment
-	72, // 8: satelle.v1.Secret.expires_at:type_name -> google.protobuf.Timestamp
+	79, // 8: satelle.v1.Secret.expires_at:type_name -> google.protobuf.Timestamp
 	55, // 9: satelle.v1.ListPullRequestEventsResponse.events:type_name -> satelle.v1.PullRequestEvent
-	72, // 10: satelle.v1.PullRequestEvent.received_at:type_name -> google.protobuf.Timestamp
-	0,  // 11: satelle.v1.Pack.visibility:type_name -> satelle.v1.PackVisibility
-	57, // 12: satelle.v1.PackManifest.source:type_name -> satelle.v1.PackSource
-	58, // 13: satelle.v1.PackManifest.files:type_name -> satelle.v1.PackFileRef
-	59, // 14: satelle.v1.PackManifest.needs:type_name -> satelle.v1.PackNeeds
-	56, // 15: satelle.v1.PackVersion.pack:type_name -> satelle.v1.Pack
-	60, // 16: satelle.v1.PackVersion.manifest:type_name -> satelle.v1.PackManifest
-	72, // 17: satelle.v1.PackVersion.published_at:type_name -> google.protobuf.Timestamp
-	61, // 18: satelle.v1.PackBundle.version:type_name -> satelle.v1.PackVersion
-	62, // 19: satelle.v1.PackBundle.files:type_name -> satelle.v1.PackFile
-	56, // 20: satelle.v1.ListPacksResponse.packs:type_name -> satelle.v1.Pack
-	60, // 21: satelle.v1.PublishPackRequest.manifest:type_name -> satelle.v1.PackManifest
-	62, // 22: satelle.v1.PublishPackRequest.files:type_name -> satelle.v1.PackFile
-	0,  // 23: satelle.v1.PublishPackRequest.visibility:type_name -> satelle.v1.PackVisibility
-	0,  // 24: satelle.v1.SetPackVisibilityRequest.visibility:type_name -> satelle.v1.PackVisibility
-	1,  // 25: satelle.v1.PackEvent.kind:type_name -> satelle.v1.PackEventKind
-	72, // 26: satelle.v1.PackEvent.at:type_name -> google.protobuf.Timestamp
-	69, // 27: satelle.v1.ListPackEventsResponse.events:type_name -> satelle.v1.PackEvent
-	2,  // 28: satelle.v1.AccountService.GetMe:input_type -> satelle.v1.GetMeRequest
-	6,  // 29: satelle.v1.ProjectService.ListProjects:input_type -> satelle.v1.ListProjectsRequest
-	8,  // 30: satelle.v1.ProjectService.GetProject:input_type -> satelle.v1.GetProjectRequest
-	9,  // 31: satelle.v1.ProjectService.CreateProject:input_type -> satelle.v1.CreateProjectRequest
-	11, // 32: satelle.v1.WorkspaceService.ListWorkspaces:input_type -> satelle.v1.ListWorkspacesRequest
-	13, // 33: satelle.v1.LocationService.RegisterLocation:input_type -> satelle.v1.RegisterLocationRequest
-	16, // 34: satelle.v1.ItemService.PutItems:input_type -> satelle.v1.PutItemsRequest
-	19, // 35: satelle.v1.AttachmentService.PutAttachment:input_type -> satelle.v1.PutAttachmentRequest
-	21, // 36: satelle.v1.AttachmentService.GetAttachment:input_type -> satelle.v1.GetAttachmentRequest
-	22, // 37: satelle.v1.AttachmentService.ListAttachmentChanges:input_type -> satelle.v1.ListAttachmentChangesRequest
-	24, // 38: satelle.v1.RemoteService.FireRemote:input_type -> satelle.v1.FireRemoteRequest
-	26, // 39: satelle.v1.RemoteService.GetItemRun:input_type -> satelle.v1.GetItemRunRequest
-	28, // 40: satelle.v1.RemoteService.StartNode:input_type -> satelle.v1.StartNodeRequest
-	30, // 41: satelle.v1.NodeService.GetNode:input_type -> satelle.v1.GetNodeRequest
-	32, // 42: satelle.v1.NodeService.GetDefinition:input_type -> satelle.v1.GetDefinitionRequest
-	34, // 43: satelle.v1.NodeService.ReadSecret:input_type -> satelle.v1.ReadSecretRequest
-	36, // 44: satelle.v1.NodeService.GetRun:input_type -> satelle.v1.GetRunRequest
-	38, // 45: satelle.v1.NodeService.PublishChannelKey:input_type -> satelle.v1.PublishChannelKeyRequest
-	40, // 46: satelle.v1.NodeService.ReportStatus:input_type -> satelle.v1.ReportStatusRequest
-	42, // 47: satelle.v1.NodeService.EndNode:input_type -> satelle.v1.EndNodeRequest
-	44, // 48: satelle.v1.RelayService.Connect:input_type -> satelle.v1.RelayFrame
-	49, // 49: satelle.v1.GitHubService.PublishReview:input_type -> satelle.v1.PublishReviewRequest
-	51, // 50: satelle.v1.GitHubService.PublishStatus:input_type -> satelle.v1.PublishStatusRequest
-	53, // 51: satelle.v1.GitHubService.ListPullRequestEvents:input_type -> satelle.v1.ListPullRequestEventsRequest
-	45, // 52: satelle.v1.GitHubService.BindRepository:input_type -> satelle.v1.BindRepositoryRequest
-	46, // 53: satelle.v1.GitHubService.UnbindRepository:input_type -> satelle.v1.UnbindRepositoryRequest
-	64, // 54: satelle.v1.PackService.ListPacks:input_type -> satelle.v1.ListPacksRequest
-	66, // 55: satelle.v1.PackService.GetPack:input_type -> satelle.v1.GetPackRequest
-	66, // 56: satelle.v1.PackService.FetchPack:input_type -> satelle.v1.GetPackRequest
-	67, // 57: satelle.v1.PackService.PublishPack:input_type -> satelle.v1.PublishPackRequest
-	68, // 58: satelle.v1.PackService.SetPackVisibility:input_type -> satelle.v1.SetPackVisibilityRequest
-	70, // 59: satelle.v1.PackService.ListPackEvents:input_type -> satelle.v1.ListPackEventsRequest
-	3,  // 60: satelle.v1.AccountService.GetMe:output_type -> satelle.v1.GetMeResponse
-	7,  // 61: satelle.v1.ProjectService.ListProjects:output_type -> satelle.v1.ListProjectsResponse
-	4,  // 62: satelle.v1.ProjectService.GetProject:output_type -> satelle.v1.Project
-	4,  // 63: satelle.v1.ProjectService.CreateProject:output_type -> satelle.v1.Project
-	12, // 64: satelle.v1.WorkspaceService.ListWorkspaces:output_type -> satelle.v1.ListWorkspacesResponse
-	14, // 65: satelle.v1.LocationService.RegisterLocation:output_type -> satelle.v1.RegisterLocationResponse
-	17, // 66: satelle.v1.ItemService.PutItems:output_type -> satelle.v1.PutItemsResponse
-	20, // 67: satelle.v1.AttachmentService.PutAttachment:output_type -> satelle.v1.PutAttachmentResponse
-	18, // 68: satelle.v1.AttachmentService.GetAttachment:output_type -> satelle.v1.Attachment
-	23, // 69: satelle.v1.AttachmentService.ListAttachmentChanges:output_type -> satelle.v1.ListAttachmentChangesResponse
-	25, // 70: satelle.v1.RemoteService.FireRemote:output_type -> satelle.v1.FireRemoteResponse
-	27, // 71: satelle.v1.RemoteService.GetItemRun:output_type -> satelle.v1.ItemRun
-	29, // 72: satelle.v1.RemoteService.StartNode:output_type -> satelle.v1.StartNodeResponse
-	31, // 73: satelle.v1.NodeService.GetNode:output_type -> satelle.v1.Node
-	33, // 74: satelle.v1.NodeService.GetDefinition:output_type -> satelle.v1.Definition
-	35, // 75: satelle.v1.NodeService.ReadSecret:output_type -> satelle.v1.Secret
-	37, // 76: satelle.v1.NodeService.GetRun:output_type -> satelle.v1.RunDescriptor
-	39, // 77: satelle.v1.NodeService.PublishChannelKey:output_type -> satelle.v1.PublishChannelKeyResponse
-	41, // 78: satelle.v1.NodeService.ReportStatus:output_type -> satelle.v1.ReportStatusResponse
-	43, // 79: satelle.v1.NodeService.EndNode:output_type -> satelle.v1.EndNodeResponse
-	44, // 80: satelle.v1.RelayService.Connect:output_type -> satelle.v1.RelayFrame
-	50, // 81: satelle.v1.GitHubService.PublishReview:output_type -> satelle.v1.PublishReviewResponse
-	52, // 82: satelle.v1.GitHubService.PublishStatus:output_type -> satelle.v1.PublishStatusResponse
-	54, // 83: satelle.v1.GitHubService.ListPullRequestEvents:output_type -> satelle.v1.ListPullRequestEventsResponse
-	47, // 84: satelle.v1.GitHubService.BindRepository:output_type -> satelle.v1.BindRepositoryResponse
-	48, // 85: satelle.v1.GitHubService.UnbindRepository:output_type -> satelle.v1.UnbindRepositoryResponse
-	65, // 86: satelle.v1.PackService.ListPacks:output_type -> satelle.v1.ListPacksResponse
-	61, // 87: satelle.v1.PackService.GetPack:output_type -> satelle.v1.PackVersion
-	63, // 88: satelle.v1.PackService.FetchPack:output_type -> satelle.v1.PackBundle
-	61, // 89: satelle.v1.PackService.PublishPack:output_type -> satelle.v1.PackVersion
-	56, // 90: satelle.v1.PackService.SetPackVisibility:output_type -> satelle.v1.Pack
-	71, // 91: satelle.v1.PackService.ListPackEvents:output_type -> satelle.v1.ListPackEventsResponse
-	60, // [60:92] is the sub-list for method output_type
-	28, // [28:60] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	79, // 10: satelle.v1.PullRequestEvent.received_at:type_name -> google.protobuf.Timestamp
+	79, // 11: satelle.v1.Agent.expires_at:type_name -> google.protobuf.Timestamp
+	79, // 12: satelle.v1.Agent.last_used_at:type_name -> google.protobuf.Timestamp
+	57, // 13: satelle.v1.CreateAgentResponse.agent:type_name -> satelle.v1.Agent
+	79, // 14: satelle.v1.AgentTrust.created_at:type_name -> google.protobuf.Timestamp
+	79, // 15: satelle.v1.AgentTrust.last_used_at:type_name -> google.protobuf.Timestamp
+	60, // 16: satelle.v1.ListAgentTrustsResponse.trusts:type_name -> satelle.v1.AgentTrust
+	0,  // 17: satelle.v1.Pack.visibility:type_name -> satelle.v1.PackVisibility
+	64, // 18: satelle.v1.PackManifest.source:type_name -> satelle.v1.PackSource
+	65, // 19: satelle.v1.PackManifest.files:type_name -> satelle.v1.PackFileRef
+	66, // 20: satelle.v1.PackManifest.needs:type_name -> satelle.v1.PackNeeds
+	63, // 21: satelle.v1.PackVersion.pack:type_name -> satelle.v1.Pack
+	67, // 22: satelle.v1.PackVersion.manifest:type_name -> satelle.v1.PackManifest
+	79, // 23: satelle.v1.PackVersion.published_at:type_name -> google.protobuf.Timestamp
+	68, // 24: satelle.v1.PackBundle.version:type_name -> satelle.v1.PackVersion
+	69, // 25: satelle.v1.PackBundle.files:type_name -> satelle.v1.PackFile
+	63, // 26: satelle.v1.ListPacksResponse.packs:type_name -> satelle.v1.Pack
+	67, // 27: satelle.v1.PublishPackRequest.manifest:type_name -> satelle.v1.PackManifest
+	69, // 28: satelle.v1.PublishPackRequest.files:type_name -> satelle.v1.PackFile
+	0,  // 29: satelle.v1.PublishPackRequest.visibility:type_name -> satelle.v1.PackVisibility
+	0,  // 30: satelle.v1.SetPackVisibilityRequest.visibility:type_name -> satelle.v1.PackVisibility
+	1,  // 31: satelle.v1.PackEvent.kind:type_name -> satelle.v1.PackEventKind
+	79, // 32: satelle.v1.PackEvent.at:type_name -> google.protobuf.Timestamp
+	76, // 33: satelle.v1.ListPackEventsResponse.events:type_name -> satelle.v1.PackEvent
+	2,  // 34: satelle.v1.AccountService.GetMe:input_type -> satelle.v1.GetMeRequest
+	6,  // 35: satelle.v1.ProjectService.ListProjects:input_type -> satelle.v1.ListProjectsRequest
+	8,  // 36: satelle.v1.ProjectService.GetProject:input_type -> satelle.v1.GetProjectRequest
+	9,  // 37: satelle.v1.ProjectService.CreateProject:input_type -> satelle.v1.CreateProjectRequest
+	11, // 38: satelle.v1.WorkspaceService.ListWorkspaces:input_type -> satelle.v1.ListWorkspacesRequest
+	13, // 39: satelle.v1.LocationService.RegisterLocation:input_type -> satelle.v1.RegisterLocationRequest
+	16, // 40: satelle.v1.ItemService.PutItems:input_type -> satelle.v1.PutItemsRequest
+	19, // 41: satelle.v1.AttachmentService.PutAttachment:input_type -> satelle.v1.PutAttachmentRequest
+	21, // 42: satelle.v1.AttachmentService.GetAttachment:input_type -> satelle.v1.GetAttachmentRequest
+	22, // 43: satelle.v1.AttachmentService.ListAttachmentChanges:input_type -> satelle.v1.ListAttachmentChangesRequest
+	24, // 44: satelle.v1.RemoteService.FireRemote:input_type -> satelle.v1.FireRemoteRequest
+	26, // 45: satelle.v1.RemoteService.GetItemRun:input_type -> satelle.v1.GetItemRunRequest
+	28, // 46: satelle.v1.RemoteService.StartNode:input_type -> satelle.v1.StartNodeRequest
+	30, // 47: satelle.v1.NodeService.GetNode:input_type -> satelle.v1.GetNodeRequest
+	32, // 48: satelle.v1.NodeService.GetDefinition:input_type -> satelle.v1.GetDefinitionRequest
+	34, // 49: satelle.v1.NodeService.ReadSecret:input_type -> satelle.v1.ReadSecretRequest
+	36, // 50: satelle.v1.NodeService.GetRun:input_type -> satelle.v1.GetRunRequest
+	38, // 51: satelle.v1.NodeService.PublishChannelKey:input_type -> satelle.v1.PublishChannelKeyRequest
+	40, // 52: satelle.v1.NodeService.ReportStatus:input_type -> satelle.v1.ReportStatusRequest
+	42, // 53: satelle.v1.NodeService.EndNode:input_type -> satelle.v1.EndNodeRequest
+	44, // 54: satelle.v1.RelayService.Connect:input_type -> satelle.v1.RelayFrame
+	49, // 55: satelle.v1.GitHubService.PublishReview:input_type -> satelle.v1.PublishReviewRequest
+	51, // 56: satelle.v1.GitHubService.PublishStatus:input_type -> satelle.v1.PublishStatusRequest
+	53, // 57: satelle.v1.GitHubService.ListPullRequestEvents:input_type -> satelle.v1.ListPullRequestEventsRequest
+	45, // 58: satelle.v1.GitHubService.BindRepository:input_type -> satelle.v1.BindRepositoryRequest
+	46, // 59: satelle.v1.GitHubService.UnbindRepository:input_type -> satelle.v1.UnbindRepositoryRequest
+	56, // 60: satelle.v1.AgentService.CreateAgent:input_type -> satelle.v1.CreateAgentRequest
+	59, // 61: satelle.v1.AgentService.TrustAgent:input_type -> satelle.v1.TrustAgentRequest
+	61, // 62: satelle.v1.AgentService.ListAgentTrusts:input_type -> satelle.v1.ListAgentTrustsRequest
+	71, // 63: satelle.v1.PackService.ListPacks:input_type -> satelle.v1.ListPacksRequest
+	73, // 64: satelle.v1.PackService.GetPack:input_type -> satelle.v1.GetPackRequest
+	73, // 65: satelle.v1.PackService.FetchPack:input_type -> satelle.v1.GetPackRequest
+	74, // 66: satelle.v1.PackService.PublishPack:input_type -> satelle.v1.PublishPackRequest
+	75, // 67: satelle.v1.PackService.SetPackVisibility:input_type -> satelle.v1.SetPackVisibilityRequest
+	77, // 68: satelle.v1.PackService.ListPackEvents:input_type -> satelle.v1.ListPackEventsRequest
+	3,  // 69: satelle.v1.AccountService.GetMe:output_type -> satelle.v1.GetMeResponse
+	7,  // 70: satelle.v1.ProjectService.ListProjects:output_type -> satelle.v1.ListProjectsResponse
+	4,  // 71: satelle.v1.ProjectService.GetProject:output_type -> satelle.v1.Project
+	4,  // 72: satelle.v1.ProjectService.CreateProject:output_type -> satelle.v1.Project
+	12, // 73: satelle.v1.WorkspaceService.ListWorkspaces:output_type -> satelle.v1.ListWorkspacesResponse
+	14, // 74: satelle.v1.LocationService.RegisterLocation:output_type -> satelle.v1.RegisterLocationResponse
+	17, // 75: satelle.v1.ItemService.PutItems:output_type -> satelle.v1.PutItemsResponse
+	20, // 76: satelle.v1.AttachmentService.PutAttachment:output_type -> satelle.v1.PutAttachmentResponse
+	18, // 77: satelle.v1.AttachmentService.GetAttachment:output_type -> satelle.v1.Attachment
+	23, // 78: satelle.v1.AttachmentService.ListAttachmentChanges:output_type -> satelle.v1.ListAttachmentChangesResponse
+	25, // 79: satelle.v1.RemoteService.FireRemote:output_type -> satelle.v1.FireRemoteResponse
+	27, // 80: satelle.v1.RemoteService.GetItemRun:output_type -> satelle.v1.ItemRun
+	29, // 81: satelle.v1.RemoteService.StartNode:output_type -> satelle.v1.StartNodeResponse
+	31, // 82: satelle.v1.NodeService.GetNode:output_type -> satelle.v1.Node
+	33, // 83: satelle.v1.NodeService.GetDefinition:output_type -> satelle.v1.Definition
+	35, // 84: satelle.v1.NodeService.ReadSecret:output_type -> satelle.v1.Secret
+	37, // 85: satelle.v1.NodeService.GetRun:output_type -> satelle.v1.RunDescriptor
+	39, // 86: satelle.v1.NodeService.PublishChannelKey:output_type -> satelle.v1.PublishChannelKeyResponse
+	41, // 87: satelle.v1.NodeService.ReportStatus:output_type -> satelle.v1.ReportStatusResponse
+	43, // 88: satelle.v1.NodeService.EndNode:output_type -> satelle.v1.EndNodeResponse
+	44, // 89: satelle.v1.RelayService.Connect:output_type -> satelle.v1.RelayFrame
+	50, // 90: satelle.v1.GitHubService.PublishReview:output_type -> satelle.v1.PublishReviewResponse
+	52, // 91: satelle.v1.GitHubService.PublishStatus:output_type -> satelle.v1.PublishStatusResponse
+	54, // 92: satelle.v1.GitHubService.ListPullRequestEvents:output_type -> satelle.v1.ListPullRequestEventsResponse
+	47, // 93: satelle.v1.GitHubService.BindRepository:output_type -> satelle.v1.BindRepositoryResponse
+	48, // 94: satelle.v1.GitHubService.UnbindRepository:output_type -> satelle.v1.UnbindRepositoryResponse
+	58, // 95: satelle.v1.AgentService.CreateAgent:output_type -> satelle.v1.CreateAgentResponse
+	60, // 96: satelle.v1.AgentService.TrustAgent:output_type -> satelle.v1.AgentTrust
+	62, // 97: satelle.v1.AgentService.ListAgentTrusts:output_type -> satelle.v1.ListAgentTrustsResponse
+	72, // 98: satelle.v1.PackService.ListPacks:output_type -> satelle.v1.ListPacksResponse
+	68, // 99: satelle.v1.PackService.GetPack:output_type -> satelle.v1.PackVersion
+	70, // 100: satelle.v1.PackService.FetchPack:output_type -> satelle.v1.PackBundle
+	68, // 101: satelle.v1.PackService.PublishPack:output_type -> satelle.v1.PackVersion
+	63, // 102: satelle.v1.PackService.SetPackVisibility:output_type -> satelle.v1.Pack
+	78, // 103: satelle.v1.PackService.ListPackEvents:output_type -> satelle.v1.ListPackEventsResponse
+	69, // [69:104] is the sub-list for method output_type
+	34, // [34:69] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_satelle_v1_satelle_proto_init() }
@@ -5062,9 +5649,9 @@ func file_satelle_v1_satelle_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_satelle_v1_satelle_proto_rawDesc), len(file_satelle_v1_satelle_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   70,
+			NumMessages:   77,
 			NumExtensions: 0,
-			NumServices:   11,
+			NumServices:   12,
 		},
 		GoTypes:           file_satelle_v1_satelle_proto_goTypes,
 		DependencyIndexes: file_satelle_v1_satelle_proto_depIdxs,
