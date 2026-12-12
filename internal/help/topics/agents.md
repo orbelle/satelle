@@ -578,7 +578,9 @@ re-read on each refresh, or "unknown" when it cannot be read.
 The panel's only writes are satelle request answer and satelle request note,
 run as the signed-in person with `SATELLE_SESSION` unset, so satelle's own
 proof and refusals stand; it writes no attachment and moves no item itself.
-herdr may send an answer to satelled's gRPC answer call instead, falling back
+Its note runs satelle request note with --person, the person's own note,
+which the class's review gate does not judge (`satelle help requests
+--session <session>`). herdr may send an answer to satelled's gRPC answer call instead, falling back
 to satelle request answer for the requests satelled refuses as needing it
 (`satelle help requests --session <session>`); today the panel runs satelle
 request answer and satelle request note.
@@ -697,6 +699,11 @@ The Stories tab reads from one waiting satelle process at a time:
 filter, which prints the rows once the project's ledger changes and exits, and
 the panel runs it again at once; the footer's satelle version still refreshes
 every 20 seconds.
+The panel header shows when the focused project last synced with its ledger
+store ("synced 5m ago", the `sync` field of `satelle status --json --session <session>`),
+and marks it "possibly stale" with the reason while the last sync pass failed
+or satelle.dev is in follow backoff; the mark clears on the panel's next
+refresh after a successful sync, within 20 seconds.
 The start state is
 the state marked `start = true` and a terminal state one marked
 `terminal = true`, the states `satelle story list --open --session <session>` leaves out; the

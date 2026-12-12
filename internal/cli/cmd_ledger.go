@@ -40,8 +40,10 @@ another or follow a long one too soon starts nothing, is the fallback pass: it p
 pulls each project on this machine whose store is not local, and skips the
 store work of a project follow is connected for, or whose server follow
 records in backoff until that backoff period ends. A fork whose local events all commute with the store's newer events
-(seat releases, queue adds and request events, and any local event beside such
-an attachment) is re-based onto the store's head (a queue add passes a fire
+(seat releases of this session, not beside a release or bind of the same
+session, queue adds, request events, a new non-operator attachment past a
+store item.transitioned or an item.updated without moved_state, and any local
+event beside such an attachment) is re-based onto the store's head (a queue add passes a fire
 only when the fire did not claim or keep its item; a request event, opened,
 amended, noted, withdrawn, answered, actioned or assessed, passes
 every store event but a request event of the same request, which is a
@@ -210,8 +212,8 @@ append the events this runtime lacks, after verifying them against the hash
 chain. Before appending, the store's event at the last sequence both chains
 hold is compared, whatever their lengths. A chain that diverged is re-based
 when every local event past the fork commutes with each of the store's newer
-events: a seat release, except beside a bind of the same session, and a queue
-add, beside adds of other items or the same cause, removes of other items, seat
+events: a seat release of this session, past any store event but a
+seat.released or seat.bound of the same session, and a queue add, beside adds of other items or the same cause, removes of other items, seat
 events, and a fire that neither claimed nor kept its item on a queue with no
 input filter, and a request event (request.opened, amended, noted, withdrawn,
 answered, actioned or assessed), beside every store event but a request event of the same request,
@@ -251,6 +253,12 @@ transition, a seat bind and a gate run included, except a local item.updated
 setting one of the same fields: that is a conflict, and its line ends
 "(event <seq>): both set <fields>; nothing re-based, ...", naming the fields
 both set.
+A local attachment.added of a name not on the store chain, other than an
+operator attachment (state scoped, so it conflicts), passes a store
+item.transitioned and a store item.updated carrying no moved_state by another
+session, so a handover note and a release of this session's seat re-base over
+another session's update and move; a store item.updated carrying moved_state,
+or a name already on the store chain, is a conflict.
 A queue fork whose store side holds only setting rewrites
 already on the local chain (the queue file's mirror item.updated events, each
 setting a title, inputs and trigger this runtime's chain already held) is
@@ -371,6 +379,17 @@ this runtime's events from the fork point on to a file under the runtime's
 forks/ directory, then replace the local chain with the store's, verified, and
 reset that item's cache. It prints each file it wrote and lists the events set
 aside by sequence and kind. It never merges.
+
+Each set-aside event is marked re-appliable or not re-appliable, with the
+reason. An event is re-appliable when it is an attachment the store did not
+attach by that name, or an item.updated that sets only descriptive fields the
+store did not set past the fork, and 'satelle <kind> attach' or 'satelle <kind>
+set' can write it exactly; clearing a field counts, but clearing criteria, a
+body of '-', a list set would normalise, an attachment with no media type and
+an attachment with a blank name do not. Under each re-appliable event adopt
+prints, indented, the command that re-applies it on the store's head, and after
+the events how many of them are re-appliable. It runs none of them; the forks
+file still holds every event in full.
 
 Only named items are adopted. An item that is in sync, ahead, behind, local
 only or store only is refused, and when any named item is refused nothing is

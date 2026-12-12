@@ -22,7 +22,7 @@ under `.satelle/` (workflows, skills, principles, documents, tasks, config) and/
 3. **Reindex / validate** so the index and structure stay green:
    ```bash
    satelle reindex
-   satelle agent validate
+   satelle validate --session <session>
    satelle workflow validate --session <session>
    satelle skill validate
    ```

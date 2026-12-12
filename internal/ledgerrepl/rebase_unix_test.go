@@ -117,7 +117,7 @@ func sameContent(t *testing.T, got, want []ledger.Event) {
 func rebasedTail(t *testing.T) (a, b *ledger.Store, o Objects, tail []ledger.Event, res SyncResult, out string) {
 	t.Helper()
 	a, b, o = forkWith(t, sharedQueue,
-		[]step{fireStep(), releaseStep("x")},
+		[]step{fireStep(), bindStep("z")},
 		[]step{addStep("s2", "c"), releaseStep("x")})
 	tail = slices.Clone(chain(t, b, "it")[len(sharedQueue):])
 	res, out = syncOut(t, b, o)
@@ -312,6 +312,7 @@ func TestSyncReportsEveryNonAllowlistedTailAsAConflict(t *testing.T) {
 		{"matching transition past a collect", sharedQueue, app("branch.collected", map[string]string{}), moveStep("plan", "in_progress"), "transition plan → in_progress", "branch.collected"},
 		{"matching transition past a gate", sharedQueue, gate("accept"), moveStep("plan", "in_progress"), "transition plan → in_progress", "gate.run"},
 		{"release past a bind of the session", sharedQueue, bindStep("x"), releaseStep("x"), "seat.released", "seat.bound"},
+		{"release past a release of the session", sharedQueue, releaseStep("x"), releaseStep("x"), "seat.released", "seat.released"},
 		{"add of a claimed member", sharedQueue, fireStep(), addStep("s1", "c"), "queue.added", "queue.fired"},
 		{"add of a kept member", sharedQueue, fireStep("s1"), addStep("s1", "c2"), "queue.added", "queue.fired"},
 		{"add on a filtered queue", []step{createdAs("plan", &item.Selection{Kind: "story"})}, fireStep(), addStep("s9", "c"), "queue.added", "queue.fired"},
@@ -807,6 +808,61 @@ func TestPullKeepsAConflictPastStoreAttachments(t *testing.T) {
 			}
 			if c == nil || c.LocalKind != kind(tc.lk) || c.StoreKind != kind(tc.sk) || c.LocalSeq != tc.lseq || c.StoreSeq != tc.sseq {
 				t.Fatalf("conflict %+v", c)
+			}
+		})
+	}
+}
+
+func TestSyncRebasesAHandoverPastAStoreUpdateAndMove(t *testing.T) {
+	wf := "delivery"
+	a, b, o := forkWith(t, attachPrefix,
+		[]step{app(item.KindUpdated, item.Fields{Workflow: &wf}), moveStep("plan", "in_progress")},
+		[]step{attachNamed("driver-note-handover", false), releaseStep("x")})
+	tail := slices.Clone(chain(t, b, "it")[len(attachPrefix):])
+	res, out := syncOut(t, b, o)
+	if res.Failed() || !slices.Equal(res.Pull.Rebased, []string{"it"}) {
+		t.Fatalf("sync %+v\n%s", res, out)
+	}
+	mine := rebasedOntoStore(t, a, b, tail, out)
+	sameAsStore(t, "B", b, o)
+	if it, err := item.Fold(mine); err != nil || it.Status != "in_progress" {
+		t.Errorf("item folds to %q (%v), want in_progress", it.Status, err)
+	}
+	if seats := item.FoldSeats(mine); len(seats) != 0 {
+		t.Errorf("seats %+v", seats)
+	}
+	if names, want := attachmentNames(mine), []string{"driver-note-handover", "plan-doc"}; !slices.Equal(names, want) {
+		t.Errorf("attachments %v, want %v", names, want)
+	}
+}
+
+func TestSyncReportsAHandoverReleaseBesideTheSessionsSeatEvent(t *testing.T) {
+	at := len(attachPrefix)
+	for _, tc := range []struct {
+		name string
+		seat step
+		kind string
+	}{
+		{"already released", releaseStep("x"), item.KindSeatReleased},
+		{"moved", bindStep("x"), item.KindSeatBound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, b, o := forkWith(t, attachPrefix,
+				[]step{moveStep("plan", "in_progress"), tc.seat},
+				[]step{releaseStep("x"), attachNamed("driver-note-handover", false)})
+			before := snapshot(t, b, o)
+			res, out := syncOut(t, b, o)
+			before.check(t, b, o, res)
+			if len(res.Pull.Diverged) != 1 {
+				t.Fatalf("diverged %+v", res.Pull.Diverged)
+			}
+			c := res.Pull.Diverged[0].Conflict
+			if c == nil || c.LocalKind != item.KindSeatReleased || c.LocalSeq != at || c.StoreKind != tc.kind || c.StoreSeq != at+1 {
+				t.Fatalf("conflict %+v", c)
+			}
+			want := fmt.Sprintf("conflict: it at event %d: this runtime's seat.released does not commute with the store's %s (event %d)", at, tc.kind, at+1)
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q:\n%s", want, out)
 			}
 		})
 	}

@@ -84,6 +84,10 @@ const OwnerSetDenied = "satelle: handing a story over is a person's verb; an age
 	"Ask the story's owner to run it from their own terminal, outside any agent session. " +
 	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
 
+const PersonNoteDenied = "satelle: a person's own note on a request is a person's verb; an agent session may not run `satelle request note <request> --body <text> --person`. " +
+	"Note the request as the agent, with --session <session> and without --person, so the class's review gate judges it; the person writes their own note from their own terminal, outside any agent session, or from the herdr Approvals tab. " +
+	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
+
 const ProjectRebindDenied = "satelle: this repo's project binding records a team workspace; an agent session may not run `satelle project bind` or `satelle project create --bind` here, " +
 	"because rebinding would change who may seat its stories. Ask a person to rebind it from their own terminal. " +
 	"(Prose is read as code only when a shell or interpreter would run it, or it is passed to a command the scan does not know as data; pass such prose with -F <file>.)"
@@ -174,6 +178,9 @@ func (g Gate) Bash(command, cwd string) Verdict {
 	}
 	if t.OwnerSet {
 		return Verdict{Reason: OwnerSetDenied}
+	}
+	if t.PersonNote {
+		return Verdict{Reason: PersonNoteDenied}
 	}
 	if t.ProjectBind && g.TeamBound != nil && g.TeamBound() {
 		return Verdict{Reason: ProjectRebindDenied}

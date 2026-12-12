@@ -208,15 +208,24 @@ func requestWithdrawCmd() *cobra.Command {
 
 func requestNoteCmd() *cobra.Command {
 	var body string
+	var person bool
 	cmd := &cobra.Command{
-		Use:   "note <request> --body <text>",
+		Use:   "note <request> --body <text> [--person]",
 		Short: "Add a note to an open request",
 		Long: `Append request.noted to the chain of the request's item, naming the request
 and the text; the event's origin records who wrote it. Either party may note a
 request, and the request stays open. A withdrawn request and an empty body are
-refused. Under a class declaring a [review] gate, the note is reviewed first:
-a reject refuses it, printing the gate's notes, and a gate that cannot be run
-refuses it, naming the gate; nothing is appended.`,
+refused. Under a class declaring a [review] gate, an agent's note is reviewed
+first: a reject refuses it, printing the gate's notes, and a gate that cannot
+be run refuses it, naming the gate; nothing is appended.
+
+--person marks the note as the addressed person's own, written from their own
+terminal with no session named (SATELLE_SESSION unset, no --session) or from
+the herdr Approvals tab. The class's [review] gate does not judge it: it is
+not content an agent shows the person. It is refused, appending nothing, under
+a named session, without a satelle login, and from an identity the request is
+not addressed to. The edit gate refuses --person in every agent session. See
+satelle help requests.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(body) == "" {
@@ -227,7 +236,11 @@ refuses it, naming the gate; nothing is appended.`,
 				return err
 			}
 			defer k.Close()
-			r, err := k.NoteRequest(args[0], body, sessionFromEnv(), actor())
+			note := k.NoteRequest
+			if person {
+				note = k.PersonNoteRequest
+			}
+			r, err := note(args[0], body, sessionFromEnv(), actor())
 			if err != nil {
 				return err
 			}
@@ -236,6 +249,7 @@ refuses it, naming the gate; nothing is appended.`,
 		},
 	}
 	cmd.Flags().StringVar(&body, "body", "", "the note's text, stored as given")
+	cmd.Flags().BoolVar(&person, "person", false, "the addressed person's own note, from their own terminal with no session named; the class's [review] gate does not judge it")
 	return cmd
 }
 

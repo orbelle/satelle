@@ -1192,6 +1192,24 @@ func TestOwnerAndRebindArePersonsVerbs(t *testing.T) {
 	}
 }
 
+func TestGateRefusesPersonNote(t *testing.T) {
+	root := newRepo(t)
+	g := Gate{Root: root, Grant: func(string) Grant { return Grant{Tree: true} }}
+	for _, c := range personNoteCases {
+		if v := g.Bash(c, root); v.Allow || v.Reason != PersonNoteDenied {
+			t.Errorf("%q: %+v", c, v)
+		}
+	}
+	for _, c := range agentNoteCases {
+		if v := g.Bash(c, root); !v.Allow {
+			t.Errorf("%q refused: %+v", c, v)
+		}
+	}
+	if !strings.Contains(PersonNoteDenied, "person's verb") || !strings.Contains(PersonNoteDenied, "--session <session>") {
+		t.Error("the refusal does not say why or what the agent runs instead")
+	}
+}
+
 func TestGateRefusesTheAnswerCall(t *testing.T) {
 	root := newRepo(t)
 	g := Gate{Root: root, Grant: func(string) Grant { return Grant{Tree: true} }}

@@ -148,7 +148,8 @@ The rules are the same for every store:
   that forked past event 0, in a longer, an equal-length or a shorter store
   chain, is re-based when every local event past the fork commutes with each of
   the store's newer events, judged on the store's chain up to that event: a
-  seat release, except beside a bind of the same session, and a queue add,
+  seat release of this session, past any store event but a `seat.released` or
+  `seat.bound` of the same session, and a queue add,
   beside adds of other items or of the same cause, removes of other items, seat
   events, and a fire that neither claimed nor kept its item on a queue with no
   input filter, and a request event (`request.opened`, `request.amended`,
@@ -167,6 +168,12 @@ The rules are the same for every store:
   passes it, a status transition, a seat bind and a gate run included, except
   a local `item.updated` setting one of the same fields: that is a conflict
   whose line names the fields both set (below).
+  A local `attachment.added` of a name not on the store chain, other than an
+  operator attachment (state scoped, so it conflicts), passes a store
+  `item.transitioned` and a store `item.updated` carrying no `moved_state` by
+  another session, so a handover note and a release of this session's seat
+  re-base over another session's update and move; a store `item.updated`
+  carrying `moved_state`, or a name already on the store chain, is a conflict.
   A store `request.answered` or `request.noted` moves no status, seat or gate
   outcome, so every local event but a queue add passes it, a status transition
   and a gate run included, except a request event of the same request. Beside a
@@ -268,6 +275,16 @@ The rules are the same for every store:
   that diverged. A queue item's file is mirrored onto the adopted chain by the
   next satelle command when they differ, as one `item.updated` the next push
   sends.
+  Each set-aside event is marked `re-appliable` or `not re-appliable: <reason>`.
+  An event is re-appliable when it is an attachment the store did not attach by
+  that name, or an `item.updated` that sets only descriptive fields the store
+  did not set past the fork, and `satelle <kind> attach` or `satelle <kind> set`
+  can write it exactly. Clearing a field counts; clearing criteria, a body of
+  `-`, a list `set` would normalise, an attachment with no media type and an
+  attachment with a blank name do not. Under each re-appliable event adopt
+  prints, indented, the command that re-applies it on the store's head, and
+  after the events `re-apply: <n> of <m> set-aside event(s) re-appliable`. It
+  runs none of them; the forks file still holds every event in full.
 
 satelle.dev appends through `Chain.Append`, compare-and-append on the head,
 and lists chains with `Chain.Heads`. Blobs travel as attachments of their item
