@@ -24,6 +24,7 @@ type BashTargets struct {
 	RequestRate     bool
 	UnresolvedClose bool
 	OwnerSet        bool
+	PersonNote      bool
 	ProjectBind     bool
 	CdWrite         bool
 	Unreadable      string
@@ -68,6 +69,7 @@ func ScanBashWith(command, cwd, root string, isFile func(string) bool, data Data
 	t.RequestRate = operatorCommand(command, 0, pc, rateVerb)
 	t.UnresolvedClose = operatorCommand(command, 0, pc, closeVerb)
 	t.OwnerSet = operatorCommand(command, 0, pc, ownerVerb)
+	t.PersonNote = operatorCommand(command, 0, pc, personNoteVerb)
 	t.ProjectBind = operatorCommand(command, 0, pc, bindVerb)
 	segs, why := readPlainLine(command)
 	gitWrites := false
@@ -1921,8 +1923,14 @@ const (
 	ownerSetFlag     = "--owner"
 )
 
+const (
+	personNoteVerbWord = "note"
+	personNoteFlag     = "--person"
+)
+
 var (
 	ownerSetText    = verbFlagText(ownerSetVerbWord, ownerSetFlag)
+	personNoteText  = verbFlagText(personNoteVerbWord, personNoteFlag)
 	projectBindText = regexp.MustCompile(`(?m)(?:` + verbFlagPattern("project", "bind") + `)|(?:` + verbFlagPattern("create", "--bind") + `)`)
 )
 
@@ -1935,12 +1943,13 @@ type operatorVerb struct {
 }
 
 var (
-	recordVerb = operatorVerb{words: operatorRecordWords, text: operatorRecordText}
-	answerVerb = operatorVerb{words: requestAnswerWords, text: requestAnswerText}
-	rateVerb   = operatorVerb{words: requestRateWords, text: requestRateText}
-	closeVerb  = operatorVerb{words: unresolvedCloseWords, text: unresolvedCloseText}
-	ownerVerb  = operatorVerb{words: ownerSetWords, text: ownerSetText}
-	bindVerb   = operatorVerb{words: projectBindWords, text: projectBindText}
+	recordVerb     = operatorVerb{words: operatorRecordWords, text: operatorRecordText}
+	answerVerb     = operatorVerb{words: requestAnswerWords, text: requestAnswerText}
+	rateVerb       = operatorVerb{words: requestRateWords, text: requestRateText}
+	closeVerb      = operatorVerb{words: unresolvedCloseWords, text: unresolvedCloseText}
+	ownerVerb      = operatorVerb{words: ownerSetWords, text: ownerSetText}
+	personNoteVerb = operatorVerb{words: personNoteWords, text: personNoteText}
+	bindVerb       = operatorVerb{words: projectBindWords, text: projectBindText}
 )
 
 var dataCommands = map[string]bool{
@@ -2613,6 +2622,10 @@ func unresolvedCloseWords(toks []bashTok) bool {
 
 func ownerSetWords(toks []bashTok) bool { return verbFlagWords(toks, ownerSetVerbWord, ownerSetFlag) }
 
+func personNoteWords(toks []bashTok) bool {
+	return verbFlagWords(toks, personNoteVerbWord, personNoteFlag)
+}
+
 func projectBindWords(toks []bashTok) bool {
 	return verbFlagWords(toks, "project", "bind") ||
 		verbFlagWords(toks, "project", "--bind") && verbFlagWords(toks, "create", "--bind")
@@ -2905,7 +2918,7 @@ func listedProse(toks, cmd []bashTok, pc proseCheck) bool {
 			return false
 		}
 	}
-	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) || unresolvedCloseWords(cmd) || ownerSetWords(cmd) || projectBindWords(cmd) {
+	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) || unresolvedCloseWords(cmd) || ownerSetWords(cmd) || personNoteWords(cmd) || projectBindWords(cmd) {
 		return false
 	}
 	mentions := false

@@ -4233,9 +4233,9 @@ func TestPanelApprovalsNoteRunsSatelle(t *testing.T) {
 	x := waitingReq("req_x", nil)
 	r := runPanel(t, panelCase{scenario: "steps", reqMine: reqJSON(t, x), env: []string{"FAKE_NOTE_LINE=req_x noted"},
 		steps: steps(t, openTab, expand("req_x"), []any{"type", "req_x", "hello there"}, []any{"click", "note-send-req_x"}, []any{"snap"})})
-	at := slices.Index(r.Calls, "request note req_x --body hello there")
-	if at < 0 || r.Calls[at+1] != "as-person argc=5 SATELLE_SESSION=unset" {
-		t.Fatalf("calls = %v, want request note req_x --body with the text as one argument and SATELLE_SESSION unset", r.Calls)
+	at := slices.Index(r.Calls, "request note req_x --body hello there --person")
+	if at < 0 || r.Calls[at+1] != "as-person argc=6 SATELLE_SESSION=unset" {
+		t.Fatalf("calls = %v, want request note req_x --body with the text as one argument, --person and SATELLE_SESSION unset", r.Calls)
 	}
 	if callAfter(r, at+1, mineCall) < 0 {
 		t.Errorf("calls = %v, want the list refreshed after the note", r.Calls)

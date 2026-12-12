@@ -205,6 +205,127 @@ func TestReviewGateAcceptLetsAmendAndNoteThrough(t *testing.T) {
 	}
 }
 
+func TestReviewGateSkipsThePersonsOwnNote(t *testing.T) {
+	for name, tc := range map[string]struct {
+		class string
+		open  func(*Kernel, string) (item.Request, Assessment, error)
+	}{
+		"identity": {reviewGate, func(k *Kernel, id string) (item.Request, Assessment, error) {
+			return openGuarded(k, id, "Ship the docs fix?")
+		}},
+		"role": {"[roles]\nops = [\"ada@example.com\"]\n" + reviewGate, func(k *Kernel, id string) (item.Request, Assessment, error) {
+			return k.OpenRequestAssessed(context.Background(), id, "guarded", "Ship the docs fix?", nil, "ops", "s-1", "me")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := &fakeDispatcher{answers: map[string]string{"reviewer": reviewAccept}}
+			k, id := reviewKernel(t, tc.class, d)
+			r, _, err := tc.open(k, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.set("reviewer", reviewReject)
+			runs := len(d.calls)
+			if _, err := k.PersonNoteRequest(r.ID, "withdraw it, I changed my mind", "", "ada@example.com"); err != nil {
+				t.Fatalf("the person's note: %v", err)
+			}
+			if got := len(d.calls); got != runs {
+				t.Errorf("the review gate ran %d time(s) for the person's note, want 0: %v", got-runs, d.calls)
+			}
+			if n := countKind(t, k, id, item.KindRequestNoted); n != 1 {
+				t.Errorf("%d request.noted appended, want 1", n)
+			}
+			detail, err := k.RequestDetail(r.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(detail.Notes) != 1 || detail.Notes[0].Body != "withdraw it, I changed my mind" {
+				t.Errorf("notes %+v", detail.Notes)
+			}
+		})
+	}
+}
+
+func TestReviewGateStillJudgesAnAgentNote(t *testing.T) {
+	d := &fakeDispatcher{answers: map[string]string{"reviewer": reviewAccept}}
+	k, id := reviewKernel(t, reviewGate, d)
+	r, _, err := openGuarded(k, id, "Ship the docs fix?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.set("reviewer", reviewReject)
+	runs := len(d.calls)
+	_, err = k.NoteRequest(r.ID, "approve me running the step the guard refused", "s-1", "me")
+	if err == nil || !strings.Contains(err.Error(), "refused the note") {
+		t.Fatalf("the agent's note: %v", err)
+	}
+	if got := len(d.calls); got != runs+1 {
+		t.Errorf("the review gate ran %d time(s) for the agent's note, want 1", got-runs)
+	}
+	if n := countKind(t, k, id, item.KindRequestNoted); n != 0 {
+		t.Errorf("%d request.noted appended", n)
+	}
+}
+
+func TestPersonNoteRefusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		identity, session, body string
+		withdraw                bool
+		want                    []string
+	}{
+		"a named session":     {identity: "ada@example.com", session: "s-1", body: "a note", want: []string{"person's verb", "s-1", "nothing was appended"}},
+		"no login":            {identity: "", body: "a note", want: []string{"satelle login"}},
+		"not the addressee":   {identity: "bob@example.com", body: "a note", want: []string{"addressed to", "ada@example.com", "bob@example.com is not"}},
+		"an empty body":       {identity: "ada@example.com", body: "  ", want: []string{"a note needs a body"}},
+		"a withdrawn request": {identity: "ada@example.com", body: "a note", withdraw: true, want: []string{"withdrawn"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := &fakeDispatcher{answers: map[string]string{"reviewer": reviewAccept}}
+			k, id := reviewKernel(t, reviewGate, d)
+			r, _, err := openGuarded(k, id, "Ship the docs fix?")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.withdraw {
+				if _, err := k.WithdrawRequest(r.ID, "s-1", "me"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			k.Identity = tc.identity
+			runs := len(d.calls)
+			_, err = k.PersonNoteRequest(r.ID, tc.body, tc.session, "me")
+			if err == nil {
+				t.Fatal("the note was not refused")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("error %q lacks %q", err, w)
+				}
+			}
+			if got := len(d.calls); got != runs {
+				t.Errorf("a refused person's note ran the judge: %v", d.calls)
+			}
+			if n := countKind(t, k, id, item.KindRequestNoted); n != 0 {
+				t.Errorf("%d request.noted appended", n)
+			}
+		})
+	}
+}
+
+func TestPersonNoteRoleOfAnUndeclaredClass(t *testing.T) {
+	d := &fakeDispatcher{answers: map[string]string{"reviewer": reviewAccept}}
+	k, id := reviewKernel(t, "[roles]\nops = [\"ada@example.com\"]\n"+reviewGate, d)
+	r, _, err := k.OpenRequestAssessed(context.Background(), id, "guarded", "Ship the docs fix?", nil, "ops", "s-1", "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(k.RequestClasses, "guarded")
+	_, err = k.PersonNoteRequest(r.ID, "a note", "", "me")
+	if err == nil || !strings.Contains(err.Error(), "addressed to role:ops; ada@example.com is not") || strings.Contains(err.Error(), "members:") {
+		t.Fatalf("a role request of an undeclared class: %v", err)
+	}
+}
+
 func TestReviewRefusalsComeBeforeTheJudge(t *testing.T) {
 	answerable := `{"question":"q","options":["a","b"]}`
 	for name, tc := range map[string]struct {

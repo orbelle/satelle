@@ -1428,6 +1428,36 @@ func TestOwnerSetScan(t *testing.T) {
 	}
 }
 
+var personNoteCases = []string{
+	"satelle request note req_x --body hi --person",
+	"satelle request note req_x --body hi --person=true",
+	"satelle --person request note req_x --body hi",
+	"env -u SATELLE_SESSION satelle request note req_x --body hi --person",
+	"bash -c 'satelle request note req_x --body hi --person'",
+}
+
+var agentNoteCases = []string{
+	"satelle request note req_x --body hi --session s-1",
+	"satelle request get req_x --session s-1",
+}
+
+func TestPersonNoteScan(t *testing.T) {
+	noFile := func(string) bool { return false }
+	for _, c := range personNoteCases {
+		if !ScanBash(c, "/w", "/w", noFile).PersonNote {
+			t.Errorf("%q: not read as a person's note", c)
+		}
+		if !personNoteText.MatchString(c) {
+			t.Errorf("%q: the text form does not name the person's note", c)
+		}
+	}
+	for _, c := range agentNoteCases {
+		if ScanBash(c, "/w", "/w", noFile).PersonNote {
+			t.Errorf("%q: read as a person's note", c)
+		}
+	}
+}
+
 func TestScanBashAnswerCall(t *testing.T) {
 	noFile := func(string) bool { return false }
 	for _, c := range answerCallCases {
