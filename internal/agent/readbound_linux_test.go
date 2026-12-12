@@ -109,6 +109,34 @@ func TestReadBoundHidesHome(t *testing.T) {
 	}
 }
 
+func TestReadBoundHidesTempUnderHome(t *testing.T) {
+	h := newBoundHome(t)
+	requireReadBound(t, h.visible()...)
+	tmp := filepath.Join(h.home, "tmp")
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "t.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stub, _, _ := fake(t, "claude", fmt.Sprintf(`cat >/dev/null
+if cat '%s/t.txt' >/dev/null 2>&1; then : > '%s/ok-tmp'; else : > '%s/fail-tmp'; fi
+echo '{"result":"done"}'
+`, tmp, h.out, h.out))
+	req := Request{Binding: Binding{Name: "j", Command: stub, Tools: readGrant}, Prompt: "p", Dir: h.item,
+		Env: []string{config.SubstrateDirEnv + "=" + h.substrate}, ReadBound: h.visible(), Log: filepath.Join(t.TempDir(), "trace.log")}
+	t.Setenv("TMPDIR", tmp)
+	if _, err := (Runner{}).Dispatch(context.Background(), Judge, req); err != nil {
+		t.Fatalf("dispatch: %v\ntrace:\n%s", err, read(t, req.Log))
+	}
+	if _, err := os.Stat(filepath.Join(h.out, "fail-tmp")); err != nil {
+		t.Errorf("a file in TMPDIR under HOME was readable to the judge\ntrace:\n%s", read(t, req.Log))
+	}
+	if trace := read(t, req.Log); !strings.Contains(trace, "read bound: applied") {
+		t.Errorf("trace:\n%s", trace)
+	}
+}
+
 func TestReadBoundRunsSymlinkedHarness(t *testing.T) {
 	h := newBoundHome(t)
 	requireReadBound(t, h.visible()...)
@@ -211,8 +239,18 @@ func TestReadBoundPlan(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("TMPDIR", tmp)
-		if p := plan(cl, Request{ReadBound: h.visible()}, "sh"); pairAt(p.launch, "--bind-try", tmp) < 0 {
-			t.Errorf("no bind for TMPDIR under HOME: %q", p.launch)
+		p := plan(cl, Request{ReadBound: h.visible()}, "sh")
+		if pairAt(p.launch, "--bind-try", tmp) >= 0 || pairAt(p.launch, "--tmpfs", tmp) < pairAt(p.launch, "--tmpfs", h.home) {
+			t.Errorf("TMPDIR under HOME is bound, or gets no empty tmpfs after HOME is hidden: %q", p.launch)
+		}
+	})
+
+	t.Run("temp dir holds HOME", func(t *testing.T) {
+		for _, tmp := range []string{h.home} {
+			t.Setenv("TMPDIR", tmp)
+			if p, err := planReadBound(cl, Request{ReadBound: h.visible()}, "sh"); err == nil || !strings.Contains(err.Error(), "holds the home folder") {
+				t.Errorf("TMPDIR %s: launch %q, err %v; want the bound refused", tmp, p.launch, err)
+			}
 		}
 	})
 
