@@ -59,7 +59,6 @@ type Client struct {
 	Relay       satellepb.RelayServiceClient
 	GitHub      satellepb.GitHubServiceClient
 	Packs       satellepb.PackServiceClient
-	Agents      satellepb.AgentServiceClient
 	Chain       chainpb.ChainClient
 	Sync        syncpb.SyncServiceClient
 }
@@ -117,7 +116,6 @@ func Dial(server string, store Store, o Options) (*Client, error) {
 	c.Relay = satellepb.NewRelayServiceClient(conn)
 	c.GitHub = satellepb.NewGitHubServiceClient(conn)
 	c.Packs = satellepb.NewPackServiceClient(conn)
-	c.Agents = satellepb.NewAgentServiceClient(conn)
 	c.Chain = chainpb.NewChainClient(conn)
 	c.Sync = syncpb.NewSyncServiceClient(conn)
 	return c, nil

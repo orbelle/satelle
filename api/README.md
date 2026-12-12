@@ -8,7 +8,7 @@ exceptions are OAuth's browser authorize, discovery and token endpoints
 | proto | package | services |
 |---|---|---|
 | [`satelle/chain/v2/chain.proto`](satelle/chain/v2/chain.proto) | `satelle.chain.v2` | `Chain` (Append, Read, Heads, Subscribe) |
-| [`satelle/v1/satelle.proto`](satelle/v1/satelle.proto) | `satelle.v1` | `AccountService`, `ProjectService`, `WorkspaceService`, `LocationService`, `ItemService`, `AttachmentService`, `RemoteService`, `NodeService`, `RelayService`, `GitHubService`, `AgentService` |
+| [`satelle/v1/satelle.proto`](satelle/v1/satelle.proto) | `satelle.v1` | `AccountService`, `ProjectService`, `WorkspaceService`, `LocationService`, `ItemService`, `AttachmentService`, `RemoteService`, `NodeService`, `RelayService`, `GitHubService` |
 
 Generate the Go code with `buf generate` (from the repo root; `protoc-gen-go`
 and `protoc-gen-go-grpc` on `PATH`). It lands in `internal/wire/chainpb` and
@@ -109,40 +109,6 @@ project.
   on, or (unbind) a repository no project holds.
 - The CLI makes no admin or workspace check of its own: it prints the server's
   refusal as the server states it.
-
-## Agents
-
-`AgentService` lets a satelle.dev workspace admin make an agent and trust a CI
-workload identity for it, the same rules satelle.dev serves as the MCP tools
-`create_agent` and `trust_agent`.
-
-- `CreateAgent{workspace, name, projects, sync, story_list, read_only,
-  ttl_days}` makes an agent in the workspace, granted `projects` (ids or
-  slugs of that workspace). `read_only` is not with `sync` or `story_list`.
-  `ttl_days` is 1 to 90; 0 takes the server's default (30). It answers
-  `{agent, token}`: `agent` is `{id, workspace, name, projects, sync,
-  story_list, read_only, expires_at, last_used_at}`, and `token` is the
-  agent's token, returned this once. The CLI is `satelle agent create <name>
-  --workspace W --project P [--read-only] [--sync] [--story-list]
-  [--ttl-days N] [--show-token] [--json]`; it prints the token only with
-  `--show-token` and never stores it.
-- `TrustAgent{workspace, agent, issuer, subject, audience}` trusts a CI job's
-  workload identity token for a read-only agent, named by id or by a name
-  exactly one live agent holds. It answers the stored `AgentTrust{id,
-  workspace, agent, issuer, subject, audience, created_at, last_used_at}`,
-  `agent` being the agent's id. The CLI is `satelle agent trust <agent>
-  --workspace W --issuer I --subject S --audience A [--json]`.
-- `ListAgentTrusts{workspace}` answers the workspace's live trusts. It has no
-  CLI yet.
-- `PERMISSION_DENIED` when the caller is not an admin of the workspace.
-- `NOT_FOUND` for an unknown project or agent.
-- `INVALID_ARGUMENT` for a project of another workspace, `read_only` with
-  `sync` or `story_list`, a `ttl_days` out of range, an issuer that is not
-  https, or an empty subject or audience.
-- `FAILED_PRECONDITION` for an agent name several live agents hold, or a trust
-  for an agent that is not read-only.
-- The CLI makes no admin check of its own: it prints the server's refusal as
-  the server states it.
 
 ## OAuth (HTTP, exempt)
 

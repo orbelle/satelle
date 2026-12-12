@@ -398,66 +398,6 @@ message PullRequestEvent {
   google.protobuf.Timestamp received_at = 9;
 }
 
-service AgentService {
-  rpc CreateAgent(CreateAgentRequest) returns (CreateAgentResponse);
-  rpc TrustAgent(TrustAgentRequest) returns (AgentTrust);
-  rpc ListAgentTrusts(ListAgentTrustsRequest) returns (ListAgentTrustsResponse);
-}
-
-message CreateAgentRequest {
-  string workspace = 1;
-  string name = 2;
-  repeated string projects = 3;
-  bool sync = 4;
-  bool story_list = 5;
-  bool read_only = 6;
-  int32 ttl_days = 7;
-}
-
-message Agent {
-  string id = 1;
-  string workspace = 2;
-  string name = 3;
-  repeated string projects = 4;
-  bool sync = 5;
-  bool story_list = 6;
-  bool read_only = 7;
-  google.protobuf.Timestamp expires_at = 8;
-  google.protobuf.Timestamp last_used_at = 9;
-}
-
-message CreateAgentResponse {
-  Agent agent = 1;
-  string token = 2;
-}
-
-message TrustAgentRequest {
-  string workspace = 1;
-  string agent = 2;
-  string issuer = 3;
-  string subject = 4;
-  string audience = 5;
-}
-
-message AgentTrust {
-  string id = 1;
-  string workspace = 2;
-  string agent = 3;
-  string issuer = 4;
-  string subject = 5;
-  string audience = 6;
-  google.protobuf.Timestamp created_at = 7;
-  google.protobuf.Timestamp last_used_at = 8;
-}
-
-message ListAgentTrustsRequest {
-  string workspace = 1;
-}
-
-message ListAgentTrustsResponse {
-  repeated AgentTrust trusts = 1;
-}
-
 service PackService {
   rpc ListPacks(ListPacksRequest) returns (ListPacksResponse);
   rpc GetPack(GetPackRequest) returns (PackVersion);

@@ -57,9 +57,6 @@ type Server struct {
 	wsAdmins  map[string]map[string]bool
 	projectWS map[string]string
 	installs  map[string]int64
-	agents    []*satellepb.Agent
-	agentToks map[string]string
-	trusts    []*satellepb.AgentTrust
 	published []*satellepb.PublishPackRequest
 	packOrder map[string][]string
 	packVis   map[string]*satellepb.Pack
@@ -130,7 +127,6 @@ func Start(t testing.TB, tokens ...string) *Server {
 	satellepb.RegisterRelayServiceServer(g, relay{s: s})
 	satellepb.RegisterGitHubServiceServer(g, githubSvc{s: s})
 	satellepb.RegisterPackServiceServer(g, packsSvc{s: s})
-	satellepb.RegisterAgentServiceServer(g, agentsSvc{s: s})
 	chainpb.RegisterChainServer(g, chain{s: s})
 	syncpb.RegisterSyncServiceServer(g, syncSvc{s: s})
 	s.grpc = g
