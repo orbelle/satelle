@@ -65,10 +65,6 @@ type Kernel struct {
 	CheckTimeout     time.Duration
 	Logs             string
 	QuotaFile        string
-	OriginPinFile    string
-	NodeRun          bool
-	ProjectBound     bool
-	substrate        string
 	CapacityCooldown time.Duration
 	Redact           func(string) string
 	Machine, Host    string
@@ -86,14 +82,9 @@ type Kernel struct {
 	requestTailHook  func(itemID string)
 }
 
-func (k *Kernel) SubstrateDir() string {
-	if k.substrate != "" {
-		return k.substrate
-	}
-	return substrateDir(k.Root)
-}
+func (k *Kernel) SubstrateDir() string { return substrateDir(k.Root) }
 
-func (k *Kernel) SubstrateEnv() string { return config.SubstrateDirEnv + "=" + k.SubstrateDir() }
+func (k *Kernel) SubstrateEnv() string { return SubstrateVar(k.Root) }
 
 func SubstrateVar(root string) string { return config.SubstrateDirEnv + "=" + substrateDir(root) }
 
@@ -151,7 +142,7 @@ func Open(o Options) (*Kernel, error) {
 		Workflows: cfg.Workflows, Rules: cfg.Settings.Workflows, Skills: cfg.Skills, Packs: cfg.Packs, Agents: cfg.Agents, PartAgents: cfg.PartAgents, Overrides: cfg.Overrides,
 		Queues: cfg.Queues, RequestClasses: cfg.RequestClasses, queueFiles: QueueIndex(cfg.Settings, cfg.Queues), Harness: cfg.Harness, Repos: cfg.Repos,
 		PartRules: cfg.PartRules(), Unresolved: cfg.Unresolved(), Parts: cfg.Parts, PartSkills: cfg.PartSkills(), RuleFiles: cfg.RuleFiles, PartRuleFiles: cfg.PartRuleFiles(), PartSources: cfg.PartSources(), PartInject: cfg.PartInject(), Dispatcher: agent.Runner{}, Now: time.Now, Logs: config.LogsDir(o.Runtime),
-		QuotaFile: judgequota.Path(o.Runtime), OriginPinFile: OriginPinPath(o.Runtime),
+		QuotaFile: judgequota.Path(o.Runtime),
 	}
 	k.targetEnv = config.TargetGitEnv(os.Environ())
 	repo := gitfacts.Repo{Dir: o.Dir}

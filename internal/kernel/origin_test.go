@@ -45,7 +45,7 @@ func originKernel(t *testing.T) (*Kernel, string) {
 	if err := Init(root); err != nil {
 		t.Fatal(err)
 	}
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root), Dir: dir})
+	k, err := Open(Options{Root: root, Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

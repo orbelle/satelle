@@ -17,7 +17,7 @@ func answerKernel(t *testing.T) (*Kernel, string) {
 	}
 	write(t, filepath.Join(root, RequestsDir, "loose.toml"), "title = \"Loose\"\n")
 	write(t, filepath.Join(root, RequestsDir, "strict.toml"), "title = \"Strict\"\nproof = \"terminal\"\n")
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func acceptKernel(t *testing.T) (*Kernel, string, string) {
 
 func openAcceptKernel(t *testing.T, root string) *Kernel {
 	t.Helper()
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}

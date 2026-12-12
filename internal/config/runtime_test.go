@@ -148,16 +148,3 @@ func TestRuntimeIdentityEnv(t *testing.T) {
 		t.Errorf("a directory outside git has common %q, want none", common)
 	}
 }
-
-func TestReservedEnvName(t *testing.T) {
-	for _, name := range []string{"PATH", "HOME", "XDG_CONFIG_HOME", "TMPDIR", "SATELLE_HOME", "SATELLE_SESSION", "GIT_DIR", "GIT_CONFIG_GLOBAL"} {
-		if !ReservedEnvName(name) {
-			t.Errorf("ReservedEnvName(%q) = false, want true", name)
-		}
-	}
-	for _, name := range []string{"A", "API_TOKEN", "EXTRA", "GITHUB_TOKEN", "PATHX", "SATELLE_PROBE_SECRET"} {
-		if ReservedEnvName(name) {
-			t.Errorf("ReservedEnvName(%q) = true, want false", name)
-		}
-	}
-}

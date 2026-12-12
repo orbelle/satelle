@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/spf13/cobra"
@@ -320,86 +319,12 @@ ledger-store). With [ledger] store = "local" nothing replicates.`,
 			return nil
 		}),
 	}
-	pinCmd := pinOriginCmd(&server)
-	for _, c := range []*cobra.Command{bindCmd, createCmd, listCmd, showCmd, pinCmd} {
+	for _, c := range []*cobra.Command{bindCmd, createCmd, listCmd, showCmd} {
 		c.Flags().StringVar(&server, "server", "", "satelle.dev server URL")
 	}
-	cmd.AddCommand(bindCmd, createCmd, listCmd, showCmd, pinCmd)
+	cmd.AddCommand(bindCmd, createCmd, listCmd, showCmd)
 	cmd.AddCommand(projectLocalCmds()...)
 	return cmd
 }
 
 var errNotBound = errors.New("this repo is not bound to a project; run `satelle project bind <project>`")
-
-func pinOriginCmd(server *string) *cobra.Command {
-	var replace bool
-	cmd := &cobra.Command{
-		Use:   "pin-origin [--replace]",
-		Short: "Pin the origin whose main governs this repository's gated moves (a person's verb)",
-		Long: `Pin this repository's origin in satelle's runtime, outside the repository.
-Every gated move proves origin/main against the pinned origin and reads its
-gates from that commit's .satelle. Only a person pins: the command refuses any
-named agent session (SATELLE_SESSION or --session). A URL with credentials, a
-query or a fragment is never pinned. When the repository is bound to a
-satelle.dev project, the origin must be one of the project's repositories.
---replace changes an existing pin. See satelle help workflows.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := kernel.OriginPinSession(sessionFromEnv()); err != nil {
-				return err
-			}
-			r, err := findRepo("")
-			if err != nil {
-				return err
-			}
-			var allowed func(string) (string, error)
-			if b, ok, err := loadBinding(r); err != nil {
-				return err
-			} else if ok {
-				allowed = func(origin string) (string, error) {
-					return boundRepository(cmd.Context(), *server, b.Project, origin)
-				}
-			}
-			old, pin, err := kernel.PinOrigin(kernel.PinRequest{
-				Runtime: r.Runtime, Top: filepath.Dir(r.DataDir), Session: sessionFromEnv(),
-				Replace: replace, Allowed: allowed, Now: time.Now(),
-			})
-			if err != nil {
-				return err
-			}
-			was := "none"
-			if old.Origin != "" {
-				was = old.Origin
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "pinned origin %s (was %s)\n", pin.Origin, was)
-			return nil
-		},
-	}
-	cmd.Flags().BoolVar(&replace, "replace", false, "replace an existing pin")
-	return cmd
-}
-
-func boundRepository(ctx context.Context, server, project, origin string) (string, error) {
-	srv, err := projectServer(server)
-	if err != nil {
-		return "", err
-	}
-	c, err := dial(srv)
-	if err != nil {
-		return "", err
-	}
-	defer c.Close()
-	p, err := c.Projects.GetProject(ctx, &satellepb.GetProjectRequest{Project: project})
-	if err != nil {
-		return "", hosted.Describe("project pin-origin", err)
-	}
-	var names []string
-	for _, b := range p.GetRepositories() {
-		repo := strings.ToLower(b.GetRepository())
-		if origin == "github.com/"+repo {
-			return b.GetRepository(), nil
-		}
-		names = append(names, b.GetRepository())
-	}
-	return "", fmt.Errorf("origin %s is not a repository of the bound project %s (its repositories: %s); pin the origin of one of them", origin, project, strings.Join(names, ", "))
-}

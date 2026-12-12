@@ -36,7 +36,7 @@ func TestInitTwoStateEndToEnd(t *testing.T) {
 	if err := Init(root); err != nil {
 		t.Fatal(err)
 	}
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestConfigRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(root, "satelle.toml"), "[workflows]\ndefault = \"default\"\nmystery = 1\n")
-	if _, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)}); err == nil || !strings.Contains(err.Error(), "workflows.mystery") {
+	if _, err := Open(Options{Root: root}); err == nil || !strings.Contains(err.Error(), "workflows.mystery") {
 		t.Fatalf("unknown key: %v", err)
 	}
 	write(t, filepath.Join(root, "satelle.toml"), "[workflows]\ndefault = \"default\"\n")
@@ -181,7 +181,7 @@ func TestRulesSectionIsRefusedNamingItsReplacement(t *testing.T) {
 		write(t, filepath.Join(root, "satelle.toml"), "[workflows]\ndefault = \"default\"\n"+rules)
 		_, serr := LoadSettings(root)
 		_, cerr := LoadConfig(root)
-		_, oerr := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+		_, oerr := Open(Options{Root: root})
 		for name, err := range map[string]error{"LoadSettings": serr, "LoadConfig": cerr, "Open": oerr} {
 			if err == nil {
 				t.Errorf("%q: %s accepted [rules]", rules, name)
@@ -320,7 +320,7 @@ func TestWorkflowFor(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "satelle.toml"), append(toml, []byte("\n[[workflows.rule]]\nworkflow = \"bugflow\"\ncategory = \"bug\"\n")...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestSatelleTomlStrictAndLenientSplit(t *testing.T) {
 			write(t, filepath.Join(root, SettingsFile), tc.body)
 			_, serr := LoadSettings(root)
 			_, cerr := LoadConfig(root)
-			_, oerr := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+			_, oerr := Open(Options{Root: root})
 			vprobs := Validate(root)
 			var vmsg []string
 			for _, e := range vprobs {
@@ -510,7 +510,7 @@ extra_ledger = ["a", "b"]
 		if errs := Validate(root); len(errs) != 0 {
 			t.Fatalf("Validate: %v", errs)
 		}
-		k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+		k, err := Open(Options{Root: root})
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
@@ -535,7 +535,7 @@ func TestWorkflowForRefusesAnUnregisteredRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(root, "repos.toml"), "[repos.api]\norigin = \"https://github.com/o/api\"\ntags = [\"backend\"]\n")
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -44,7 +44,6 @@ func ruleRoot(t *testing.T, files map[string]string) string {
 	writeRuleFiles(t, root, files)
 	gittest.Git(t, filepath.Dir(root), "init", "-q", "-b", "main")
 	commitAll(t, root)
-	pinTestOrigin(t, filepath.Dir(root), outsideRuntime(t, root))
 	return root
 }
 
@@ -155,7 +154,7 @@ func cmpTarget(repo string) string {
 
 func rulePrompt(t *testing.T, k *Kernel, it item.Item) (prompt, last string) {
 	t.Helper()
-	dry, err := k.GateDry(context.Background(), GateDryRequest{Ref: "flow/rev", Item: it.ID, ShowInput: true})
+	dry, err := k.GateDry(context.Background(), GateDryRequest{Workflow: "flow", Gate: "rev", Item: it.ID, ShowInput: true})
 	if err != nil || dry.Input == nil {
 		t.Fatalf("dry %s: %+v %v", it.ID, dry.Input, err)
 	}
@@ -259,15 +258,11 @@ func TestRuleFileCarryFollowsRepo(t *testing.T) {
 
 func TestPartContentEndsCarry(t *testing.T) {
 	part := func(root string) string { return filepath.Join(root, PartsDir, "x") }
-	land := func(t *testing.T, root string) {
-		commitAll(t, root)
-		landMain(t, filepath.Dir(root))
-	}
-	put := func(rel, body string, landed bool) func(*testing.T, string) {
+	put := func(rel, body string, commit bool) func(*testing.T, string) {
 		return func(t *testing.T, root string) {
 			write(t, filepath.Join(part(root), rel), body)
-			if landed {
-				land(t, root)
+			if commit {
+				commitAll(t, root)
 			}
 		}
 	}
@@ -276,7 +271,7 @@ func TestPartContentEndsCarry(t *testing.T) {
 			if err := os.RemoveAll(filepath.Join(part(root), rel)); err != nil {
 				t.Fatal(err)
 			}
-			land(t, root)
+			commitAll(t, root)
 		}
 	}
 	for _, c := range []struct {
@@ -286,15 +281,10 @@ func TestPartContentEndsCarry(t *testing.T) {
 	}{
 		{"unchanged", nil, gate.Carried},
 		{"uncommitted constitution edit", put(ConstitutionFile, "X2\n", false), gate.Carried},
-		{"committed but not landed constitution edit", func(t *testing.T, root string) {
-			put(ConstitutionFile, "X2\n", false)(t, root)
-			commitAll(t, root)
-		}, gate.Carried},
-		{"landed constitution edit", put(ConstitutionFile, "X2\n", true), gate.Accept},
-		{"landed principle added", put(PrinciplesDir+"/c.md", "C\n", true), gate.Accept},
-		{"landed principle removed", drop(PrinciplesDir + "/b.md"), gate.Accept},
-		{"uncommitted skill edit", put(SkillsDir+"/rev.md", "PART-REV2\n", false), gate.Carried},
-		{"landed skill edit", put(SkillsDir+"/rev.md", "PART-REV2\n", true), gate.Accept},
+		{"committed constitution edit", put(ConstitutionFile, "X2\n", true), gate.Accept},
+		{"committed principle added", put(PrinciplesDir+"/c.md", "C\n", true), gate.Accept},
+		{"committed principle removed", drop(PrinciplesDir + "/b.md"), gate.Accept},
+		{"skill edited", put(SkillsDir+"/rev.md", "PART-REV2\n", false), gate.Accept},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := skillRoot(t, skillRepos)
@@ -302,7 +292,6 @@ func TestPartContentEndsCarry(t *testing.T) {
 			writeRuleFiles(t, root, map[string]string{"repos/x/constitution.md": "X\n", "repos/x/principles/b.md": "B\n"})
 			gittest.Git(t, filepath.Dir(root), "init", "-q", "-b", "main")
 			commitAll(t, root)
-			pinTestOrigin(t, filepath.Dir(root), outsideRuntime(t, root))
 			ctx := context.Background()
 			k, _ := openSkills(t, root)
 			it := newSkillItem(t, k, "x")
@@ -741,65 +730,5 @@ func TestOpenCommittedTree(t *testing.T) {
 	}
 	if _, found, err := tree.Read("other.md"); err != nil || found {
 		t.Errorf("a path outside the listed paths: %v %v", found, err)
-	}
-}
-
-func TestCommittedTreeUnder(t *testing.T) {
-	dir := t.TempDir()
-	gittest.Git(t, dir, "init", "-q", "-b", "main")
-	write(t, filepath.Join(dir, ".satelle", "a.md"), "A\n")
-	write(t, filepath.Join(dir, ".satelle", "skills", "x.sh"), "exit 1\n")
-	if err := os.Chmod(filepath.Join(dir, ".satelle", "skills", "x.sh"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(dir, "other.md"), "O\n")
-	gittest.Git(t, dir, "add", "-A")
-	plain := commitFile(t, dir, "README", "r\n")
-	ct, err := OpenCommitTree(dir, plain, ".satelle")
-	if err != nil {
-		t.Fatal(err)
-	}
-	oid, files, ok, err := ct.Under(".satelle")
-	if err != nil || !ok || oid == "" {
-		t.Fatalf("Under = %q %v %v", oid, ok, err)
-	}
-	got := map[string]string{}
-	for _, f := range files {
-		got[f.Path] = f.Mode + " " + string(f.Body)
-	}
-	want := map[string]string{"a.md": "100644 A\n", "skills/x.sh": "100755 exit 1\n"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("files %v, want %v", got, want)
-	}
-	if _, _, ok, err := ct.Under("missing"); ok || err != nil {
-		t.Fatalf("an absent prefix: %v %v", ok, err)
-	}
-
-	if err := os.Symlink("/etc/passwd", filepath.Join(dir, ".satelle", "link")); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Git(t, dir, "add", "-A")
-	linked := commitFile(t, dir, "README", "r2\n")
-	ct, err = OpenCommitTree(dir, linked, ".satelle")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := ct.Under(".satelle"); err == nil || !strings.Contains(err.Error(), "not a regular file") {
-		t.Fatalf("a link under .satelle: %v", err)
-	}
-
-	gittest.Git(t, dir, "rm", "-rq", ".satelle")
-	if err := os.Symlink("elsewhere", filepath.Join(dir, ".satelle")); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Git(t, dir, "add", ".satelle")
-	gittest.Git(t, dir, "commit", "-q", "-m", "link")
-	ct, err = OpenCommitTree(dir, gittest.Git(t, dir, "rev-parse", "HEAD"), ".satelle")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var nt *NotATreeError
-	if _, _, _, err := ct.Under(".satelle"); !errors.As(err, &nt) {
-		t.Fatalf("a .satelle link: %v", err)
 	}
 }

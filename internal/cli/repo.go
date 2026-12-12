@@ -189,7 +189,6 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 	if r.Node == "" {
 		if b, ok, err := loadBinding(r); err == nil && ok {
 			k.WorkspaceKind, k.BindingIdentity = b.WorkspaceKind, b.Identity
-			k.ProjectBound = true
 		}
 	}
 	k.Sessions = seatlife.Recorder{Home: home}

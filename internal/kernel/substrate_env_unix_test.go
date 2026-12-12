@@ -30,7 +30,7 @@ from = ["open"]
 to = "done"
 groups = [{ gates = ["where"] }]
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root), Dir: dir})
+	k, err := Open(Options{Root: root, Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -37,18 +36,6 @@ type headTree struct {
 	oid     string
 	repo    gitfacts.Repo
 	entries map[string]gitfacts.TreeEntry
-	blobs   map[string][]byte
-}
-
-type GovernedFile struct {
-	Path, Mode string
-	Body       []byte
-}
-
-type NotATreeError struct{ Path, Mode, Ref string }
-
-func (e *NotATreeError) Error() string {
-	return fmt.Sprintf("%s on %s is not a directory (mode %s); a governing .satelle must be a plain directory", e.Path, e.Ref, e.Mode)
 }
 
 func ruleGitEnv(environ []string) []string {
@@ -124,41 +111,6 @@ func (t CommittedTree) Files(dir string) []string {
 	return out
 }
 
-func (t CommittedTree) Under(prefix string) (tree string, files []GovernedFile, ok bool, err error) {
-	pe, found := t.entries[prefix]
-	if !found {
-		return "", nil, false, nil
-	}
-	if pe.Type != "tree" {
-		return "", nil, false, &NotATreeError{Path: prefix, Mode: pe.Mode, Ref: t.ref}
-	}
-	var oids []string
-	for _, p := range sortedKeys(t.entries) {
-		e := t.entries[p]
-		if !strings.HasPrefix(p, prefix+"/") || e.Type == "tree" {
-			continue
-		}
-		if !regularBlob(e) {
-			return "", nil, false, fmt.Errorf("%s on %s is not a regular file", p, t.ref)
-		}
-		files = append(files, GovernedFile{Path: strings.TrimPrefix(p, prefix+"/"), Mode: e.Mode})
-		oids = append(oids, e.OID)
-	}
-	blobs, err := t.repo.Blobs(oids...)
-	if err != nil {
-		return "", nil, false, err
-	}
-	for i := range files {
-		files[i].Body = blobs[oids[i]]
-	}
-	return pe.OID, files, true, nil
-}
-
-func (t CommittedTree) entry(rel string) (gitfacts.TreeEntry, bool) {
-	e, ok := t.entries[rel]
-	return e, ok
-}
-
 func (t CommittedTree) IsDir(rel string) bool {
 	e, ok := t.entries[rel]
 	return ok && e.Type == "tree"
@@ -184,33 +136,26 @@ func principleName(name string) (string, bool, error) {
 }
 
 func (c *Config) loadRuleFiles() (RuleFiles, []error) {
-	gitRoot := c.Root
-	if c.ruleAt != nil {
-		gitRoot = c.ruleAt.root
-	}
-	if _, err := os.Lstat(filepath.Join(gitRoot, ".git")); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(c.Root, ".git")); !errors.Is(err, fs.ErrNotExist) {
 		return RuleFiles{}, []error{partErr("rule files: .satelle/.git is present; rule files are read only from the repository that holds .satelle/")}
 	}
+	g := gitfacts.Repo{Dir: c.Root, Env: ruleGitEnv(os.Environ())}
+	oid, born, err := g.HeadCommit()
+	if err != nil {
+		return RuleFiles{}, []error{partErr("rule files: cannot read HEAD: %v", err)}
+	}
+	if !born {
+		return listDiskRuleFiles(c.Root)
+	}
 	roots := []string{ConstitutionFile, PrinciplesDir, PartsDir}
-	var h *headTree
-	if c.ruleAt != nil {
-		h = governedHead(c.ruleAt.commit, c.ruleAt.files, roots)
-	} else {
-		g := gitfacts.Repo{Dir: c.Root, Env: ruleGitEnv(os.Environ())}
-		oid, born, err := g.HeadCommit()
-		if err != nil {
-			return RuleFiles{}, []error{partErr("rule files: cannot read HEAD: %v", err)}
-		}
-		if !born {
-			return listDiskRuleFiles(c.Root)
-		}
-		entries, err := g.Tree(oid, roots...)
-		if err != nil {
-			return RuleFiles{}, []error{partErr("rule files: %v", err)}
-		}
-		h = &headTree{oid: oid, repo: g, entries: map[string]gitfacts.TreeEntry{}}
-		for _, e := range entries {
-			if underRoots(e.Path, roots) {
+	entries, err := g.Tree(oid, roots...)
+	if err != nil {
+		return RuleFiles{}, []error{partErr("rule files: %v", err)}
+	}
+	h := &headTree{oid: oid, repo: g, entries: map[string]gitfacts.TreeEntry{}}
+	for _, e := range entries {
+		for _, r := range roots {
+			if e.Path == r || strings.HasPrefix(e.Path, r+"/") {
 				h.entries[e.Path] = e
 			}
 		}
@@ -222,30 +167,6 @@ func (c *Config) loadRuleFiles() (RuleFiles, []error) {
 	}
 	rf, lerrs := h.ruleFiles("")
 	return rf, append(errs, lerrs...)
-}
-
-func underRoots(p string, roots []string) bool {
-	for _, r := range roots {
-		if p == r || strings.HasPrefix(p, r+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-func governedHead(commit string, files []GovernedFile, roots []string) *headTree {
-	h := &headTree{oid: commit, entries: map[string]gitfacts.TreeEntry{}, blobs: map[string][]byte{}}
-	for _, f := range files {
-		if !underRoots(f.Path, roots) {
-			continue
-		}
-		h.entries[f.Path] = gitfacts.TreeEntry{Mode: f.Mode, Type: "blob", OID: f.Path, Path: f.Path}
-		h.blobs[f.Path] = f.Body
-		for d := path.Dir(f.Path); d != "." && d != "/"; d = path.Dir(d) {
-			h.entries[d] = gitfacts.TreeEntry{Mode: "040000", Type: "tree", OID: d, Path: d}
-		}
-	}
-	return h
 }
 
 func (h *headTree) children(dir string) []string {
@@ -301,7 +222,7 @@ func (h *headTree) ruleFiles(rel string) (RuleFiles, []error) {
 	if len(oids) == 0 {
 		return out, errs
 	}
-	blobs, err := h.bodies(sortedValues(oids))
+	blobs, err := h.repo.Blobs(sortedValues(oids)...)
 	if err != nil {
 		return RuleFiles{Rev: h.oid}, append(errs, partErr("%s: %v", ruleScope(rel), err))
 	}
@@ -313,13 +234,6 @@ func (h *headTree) ruleFiles(rel string) (RuleFiles, []error) {
 		out.Principles[n] = f
 	}
 	return out, errs
-}
-
-func (h *headTree) bodies(oids []string) (map[string][]byte, error) {
-	if h.blobs != nil {
-		return h.blobs, nil
-	}
-	return h.repo.Blobs(oids...)
 }
 
 func ruleScope(rel string) string {

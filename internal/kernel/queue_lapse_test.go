@@ -53,7 +53,7 @@ from = ["approved", "backlog"]
 to = "done"
 `)
 	write(t, filepath.Join(root, "queues", "release.toml"), "title = \"release\"\n[trigger]\nworkflow = \"runbook\"\nmin_size = 0\n")
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,7 +32,7 @@ from = ["a"]
 to = "b"
 groups = [{ gates = ["chk"] }]
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root), Dir: dir})
+	k, err := Open(Options{Root: root, Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

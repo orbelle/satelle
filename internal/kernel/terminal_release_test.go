@@ -53,7 +53,7 @@ to = "cancelled"
 from = ["blocked"]
 to = "cancelled"
 `)
-	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
+	k, err := Open(Options{Root: root})
 	if err != nil {
 		t.Fatal(err)
 	}

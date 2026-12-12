@@ -43,7 +43,6 @@ func wakeWorkflowFile(t *testing.T, dir string) {
 	if err := os.WriteFile(filepath.Join(dir, ".satelle", "workflows", "default.toml"), []byte(wakeWorkflow), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	landIfPinned(t, dir)
 }
 
 func wakeFixture(t *testing.T, dir string) string {
@@ -57,7 +56,6 @@ func wakeFixture(t *testing.T, dir string) string {
 	if err := os.WriteFile(filepath.Join(dir, ".satelle", "queues", "release.toml"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	landIfPinned(t, dir)
 	return task
 }
 
@@ -327,7 +325,6 @@ func divergedMember(t *testing.T) (srv *fakeserver.Server, id string) {
 	must(t, "project", "add")
 	must(t, "ledger", "autosync")
 	b := newMachine(t)
-	b.share(t, a)
 	must(t, "project", "bind", "shared", "--server", srv.URL)
 	wakeWorkflowFile(t, b.dir)
 	must(t, "ledger", "pull")

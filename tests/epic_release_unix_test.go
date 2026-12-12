@@ -158,7 +158,6 @@ groups = [{ mode = "sequential", gates = ["release-run"] }]
 	releaseTOML = strings.Replace(releaseTOML, `task = "tas_42301d36"`, `task = "`+task.ID+`"`, 1)
 	s.write(".satelle/queues/release.toml", releaseTOML)
 	s.must("validate")
-	s.landAndPin()
 
 	epic := s.create("story", "--title", "epic", "--tag", "epic")
 	if epic.Workflow != "epic" {

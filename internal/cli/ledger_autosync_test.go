@@ -31,7 +31,6 @@ func boundPair(t *testing.T, srv *fakeserver.Server) (a, b machine) {
 	a = newMachineWithUI(t)
 	runOn(t, a, "project", "create", "shared", "--bind", "--server", srv.URL)
 	b = newMachineWithUI(t)
-	b.share(t, a)
 	runOn(t, b, "project", "bind", "shared", "--server", srv.URL)
 	return a, b
 }

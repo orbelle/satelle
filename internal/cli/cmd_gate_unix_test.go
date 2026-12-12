@@ -8,9 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/bobmcallan/satelle/internal/gittest"
-	"github.com/bobmcallan/satelle/internal/reporeg"
 )
 
 func fakeJudge(t *testing.T, verdict, notes string) string {
@@ -83,7 +80,6 @@ groups = [{ mode = "parallel", gates = ["ok", "bad", "one", "split"] }]
 			t.Fatal(err)
 		}
 	}
-	landIfPinned(t, dir)
 }
 
 func noGateRun(t *testing.T, id string) {
@@ -430,50 +426,4 @@ groups = [{ mode = "parallel", gates = ["briefed", "plain", "mixed"] }]
 		t.Fatalf("mixed --show-input printed a shared prompt header:\n%s", out)
 	}
 	noGateRun(t, id)
-}
-
-func TestGateRunFromWorktree(t *testing.T) {
-	dir := isolate(t)
-	must(t, "init")
-	writeDryWorkflow(t, dir)
-	sat := filepath.Join(dir, ".satelle")
-	writeFile(t, filepath.Join(sat, reporeg.TrackedFile), "[repos.x]\norigin = \"https://github.com/o/x\"\n")
-	writeFile(t, filepath.Join(sat, reporeg.LocalFile), "[repos.x]\npath = \""+checkoutWith(t, "https://github.com/o/x")+"\"\n")
-	part := filepath.Join(sat, "repos", "x")
-	writeFile(t, filepath.Join(part, "satelle.toml"), "[[workflows.rule]]\nworkflow = \"infra\"\ncategory = \"c\"\n")
-	writeFile(t, filepath.Join(part, "workflows", "infra.toml"), "[states.intake]\nstart = true\n[states.shipped]\nterminal = true\n[gates.any]\nskill = \"part-ok\"\n[[transition]]\nfrom = [\"intake\"]\nto = \"shipped\"\ngroups = [{ gates = [\"any\"] }]\n")
-	writeFile(t, filepath.Join(part, "skills", "part-ok.md"), "---\ntype: check\n---\n```sh\necho part-gate-ran\n```\n")
-	pinFixture(t, dir)
-	gittest.Git(t, dir, "checkout", "-q", "-b", "feat/x")
-	id := createID(t, "story", "create", "--title", "dry")
-	must(t, "story", "seat", id, "--session", "s-1", "--base", "origin/main")
-	partID := createID(t, "story", "create", "--title", "part", "--repo", "x", "--workflow", "x/infra")
-
-	writeFile(t, filepath.Join(sat, "skills", "dry-bad.md"), "---\ntype: check\n---\n```sh\necho the branch says fine\nexit 0\n```\n")
-	gittest.Git(t, dir, "rm", "-q", ".satelle/repos/x/workflows/infra.toml")
-	gittest.Git(t, dir, "add", "-A")
-	gittest.Git(t, dir, "commit", "-q", "-m", "loosen")
-	before := must(t, "ledger", "list", id)
-
-	out, err := run(t, "", "gate", "run", "dry/bad", "--item", id, "--from", "st-a")
-	if ExitCodeOf(err) != ExitBlocked || !strings.Contains(out, "the check failed here") || strings.Contains(out, "the branch says fine") {
-		t.Fatalf("base: exit %d, want the base copy's reject\n%s", ExitCodeOf(err), out)
-	}
-	out = must(t, "gate", "run", "dry/bad", "--item", id, "--from", "st-a", "--from-worktree")
-	for _, want := range []string{"dry run of the work tree's .satelle, nothing recorded", "substrate: " + sat + " (work tree", "the branch says fine"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("--from-worktree: no %q in\n%s", want, out)
-		}
-	}
-
-	out = must(t, "gate", "run", "x/infra/any", "--item", partID, "--from", "intake")
-	if !strings.Contains(out, "part-gate-ran") {
-		t.Fatalf("a part gate the branch deletes did not run from the base:\n%s", out)
-	}
-
-	if after := must(t, "ledger", "list", id); after != before {
-		t.Fatalf("a dry run wrote to the ledger:\nbefore:\n%s\nafter:\n%s", before, after)
-	}
-	noGateRun(t, id)
-	noGateRun(t, partID)
 }
