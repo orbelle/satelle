@@ -71,7 +71,7 @@ to = "st-done"
 from = ["st-operator"]
 to = "st-done"
 `)
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

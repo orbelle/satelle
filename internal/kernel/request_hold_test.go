@@ -20,7 +20,7 @@ func holdKernel(t *testing.T) (*Kernel, string) {
 	}
 	write(t, filepath.Join(root, RequestsDir, "hold.toml"), "title = \"Hold\"\nblocks = true\n[roles]\nops = [\"bob@example.com\"]\n")
 	write(t, filepath.Join(root, RequestsDir, "note.toml"), "title = \"Note\"\n")
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

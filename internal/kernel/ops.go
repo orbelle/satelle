@@ -406,6 +406,10 @@ func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *ite
 }
 
 func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string, hold *item.Hold) (TransitionResult, error) {
+	return k.transitionWith(ctx, id, to, actor, session, hold, nil)
+}
+
+func (k *Kernel) transitionWith(ctx context.Context, id, to, actor, session string, hold *item.Hold, bv *baseView) (TransitionResult, error) {
 	it, events, err := k.load(id)
 	if err != nil {
 		return TransitionResult{}, err
@@ -419,7 +423,16 @@ func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string
 			return res, err
 		}
 	}
-	w, err := k.workflowOf(it)
+	if bv == nil {
+		view, dropBase, err := k.gateView(it, events)
+		if err != nil {
+			return res, err
+		}
+		defer dropBase()
+		bv = &view
+	}
+	kv := bv.kv
+	w, err := kv.workflowOf(it)
 	if err != nil {
 		return res, err
 	}
@@ -432,7 +445,7 @@ func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string
 	}
 	var accepted *item.Request
 	if hold == nil && tr.Request != nil {
-		opened, acc, err := k.gateRequest(ctx, it, events, tr, to, session, actor)
+		opened, acc, err := kv.gateRequest(ctx, it, events, tr, to, session, actor)
 		if err != nil {
 			return res, err
 		}
@@ -451,19 +464,20 @@ func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string
 		queues = append(queues, q)
 	}
 	view := events
-	gone := k.goneCandidates(it, events, w, tr, session)
+	gone := kv.goneCandidates(it, events, w, tr, session)
 	if len(gone) > 0 {
-		if v := seatView(id, events, gone); k.anchored(it, v) {
+		if v := seatView(id, events, gone); kv.anchored(it, v) {
 			view = v
 		} else {
 			gone = nil
 		}
 	}
-	run, sp, done, err := k.gateRun(it, events, view, w, tr, it.Status, to)
+	run, sp, done, err := kv.gateRun(it, events, view, w, tr, it.Status, to)
 	if err != nil {
 		return res, err
 	}
 	defer done()
+	run.SubstrateFrom, run.SubstrateCopy = bv.from, kv.substrate != ""
 	rec := &recorder{k: k, id: id, actor: actor, key: gate.TransitionKey(it.Status, to), at: item.NewID("att"), head: events[len(events)-1].Hash}
 	run.Started, run.Finished = rec.start, rec.finish
 	run.Tags = func() ([]string, error) {
@@ -479,18 +493,18 @@ func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string
 		if hold != nil {
 			return res, nil
 		}
-		return k.holdIfCapped(ctx, res, w, actor)
+		return k.holdIfCapped(ctx, res, w, actor, bv)
 	}
 	if !judgedAccept(results) {
 		gone = nil
 	}
 	var frozen *item.Span
 	if w.States[to].Terminal && sp.git != nil {
-		if frozen, err = k.frozenSpan(it, w, sp, append(run.Prior, results...)); err != nil {
+		if frozen, err = kv.frozenSpan(it, w, sp, append(run.Prior, results...)); err != nil {
 			return res, err
 		}
 	}
-	if perfRun := k.sessionPerformerRun(it, events, w, to, actor, hold); perfRun != nil {
+	if perfRun := kv.sessionPerformerRun(it, events, w, to, actor, hold); perfRun != nil {
 		if _, err := k.append(id, KindPerformerRun, actor, *perfRun); err != nil {
 			return res, err
 		}

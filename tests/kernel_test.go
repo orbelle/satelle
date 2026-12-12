@@ -491,6 +491,8 @@ secrets = ["API_TOKEN"]
 	if _, err := os.Stat(filepath.Join(s.dir, ".satelle", "packs.toml")); !os.IsNotExist(err) {
 		t.Fatalf("expected no .satelle/packs.toml, got err=%v", err)
 	}
+	s.withOrigin()
+	s.landAndPin()
 	it1 := s.create("story", "--title", "pack v1", "--criteria", "runs")
 	s.must("story", "set", it1.ID, "--status", "done")
 	led1 := s.must("ledger", "list", it1.ID, "--json")
@@ -507,6 +509,7 @@ secrets = ["API_TOKEN"]
 		t.Fatalf("AC4 validate after edit:\n%s", out)
 	}
 	s.must("status")
+	s.land()
 	it2 := s.create("story", "--title", "pack v2", "--criteria", "runs edited")
 	s.must("story", "set", it2.ID, "--status", "done")
 	led2 := s.must("ledger", "list", it2.ID, "--json")

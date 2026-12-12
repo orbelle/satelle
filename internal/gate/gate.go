@@ -70,6 +70,7 @@ type Result struct {
 	Tier         string        `json:"tier,omitempty"`
 	FallbackFrom *FallbackFrom `json:"fallback_from,omitempty"`
 	Staged       *Staged       `json:"staged,omitempty"`
+	Substrate    string        `json:"substrate,omitempty"`
 	At           time.Time     `json:"-"`
 
 	judges []judgeAnswer
@@ -152,35 +153,37 @@ type Run struct {
 	Agents     agent.Catalog
 	Dispatcher agent.Dispatcher
 
-	Dir          string
-	Substrate    string
-	Worktree     string
-	RecordDir    string
-	Scratch      string
-	TargetEnv    []string
-	Base         string
-	Changed      []string
-	Untracked    []string
-	Coverage     func(paths []string) (coverage, change string, err error)
-	Span         Change
-	Diff         func(paths []string) (string, error)
-	Prior        []Result
-	Review       workflow.Review
-	CheckTimeout time.Duration
-	Record       string
-	RuleFiles    string
-	Remote       RemoteChecker
-	Head         Head
-	HeadErr      error
-	Logs         string
-	Quota        *judgequota.Book
-	Redact       func(string) string
-	Started      func(seq int, gate string) error
-	Finished     func(seq int, res Result)
-	Guard        func() error
-	Tags         func() ([]string, error)
-	Staged       *Staged
-	Lead         string
+	Dir           string
+	Substrate     string
+	SubstrateFrom string
+	SubstrateCopy bool
+	Worktree      string
+	RecordDir     string
+	Scratch       string
+	TargetEnv     []string
+	Base          string
+	Changed       []string
+	Untracked     []string
+	Coverage      func(paths []string) (coverage, change string, err error)
+	Span          Change
+	Diff          func(paths []string) (string, error)
+	Prior         []Result
+	Review        workflow.Review
+	CheckTimeout  time.Duration
+	Record        string
+	RuleFiles     string
+	Remote        RemoteChecker
+	Head          Head
+	HeadErr       error
+	Logs          string
+	Quota         *judgequota.Book
+	Redact        func(string) string
+	Started       func(seq int, gate string) error
+	Finished      func(seq int, res Result)
+	Guard         func() error
+	Tags          func() ([]string, error)
+	Staged        *Staged
+	Lead          string
 
 	skipWarning string
 	tier        string
@@ -319,7 +322,7 @@ func (r Run) Gate(ctx context.Context, name string) Result {
 func (r Run) key() string { return TransitionKey(r.From, r.To) }
 
 func (r Run) env() CheckEnv {
-	return CheckEnv{Item: r.Item.ID, From: r.From, To: r.To, Base: r.Base, Substrate: r.Substrate, Worktree: r.Worktree, Redact: r.Redact}
+	return CheckEnv{Item: r.Item.ID, From: r.From, To: r.To, Base: r.Base, Substrate: r.Substrate, SubstrateCopy: r.SubstrateCopy, Worktree: r.Worktree, Redact: r.Redact}
 }
 
 func (r Run) inTarget(skill string) bool {
@@ -401,6 +404,7 @@ func (r Run) one(ctx context.Context, name string) Result {
 		s := *r.Staged
 		res.Staged = &s
 	}
+	res.Substrate = r.SubstrateFrom
 	res.DurationMS = time.Since(start).Milliseconds()
 	res.Notes, res.Answer, res.Warning = r.clean(res.Notes), r.clean(res.Answer), r.clean(res.Warning)
 	if res.FallbackFrom != nil {

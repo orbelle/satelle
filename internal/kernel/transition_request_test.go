@@ -56,7 +56,7 @@ func trKernel(t *testing.T, class string) (*Kernel, *fakeDispatcher, string) {
 	write(t, filepath.Join(root, "skills", "review-request.md"), "Review the request.\n")
 	write(t, filepath.Join(root, "workflows", "flow.toml"), trFlow)
 	write(t, filepath.Join(root, RequestsDir, "approval.toml"), "title = \"Approval\"\n"+class+"[roles]\nops = [\"ada@example.com\"]\n")
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

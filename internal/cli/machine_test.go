@@ -17,6 +17,7 @@ const testToken = "tok-ada"
 
 type machine struct {
 	home, dir string
+	origin    string
 	ui        string
 	ms        *mirror.Store
 }
@@ -26,7 +27,8 @@ func newMachine(t *testing.T) machine {
 	dir := isolate(t)
 	t.Setenv("SATELLE_TOKEN", testToken)
 	must(t, "init")
-	return machine{home: os.Getenv("HOME"), dir: dir}
+	bare := pinFixture(t, dir)
+	return machine{home: os.Getenv("HOME"), dir: dir, origin: bare}
 }
 
 func newMachineWithUI(t *testing.T) machine {

@@ -133,7 +133,7 @@ func holdOf(state string, counted []attempt) item.Hold {
 	return h
 }
 
-func (k *Kernel) holdIfCapped(ctx context.Context, res TransitionResult, w *workflow.Workflow, actor string) (TransitionResult, error) {
+func (k *Kernel) holdIfCapped(ctx context.Context, res TransitionResult, w *workflow.Workflow, actor string, bv *baseView) (TransitionResult, error) {
 	hc := w.States[res.From].Hold
 	if hc == nil || w.States[res.To].Park {
 		return res, nil
@@ -148,7 +148,7 @@ func (k *Kernel) holdIfCapped(ctx context.Context, res TransitionResult, w *work
 		return res, nil
 	}
 	h := holdOf(res.From, counted)
-	moved, err := k.transition(ctx, id, hc.To, actor, &h)
+	moved, err := k.transitionWith(ctx, id, hc.To, actor, "", &h, bv)
 	if err != nil {
 		return res, fmt.Errorf("%s reached its cap of %d rejected rounds leaving %s, but holding it at %s failed: %w", id, hc.Rounds, res.From, hc.To, err)
 	}

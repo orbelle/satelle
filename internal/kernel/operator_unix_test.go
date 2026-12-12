@@ -49,7 +49,7 @@ groups = [{ mode = "sequential", gates = ["review"] }]
 from = ["*"]
 to = "cancelled"
 `)
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

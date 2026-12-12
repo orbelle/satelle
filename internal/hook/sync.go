@@ -132,17 +132,31 @@ func (g Gate) syncFailure(dir, sub string) string {
 }
 
 func originMainFailure(r gitfacts.Repo, dir string) string {
+	_, f := OriginMainFailure(r, dir, "")
+	return f
+}
+
+var pinnedRemoteHead = gitfacts.PinnedRemoteHead
+
+func OriginMainFailure(r gitfacts.Repo, dir, url string) (proved, failure string) {
 	c, err := r.Resolve(syncMergeName)
 	if err != nil {
-		return "origin/main does not name " + syncTrackingRef
+		return "", "origin/main does not name " + syncTrackingRef
 	}
 	if tracked, ok, err := r.RefCommit(syncTrackingRef); err != nil || !ok || tracked != c {
-		return "origin/main does not name " + syncTrackingRef
+		return "", "origin/main does not name " + syncTrackingRef
 	}
-	if head, err := r.RemoteHead(syncRemote, syncMergeRef, syncRemoteWait); err != nil || head != c {
-		return "origin/main is not the commit origin's main holds (or origin could not be read); run git -C " + dir + " fetch origin main first"
+	if url == "" {
+		if head, err := r.RemoteHead(syncRemote, syncMergeRef, syncRemoteWait); err != nil || head != c {
+			return "", "origin/main is not the commit origin's main holds (or origin could not be read); run git -C " + dir + " fetch origin main first"
+		}
+		return c, ""
 	}
-	return ""
+	head, err := pinnedRemoteHead(url, syncMergeRef, syncRemoteWait)
+	if err != nil || head != c {
+		return "", "origin/main is not the commit origin's main holds at the pinned origin (or it could not be read); run git -C " + dir + " fetch origin main first"
+	}
+	return head, ""
 }
 
 func registeredSyncFailure(dir, tree, sub string) string {

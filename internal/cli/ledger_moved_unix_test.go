@@ -152,6 +152,7 @@ func migrateThroughStore(t *testing.T, state func(w *workflow.Workflow) string) 
 	appendMoved(t, id, want)
 	must(t, "ledger", "push")
 	b := newMachine(t)
+	b.share(t, a)
 	storeOn(t, b, root)
 	if out := must(t, "ledger", "pull"); !strings.Contains(out, "Placed 1 item(s)") {
 		t.Fatalf("pull:\n%s", out)
@@ -759,6 +760,7 @@ func writePartX(t *testing.T, sat string) {
 	writeFile(t, filepath.Join(part, "satelle.toml"), "[[workflows.rule]]\nworkflow = \"infra\"\ncategory = \"c\"\n")
 	writeFile(t, filepath.Join(part, "workflows", "infra.toml"), movedPartWorkflow)
 	writeFile(t, filepath.Join(part, "skills", "part-ok.md"), "---\ntype: check\n---\n```sh\necho part-gate-ran\n```\n")
+	landIfPinned(t, filepath.Dir(sat))
 }
 
 func partMachineWith(t *testing.T, root string, names []string, origins map[string]string, withPart bool) (checkouts map[string]string) {

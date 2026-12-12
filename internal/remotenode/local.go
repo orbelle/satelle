@@ -72,7 +72,6 @@ func LoadLocal(dataDir, id string) (remotedef.Definition, []byte, error) {
 	if err != nil {
 		return remotedef.Definition{}, nil, err
 	}
-	entries := []filebundle.Entry{{Path: DefinitionFile, Content: string(def)}}
 	var rest []string
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -91,13 +90,19 @@ func LoadLocal(dataDir, id string) (remotedef.Definition, []byte, error) {
 		return remotedef.Definition{}, nil, err
 	}
 	slices.Sort(rest)
+	var overlay []filebundle.Entry
 	for _, rel := range rest {
 		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
 		if err != nil {
 			return remotedef.Definition{}, nil, err
 		}
-		entries = append(entries, filebundle.Entry{Path: rel, Content: string(b)})
+		overlay = append(overlay, filebundle.Entry{Path: rel, Content: string(b)})
 	}
+	return definitionBundle(id, def, overlay)
+}
+
+func definitionBundle(id string, def []byte, overlay []filebundle.Entry) (remotedef.Definition, []byte, error) {
+	entries := append([]filebundle.Entry{{Path: DefinitionFile, Content: string(def)}}, overlay...)
 	bundle, err := filebundle.Encode(entries)
 	if err != nil {
 		return remotedef.Definition{}, nil, fmt.Errorf("remote %s: %w", id, err)
@@ -107,6 +112,47 @@ func LoadLocal(dataDir, id string) (remotedef.Definition, []byte, error) {
 		return remotedef.Definition{}, nil, fmt.Errorf("remote %s: %w", id, err)
 	}
 	return d, bundle, nil
+}
+
+func LoadGoverned(files []kernel.GovernedFile, id string) (remotedef.Definition, []byte, error) {
+	if err := validRemoteID(id); err != nil {
+		return remotedef.Definition{}, nil, err
+	}
+	prefix := RemotesDir + "/" + id + "/"
+	var def []byte
+	found := false
+	var overlay []filebundle.Entry
+	for _, f := range files {
+		rel, ok := strings.CutPrefix(f.Path, prefix)
+		if !ok {
+			continue
+		}
+		switch {
+		case rel == DefinitionFile:
+			def, found = f.Body, true
+		case !config.LocalOnlyPath(rel):
+			overlay = append(overlay, filebundle.Entry{Path: rel, Content: string(f.Body)})
+		}
+	}
+	if !found {
+		return remotedef.Definition{}, nil, fmt.Errorf("remote %s: %w", id, fs.ErrNotExist)
+	}
+	slices.SortFunc(overlay, func(a, b filebundle.Entry) int { return strings.Compare(a.Path, b.Path) })
+	return definitionBundle(id, def, overlay)
+}
+
+func governedBundle(files []kernel.GovernedFile) ([]byte, error) {
+	var entries []filebundle.Entry
+	for _, f := range files {
+		if config.LocalOnlyPath(f.Path) {
+			continue
+		}
+		if f.Mode != "100644" && f.Mode != "100755" {
+			return nil, fmt.Errorf("the governing .satelle's %s is not a regular file: a fire ships no symlink or special file", f.Path)
+		}
+		entries = append(entries, filebundle.Entry{Path: f.Path, Content: string(f.Body)})
+	}
+	return filebundle.Encode(entries)
 }
 
 func SubstrateBundle(tree, dataDir string) ([]byte, error) {
@@ -282,6 +328,7 @@ type FireOptions struct {
 	Out                   io.Writer
 	Secrets               Secrets
 	Binary, BinaryVersion string
+	Governed              *kernel.GovernedSubstrate
 }
 
 type Secrets struct {
@@ -356,6 +403,35 @@ func collectSecrets(take, unset []string, lookup func(string) (string, bool), da
 	return values, missing, nil
 }
 
+func (s Secrets) only(names []string) Secrets {
+	out := Secrets{Values: map[string]string{}}
+	for _, n := range s.Names {
+		if slices.Contains(names, n) {
+			out.Names = append(out.Names, n)
+			out.Values[n] = s.Values[n]
+		}
+	}
+	if len(out.Names) == 0 {
+		return Secrets{Redact: s.Redact}
+	}
+	out.Redact = s.Redact
+	return out
+}
+
+func HoldShellSecrets(def remotedef.Definition, lookup func(string) (string, bool)) map[string]string {
+	held := map[string]string{}
+	for _, n := range secretNames(def) {
+		if config.ReservedEnvName(n) {
+			continue
+		}
+		if v, ok := lookup(n); ok && v != "" {
+			held[n] = v
+		}
+		_ = os.Unsetenv(n)
+	}
+	return held
+}
+
 func (s Secrets) clean(text string) string { return s.cleanN(text, 2000) }
 
 func (s Secrets) cleanN(text string, n int) string { return tailOf(redact(text, s.Redact), n) }
@@ -388,11 +464,35 @@ func longestFirst(values map[string]string) []string {
 	return out
 }
 
+func governFire(o *FireOptions) error {
+	if o.Governed == nil {
+		gs, err := o.Kernel.GoverningSubstrate(o.Item)
+		if err != nil {
+			return err
+		}
+		o.Governed = &gs
+	}
+	if !o.Governed.Worktree {
+		def, bundle, err := LoadGoverned(o.Governed.Files, o.Remote)
+		if errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remote %s is not defined on the base commit (%s); a remote added on a branch fires once it is on the base", o.Remote, o.Governed.From)
+		}
+		if err != nil {
+			return err
+		}
+		o.Definition, o.Bundle = def, bundle
+	}
+	return nil
+}
+
 func FireLocal(ctx context.Context, o FireOptions) (*satellepb.ItemRun, error) {
-	def, k := o.Definition, o.Kernel
 	if o.Out == nil {
 		o.Out = io.Discard
 	}
+	if err := governFire(&o); err != nil {
+		return nil, err
+	}
+	def, k := o.Definition, o.Kernel
 	if err := localRefusal(def); err != nil {
 		return nil, fmt.Errorf("remote %s: %w", o.Remote, err)
 	}
@@ -406,6 +506,8 @@ func FireLocal(ctx context.Context, o FireOptions) (*satellepb.ItemRun, error) {
 			return nil, fmt.Errorf("remote %s: secret %s: secrets were not taken before the fire", o.Remote, n)
 		}
 	}
+	o.Secrets = o.Secrets.only(secretNames(def))
+	fmt.Fprintf(o.Out, "substrate: %s\n", o.Governed.From)
 	if err := k.CheckFire(o.Item); err != nil {
 		return nil, fmt.Errorf("remote %s: %w", o.Remote, err)
 	}
@@ -1295,7 +1397,13 @@ func stageIn(o FireOptions, in, node string, chains []string) (string, bool, err
 		}
 		lr.WorkCommit = commit
 	}
-	sub, err := SubstrateBundle(o.Tree, o.DataDir)
+	var sub []byte
+	var err error
+	if o.Governed == nil || o.Governed.Worktree {
+		sub, err = SubstrateBundle(o.Tree, o.DataDir)
+	} else {
+		sub, err = governedBundle(o.Governed.Files)
+	}
 	if err != nil {
 		return "", false, err
 	}

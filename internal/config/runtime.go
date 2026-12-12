@@ -200,11 +200,21 @@ func GitLookupEnv(environ, withhold []string) []string {
 		if !ok || slices.Contains(withhold, name) || credentialName(name) {
 			continue
 		}
-		if name == "PATH" || name == "HOME" || name == "XDG_CONFIG_HOME" || strings.HasPrefix(name, "GIT_") {
+		if gitLocating(name) {
 			out = append(out, kv)
 		}
 	}
 	return out
+}
+
+func gitLocating(name string) bool {
+	return name == "PATH" || name == "HOME" || name == "XDG_CONFIG_HOME" || strings.HasPrefix(name, "GIT_")
+}
+
+var satelleLocating = []string{"SATELLE_HOME", SessionEnv, ProjectDirEnv, SubstrateDirEnv, WorktreeEnv, NodeRunEnv, NodeWithholdEnv}
+
+func ReservedEnvName(name string) bool {
+	return gitLocating(name) || name == "TMPDIR" || slices.Contains(satelleLocating, name)
 }
 
 func WithheldNames(environ []string) []string {

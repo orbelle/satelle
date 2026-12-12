@@ -326,6 +326,7 @@ func openNodeKernel(root, tree, runtime string, overlay []fileEntry, dispatcher 
 	if err != nil {
 		return nil, err
 	}
+	k.NodeRun = true
 	machine, _ := config.MachineID(config.GlobalDir())
 	if err := k.SetOrigin(machine, ledger.RoleNode, hook.Caller()); err != nil {
 		k.Close()
