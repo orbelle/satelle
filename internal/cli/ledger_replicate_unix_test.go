@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/ledger"
 	"github.com/bobmcallan/satelle/internal/wire/fakeserver"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -260,6 +261,9 @@ func TestLedgerAdoptResolvesARefusedFork(t *testing.T) {
 	if !strings.Contains(out[i+len(line):], "  item.updated  ") {
 		t.Fatalf("adopt output lists no item.updated:\n%s", out)
 	}
+	if !strings.Contains(out, "  not re-appliable: the store set title after the fork\n") || strings.Contains(out, "satelle story set") || !strings.Contains(out, "  re-apply: 0 of 1 set-aside event(s) re-appliable\n") {
+		t.Fatalf("adopt output does not mark the title update not re-appliable:\n%s", out)
+	}
 	got := ledgerIDs(t, id1)
 	if strings.Join(got, ",") != strings.Join(storeIDs, ",") {
 		t.Fatalf("B's cache lists %v, want the store's %v", got, storeIDs)
@@ -312,4 +316,109 @@ func TestLedgerPushExitsZeroOnMovedRefusal(t *testing.T) {
 	if out, err := run(t, "", "ledger", "push"); err != nil || strings.Contains(out, "moved:") || strings.Contains(out, "refused") {
 		t.Errorf("a second push = %v\n%s", err, out)
 	}
+}
+
+func TestLedgerAdoptPrintsReapplyCommands(t *testing.T) {
+	root := t.TempDir()
+	a := newMachine(t)
+	storeOn(t, a, root)
+	id := createID(t, "story", "create", "--title", "one from a", "--body", "x")
+	must(t, "ledger", "push")
+	b := newMachine(t)
+	storeOn(t, b, root)
+	must(t, "ledger", "pull")
+
+	a.use(t)
+	must(t, "story", "set", id, "--title", "a")
+	must(t, "ledger", "push")
+	b.use(t)
+	if err := os.WriteFile("notes.md", []byte("# notes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	must(t, "story", "attach", id, "--name", "notes.md", "--file", "notes.md")
+	must(t, "story", "set", id, "--category", "ops")
+	must(t, "story", "set", id, "--body", "")
+	must(t, "story", "set", id, "--title", "b")
+	atts := attachments(t, id)
+	note := atts[len(atts)-1]
+	if note.Name != "notes.md" || note.MediaType == "" {
+		t.Fatalf("B's attachment %+v", note)
+	}
+	events, err := runtimeLedger(t).Read(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(events[len(events)-3].Payload, &keys); err != nil || keys["category"] == nil || keys[ledger.OriginKey] == nil {
+		t.Fatalf("B's category update carries no origin: %s %v", events[len(events)-3].Payload, err)
+	}
+	if out, err := run(t, "", "ledger", "pull"); err == nil || ExitCodeOf(err) != 1 {
+		t.Fatalf("B's pull: %v\n%s", err, out)
+	}
+
+	out := must(t, "ledger", "adopt", id)
+	cmds := []string{
+		"satelle story attach " + id + " --name='notes.md' --file='" + runtimeLedger(t).BlobPath(note.SHA256) + "' --type='" + note.MediaType + "'",
+		"satelle story set " + id + " --category='ops'",
+		"satelle story set " + id + " --body=''",
+	}
+	for _, want := range append([]string{"  not re-appliable: the store set title after the fork\n", "  re-apply: 3 of 4 set-aside event(s) re-appliable\n"}, cmds...) {
+		if !strings.Contains(out, want) {
+			t.Fatalf("adopt output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, c := range cmds {
+		argv := shellWords(t, c)
+		must(t, argv[1:]...)
+	}
+	atts = attachments(t, id)
+	got := atts[len(atts)-1]
+	if got.Name != "notes.md" || got.SHA256 != note.SHA256 || got.MediaType != note.MediaType {
+		t.Fatalf("re-applied attachment %+v, want %+v", got, note)
+	}
+	var it item.Item
+	if err := json.Unmarshal([]byte(must(t, "story", "get", id, "--json")), &it); err != nil {
+		t.Fatal(err)
+	}
+	if it.Category != "ops" || it.Body != "" || it.Title != "a" {
+		t.Fatalf("%s after re-apply = %+v", id, it)
+	}
+}
+
+func shellWords(t *testing.T, line string) []string {
+	t.Helper()
+	var words []string
+	var cur strings.Builder
+	inWord, quoted := false, false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case quoted && c == '\'':
+			quoted = false
+		case quoted:
+			cur.WriteByte(c)
+		case c == '\'':
+			quoted, inWord = true, true
+		case c == '\\' && i+1 < len(line):
+			i++
+			cur.WriteByte(line[i])
+			inWord = true
+		case c == ' ':
+			if inWord {
+				words = append(words, cur.String())
+				cur.Reset()
+				inWord = false
+			}
+		default:
+			cur.WriteByte(c)
+			inWord = true
+		}
+	}
+	if quoted {
+		t.Fatalf("unterminated quote in %q", line)
+	}
+	if inWord {
+		words = append(words, cur.String())
+	}
+	return words
 }

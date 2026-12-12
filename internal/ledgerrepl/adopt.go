@@ -12,11 +12,12 @@ import (
 )
 
 type SetAside struct {
-	Item   string
-	Fork   int
-	Path   string
-	Events []ledger.Event
-	Taken  int
+	Item    string
+	Fork    int
+	Path    string
+	Events  []ledger.Event
+	Reapply []Reapplied
+	Taken   int
 }
 
 func (r *Replicator) Divergent(ctx context.Context) ([]string, error) {
@@ -74,9 +75,20 @@ func (r *Replicator) Adopt(ctx context.Context, items []string) ([]SetAside, Res
 	for _, s := range done {
 		r.printf("adopted: %s: this runtime's events %d..%d set aside in %s; the store's %d event(s) taken\n",
 			s.Item, s.Fork, s.Fork+len(s.Events)-1, s.Path, s.Taken)
+		n := 0
 		for i, e := range s.Events {
-			r.printf("  %d  %s  %s  %s\n", s.Fork+i, e.Kind, e.Actor, e.At.UTC().Format(time.RFC3339))
+			re := s.Reapply[i]
+			mark := "re-appliable"
+			if !re.OK {
+				mark = "not re-appliable: " + re.Why
+			}
+			r.printf("  %d  %s  %s  %s  %s\n", s.Fork+i, oneLine(e.Kind), oneLine(e.Actor), e.At.UTC().Format(time.RFC3339), oneLine(mark))
+			if re.OK {
+				n++
+				r.printf("      %s\n", re.Command)
+			}
 		}
+		r.printf("  re-apply: %d of %d set-aside event(s) re-appliable\n", n, len(s.Events))
 	}
 	return done, res, nil
 }
@@ -141,5 +153,5 @@ func (r *Replicator) adoptFork(ctx context.Context, f forkedItem) (SetAside, err
 		}
 		return SetAside{}, err
 	}
-	return SetAside{Item: f.item, Fork: f.fork, Path: path, Events: kept, Taken: len(fetched)}, nil
+	return SetAside{Item: f.item, Fork: f.fork, Path: path, Events: kept, Reapply: r.reapply(fetched, f.fork, f.item, kept), Taken: len(fetched)}, nil
 }

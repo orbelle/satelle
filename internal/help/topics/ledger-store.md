@@ -268,6 +268,16 @@ The rules are the same for every store:
   that diverged. A queue item's file is mirrored onto the adopted chain by the
   next satelle command when they differ, as one `item.updated` the next push
   sends.
+  Each set-aside event is marked `re-appliable` or `not re-appliable: <reason>`.
+  An event is re-appliable when it is an attachment the store did not attach by
+  that name, or an `item.updated` that sets only descriptive fields the store
+  did not set past the fork, and `satelle <kind> attach` or `satelle <kind> set`
+  can write it exactly. Clearing a field counts; clearing criteria, a body of
+  `-`, a list `set` would normalise, an attachment with no media type and an
+  attachment with a blank name do not. Under each re-appliable event adopt
+  prints, indented, the command that re-applies it on the store's head, and
+  after the events `re-apply: <n> of <m> set-aside event(s) re-appliable`. It
+  runs none of them; the forks file still holds every event in full.
 
 satelle.dev appends through `Chain.Append`, compare-and-append on the head,
 and lists chains with `Chain.Heads`. Blobs travel as attachments of their item

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/cache"
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/ledger"
 )
 
@@ -267,7 +268,158 @@ func TestAdoptTakesStoreChainPastSharedPrefix(t *testing.T) {
 	if want := "adopted: it: this runtime's events 2..2 set aside in "; !strings.Contains(out.String(), want) {
 		t.Fatalf("output lacks %q:\n%s", want, out.String())
 	}
+	if want := "  not re-appliable: the store's chain does not fold as an item\n"; !strings.Contains(out.String(), want) {
+		t.Fatalf("output lacks %q:\n%s", want, out.String())
+	}
+	if strings.Contains(out.String(), "      satelle") {
+		t.Fatalf("output prints a command:\n%s", out.String())
+	}
 }
+
+type reapplyFork struct {
+	b   *ledger.Store
+	o   Objects
+	sha string
+}
+
+func reappliableFork(t *testing.T, kind *string) reapplyFork {
+	t.Helper()
+	const id = "sto_0123abcd"
+	o := fsObjects(t)
+	a, b := newStore(t), newStore(t)
+	title := "t"
+	if _, err := a.Append(id, item.KindCreated, "me", item.Fields{Kind: kind, Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	push(t, a, o)
+	copyChain(t, a, b, id)
+	storeTitle := "a"
+	if _, err := a.Append(id, item.KindUpdated, "me", item.Fields{Title: &storeTitle}); err != nil {
+		t.Fatal(err)
+	}
+	push(t, a, o)
+	b.Origin = &ledger.Origin{Machine: "m", Role: ledger.RoleSession, Worktree: "w"}
+	_, sha := attach(t, b, id, "notes.md", "# n\n")
+	category, localTitle := "ops", "b"
+	cat, err := b.Append(id, item.KindUpdated, "me", item.Fields{Category: &category})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(cat.Payload, &keys); err != nil || keys[ledger.OriginKey] == nil {
+		t.Fatalf("the category update carries no origin: %s %v", cat.Payload, err)
+	}
+	if _, err := b.Append(id, item.KindUpdated, "me", item.Fields{Title: &localTitle}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Append(id, item.KindTransitioned, "me", item.Move{From: "a", To: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	return reapplyFork{b: b, o: o, sha: sha}
+}
+
+func adoptReapply(t *testing.T, f reapplyFork) (SetAside, string) {
+	t.Helper()
+	var out bytes.Buffer
+	r := repl(f.b, f.o, &out)
+	r.Mirrors = &fakeMirrors{s: f.b, mirrorOnly: false}
+	done, res, err := r.Adopt(ctx, []string{"sto_0123abcd"})
+	if err != nil || res.Failed() || len(done) != 1 {
+		t.Fatalf("adopt %+v %+v %v\n%s", done, res, err, out.String())
+	}
+	if len(done[0].Reapply) != len(done[0].Events) {
+		t.Fatalf("%d classifications for %d events", len(done[0].Reapply), len(done[0].Events))
+	}
+	return done[0], out.String()
+}
+
+func eventMarks(out string) []string {
+	var marks []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if _, mark, ok := strings.Cut(line, "Z  "); ok && strings.HasPrefix(line, "  ") {
+			marks = append(marks, mark)
+		}
+	}
+	return marks
+}
+
+func commandLines(out string) []string {
+	var cmds []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.HasPrefix(line, "      satelle") {
+			cmds = append(cmds, line)
+		}
+	}
+	return cmds
+}
+
+func TestAdoptListsReappliableEvents(t *testing.T) {
+	story := "story"
+	notApplied := `not re-appliable: "item.transitioned" is not re-applied; only attachments and item.updated fields are`
+	t.Run("store head", func(t *testing.T) {
+		f := reappliableFork(t, &story)
+		_, out := adoptReapply(t, f)
+		want := []string{"re-appliable", "re-appliable", "not re-appliable: the store set title after the fork", notApplied}
+		if got := eventMarks(out); !slices.Equal(got, want) {
+			t.Fatalf("event lines end %q, want %q\n%s", got, want, out)
+		}
+		cmds := []string{
+			"      satelle story attach sto_0123abcd --name='notes.md' --file='" + f.b.BlobPath(f.sha) + "' --type='text/plain'",
+			"      satelle story set sto_0123abcd --category='ops'",
+		}
+		if got := commandLines(out); !slices.Equal(got, cmds) {
+			t.Fatalf("commands %q, want %q\n%s", got, cmds, out)
+		}
+		if strings.Contains(strings.Join(commandLines(out), "\n"), "origin") {
+			t.Fatalf("a command names origin:\n%s", out)
+		}
+		if want := "  re-apply: 2 of 4 set-aside event(s) re-appliable\n"; !strings.Contains(out, want) {
+			t.Fatalf("output lacks %q:\n%s", want, out)
+		}
+	})
+	t.Run("missing blob", func(t *testing.T) {
+		f := reappliableFork(t, &story)
+		if err := os.Remove(f.b.BlobPath(f.sha)); err != nil {
+			t.Fatal(err)
+		}
+		_, out := adoptReapply(t, f)
+		if want := "not re-appliable: its body " + f.sha[:12] + " is not in this runtime's blobs"; eventMarks(out)[0] != want {
+			t.Fatalf("attachment line ends %q, want %q\n%s", eventMarks(out)[0], want, out)
+		}
+		if want := "  re-apply: 1 of 4 set-aside event(s) re-appliable\n"; !strings.Contains(out, want) {
+			t.Fatalf("output lacks %q:\n%s", want, out)
+		}
+	})
+	for _, hostile := range []struct {
+		name string
+		kind *string
+		why  string
+	}{
+		{"shell metacharacters", ptr("story; touch pwned"), `not re-appliable: the item's kind "story; touch pwned" names no satelle verb`},
+		{"no kind", nil, `not re-appliable: the item's kind "" names no satelle verb`},
+	} {
+		t.Run(hostile.name, func(t *testing.T) {
+			_, out := adoptReapply(t, reappliableFork(t, hostile.kind))
+			marks := eventMarks(out)
+			if len(marks) != 4 {
+				t.Fatalf("%d event lines, want 4\n%s", len(marks), out)
+			}
+			for _, m := range marks {
+				if m != hostile.why {
+					t.Fatalf("event line ends %q, want %q\n%s", m, hostile.why, out)
+				}
+			}
+			if cmds := commandLines(out); len(cmds) != 0 {
+				t.Fatalf("commands printed %q\n%s", cmds, out)
+			}
+			if want := "  re-apply: 0 of 4 set-aside event(s) re-appliable\n"; !strings.Contains(out, want) {
+				t.Fatalf("output lacks %q:\n%s", want, out)
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }
 
 func TestSyncPushesRemirroredAdoption(t *testing.T) {
 	cases := []struct {
