@@ -82,7 +82,7 @@ func (r *Replicator) Adopt(ctx context.Context, items []string) ([]SetAside, Res
 			if !re.OK {
 				mark = "not re-appliable: " + re.Why
 			}
-			r.printf("  %d  %s  %s  %s  %s\n", s.Fork+i, e.Kind, e.Actor, e.At.UTC().Format(time.RFC3339), mark)
+			r.printf("  %d  %s  %s  %s  %s\n", s.Fork+i, oneLine(e.Kind), oneLine(e.Actor), e.At.UTC().Format(time.RFC3339), oneLine(mark))
 			if re.OK {
 				n++
 				r.printf("      %s\n", re.Command)

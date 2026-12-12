@@ -88,3 +88,18 @@ func TestCommand(t *testing.T) {
 		t.Fatalf("Command\n %s\nwant\n %s", got, want)
 	}
 }
+
+func TestOneLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"item.updated":     "item.updated",
+		"session x":        "session x",
+		"a\n      satelle": `"a\n      satelle"`,
+		"a\rb":             `"a\rb"`,
+		"a\u2028b":         `"a\u2028b"`,
+		"\xff":             `"\xff"`,
+	} {
+		if got := oneLine(in); got != want {
+			t.Errorf("oneLine(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
