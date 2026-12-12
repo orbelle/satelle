@@ -26,22 +26,17 @@ func followCovers(r repo, st syncstate.State, now time.Time) bool {
 	if procgroup.Probe(procgroup.Proc{PID: st.FollowPID, Start: st.FollowStart}) != procgroup.Alive {
 		return false
 	}
-	_, ok := followTarget(r, nil)
+	_, ok := followTarget(r)
 	return ok
 }
 
-func followBackoff(b binding) (syncstate.ServerBackoff, bool) {
-	rec, found, err := syncstate.LoadServerBackoff(config.GlobalDir(), b.Server)
-	return rec, err == nil && found
-}
-
 func followBackoffUntil(r repo, now time.Time) (time.Time, bool) {
-	b, ok := followTarget(r, nil)
+	b, ok := followTarget(r)
 	if !ok {
 		return time.Time{}, false
 	}
-	rec, ok := followBackoff(b)
-	if !ok {
+	rec, found, err := syncstate.LoadServerBackoff(config.GlobalDir(), b.Server)
+	if err != nil || !found {
 		return time.Time{}, false
 	}
 	return rec.Until, now.Before(rec.Until)

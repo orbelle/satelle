@@ -54,19 +54,6 @@ function age(at, now) {
   const m = Math.floor(ms / 60000);
   return m < 60 ? m + "m" : m < 1440 ? Math.floor(m / 60) + "h" : Math.floor(m / 1440) + "d";
 }
-function syncedText(sync, now) {
-  if (!sync) return null;
-  if (!sync.last_success) return "never synced";
-  const a = age(sync.last_success, now);
-  return "synced " + (!a || a === "0m" ? "<1m" : a) + " ago";
-}
-function staleText(sync) {
-  if (!sync) return null;
-  const parts = [];
-  if (sync.reason) parts.push("sync failing: " + sync.reason);
-  if (sync.backoff?.until) parts.push("satelle.dev backing off until " + clock(new Date(sync.backoff.until)));
-  return parts.length ? "possibly stale: " + parts.join(" · ") : null;
-}
 
 function readLedger(events) {
   const runs = {}, performers = {}, visited = new Set(), rejected = {};
@@ -132,7 +119,6 @@ const SAMPLE_ROUTE = {
 };
 
 const SAMPLE_VERSION = "satelle 0.0.0 (sample)";
-const SAMPLE_SYNC = { store: "satelle.dev project sample", last_success: "2026-01-01T00:00:00Z" };
 
 const REQ_LIST = ["request", "list", "--json"];
 const REQ_ANSWER = ["request", "answer"], ANSWER_OPTION_FLAG = "--option", ANSWER_VERSION_FLAG = "--version", ANSWER_COMMENT_FLAG = "--comment";
@@ -320,7 +306,7 @@ export default class Satelle extends View {
     if (checking()) {
       this.requestsContext = key(); this.mineRows = [SAMPLE_REQUESTS[0], SAMPLE_REQUESTS[2]]; this.everyoneRows = SAMPLE_REQUESTS; this.keepNoteInputs(SAMPLE_REQUESTS); this.waitingCount = 1;
       this.requestsAt = new Date(0); this.requestsTook = 0; this.selected = this.expanded = SAMPLE_REQUESTS[0].id;
-      this.context = key(); this.version = SAMPLE_VERSION; this.sync = { context: this.context, value: SAMPLE_SYNC }; this.stories = [SAMPLE];
+      this.context = key(); this.version = SAMPLE_VERSION; this.stories = [SAMPLE];
       if (board()) { this.phases = [SAMPLE_PHASE]; this.phaseOf = { [SAMPLE.id]: SAMPLE_PHASE }; }
       this.open = SAMPLE.id; this.details[SAMPLE.id] = { ...SAMPLE, attachments: [{ name: "sample.md", media_type: "text/markdown" }] }; this.events[SAMPLE.id] = SAMPLE_LEDGER;
       this.routes[SAMPLE.id] = SAMPLE_ROUTE; this.ledgers[SAMPLE.id] = readLedger(SAMPLE_LEDGER); this.gateOpen[SAMPLE.id + ":middle>last:b"] = true;
@@ -363,14 +349,12 @@ export default class Satelle extends View {
         const where = await projectOf(focus);
         if (!where) {
           if (key() === context) {
-            this.sync = null;
             this.error = focus.cwd ? NOT_PROJECT : "No folder"; this.stories = []; this.phases = []; this.phaseOf = {};
             this.cwd = null; this.on = null; this.watching = null; this.watchedFor = null;
           }
           return;
         }
         const { cwd, on } = where;
-        this.loadSync(cwd, on, context, cx);
         const r = await exec("satelle", ["story", board() ? "board" : "list", "--json", ...boardFlags(onlyOpen, mine)], { cwd, on });
         if (r.code !== 0) throw new Error(refusalOf(r));
         const out = JSON.parse(r.stdout || "[]") ?? [];
@@ -390,11 +374,7 @@ export default class Satelle extends View {
   }
 
   tick(cx) {
-    if (board() && this.waiters[key()]) {
-      const focus = location(); this.loadVersion(focus.cwd, focus.on, cx);
-      if (this.cwd) this.loadSync(this.cwd, this.on, key(), cx);
-      cx.notify(); return;
-    }
+    if (board() && this.waiters[key()]) { const focus = location(); this.loadVersion(focus.cwd, focus.on, cx); cx.notify(); return; }
     this.refresh(cx);
   }
 
@@ -414,18 +394,6 @@ export default class Satelle extends View {
         version = line || null;
       } catch {}
       this.version = version; cx.notify();
-    });
-  }
-
-  loadSync(cwd, on, context, cx) {
-    cx.spawn(async (cx) => {
-      let value = null;
-      try {
-        const r = await exec("satelle", ["status", "--json"], { cwd, on });
-        if (r.code === 0) value = JSON.parse(r.stdout || "{}")?.sync ?? null;
-      } catch {}
-      if (key() !== context) return;
-      this.sync = { context, value }; cx.notify();
     });
   }
 
@@ -1285,15 +1253,11 @@ export default class Satelle extends View {
       : body(rows);
     const listed = rows.filter((s) => !(this.byRepo && this.folded.has("repo:" + repoOf(s))) && !(grouped && this.folded.has(this.phaseOf[s.id]))).length;
     const repo = (this.cwd ?? "").split("/").filter(Boolean).pop() ?? "";
-    const sync = this.sync?.context === key() ? this.sync.value : null, now = Date.now();
-    const synced = syncedText(sync, now), stale = staleText(sync);
     const empty = this.error || (this.loading ? "Loading stories…" : this.filter ? "No stories match" : "No " + (this.mode === "all" ? "" : this.mode + " ") + "stories");
     return this.frame("satelle", t).relative()
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(this.tabs(t))
         .child(div().id("satelle-project").min_w(0).truncate().text_color(t.dim).child(repo))
-        .when(Boolean(synced), (e) => e.child(div().id("satelle-synced").flex_none().text_size(10).text_color(stale ? t.blocked : t.dim).child(synced)))
-        .when(Boolean(stale), (e) => e.child(div().id("satelle-stale").min_w(0).truncate().px(4).rounded(3).border_1().border_color(t.blocked).text_size(10).text_color(t.blocked).child(stale)))
         .when(!approvals, (e) => e.child(div().px(5).py(1).flex_none().rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(String(rows.length))))
         .child(div().flex_1())
         .child(div().id("satelle-refresh").px(6).py(2).flex_none().rounded(5).text_size(11).text_color(t.dim).cursor_pointer()

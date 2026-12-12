@@ -179,8 +179,6 @@ const snap = (view, label) => {
     reqScope: find(root, (n) => typeof n.id === "string" && n.id.startsWith("reqscope-") && n.bg).map((n) => n.id).join(","),
     approvals: approvals.length ? text(approvals[0]) : null,
     project: find(root, (n) => n.id === "satelle-project").map(text).join(""),
-    synced: find(root, (n) => n.id === "satelle-synced").map(text)[0] ?? null,
-    stale: find(root, (n) => n.id === "satelle-stale").map(text)[0] ?? null,
     requests: named(root, (id) => id.startsWith("request-")),
     nodes: approvals.length ? named(approvals[0], () => true) : [],
     cardCols: Object.fromEntries(find(root, (n) => typeof n.id === "string" && n.id.startsWith("cardcol-")).map((n) => [n.id, outline(n)])),
@@ -489,7 +487,6 @@ story)
   for a in "$@"; do if [ "$a" = --parent ]; then cat "$FAKE_CHILDREN"; exit 0; fi; done
   cat "$FAKE_STORIES"; exit 0 ;;
 ledger) cat "$FAKE_LEDGER"; exit 0 ;;
-status) cat "$FAKE_STATUS"; exit 0 ;;
 request)
   mine=
   for a in "$@"; do if [ "$a" = --mine ]; then mine=1; fi; done
@@ -531,8 +528,6 @@ type panelSnap struct {
 	ReqScope       string                  `json:"reqScope"`
 	Approvals      *string                 `json:"approvals"`
 	Project        string                  `json:"project"`
-	Synced         *string                 `json:"synced"`
-	Stale          *string                 `json:"stale"`
 	Requests       []panelText             `json:"requests"`
 	Nodes          []panelText             `json:"nodes"`
 	CardCols       map[string]panelOutline `json:"cardCols"`
@@ -727,7 +722,6 @@ type panelCase struct {
 	reqMineAnswered  string
 	requestsAnswered string
 	steps            string
-	statusJSON       string
 	elsewhere        bool
 	env              []string
 }
@@ -802,7 +796,6 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 	routeFile, ledgerFile, childrenFile := filepath.Join(dir, "route.json"), filepath.Join(dir, "ledger.json"), filepath.Join(dir, "children.json")
 	boardFile, logFile, storyFile := filepath.Join(dir, "board.json"), filepath.Join(dir, "calls.log"), filepath.Join(dir, "story.json")
 	requestsFile, reqMineFile, reqGetFile := filepath.Join(dir, "requests.json"), filepath.Join(dir, "req-mine.json"), filepath.Join(dir, "req-get.json")
-	statusFile := filepath.Join(dir, "status.json")
 	orDefault := func(v, d string) string {
 		if v == "" {
 			return d
@@ -827,7 +820,6 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		requestsFile:                        orDefault(c.requests, "[]"),
 		reqMineFile:                         orDefault(c.reqMine, "[]"),
 		reqGetFile:                          orDefault(c.reqGet, "{}"),
-		statusFile:                          orDefault(c.statusJSON, "{}"),
 	}
 	for name, body := range files {
 		if err := os.WriteFile(name, []byte(body), 0o755); err != nil {
@@ -856,7 +848,7 @@ func runPanel(t *testing.T, c panelCase) panelRun {
 		"PANEL_WATCH=" + c.watch, "FAKE_RUNTIME=" + c.runtime, "FAKE_RUNTIME_CODE=" + orDefault(c.runtimeCode, "0"),
 		"FAKE_BOARD=" + boardFile, "FAKE_LOG=" + logFile, "FAKE_STORY=" + storyFile, "NEXT_STORY=" + c.nextStory, "NEXT_LEDGER=" + c.nextLedger,
 		"FAKE_REQUESTS=" + requestsFile, "FAKE_REQ_MINE=" + reqMineFile, "FAKE_REQ_GET=" + reqGetFile,
-		"FAKE_STATUS=" + statusFile, "TZ=UTC", "STEPS=" + c.steps, "SATELLE_SESSION=sess_test"}
+		"STEPS=" + c.steps, "SATELLE_SESSION=sess_test"}
 	for env, body := range map[string]string{"FAKE_REQ_MINE_ANSWERED": c.reqMineAnswered, "FAKE_REQUESTS_ANSWERED": c.requestsAnswered} {
 		if body == "" {
 			continue
@@ -4786,85 +4778,5 @@ func TestPanelRestartsAFailedWait(t *testing.T) {
 	boards := callsMatching(r.Calls[failed.CallsAt:ticked.CallsAt], "story board")
 	if !slices.Equal(boards, []string{"story board --json --open", "story board --json --open --wait m1"}) {
 		t.Errorf("calls at the next refresh = %v, want one story board --json --open and a new waiting process", boards)
-	}
-}
-
-func syncStatus(t *testing.T, sync map[string]any) string {
-	t.Helper()
-	b, err := json.Marshal(map[string]any{"control": "repo", "sync": sync})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
-func textOf(p *string) string {
-	if p == nil {
-		return "<none>"
-	}
-	return *p
-}
-
-func TestPanelHeaderShowsLastSync(t *testing.T) {
-	at := time.Now().Add(-5*time.Minute - 10*time.Second).UTC().Format(time.RFC3339)
-	for _, c := range []panelCase{{}, {board: markedBoard(switchColumns, "m1")}} {
-		c.statusJSON = syncStatus(t, map[string]any{"store": "satelle.dev project p", "last_success": at})
-		s := runPanel(t, c).Snaps[0]
-		if textOf(s.Synced) != "synced 5m ago" || s.Stale != nil {
-			t.Errorf("board %v: synced %q, stale %q; want synced 5m ago and no stale mark", c.board != "", textOf(s.Synced), textOf(s.Stale))
-		}
-	}
-	if s := runPanel(t, panelCase{statusJSON: `{"control":"repo"}`}).Snaps[0]; s.Synced != nil || s.Stale != nil {
-		t.Errorf("no sync block: synced %q, stale %q; want neither", textOf(s.Synced), textOf(s.Stale))
-	}
-	if s := runPanel(t, panelCase{elsewhere: true, statusJSON: syncStatus(t, map[string]any{"last_success": at})}).Snaps[0]; s.Synced != nil {
-		t.Errorf("a folder that is not a project shows synced %q", textOf(s.Synced))
-	}
-}
-
-func TestPanelHeaderMarksStaleSync(t *testing.T) {
-	const reason = "rpc error: code = Unavailable"
-	ok := time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339)
-	until := time.Now().Add(3 * time.Minute).UTC().Truncate(time.Second)
-	clock := until.Format("15:04:05")
-	backoff := map[string]any{"server": "https://satelle.dev", "since": ok, "until": until.Format(time.RFC3339)}
-	for name, tc := range map[string]struct {
-		sync map[string]any
-		want string
-	}{
-		"failing": {map[string]any{"last_success": ok, "reason": reason}, "possibly stale: sync failing: " + reason},
-		"backoff": {map[string]any{"last_success": ok, "backoff": backoff}, "possibly stale: satelle.dev backing off until " + clock},
-		"both":    {map[string]any{"last_success": ok, "reason": reason, "backoff": backoff}, "possibly stale: sync failing: " + reason + " · satelle.dev backing off until " + clock},
-	} {
-		s := runPanel(t, panelCase{statusJSON: syncStatus(t, tc.sync)}).Snaps[0]
-		if textOf(s.Stale) != tc.want {
-			t.Errorf("%s: stale %q, want %q", name, textOf(s.Stale), tc.want)
-		}
-		if textOf(s.Synced) != "synced 30m ago" {
-			t.Errorf("%s: synced %q, want synced 30m ago beside the mark", name, textOf(s.Synced))
-		}
-	}
-}
-
-func TestPanelHeaderClearsStaleAfterSync(t *testing.T) {
-	stale := map[string]any{"last_success": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), "reason": "rpc error: code = Unavailable",
-		"backoff": map[string]any{"server": "https://satelle.dev", "until": time.Now().Add(time.Minute).UTC().Format(time.RFC3339)}}
-	fresh := syncStatus(t, map[string]any{"last_success": time.Now().UTC().Format(time.RFC3339)})
-	for _, c := range []panelCase{{}, {board: markedBoard(switchColumns, "m1")}} {
-		c.scenario, c.statusJSON = "steps", syncStatus(t, stale)
-		c.steps = steps(t, []any{"snap"}, []any{"write", "FAKE_STATUS", fresh}, []any{"tick", 20000}, []any{"snap"})
-		r := runPanel(t, c)
-		before, after := r.Snaps[1], r.Snaps[2]
-		if before.Stale == nil {
-			t.Fatalf("board %v: no stale mark before the sync succeeded", c.board != "")
-		}
-		if after.Stale != nil || textOf(after.Synced) != "synced <1m ago" {
-			t.Errorf("board %v: after the next sync and a 20s tick: stale %q, synced %q; want no mark and synced <1m ago", c.board != "", textOf(after.Stale), textOf(after.Synced))
-		}
-		if c.board != "" {
-			if waits := callsMatching(r.Calls, "story board --json --open --wait"); len(waits) != 1 {
-				t.Errorf("waiting processes = %v, want the one --wait left running across the tick", waits)
-			}
-		}
 	}
 }

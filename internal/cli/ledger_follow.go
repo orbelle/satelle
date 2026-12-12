@@ -166,20 +166,17 @@ func followTargetAt(path string) (followRepo, bool) {
 	if err != nil || len(kernel.LegacyMarkers(r.DataDir)) > 0 {
 		return followRepo{}, false
 	}
-	b, ok := followTarget(r, nil)
+	b, ok := followTarget(r)
 	return followRepo{r: r, b: b}, ok
 }
 
-func followTarget(r repo, k *kernel.Kernel) (binding, bool) {
-	if k == nil {
-		opened, err := r.open()
-		if err != nil {
-			return binding{}, false
-		}
-		defer opened.Close()
-		k = opened
+func followTarget(r repo) (binding, bool) {
+	k, err := r.open()
+	if err != nil {
+		return binding{}, false
 	}
 	spec, _ := resolveStore(k)
+	k.Close()
 	if spec.Kind != ledgerstore.KindSatelleDev || spec.External() {
 		return binding{}, false
 	}

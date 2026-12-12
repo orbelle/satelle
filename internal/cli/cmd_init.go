@@ -556,56 +556,6 @@ type statusReport struct {
 	Seats     []seatView       `json:"seats,omitempty"`
 	Seed      *seedFailure     `json:"seed_failure,omitempty"`
 	NotAdded  *projectNotAdded `json:"project_not_added,omitempty"`
-	Sync      *syncView        `json:"sync,omitempty"`
-}
-
-type syncView struct {
-	Store       string           `json:"store,omitempty"`
-	LastSuccess time.Time        `json:"last_success,omitzero"`
-	LastFailure time.Time        `json:"last_failure,omitzero"`
-	Reason      string           `json:"reason,omitempty"`
-	Failures    int              `json:"failures,omitempty"`
-	Backoff     *syncBackoffView `json:"backoff,omitempty"`
-}
-
-type syncBackoffView struct {
-	Server string    `json:"server"`
-	Since  time.Time `json:"since"`
-	Until  time.Time `json:"until"`
-}
-
-func syncViewOf(k *kernel.Kernel, r repo, st syncstate.State, ok bool) *syncView {
-	var backoff *syncBackoffView
-	if b, bound := followTarget(r, k); bound {
-		if rec, found := followBackoff(b); found {
-			backoff = &syncBackoffView{Server: b.Server, Since: rec.Since, Until: rec.Until}
-		}
-	}
-	if !replicates(st, ok) && backoff == nil && st.SyncUpgrade == "" {
-		return nil
-	}
-	v := &syncView{Store: st.SyncStore, LastSuccess: st.SyncLastSuccess, LastFailure: st.SyncLastFailure, Reason: st.SyncReason, Failures: st.SyncPasses, Backoff: backoff}
-	if st.SyncUpgrade != "" {
-		v.Reason = "satelle.dev asks for a newer satelle: " + st.SyncUpgrade
-	}
-	return v
-}
-
-func (v *syncView) line() string {
-	s := "never synced"
-	if !v.LastSuccess.IsZero() {
-		s = "last synced " + v.LastSuccess.Local().Format(time.RFC3339)
-	}
-	if v.Store != "" {
-		s += " with " + v.Store
-	}
-	if v.Reason != "" {
-		s += "; failing: " + v.Reason
-	}
-	if v.Backoff != nil {
-		s += "; follow backing off until " + v.Backoff.Until.Local().Format(time.RFC3339)
-	}
-	return s
 }
 
 type projectNotAdded struct {
@@ -679,11 +629,9 @@ func statusCmd() *cobra.Command {
 			for _, it := range items {
 				rep.Items[it.Kind+" "+it.Status]++
 			}
-			st, stOK, _ := syncstate.Load(config.GlobalDir(), uiRepoRoot(r))
-			if st.SnapshotReason != "" {
+			if st, _, _ := syncstate.Load(config.GlobalDir(), uiRepoRoot(r)); st.SnapshotReason != "" {
 				rep.Seed = &seedFailure{FailedAt: st.SnapshotLastFailure, Reason: st.SnapshotReason, Attempts: st.SnapshotPasses}
 			}
-			rep.Sync = syncViewOf(k, r, st, stOK)
 			rep.NotAdded = notAddedOf(r)
 			if session != "" {
 				if rep.Seats, err = seatsOf(k, session); err != nil {
@@ -715,9 +663,6 @@ func statusCmd() *cobra.Command {
 			if p := rep.NotAdded; p != nil {
 				fmt.Fprintf(out, "project   bound to %s on satelle.dev, but this repo is not one of this machine's projects, so satelled does not show it\n", p.Slug)
 				fmt.Fprintf(out, "          %s adds it\n", p.Fix)
-			}
-			if s := rep.Sync; s != nil {
-				fmt.Fprintf(out, "sync      %s\n", s.line())
 			}
 			if s := rep.Seed; s != nil {
 				fmt.Fprintf(out, "satelled  seed failed %s (%d attempt(s)): %s\n", s.FailedAt.Format(time.RFC3339), s.Attempts, s.Reason)
