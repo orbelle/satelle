@@ -266,7 +266,7 @@ func TestDispatchLogClaude(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := read(t, path)
-	if !strings.HasPrefix(got, "argv: [") || !strings.Contains(got, `< {"result":"done"`) || !strings.Contains(got, "stderr: oops") {
+	if !strings.HasPrefix(got, "satelle: read bound: ") || !strings.Contains(got, "\nargv: [") || !strings.Contains(got, `< {"result":"done"`) || !strings.Contains(got, "stderr: oops") {
 		t.Fatalf("log:\n%s", got)
 	}
 }

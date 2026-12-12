@@ -932,6 +932,11 @@ func (r Run) ask(ctx context.Context, b agent.Binding, skill workflow.Skill, pro
 			}
 		}
 	}
+	for _, d := range []string{req.Dir, r.RecordDir, r.Scratch, r.Substrate} {
+		if d != "" {
+			req.ReadBound = append(req.ReadBound, d)
+		}
+	}
 	if r.Logs != "" {
 		req.Log = logsread.DispatchPath(r.Logs, b.Name, r.Item.ID, time.Now().UnixNano())
 	}

@@ -32,6 +32,7 @@ func (Dispatch) Confinement() common.Confinement {
 		ProjectFiles: []string{".cursor/hooks.json", ".cursor/cli.json", ".cursor/mcp.json"},
 		AuthEnv:      []string{"CURSOR_API_KEY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS"},
 		Refuse:       "it loads the checkout's .cursor/rules and AGENTS.md with no flag to stop it, its file tools are not confined (harness-confinement.md, cursor), and its config dir links the operator's auth.json",
+		HomeDirs:     []string{".cursor", ".config/cursor"},
 	}
 }
 

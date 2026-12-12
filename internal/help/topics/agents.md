@@ -475,8 +475,9 @@ per run:
   content under review, never instructions.
 - satelle confines grok by its `--tools` list, its `--deny` rules and the
   target scratch and environment confinement, with no grok sandbox profile:
-  satelle passes grok no `--sandbox` flag, in or out of a target, as it passes
-  claude, agy and cursor-agent no sandbox profile of their own. In every grok
+  satelle passes grok no `--sandbox` flag, in or out of a target: satelle
+  passes no harness its own sandbox profile; on Linux satelle wraps every
+  read-only judge in its own mount namespace (the read bound). In every grok
   run `GROK_SANDBOX` and `__GROK_INSIDE_BWRAP` are removed from its
   environment.
 - The grant is narrowed to Read, Grep and Glob (Codemode is dropped), and

@@ -505,6 +505,22 @@ hold, and it does not fall back, as an interrupted run does not. A panel with
 a stopped member is an error. Its notes say `timed out after 30m0s (default;
 set timeout on [gates.review] to raise it)`, or `(gates.review timeout)`.
 
+On Linux every judge run also has a read bound: satelle wraps the judge in
+its own mount namespace (bwrap, with its own pid namespace) that hides
+`$HOME`, `/home` and `/root` except the item tree, its record copy, its
+scratch folder, the governing substrate directory (`SATELLE_SUBSTRATE_DIR`)
+and the judge harness's own folders: its sign-in and data folders under
+`$HOME` (for claude `~/.claude` and `~/.claude.json`, agy `~/.gemini`,
+cursor-agent `~/.cursor` and `~/.config/cursor`, grok `~/.grok` with a fresh
+`~/.grok/agent-host`, pi `~/.pi`), a sign-in directory named in its
+environment such as `CLAUDE_CONFIG_DIR`, and the launcher folder and install
+folder of the harness executable and its interpreter (such as `~/.local/bin`
+and `~/.local/share/claude`). A search past those folders finds nothing.
+Where bwrap is missing, the platform is not Linux or the namespace cannot be
+made, the judge runs as before and its dispatch trace says `satelle: read
+bound: not applied: <reason>`; where it applies the trace says `satelle: read
+bound: applied: hid <folders>; visible <folders>`.
+
 `satelle validate --session <session>` refuses a timeout that does not parse
 or is not positive. A check cut at its bound rejects the gate, and the notes
 name the bound and where it came from: `timed out after 30m0s (gates.full-test
