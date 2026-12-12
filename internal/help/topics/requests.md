@@ -188,11 +188,16 @@ declares the ones it uses, such as decision, approval or action.
   so no request reaches a person unreviewed. When the gate accepts, the
   request opens as without it, and the `[assess]` gate, if any, runs after
   it. The same gate also reviews each `request amend` (the new body) and each
-  `request note` (its text) before they are appended, with the same
-  refusals, so the content a person sees is reviewed for the life of the
-  request. The cheap refusals (an answered or withdrawn request, an empty
-  note, a body that lacks a question or options) come first and cost no
-  judge call.
+  `request note` an agent writes (its text) before they are appended, with
+  the same refusals, so the content an agent shows a person is reviewed for
+  the life of the request: the gate judges an agent note, an open and an
+  amend, and not a note the person writes. The person addressed writes their
+  own note with `satelle request note`, giving the request, `--body` and
+  `--person`, from their own terminal with no session named, or from the
+  herdr Approvals tab, which passes `--person`; it is not content an agent shows them, so no judge
+  delays it (Noting a request, below). The cheap refusals (an answered or
+  withdrawn request, an empty note, a body that lacks a question or options)
+  come first, for every note, and cost no judge call.
 
 ## Opening a request
 
@@ -357,6 +362,17 @@ and the text as given; the event's origin records the writer's identity, so
 either party (the person addressed or the agent that opened it) may add one.
 The request stays open. A withdrawn request, an unknown id and an empty body
 are refused.
+
+The person addressed writes their own note with the same command and
+`--person`, from their own terminal with no session named. `--person`
+marks the note as the addressed person's own: the class's
+`[review]` gate does not judge it. It is refused, appending nothing, under a
+named session (`SATELLE_SESSION` set or `--session`), without a satelle
+login, and from an identity the request is not addressed to (by identity, or
+by membership of the addressed role). The edit gate refuses `--person` in
+every agent session (`satelle help edit-gate --session <session>`), so an
+agent's note is always reviewed; a person who leaves the flag off is
+reviewed too. The herdr Approvals tab's note box passes `--person`.
 
 ## Answering a request
 

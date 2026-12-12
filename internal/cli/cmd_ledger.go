@@ -372,6 +372,17 @@ forks/ directory, then replace the local chain with the store's, verified, and
 reset that item's cache. It prints each file it wrote and lists the events set
 aside by sequence and kind. It never merges.
 
+Each set-aside event is marked re-appliable or not re-appliable, with the
+reason. An event is re-appliable when it is an attachment the store did not
+attach by that name, or an item.updated that sets only descriptive fields the
+store did not set past the fork, and 'satelle <kind> attach' or 'satelle <kind>
+set' can write it exactly; clearing a field counts, but clearing criteria, a
+body of '-', a list set would normalise, an attachment with no media type and
+an attachment with a blank name do not. Under each re-appliable event adopt
+prints, indented, the command that re-applies it on the store's head, and after
+the events how many of them are re-appliable. It runs none of them; the forks
+file still holds every event in full.
+
 Only named items are adopted. An item that is in sync, ahead, behind, local
 only or store only is refused, and when any named item is refused nothing is
 written for any of them. With no item named it refuses, naming the items that

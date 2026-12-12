@@ -130,7 +130,7 @@ func doctorInputFor(r repo, err error) (*doctorInput, error) {
 }
 
 func doctorChecks(in *doctorInput) []doctorCheck {
-	checks := []doctorCheck{{"versions", checkVersions}, {"upgrade", checkUpgrade}, {checkProjectsName, checkProjects}}
+	checks := []doctorCheck{{"versions", checkVersions}, {"upgrade", checkUpgrade}, {checkProjectsName, checkProjects}, {checkHerdrName, checkHerdr}}
 	if !in.inRepo || len(in.legacy) > 0 {
 		return append(checks, doctorCheck{"sync", checkSyncTimerOnly})
 	}

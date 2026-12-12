@@ -125,6 +125,17 @@ Its checks:
              here); each other registered pre-1.0 project is a note
   projects   a project of this machine (~/.satelle/config.toml [projects])
              whose path no longer exists (satelle project remove <path>)
+  herdr      a herdr mod or layout file satelle installed (mods/satelle/main.js,
+             mods/satelle/mod.json, layouts/satelle.json, layouts/satelle.svg,
+             or a retired satelle board look it still records) under the herdr
+             home satelle herdr install writes to, whose sha256 differs from
+             the one satelle herdr install recorded for it in
+             ~/.satelle/herdr-panel.json: named as changed outside satelle
+             (satelle herdr install --force replaces it; --resolve leaves it).
+             A file that matches its recorded sha256 is not named, even when
+             it is older than this binary's copy (satelle update refreshes
+             it); a removed file is not named; with no herdr-panel.json, or
+             none for that home, there is no herdr check
   sync       the sync timer is missing or not active, or the last automatic
              sync pass failed; the last pass's pushed, pulled and forked items
              are a note (read from the recorded pass, never the store). The
@@ -160,8 +171,8 @@ Its checks:
   open:<n>   each open item a .satelle/doctor.toml [[items]] entry selects
 
 Outside a satelle repo only the machine checks (versions, upgrade, projects,
-sync) run; in a pre-1.0 repo only versions, upgrade, projects and the sync
-timer are checked. In a checkout a control repository maps in its
+herdr, sync) run; in a pre-1.0 repo only versions, upgrade, projects, herdr
+and the sync timer are checked. In a checkout a control repository maps in its
 .satelle/repos.local.toml, doctor runs those machine checks and notes the
 control repository to run the rest from (satelle -C <control> doctor). The
 session-start hook runs the same checks, except context, which measures that

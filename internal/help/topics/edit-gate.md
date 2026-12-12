@@ -344,6 +344,13 @@ Always and never:
   person's verb too: refused for every agent session by this scan and by the
   kernel whenever a session is named, and accepted from the story's owner, or
   from anyone signed in on an unowned story, run from their own terminal.
+  So is the person's own note on a request, `satelle request note` with
+  `--person`, which the class's review gate does not judge
+  (see `satelle help requests --session <session>`): refused for every agent
+  session by this scan and by the kernel whenever a session is named, and
+  accepted only from a signed-in identity the request is addressed to. An
+  agent notes a request with `--session <session>` and without `--person`,
+  and its note is reviewed.
   In a repo whose project binding records that the project is a satelle.dev team's,
   `satelle project bind` and `satelle project create --bind` are refused for
   every agent session, whatever the session variable says, since a rebind
@@ -411,7 +418,8 @@ controls.
 
 The scan of `satelle <kind> record`, `satelle request answer`,
 `satelle request rate`, `satelle <kind> set … --reason`,
-`satelle story set … --owner`, and `satelle project bind` or
+`satelle story set … --owner`, `satelle request note … --person`, and
+`satelle project bind` or
 `satelle project create … --bind` in a team-bound repo is a best-effort
 guard. It reads a line's words and the
 text a shell or interpreter would run; it is not a shell, and it is not
@@ -481,6 +489,12 @@ the same order-free way: both words anywhere after `satelle` on the same
 command, so a global flag such as `--json` before the noun or the verb does
 not hide it (unlike limit 1 above for the request verbs). The kernel's
 refusal of a named session is the authoritative guard for the handover.
+
+The scan matches `satelle request note` with `--person` (or
+`--person=<value>`) the same order-free way, the words `note` and
+`--person` anywhere after `satelle` on the same command. The kernel's
+refusal of a named session is the authoritative guard for a session that
+names itself; a note the scan misses without `--person` is reviewed.
 
 The scan matches `satelle project bind` as the words `project` and `bind`
 anywhere after `satelle`, and `satelle project create … --bind` as `project`,

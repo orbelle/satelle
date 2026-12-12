@@ -176,6 +176,11 @@ its `commands` key.
   filter, which prints the rows once the project's ledger changes and exits, and
   the panel runs it again at once; the footer's satelle version still refreshes
   every 20 seconds.
+  The panel header shows when the focused project last synced with its ledger
+  store ("synced 5m ago", the `sync` field of `satelle status --json --session <session>`),
+  and marks it "possibly stale" with the reason while the last sync pass failed
+  or satelle.dev is in follow backoff; the mark clears on the panel's next
+  refresh after a successful sync, within 20 seconds.
   The start state is the state marked `start = true` and a terminal
   state one marked `terminal = true`, terminal being what
   `satelle story list --open --session <session>` leaves out; the working list is the `working`

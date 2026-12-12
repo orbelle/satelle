@@ -131,6 +131,14 @@ func (k *Kernel) WithdrawRequest(id, session, actor string) (item.Request, error
 }
 
 func (k *Kernel) NoteRequest(id, body, session, actor string) (item.Request, error) {
+	return k.noteRequest(id, body, session, actor, false)
+}
+
+func (k *Kernel) PersonNoteRequest(id, body, session, actor string) (item.Request, error) {
+	return k.noteRequest(id, body, session, actor, true)
+}
+
+func (k *Kernel) noteRequest(id, body, session, actor string, person bool) (item.Request, error) {
 	r, err := k.Request(id)
 	if err != nil {
 		return r, err
@@ -144,7 +152,11 @@ func (k *Kernel) NoteRequest(id, body, session, actor string) (item.Request, err
 	if strings.TrimSpace(body) == "" {
 		return r, fmt.Errorf("a note needs a body")
 	}
-	if c := k.RequestClasses[r.Class]; c.DeclaresReview() {
+	if person {
+		if err := k.personNoteRefusal(r, session); err != nil {
+			return r, err
+		}
+	} else if c := k.RequestClasses[r.Class]; c.DeclaresReview() {
 		if err := k.reviewChange(context.Background(), c, reviewSubject{Verb: reviewNote, Item: r.Item, Request: r.ID, Session: session, Addressee: r.Addressee, Current: r.Body, Text: body}); err != nil {
 			return r, err
 		}
@@ -153,6 +165,25 @@ func (k *Kernel) NoteRequest(id, body, session, actor string) (item.Request, err
 		return item.Request{}, err
 	}
 	return k.Request(id)
+}
+
+func (k *Kernel) personNoteRefusal(r item.Request, session string) error {
+	if session != "" {
+		return fmt.Errorf("a person's own note on request %s is a person's verb: an agent session (%s) may not write it; the person writes it from their own terminal with SATELLE_SESSION unset and no --session, or from the herdr Approvals tab; nothing was appended", r.ID, session)
+	}
+	if strings.TrimSpace(k.Identity) == "" {
+		return errors.New("a person's own note on a request needs a satelle login: run satelle login")
+	}
+	if k.AddressedTo(r, k.Identity) {
+		return nil
+	}
+	to := r.Addressee.String()
+	if role := r.Addressee.Role(); role != "" {
+		if c := k.RequestClasses[r.Class]; c != nil {
+			to += " (members: " + strings.Join(c.Members(role), ", ") + ")"
+		}
+	}
+	return fmt.Errorf("request %s is addressed to %s; %s is not, so it may not note it as the person addressed; nothing was appended", r.ID, to, k.Identity)
 }
 
 func (k *Kernel) AmendRequest(id, body, session, actor string) (item.Request, error) {
