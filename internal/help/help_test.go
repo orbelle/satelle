@@ -207,12 +207,12 @@ func TestAgentsTopicDocumentsTargetItems(t *testing.T) {
 		}
 	}
 	flat := strings.Join(strings.Fields(agents), " ")
-	for _, want := range []string{"## Target items", "--setting-sources user --restricted", "satelle confines grok by its `--tools` list, its `--deny` rules and the target scratch and environment confinement, with no grok sandbox profile", "satelle passes grok no `--sandbox` flag", "`GROK_SANDBOX` and `__GROK_INSIDE_BWRAP` are removed", "allowUnsandboxedCommands: false", "scratch folder", "protected-tier", "harness-confinement.md"} {
+	for _, want := range []string{"## Target items", "--setting-sources user --restricted", "satelle confines grok by its `--tools` list, its `--deny` rules and the target scratch and environment confinement, with no grok sandbox profile", "satelle passes grok no `--sandbox` flag", "satelle passes no harness its own sandbox profile; on Linux satelle wraps every read-only judge in its own mount namespace (the read bound)", "`GROK_SANDBOX` and `__GROK_INSIDE_BWRAP` are removed", "allowUnsandboxedCommands: false", "scratch folder", "protected-tier", "harness-confinement.md"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("agents topic lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"grok under its `--sandbox`", "--sandbox read-only", "foreign sandbox", "uid_map"} {
+	for _, gone := range []string{"grok under its `--sandbox`", "--sandbox read-only", "foreign sandbox", "uid_map", "as it passes claude, agy and cursor-agent no sandbox profile of their own"} {
 		if strings.Contains(flat, gone) {
 			t.Errorf("agents topic still says %q", gone)
 		}

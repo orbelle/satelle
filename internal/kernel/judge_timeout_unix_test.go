@@ -3,6 +3,7 @@
 package kernel
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -41,6 +42,28 @@ func TestOwnGroupSleeperHelper(t *testing.T) {
 	}
 	time.Sleep(60 * time.Second)
 	os.Exit(0)
+}
+
+func sleeperLive(child int, marker string) int {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		if l, _ := procgroup.ProbeIdentity(child); l == procgroup.Gone {
+			return 0
+		}
+		return child
+	}
+	want := []byte("\x00" + ownGroupSleeperEnv + "=" + marker + "\x00")
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("/proc", e.Name(), "environ"))
+		if err == nil && bytes.Contains(append(append([]byte{0}, b...), 0), want) {
+			return pid
+		}
+	}
+	return 0
 }
 
 func readPids(path string, within time.Duration) ([]int, error) {
@@ -129,12 +152,13 @@ groups = [{ gates = ["review"] }]
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if l, _ := procgroup.ProbeIdentity(child); l == procgroup.Gone {
+		live := sleeperLive(child, filepath.Join(slow.dir, "child"))
+		if live == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			_ = syscall.Kill(child, syscall.SIGKILL)
-			t.Fatalf("the judge's child %d in its own process group outlived the gate time limit", child)
+			_ = syscall.Kill(live, syscall.SIGKILL)
+			t.Fatalf("the judge's child %d in its own process group outlived the gate time limit", live)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
