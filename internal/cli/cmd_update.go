@@ -81,12 +81,17 @@ func updateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Replace satelle (and satelled beside it) with a GitHub release",
-		Long: `update downloads the latest satelle release (or --version) for this OS and
-architecture, checks it against the release's .sha256, and replaces the running
-binary. A satelled beside it is replaced the same way with the satelled release
-of the highest version (serve-v<version> tags, compared numerically), or with
-serve-v<version> when --version is given. Every download is checked before
-anything is replaced, so a refusal leaves both binaries as they were.
+		Long: `update downloads the newest promoted satelle release (or --version) for this
+OS and architecture, checks it against the release's .sha256, and replaces the
+running binary. Releases publish as GitHub pre-releases and are promoted once
+they are tried on one machine. With no --version, satelle comes from
+releases/latest, and a satelled beside it is replaced the same way with the
+promoted satelled release of the highest version (serve-v<version> tags that are
+not pre-releases, compared numerically); update names each newer pre-release it
+skipped. A pre-release is installed only by naming its version: --version X.Y.Z
+installs satelle vX.Y.Z and satelled serve-vX.Y.Z, promoted or not. Every
+download is checked before anything is replaced, so a refusal leaves both
+binaries as they were.
 
 Then update refreshes the service as 'satelle service refresh' does: it
 installs a missing unit, rewrites a unit that differs from what satelle would
@@ -123,9 +128,23 @@ it: this satelle cannot read them.`,
 			}
 			pin := strings.TrimPrefix(strings.TrimSpace(version), "v")
 			tag := "v" + pin
+			daemonPath := filepath.Join(filepath.Dir(target), buildinfo.DaemonName+buildinfo.ExeSuffix())
+			_, statErr := os.Stat(daemonPath)
+			hasDaemon := statErr == nil
+			var releases []ghRelease
 			if pin == "" {
 				if tag, err = latestTag(ctx); err != nil {
 					return err
+				}
+				var listErr error
+				if releases, listErr = listReleases(ctx); listErr != nil {
+					if hasDaemon {
+						return listErr
+					}
+					fmt.Fprintf(out, "could not list releases to check for pre-releases: %v\n", listErr)
+				}
+				if pre := newerPreRelease(releases, "v", tag); pre != "" {
+					printSkippedPreRelease(out, buildinfo.CLIName, pre, "v")
 				}
 			}
 			old := buildinfo.Version
@@ -135,14 +154,16 @@ it: this satelle cannot read them.`,
 					return err
 				}
 			}
-			daemonPath := filepath.Join(filepath.Dir(target), buildinfo.DaemonName+buildinfo.ExeSuffix())
 			var daemonBin []byte
 			daemonOld, daemonNew := "", ""
-			if _, err := os.Stat(daemonPath); err == nil {
+			if hasDaemon {
 				serveTag := serveTagPrefix + "v" + pin
 				if pin == "" {
-					if serveTag, err = latestServeTag(ctx); err != nil {
+					if serveTag, err = latestServeTag(releases); err != nil {
 						return err
+					}
+					if pre := newerPreRelease(releases, serveTagPrefix+"v", serveTag); pre != "" {
+						printSkippedPreRelease(out, buildinfo.DaemonName, pre, serveTagPrefix+"v")
 					}
 				}
 				daemonNew = strings.TrimPrefix(serveTag, serveTagPrefix+"v")
@@ -201,7 +222,7 @@ it: this satelle cannot read them.`,
 		},
 	}
 	cmd.Flags().BoolVar(&noService, "no-service", false, "change no service unit: leave satelled's unit and the sync timer as they are (also "+envNoService+"=1)")
-	cmd.Flags().StringVar(&version, "version", "", "install this version of satelle, and of satelled (serve-v<version>) beside it, instead of the latest")
+	cmd.Flags().StringVar(&version, "version", "", "install this version (a pre-release among them) of satelle, and of satelled (serve-v<version>) beside it, instead of the newest promoted release")
 	return cmd
 }
 
@@ -235,7 +256,9 @@ func releaseGet(ctx context.Context, url string) ([]byte, error) {
 }
 
 type ghRelease struct {
-	Tag string `json:"tag_name"`
+	Tag        string `json:"tag_name"`
+	Prerelease bool   `json:"prerelease"`
+	Draft      bool   `json:"draft"`
 }
 
 func latestTag(ctx context.Context) (string, error) {
@@ -250,29 +273,68 @@ func latestTag(ctx context.Context) (string, error) {
 	return r.Tag, nil
 }
 
-func latestServeTag(ctx context.Context) (string, error) {
+func listReleases(ctx context.Context) ([]ghRelease, error) {
 	body, err := releaseGet(ctx, envOr(envReleaseListAPI, defaultListAPI))
 	if err != nil {
-		return "", fmt.Errorf("list releases: %w", err)
+		return nil, fmt.Errorf("list releases: %w", err)
 	}
 	var rs []ghRelease
 	if err := json.Unmarshal(body, &rs); err != nil {
-		return "", fmt.Errorf("list releases: %w", err)
+		return nil, fmt.Errorf("list releases: %w", err)
 	}
-	tags := make([]string, len(rs))
-	for i, r := range rs {
-		tags[i] = r.Tag
+	return rs, nil
+}
+
+func releaseTags(rs []ghRelease, pre bool) []string {
+	var tags []string
+	for _, r := range rs {
+		if r.Draft || r.Prerelease != pre {
+			continue
+		}
+		tags = append(tags, r.Tag)
 	}
-	if tag, ok := newestServeTag(tags); ok {
+	return tags
+}
+
+func latestServeTag(rs []ghRelease) (string, error) {
+	if tag, ok := newestServeTag(releaseTags(rs, false)); ok {
 		return tag, nil
 	}
-	return "", errors.New("no satelled release found")
+	return "", errors.New("no promoted satelled release found")
+}
+
+func newerPreRelease(rs []ghRelease, prefix, than string) string {
+	pre, ok := newestTag(releaseTags(rs, true), prefix)
+	if !ok {
+		return ""
+	}
+	v, ok := strings.CutPrefix(than, prefix)
+	if !ok {
+		return pre
+	}
+	thanV, ok := parseReleaseVersion(v)
+	if !ok {
+		return pre
+	}
+	preV, _ := parseReleaseVersion(strings.TrimPrefix(pre, prefix))
+	if !releaseVersionLess(thanV, preV) {
+		return ""
+	}
+	return pre
+}
+
+func printSkippedPreRelease(out io.Writer, name, tag, prefix string) {
+	fmt.Fprintf(out, "%s %s is a pre-release and was not installed; 'satelle update --version %s' installs it\n", name, tag, strings.TrimPrefix(tag, prefix))
 }
 
 func newestServeTag(tags []string) (string, bool) {
+	return newestTag(tags, serveTagPrefix+"v")
+}
+
+func newestTag(tags []string, prefix string) (string, bool) {
 	best, bestV := "", []int(nil)
 	for _, t := range tags {
-		v, ok := strings.CutPrefix(t, serveTagPrefix+"v")
+		v, ok := strings.CutPrefix(t, prefix)
 		if !ok {
 			continue
 		}

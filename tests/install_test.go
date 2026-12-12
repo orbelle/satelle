@@ -148,3 +148,67 @@ func TestInstallScriptNextStepsWireAHarness(t *testing.T) {
 		t.Fatalf("Next (a new repo) is not init, agents install, doctor in that order:\n%s", next)
 	}
 }
+
+func TestInstallScriptSkipsPreReleaseSatelled(t *testing.T) {
+	f := newInstallFixture(t)
+	if err := os.Remove(filepath.Join(f.installDir, "satelled")); err != nil {
+		t.Fatal(err)
+	}
+	tree := strings.TrimPrefix(f.s.env["SATELLE_RELEASE_BASE"], "file://")
+	daemon, err := os.ReadFile(satelledBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []struct{ tag, version, body string }{
+		{"serve-v9.9.9", "9.9.9", string(daemon)},
+		{"serve-v9.9.10", "9.9.10", "pre-release daemon"},
+		{"serve-v9.9.8", "9.9.8", "older daemon"},
+	} {
+		name := "satelled-v" + a.version + "-linux-" + runtime.GOARCH
+		sum := sha256.Sum256([]byte(a.body))
+		writeFile(t, filepath.Join(tree, a.tag, name), a.body, 0o755)
+		writeFile(t, filepath.Join(tree, a.tag, name+".sha256"), hex.EncodeToString(sum[:])+"  "+name+"\n", 0o644)
+	}
+	api := t.TempDir()
+	writeFile(t, filepath.Join(api, "latest.json"), "{\n  \"tag_name\": \"v9.9.9\",\n  \"prerelease\": false\n}\n", 0o644)
+	writeFile(t, filepath.Join(api, "releases.json"), `[
+  {
+    "tag_name": "serve-v9.9.10",
+    "name": "serve-v9.9.10",
+    "draft": false,
+    "prerelease": true,
+    "body": "notes with \"prerelease\": false inside"
+  },
+  {
+    "tag_name": "serve-v9.9.8",
+    "draft": false,
+    "prerelease": false
+  },
+  {
+    "tag_name": "v9.9.9",
+    "draft": false,
+    "prerelease": false
+  },
+  {
+    "tag_name": "serve-v9.9.9",
+    "draft": false,
+    "prerelease": false
+  }
+]
+`, 0o644)
+	f.s.env["SATELLE_RELEASE_API"] = "file://" + filepath.Join(api, "latest.json")
+	f.s.env["SATELLE_RELEASE_LIST_API"] = "file://" + filepath.Join(api, "releases.json")
+	r := f.install("--no-service")
+	if r.code != 0 {
+		t.Fatalf("install.sh exited %d:\n%s\n%s", r.code, r.out, r.err)
+	}
+	if !strings.Contains(r.out, "installed "+filepath.Join(f.installDir, "satelled")+" (serve-v9.9.9)") || strings.Contains(r.out, "serve-v9.9.10") {
+		t.Errorf("install.sh did not install the newest promoted satelled:\n%s", r.out)
+	}
+	if got, err := os.ReadFile(filepath.Join(f.installDir, "satelled")); err != nil || string(got) != string(daemon) {
+		t.Errorf("the installed satelled is not serve-v9.9.9's (%d bytes): %v", len(got), err)
+	}
+	if !strings.Contains(r.out, "installed "+filepath.Join(f.installDir, "satelle")+" (v9.9.9)") {
+		t.Errorf("install.sh did not install satelle from releases/latest:\n%s", r.out)
+	}
+}

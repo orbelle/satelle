@@ -41,7 +41,7 @@ if [ -n "$version" ]; then
 	esac
 	tag="v$version"
 else
-	curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" -o "$tmp/latest.json"
+	curl -fsSL "${SATELLE_RELEASE_API:-https://api.github.com/repos/$REPO/releases/latest}" -o "$tmp/latest.json"
 	tag=$(grep -m1 '"tag_name"' "$tmp/latest.json" | cut -d'"' -f4)
 	[ -n "$tag" ] || { echo "satelle install: could not resolve latest release" >&2; exit 1; }
 fi
@@ -98,9 +98,11 @@ install_daemon_asset() {
 if [ -n "$version" ]; then
 	echo "satelle install: pinned $tag — satelled not installed (run without a version for the daemon)"
 else
-	curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=30" -o "$tmp/releases.json" || true
-	serve_tag=$(grep -oE '"tag_name": "serve-v[^"]+"' "$tmp/releases.json" 2>/dev/null \
-		| head -1 | cut -d'"' -f4 || true)
+	curl -fsSL "${SATELLE_RELEASE_LIST_API:-https://api.github.com/repos/$REPO/releases?per_page=100}" -o "$tmp/releases.json" || true
+	serve_tag=$(grep -oE '"(tag_name|prerelease)": *("[^"]*"|true|false)' "$tmp/releases.json" 2>/dev/null \
+		| awk -F'"' '$2 == "tag_name" { t = $4; next } $2 == "prerelease" { if (t ~ /^serve-v[0-9]+[.][0-9]+[.][0-9]+$/ && $3 ~ /false/) print substr(t, 8); t = "" }' \
+		| sort -t. -k1,1n -k2,2n -k3,3n | tail -1 || true)
+	[ -z "$serve_tag" ] || serve_tag="serve-v$serve_tag"
 	if [ -n "$serve_tag" ]; then
 		if ! install_daemon_asset "$serve_tag" "satelled"; then
 			if ! install_daemon_asset "$serve_tag" "satelle-serve"; then

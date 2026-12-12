@@ -1,11 +1,5 @@
 name: release
 
-# .version is canonical: satelle.version (CLI) and satelled.version are
-# independent (sty_19ff03f4 / sty_bd9de06d). CLI releases use tag v<cli> and
-# remain GitHub "latest". Daemon releases use tag serve-v<serve> (prefix kept
-# so older installed CLIs still discover the channel) with --latest=false so
-# installed CLI self-update keeps resolving releases/latest correctly.
-#
 # Releases run only when asked (workflow_dispatch, by the CI/CD task after its
 # local tests pass); a push to main publishes nothing. GitHub runs no tests:
 # they run locally, then on remotes (operator, 2026-11-06).
@@ -212,6 +206,8 @@ jobs:
           git push origin "$TAG"
           gh release create "$TAG" \
             --draft \
+            --prerelease \
+            --latest=false \
             --title "$TAG" \
             --notes "satelle CLI v${VER}
 
@@ -263,9 +259,9 @@ jobs:
             git tag -a "$TAG" -m "Release serve $TAG"
             git push origin "$TAG"
           fi
-          # --latest=false keeps releases/latest on the CLI (install/update contract).
           gh release create "$TAG" \
             --draft \
+            --prerelease \
             --title "$TAG" \
             --latest=false \
             --notes "satelled v${VER} (local-tier daemon — push-fed mirror UI)"
