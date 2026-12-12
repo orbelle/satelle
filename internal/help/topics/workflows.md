@@ -520,7 +520,11 @@ cursor-agent `~/.cursor` and `~/.config/cursor`, grok `~/.grok` with a fresh
 `~/.grok/agent-host`, pi `~/.pi`), a sign-in directory named in its
 environment such as `CLAUDE_CONFIG_DIR`, and the launcher folder and install
 folder of the harness executable and its interpreter (such as `~/.local/bin`
-and `~/.local/share/claude`). A search past those folders finds nothing.
+and `~/.local/share/claude`). Each folder that `[dispatch] read_bound` in
+the project `.satelle/satelle.toml` lists (`~` expanded) is also visible,
+read-only, so a harness resolved through a version manager such as mise sees
+its installs and settings; an entry that is or holds a home folder fails
+configuration loading. A search past those folders finds nothing.
 Where bwrap is missing, the platform is not Linux, the namespace cannot be
 made, `TMPDIR` lies under one of the hidden folders (the harness writes its
 run files there), or a folder to keep visible is or holds one of them, the

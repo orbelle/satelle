@@ -73,6 +73,7 @@ its `commands` key.
 
       [dispatch]
       target_env = []             # further variable names a target item's dispatched agent keeps; no credential, GIT_* or SATELLE_* name
+      read_bound = []             # extra folders (~ expanded) a judge sees read-only inside the read bound; an entry that is or holds a home folder fails loading
 
       [repo]
       provision_exclude = []      # literal paths `satelle repo provision` leaves out of a target checkout (".satelle/", ".claude/"); none: a full checkout

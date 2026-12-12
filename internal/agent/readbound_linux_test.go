@@ -160,6 +160,80 @@ func TestReadBoundRunsSymlinkedHarness(t *testing.T) {
 	}
 }
 
+func TestReadBoundReadOnlyFolder(t *testing.T) {
+	h := newBoundHome(t)
+	requireReadBound(t, h.visible()...)
+	tool := filepath.Join(h.home, "tooldata")
+	if err := os.MkdirAll(tool, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tool, "v.txt"), []byte("v"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	extra := fmt.Sprintf("try tool '%s/v.txt'\nif ( : > '%s/w.txt' ) 2>/dev/null; then : > \"$O/ok-write\"; else : > \"$O/fail-write\"; fi\n", tool, tool)
+	stub, _, _ := fake(t, "claude", strings.Replace(h.readScript(), "echo '{", extra+"echo '{", 1))
+	req := Request{Binding: Binding{Name: "j", Command: stub, Tools: readGrant}, Prompt: "p", Dir: h.item,
+		Env: []string{config.SubstrateDirEnv + "=" + h.substrate}, ReadBound: h.visible(), ReadOnly: []string{tool}, Log: filepath.Join(t.TempDir(), "trace.log")}
+	if _, err := (Runner{}).Dispatch(context.Background(), Judge, req); err != nil {
+		t.Fatalf("dispatch: %v\ntrace:\n%s", err, read(t, req.Log))
+	}
+	got := h.reads(t)
+	want := map[string]bool{"item": true, "record": true, "substrate": true, "secret": false, "harness": true}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("read of %s succeeded = %v, want %v", k, got[k], v)
+		}
+	}
+	for _, f := range []string{"ok-tool", "fail-write"} {
+		if _, err := os.Stat(filepath.Join(h.out, f)); err != nil {
+			t.Errorf("want %s: %v", f, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(tool, "w.txt")); err == nil {
+		t.Error("the judge wrote into the read-only folder")
+	}
+	if trace := read(t, req.Log); !strings.Contains(trace, "visible read-only "+tool) {
+		t.Errorf("trace:\n%s", trace)
+	}
+}
+
+func TestReadBoundVersionManagerWrapper(t *testing.T) {
+	h := newBoundHome(t)
+	requireReadBound(t, h.visible()...)
+	vm := filepath.Join(h.home, "vm")
+	if err := os.MkdirAll(filepath.Join(vm, "installs", "tool"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vm, "installs", "tool", "version"), []byte("1.2.3"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manager, _, _ := fake(t, "mise", fmt.Sprintf("v=$(cat \"$HOME/vm/installs/tool/version\" 2>/dev/null) || { : > '%s/download'; exit 1; }\nprintf %%s \"$v\" > '%s/version'\ncat >/dev/null\necho '{\"result\":\"done\"}'\n", h.out, h.out))
+	wrapper, _, _ := fake(t, "claude", fmt.Sprintf("exec '%s' x claude \"$@\"\n", manager))
+	for _, c := range []struct {
+		name     string
+		readOnly []string
+	}{{"listed", []string{vm}}, {"not listed", nil}} {
+		t.Run(c.name, func(t *testing.T) {
+			os.Remove(filepath.Join(h.out, "download"))
+			os.Remove(filepath.Join(h.out, "version"))
+			req := Request{Binding: Binding{Name: "j", Command: wrapper, Tools: readGrant}, Prompt: "p", Dir: h.item,
+				Env: []string{config.SubstrateDirEnv + "=" + h.substrate}, ReadBound: h.visible(), ReadOnly: c.readOnly, Log: filepath.Join(t.TempDir(), "trace.log")}
+			_, err := (Runner{}).Dispatch(context.Background(), Judge, req)
+			_, dlErr := os.Stat(filepath.Join(h.out, "download"))
+			v, vErr := os.ReadFile(filepath.Join(h.out, "version"))
+			if c.readOnly != nil {
+				if err != nil || dlErr == nil || vErr != nil || string(v) != "1.2.3" {
+					t.Fatalf("err %v, download %v, version %q %v\ntrace:\n%s", err, dlErr == nil, v, vErr, read(t, req.Log))
+				}
+				return
+			}
+			if err == nil || dlErr != nil || vErr == nil {
+				t.Fatalf("without the entry: err %v, download %v, version %q", err, dlErr == nil, v)
+			}
+		})
+	}
+}
+
 func fakeBwrap(t *testing.T) {
 	t.Helper()
 	real := bwrapPath
@@ -307,6 +381,30 @@ func TestReadBoundPlan(t *testing.T) {
 		}
 		if launch, note := readBound(claude.Dispatch{}, Request{ReadBound: []string{h.home}}, "sh"); launch != nil || !strings.HasPrefix(note, "not applied: visible folder "+h.home) {
 			t.Errorf("launch %q note %q", launch, note)
+		}
+	})
+
+	t.Run("read-only folder", func(t *testing.T) {
+		tool := filepath.Join(h.home, "tooldata")
+		bin := filepath.Join(tool, "bin")
+		if err := os.MkdirAll(bin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(bin, "fc"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		p := plan(cl, Request{ReadBound: h.visible(), ReadOnly: []string{tool}}, "fc")
+		if pairAt(p.launch, "--ro-bind-try", tool) < 0 || pairAt(p.launch, "--bind-try", tool) >= 0 {
+			t.Errorf("no read-only bind for %s: %q", tool, p.launch)
+		}
+		for i := 0; i+1 < len(p.launch); i++ {
+			if p.launch[i] == "--bind-try" && under(p.launch[i+1], tool) {
+				t.Errorf("read-write bind %s under the read-only folder: %q", p.launch[i+1], p.launch)
+			}
+		}
+		if _, err := planReadBound(cl, Request{ReadBound: h.visible(), ReadOnly: []string{h.home}}, "sh"); err == nil || !strings.Contains(err.Error(), "holds the home folder "+h.home) {
+			t.Errorf("err %v", err)
 		}
 	})
 

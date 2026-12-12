@@ -134,11 +134,12 @@ func TestJudgeBound(t *testing.T) {
 
 type boundRecorder struct {
 	*fakeDispatcher
-	bound [][]string
+	bound, readOnly [][]string
 }
 
 func (b *boundRecorder) Dispatch(ctx context.Context, role agent.Role, req agent.Request) (agent.Result, error) {
 	b.bound = append(b.bound, req.ReadBound)
+	b.readOnly = append(b.readOnly, req.ReadOnly)
 	return b.fakeDispatcher.Dispatch(ctx, role, req)
 }
 
@@ -155,9 +156,13 @@ func TestAskSetsReadBound(t *testing.T) {
 			rec := &boundRecorder{fakeDispatcher: d}
 			r.Dispatcher = rec
 			r.Dir, r.RecordDir, r.Substrate, r.Worktree, r.Scratch = "/repo", "/record", "/repo/.satelle", c.worktree, c.scratch
+			r.ReadOnly = []string{"/h/.local/share/mise", "/h/.config/mise"}
 			r.Execute(context.Background())
 			if len(rec.bound) != 1 || !slices.Equal(rec.bound[0], c.want) {
 				t.Fatalf("read bound %q, want %q", rec.bound, c.want)
+			}
+			if len(rec.readOnly) != 1 || !slices.Equal(rec.readOnly[0], r.ReadOnly) {
+				t.Fatalf("read-only %q, want %q", rec.readOnly, r.ReadOnly)
 			}
 		})
 	}

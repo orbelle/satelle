@@ -42,6 +42,7 @@ type Request struct {
 	DropEnv   []string
 	Launch    []string
 	ReadBound []string
+	ReadOnly  []string
 }
 
 type Target struct {

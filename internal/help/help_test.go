@@ -199,6 +199,24 @@ func TestAgentsTopicDocumentsPiGuard(t *testing.T) {
 	}
 }
 
+func TestReadBoundFoldersDocumented(t *testing.T) {
+	for topic, wants := range map[string][]string{
+		"workflows":     {"`[dispatch] read_bound`", "is also visible, read-only", "an entry that is or holds a home folder fails configuration loading", "or a folder to keep visible is or holds one of them"},
+		"configuration": {"read_bound = []", "a judge sees read-only inside the read bound", "an entry that is or holds a home folder fails loading"},
+	} {
+		top, ok := Get(topic)
+		if !ok {
+			t.Fatalf("no %s topic", topic)
+		}
+		flat := strings.Join(strings.Fields(top.Body), " ")
+		for _, want := range wants {
+			if !strings.Contains(flat, want) {
+				t.Errorf("%s topic lacks %q", topic, want)
+			}
+		}
+	}
+}
+
 func TestAgentsTopicDocumentsTargetItems(t *testing.T) {
 	var agents string
 	for _, top := range List() {

@@ -158,6 +158,7 @@ type Run struct {
 	RecordDir    string
 	Scratch      string
 	TargetEnv    []string
+	ReadOnly     []string
 	Base         string
 	Changed      []string
 	Untracked    []string
@@ -937,6 +938,7 @@ func (r Run) ask(ctx context.Context, b agent.Binding, skill workflow.Skill, pro
 			req.ReadBound = append(req.ReadBound, d)
 		}
 	}
+	req.ReadOnly = slices.Clone(r.ReadOnly)
 	if r.Logs != "" {
 		req.Log = logsread.DispatchPath(r.Logs, b.Name, r.Item.ID, time.Now().UnixNano())
 	}

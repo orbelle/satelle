@@ -274,6 +274,34 @@ func TestModelIDOldEventsFoldAsBefore(t *testing.T) {
 	}
 }
 
+func TestDispatchReadBoundLoad(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := t.TempDir()
+	write(t, filepath.Join(root, SettingsFile), "[dispatch]\nread_bound = [\"~/.local/share/mise\", \"~/.config/mise\"]\n")
+	st, err := LoadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := st.Dispatch.ReadBoundDirs(), []string{filepath.Join(home, ".local/share/mise"), filepath.Join(home, ".config/mise")}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("read_bound dirs %q, want %q", got, want)
+	}
+	for _, e := range []string{"~", "/", "/home", "/root", filepath.Dir(home), "relative/path"} {
+		write(t, filepath.Join(root, SettingsFile), "[dispatch]\nread_bound = [\""+e+"\"]\n")
+		_, err := LoadSettings(root)
+		if err == nil || !strings.Contains(err.Error(), "[dispatch] read_bound: entry 1 \""+e+"\"") {
+			t.Fatalf("%s: err = %v", e, err)
+		}
+		var listed bool
+		for _, v := range Validate(root) {
+			listed = listed || strings.Contains(v.Error(), "[dispatch] read_bound: entry 1 \""+e+"\"")
+		}
+		if !listed {
+			t.Fatalf("%s: validate does not list it: %v", e, Validate(root))
+		}
+	}
+}
+
 func TestDispatchSettingsLoad(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, SettingsFile), "[dispatch]\ntarget_env = [\"GOPATH\", \"GOCACHE\"]\n")

@@ -79,6 +79,7 @@ func (k *Kernel) runRequestGate(ctx context.Context, itemID string, c *workflow.
 		Redact:       k.Redact,
 		Guard:        k.Guard,
 		Lead:         lead,
+		ReadOnly:     k.Settings.Dispatch.ReadBoundDirs(),
 	}
 	if k.QuotaFile != "" {
 		run.Quota = &judgequota.Book{Path: k.QuotaFile, Now: k.Now, Cooldown: k.CapacityCooldown}

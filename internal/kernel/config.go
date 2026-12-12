@@ -56,6 +56,7 @@ func (r RepoSettings) problems() []error {
 
 type DispatchSettings struct {
 	TargetEnv []string `toml:"target_env"`
+	ReadBound []string `toml:"read_bound"`
 }
 
 func (d DispatchSettings) problems() []error {
@@ -65,7 +66,59 @@ func (d DispatchSettings) problems() []error {
 			errs = append(errs, fmt.Errorf("%s [dispatch] target_env: %w", config.ConfigName, err))
 		}
 	}
+	for i, e := range d.ReadBound {
+		if err := readBoundProblem(expandHome(e)); err != nil {
+			errs = append(errs, fmt.Errorf("%s [dispatch] read_bound: entry %d %q: %w", config.ConfigName, i+1, e, err))
+		}
+	}
 	return errs
+}
+
+func (d DispatchSettings) ReadBoundDirs() []string {
+	out := make([]string, 0, len(d.ReadBound))
+	for _, e := range d.ReadBound {
+		out = append(out, expandHome(e))
+	}
+	return out
+}
+
+func expandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") {
+		return filepath.Clean(p)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	return filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(p, "~"), "/"))
+}
+
+func readBoundProblem(p string) error {
+	if !filepath.IsAbs(p) {
+		return errors.New("not an absolute path or a path under ~")
+	}
+	home, _ := os.UserHomeDir()
+	paths := []string{p}
+	if r, err := filepath.EvalSymlinks(p); err == nil && r != p {
+		paths = append(paths, r)
+	}
+	for _, root := range []string{home, "/home", "/root"} {
+		if root == "" {
+			continue
+		}
+		roots := []string{filepath.Clean(root)}
+		if r, err := filepath.EvalSymlinks(root); err == nil && r != roots[0] {
+			roots = append(roots, r)
+		}
+		for _, r := range roots {
+			for _, q := range paths {
+				if rel, err := filepath.Rel(q, r); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					return fmt.Errorf("is or holds the home folder %s, which the read bound hides", root)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 type ModelSettings struct {

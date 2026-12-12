@@ -70,6 +70,7 @@ func (k *Kernel) gateRun(it item.Item, events, seats []ledger.Event, w *workflow
 		Redact:       k.Redact,
 		Guard:        k.Guard,
 		Staged:       k.Staged,
+		ReadOnly:     k.Settings.Dispatch.ReadBoundDirs(),
 	}
 	if k.QuotaFile != "" {
 		run.Quota = &judgequota.Book{Path: k.QuotaFile, Now: k.Now, Cooldown: k.CapacityCooldown}
