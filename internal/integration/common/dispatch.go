@@ -159,6 +159,12 @@ type Result struct {
 	Duration  time.Duration
 }
 
+type Diagnosis struct{ Problem, Fix string }
+
+type Diagnoser interface {
+	Diagnose(msg string) (Diagnosis, bool)
+}
+
 type DispatchAdapter interface {
 	Name() string
 	EnforcesGrants() bool

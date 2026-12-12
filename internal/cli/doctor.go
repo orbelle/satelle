@@ -414,6 +414,13 @@ func probeResolved(ctx context.Context, in *doctorInput, resolved []usedBinding)
 	out := make([]bindingOutcome, len(resolved))
 	for i, r := range resolved {
 		out[i] = bindingOutcome{ub: r, took: took[i]}
+		if d, ok := agent.Diagnose(r.b, errs[i]); ok {
+			out[i].issue = doctorIssue{Check: "agents",
+				Problem: fmt.Sprintf("binding %s (command %q) %s; used by %s", r.name, r.b.Command, d.Problem, r.uses),
+				Fix:     d.Fix,
+				Resolve: resolveAgentSetup}
+			continue
+		}
 		if errs[i] != nil && shellOK[i] {
 			via := ""
 			if a, err := agent.AdapterFor(r.b); err == nil && len(a.Confinement().AuthEnv) > 0 {

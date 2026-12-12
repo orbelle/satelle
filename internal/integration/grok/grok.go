@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -110,8 +111,11 @@ func (g Dispatch) Run(ctx context.Context, req common.Request) (common.Result, e
 		if err == nil {
 			return parse(out)
 		}
-		if ctx.Err() != nil || attempt >= policyRetries || !isPolicyRace(out, err) {
+		if ctx.Err() != nil {
 			return common.Result{}, err
+		}
+		if attempt >= policyRetries || !isPolicyRace(out, err) {
+			return common.Result{}, daemonFailure(out, err)
 		}
 		wait := policyWait()
 		req.Trace.Line("retry: ", fmt.Appendf(nil, "grok start %d hit %q; starting again in %s", attempt+1, policyRace, wait))
@@ -146,6 +150,63 @@ func isPolicyRace(out []byte, err error) bool {
 	}
 	return strings.Contains(strings.ToLower(err.Error()), policyRace) ||
 		strings.Contains(strings.ToLower(string(out)), policyRace)
+}
+
+const (
+	daemonNotStarted = "grok: its background service (the daemon, host-server) did not start"
+	daemonLogDir     = "~/.grok/agent-host/daemon-logs/"
+)
+
+var (
+	daemonWords = regexp.MustCompile(`(?i)daemon did not start|background service \(the daemon, host-server\) did not start|start the grok process managing the background service|grok process managing the background service did not listen|grok's background service exited|still waiting for grok's background service to start`)
+	daemonLogs  = []*regexp.Regexp{
+		regexp.MustCompile(`daemon log: (\S+?):`),
+		regexp.MustCompile(`\(log: ([^)\s]+)\)`),
+		regexp.MustCompile(`(?i)its log is (\S+)`),
+		regexp.MustCompile(`(\S*/\.grok/agent-host/daemon-logs/\S+\.log)`),
+	}
+)
+
+func daemonCause(text string) (logPath string, ok bool) {
+	if !daemonWords.MatchString(text) {
+		return "", false
+	}
+	for _, re := range daemonLogs {
+		if m := re.FindStringSubmatch(text); m != nil {
+			if p := strings.TrimRight(m[1], ".,;"); p != "" {
+				return p, true
+			}
+		}
+	}
+	return daemonLogDir, true
+}
+
+func daemonLogText(logPath string) string {
+	if logPath == daemonLogDir {
+		return "grok printed no log path; the newest daemon-<pid>-<hex>.log under " + daemonLogDir
+	}
+	return logPath
+}
+
+func daemonFailure(out []byte, err error) error {
+	logPath, ok := daemonCause(string(out) + "\n" + err.Error())
+	if !ok {
+		return err
+	}
+	return fmt.Errorf("%s; daemon log: %s: %w", daemonNotStarted, daemonLogText(logPath), err)
+}
+
+func (Dispatch) Diagnose(msg string) (common.Diagnosis, bool) {
+	logPath, ok := daemonCause(msg)
+	if !ok {
+		return common.Diagnosis{}, false
+	}
+	where := daemonLogText(logPath)
+	return common.Diagnosis{
+		Problem: fmt.Sprintf("cannot start grok's background service (the daemon, host-server) when dispatched; daemon log: %s: %s", where, msg),
+		Fix: fmt.Sprintf("read %s for why grok's host-server did not start under the dispatch environment (a sandbox profile refused while hooks are installed, or a hook write-deny path missing or not read-only); correct grok's sandbox or hook settings so the daemon starts, run grok once by hand to confirm, then satelle doctor",
+			where),
+	}, true
 }
 
 type envelope struct {

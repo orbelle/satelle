@@ -14,9 +14,10 @@ import (
 )
 
 type (
-	Request = common.Request
-	Result  = common.Result
-	Adapter = common.DispatchAdapter
+	Request   = common.Request
+	Result    = common.Result
+	Adapter   = common.DispatchAdapter
+	Diagnosis = common.Diagnosis
 )
 
 const PresetSession = "session"
@@ -35,6 +36,21 @@ func AdapterFor(b Binding) (Adapter, error) {
 	}
 	names := append(integration.Dispatches(), PresetSession)
 	return nil, fmt.Errorf("command %q names no adapter (%s or %s)", b.Command, strings.Join(names[:len(names)-1], ", "), names[len(names)-1])
+}
+
+func Diagnose(b Binding, err error) (Diagnosis, bool) {
+	if err == nil {
+		return Diagnosis{}, false
+	}
+	a, aerr := AdapterFor(b)
+	if aerr != nil {
+		return Diagnosis{}, false
+	}
+	d, ok := a.(common.Diagnoser)
+	if !ok {
+		return Diagnosis{}, false
+	}
+	return d.Diagnose(err.Error())
 }
 
 func IsSession(b Binding) bool {
