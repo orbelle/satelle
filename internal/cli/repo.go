@@ -189,8 +189,8 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 	if r.Node == "" {
 		if b, ok, err := loadBinding(r); err == nil && ok {
 			k.WorkspaceKind, k.BindingIdentity = b.WorkspaceKind, b.Identity
-			k.ProjectBound = true
 		}
+		k.PinSources, _ = pinSourcesFor(r)
 	}
 	k.Sessions = seatlife.Recorder{Home: home}
 	k.SessionMeta = func(session string) (string, string) { return sessionMeta(home, session) }
@@ -200,6 +200,18 @@ func (r repo) openWith(readOnly string) (*kernel.Kernel, error) {
 		k.Progress = func(id string) { pushItem(r, id) }
 	}
 	return k, nil
+}
+
+func pinSourcesFor(r repo) (kernel.PinSources, error) {
+	var ps kernel.PinSources
+	if b, ok, err := loadBinding(r); err == nil && ok {
+		ps.Bound, ps.BindingSlug, ps.BindingRepos = true, b.Slug, b.Repositories.List()
+	}
+	gc, err := config.LoadGlobal()
+	if err == nil {
+		ps.Factories = gc.Projects.Paths
+	}
+	return ps, err
 }
 
 func canonical(p string) string { return ckout.Canonical(p) }

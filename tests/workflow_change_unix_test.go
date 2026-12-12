@@ -135,6 +135,7 @@ func workflowChangeSandbox(t *testing.T, wfName, to string) (*sandbox, string) {
 	s.write(".satelle/skills/guide.md", "---\nname: guide\n---\n\n# Guide\n\nBaseline.\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "baseline")
+	s.pushMain()
 	s.mustConfigValid()
 	return s, fake
 }

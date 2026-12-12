@@ -66,6 +66,7 @@ groups = [{ gates = ["final"] }]
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { k.Close() })
+	registeredPin(k, outsideRuntime(t, root))
 	k.Dispatcher = &fakeDispatcher{answers: map[string]string{"r1": accept}}
 	return dir, k
 }

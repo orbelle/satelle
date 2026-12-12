@@ -142,6 +142,7 @@ func doctorChecks(in *doctorInput) []doctorCheck {
 		doctorCheck{"init", checkInit},
 		doctorCheck{"agents", checkAgents},
 		doctorCheck{checkReposName, checkRepos},
+		doctorCheck{checkOriginPinName, checkOriginPin},
 		doctorCheck{checkHarnessName, checkHarness},
 	)
 	if !in.sessionStart {

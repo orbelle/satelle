@@ -41,9 +41,6 @@ func TestClearWorktreesKeepsActiveItems(t *testing.T) {
 	}
 	s := newSandbox(t)
 	s.env["SATELLE_SESSION"] = "clear-it"
-	origin := realDir(t, t.TempDir())
-	s.exec("git", "", "init", "-q", "--bare", origin)
-	s.git("remote", "add", "origin", origin)
 	s.git("checkout", "-q", "-B", "main")
 	s.must("init")
 	s.write(".satelle/workflows/default.toml", clearWorkflow)

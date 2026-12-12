@@ -113,6 +113,7 @@ func dockerLocalSandbox(t *testing.T, withFake bool) (s *sandbox, id, fake strin
 	s.write(".satelle/remotes/docker-probe/remote.toml", string(probe))
 	s.git("add", ".satelle")
 	s.git("commit", "-q", "-m", "satelle")
+	s.pushMain()
 	id = s.create("story", "--title", "probe me").ID
 	if withFake {
 		fake = t.TempDir()
@@ -557,6 +558,7 @@ func taskSandbox(t *testing.T, withFake bool) (s *sandbox, task, input, fake str
 	s.write(".satelle/remotes/docker-task-fail/remote.toml", strings.Replace(pinned, `name = "docker-task-probe"`, `name = "docker-task-fail"`, 1))
 	s.git("add", ".satelle")
 	s.git("commit", "-q", "-m", "task probe")
+	s.pushMain()
 	return s, task, input, fake
 }
 

@@ -83,6 +83,7 @@ groups = [{ mode = "sequential", gates = ["tight", "default-bound"] }]
 	s.write("c_huge.txt", "before\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "baseline")
+	s.pushMain()
 
 	it := s.create("story", "--title", "bounded diff")
 	s.must("story", "seat", it.ID, "--session", "s1")
@@ -222,6 +223,7 @@ groups = [{ gates = ["review"] }]
 	s.write("kept.txt", "before\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "baseline")
+	s.pushMain()
 
 	it := s.create("story", "--title", "delete big file")
 	s.must("story", "seat", it.ID, "--session", "s1")

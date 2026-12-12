@@ -200,6 +200,7 @@ to = "done"
 	d.must("validate")
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "chore route")
+	d.pushMain()
 
 	lines := strings.Split(strings.TrimSpace(driftFindings), "\n")
 	create := func(title, body string, extra ...string) string {

@@ -320,10 +320,10 @@ Always and never:
   every agent session, whatever the session variable says, since a rebind
   would change who may seat the repo's stories; a person rebinds it from
   their own terminal.
-  Pinning the governing origin, `satelle project pin-origin` (with or without
-  `--replace`), is a person's verb too: refused for every agent session by this
-  scan and by the kernel whenever a session is named, since the pinned origin
-  decides which commit's gates judge every gated move (see
+  Overriding the automatic origin pin, `satelle project pin-origin` (with or
+  without `--replace`), is a person's verb too: refused for every agent session
+  by this scan and by the kernel whenever a session is named, since the pinned
+  origin decides which commit's gates judge every gated move (see
   `satelle help workflows --session <session>`, "Gates come from the base").
   `satelle request answer` and `satelle request rate` stay refused for every
   session. So is satelled's answer call (`satelle.local.v1.AnswerService`),

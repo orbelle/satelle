@@ -124,9 +124,7 @@ func releaseSandbox(t *testing.T, tools ...string) (*sandbox, string, item.Item)
 	}
 	s := newSandbox(t)
 	s.env["SATELLE_SESSION"] = "release-it"
-	origin := realDir(t, t.TempDir())
-	s.exec("git", "", "init", "-q", "--bare", origin)
-	s.git("remote", "add", "origin", origin)
+	origin := s.bare
 	s.git("push", "-q", "origin", "HEAD:refs/heads/main")
 	s.must("init")
 

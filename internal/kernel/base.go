@@ -282,6 +282,7 @@ const (
 	GovernUnpinned      = "unpinned"
 	GovernPinInTree     = "pinInTree"
 	GovernNoGit         = "noGit"
+	GovernPinConflict   = "pinConflict"
 )
 
 type GoverningBaseError struct {

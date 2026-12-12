@@ -43,8 +43,8 @@ func (k *Kernel) repoPresence() (worktreeWhy string, err error) {
 }
 
 type governing struct {
-	commit, tip, origin, worktreeWhy string
-	files                            []GovernedFile
+	commit, tip, origin, source, worktreeWhy string
+	files                                    []GovernedFile
 }
 
 func (k *Kernel) governingTop() string {
@@ -63,17 +63,17 @@ func (k *Kernel) governingCommit(it item.Item, events []ledger.Event) (governing
 		return governing{}, err
 	}
 	if !ok {
-		if k.ProjectBound {
-			return governing{}, &GoverningBaseError{Item: it.ID, Reason: GovernUnpinned, Message: "this repository's governing origin is not pinned and it is bound to a satelle.dev project; a person runs satelle project pin-origin from their own terminal, which checks the origin against the project's repositories"}
+		if k.PinSources.Bound {
+			return governing{}, &GoverningBaseError{Item: it.ID, Reason: GovernUnpinned, Message: k.unboundMessage(g)}
 		}
 		runs, err := k.Cache.Events("", item.KindGateRun)
 		if err != nil {
 			return governing{}, err
 		}
 		if len(runs) == 0 {
-			return governing{worktreeWhy: "no origin pin and no gate run yet on this repository's ledger; a person pins the origin with satelle project pin-origin"}, nil
+			return governing{worktreeWhy: "no origin source (factory registry, satelle.dev binding or a person's pin) and no gate run yet on this repository's ledger"}, nil
 		}
-		return governing{}, &GoverningBaseError{Item: it.ID, Reason: GovernUnpinned, Message: "this repository's governing origin is not pinned; a person runs satelle project pin-origin from their own terminal (outside any agent session), then present again"}
+		return governing{}, &GoverningBaseError{Item: it.ID, Reason: GovernUnpinned, Message: "no source names this repository's governing origin: register the checkout in a factory's .satelle/repos.toml (mapped in its repos.local.toml), bind it to a satelle.dev project, or a person runs satelle project pin-origin; then present again"}
 	}
 	tip, fail := proveOriginMain(g, top, pin.URL)
 	if fail != "" || !commitID.MatchString(tip) {
@@ -117,7 +117,19 @@ func (k *Kernel) governingCommit(it item.Item, events []ledger.Event) (governing
 	if tok != cok || ce.OID != ttree {
 		return governing{}, &GoverningBaseError{Item: it.ID, Base: candidate, Ref: DefaultBaseBranch, Reason: GovernBehindDefault, Message: fmt.Sprintf("%s: its base %s does not carry origin/main's .satelle; merge origin/main into the branch and re-seat with %s (a target item: sync the control checkout), then present again", it.ID, shortOID(candidate), reseat)}
 	}
-	return governing{commit: candidate, tip: tip, origin: pin.Origin, files: files}, nil
+	return governing{commit: candidate, tip: tip, origin: pin.Origin, source: pin.Source, files: files}, nil
+}
+
+func (k *Kernel) unboundMessage(g gitfacts.Repo) string {
+	shown := "unset"
+	if live, err := g.RemoteURL("origin"); err == nil {
+		shown = displayOrigin(live)
+	}
+	list := strings.Join(k.PinSources.BindingRepos, ", ")
+	if list == "" {
+		list = "none"
+	}
+	return fmt.Sprintf("this repository is bound to satelle.dev project %s, which binds no repository matching its origin %s (binds: %s); bind the repository to the project, let satelle refresh the binding (satelle ledger sync), or a person pins the origin with satelle project pin-origin", k.PinSources.BindingSlug, shown, list)
 }
 
 func kindOr(kind string) string {
@@ -174,7 +186,7 @@ func (k *Kernel) GoverningSubstrate(id string) (GovernedSubstrate, error) {
 }
 
 func (gov governing) from() string {
-	return fmt.Sprintf("base %s (origin/main %s of %s)", gov.commit, gov.tip, gov.origin)
+	return fmt.Sprintf("base %s (origin/main %s of %s; pin from %s)", gov.commit, gov.tip, gov.origin, gov.source)
 }
 
 type baseView struct {

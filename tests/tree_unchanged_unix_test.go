@@ -78,12 +78,7 @@ func newTreeSandbox(t *testing.T, withOrigin bool) *treeSandbox {
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "tree fixture")
 	if withOrigin {
-		origin := t.TempDir()
-		if r := s.exec("git", "", "init", "-q", "--bare", origin); r.code != 0 {
-			t.Fatalf("%s", gitFailure([]string{"init", "--bare"}, r))
-		}
-		s.git("remote", "add", "origin", origin)
-		s.git("push", "-q", "origin", "main")
+		s.pushMain()
 	}
 	return &treeSandbox{s}
 }

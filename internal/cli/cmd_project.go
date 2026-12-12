@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -23,12 +24,13 @@ import (
 const bindingFile = "project.toml"
 
 type binding struct {
-	Server        string `toml:"server"`
-	Project       string `toml:"project"`
-	Slug          string `toml:"slug"`
-	Workspace     string `toml:"workspace,omitempty"`
-	WorkspaceKind string `toml:"workspace_kind,omitempty"`
-	Identity      string `toml:"identity,omitempty"`
+	Server        string     `toml:"server"`
+	Project       string     `toml:"project"`
+	Slug          string     `toml:"slug"`
+	Workspace     string     `toml:"workspace,omitempty"`
+	WorkspaceKind string     `toml:"workspace_kind,omitempty"`
+	Identity      string     `toml:"identity,omitempty"`
+	Repositories  boundRepos `toml:"repositories,omitempty"`
 }
 
 func workspaceOf(ctx context.Context, c *hosted.Client, p *satellepb.Project) (id, kind string, ok bool) {
@@ -48,7 +50,50 @@ func workspaceOf(ctx context.Context, c *hosted.Client, p *satellepb.Project) (i
 	return "", "", false
 }
 
-func stampBinding(b *binding, prev binding, id, kind string, ok bool, me string) {
+type boundRepos string
+
+func newBoundRepos(repos []string) boundRepos { return boundRepos(strings.Join(repos, "\n")) }
+
+func (l boundRepos) List() []string {
+	if l == "" {
+		return nil
+	}
+	return strings.Split(string(l), "\n")
+}
+
+func (l boundRepos) MarshalTOML() ([]byte, error) { return json.Marshal(l.List()) }
+
+func (l *boundRepos) UnmarshalTOML(v any) error {
+	items, ok := v.([]any)
+	if !ok {
+		return errors.New("repositories: not an array")
+	}
+	repos := make([]string, 0, len(items))
+	for _, it := range items {
+		r, ok := it.(string)
+		if !ok {
+			return errors.New("repositories: not an array of strings")
+		}
+		if r = strings.TrimSpace(r); r != "" && !strings.Contains(r, "\n") {
+			repos = append(repos, r)
+		}
+	}
+	*l = newBoundRepos(repos)
+	return nil
+}
+
+func repositoriesOf(p *satellepb.Project) boundRepos {
+	var out []string
+	for _, rb := range p.GetRepositories() {
+		if r := strings.TrimSpace(rb.GetRepository()); r != "" && !strings.Contains(r, "\n") {
+			out = append(out, r)
+		}
+	}
+	return newBoundRepos(out)
+}
+
+func stampBinding(b *binding, prev binding, repos boundRepos, id, kind string, ok bool, me string) {
+	b.Repositories = repos
 	if ok {
 		b.Workspace, b.WorkspaceKind = id, kind
 	} else {
@@ -76,7 +121,7 @@ func refreshWorkspace(ctx context.Context, r repo, c *hosted.Client) {
 	}
 	next := prev
 	id, kind, confirmed := workspaceOf(ctx, c, p)
-	stampBinding(&next, prev, id, kind, confirmed, ckout.SignedInIdentity())
+	stampBinding(&next, prev, repositoriesOf(p), id, kind, confirmed, ckout.SignedInIdentity())
 	if next != prev {
 		_ = saveBinding(r, next)
 	}
@@ -160,7 +205,7 @@ on satelle.dev (satelle workspace list). See satelle help projects.`,
 		}
 		b := binding{Server: hosted.Normalize(srv), Project: p.GetId(), Slug: p.GetSlug()}
 		id, kind, ok := workspaceOf(cmd.Context(), c, p)
-		stampBinding(&b, prev, id, kind, ok, ckout.SignedInIdentity())
+		stampBinding(&b, prev, repositoriesOf(p), id, kind, ok, ckout.SignedInIdentity())
 		if prev.WorkspaceKind == kernel.WorkspaceTeam && b.WorkspaceKind != kernel.WorkspaceTeam {
 			if s := sessionFromEnv(); s != "" {
 				return fmt.Errorf("this repo's binding records a team workspace; an agent session (%s) may not rebind it to a project outside one: run satelle project bind from your own terminal", s)
@@ -335,14 +380,18 @@ func pinOriginCmd(server *string) *cobra.Command {
 	var replace bool
 	cmd := &cobra.Command{
 		Use:   "pin-origin [--replace]",
-		Short: "Pin the origin whose main governs this repository's gated moves (a person's verb)",
-		Long: `Pin this repository's origin in satelle's runtime, outside the repository.
-Every gated move proves origin/main against the pinned origin and reads its
-gates from that commit's .satelle. Only a person pins: the command refuses any
-named agent session (SATELLE_SESSION or --session). A URL with credentials, a
-query or a fragment is never pinned. When the repository is bound to a
-satelle.dev project, the origin must be one of the project's repositories.
---replace changes an existing pin. See satelle help workflows.`,
+		Short: "Override the automatic origin pin of this repository's gated moves (a person's verb)",
+		Long: `Pin this repository's origin in satelle's runtime, outside the repository,
+as a person's override of the automatic pin. Every gated move proves
+origin/main against the pinned origin and reads its gates from that commit's
+.satelle. The pin is taken automatically from the repo's entry in a factory
+registry, else from the satelle.dev project binding (satelle doctor shows each
+pin and its source); this override outranks both and is not needed before a
+gated move. Only a person pins: the command refuses any named agent session
+(SATELLE_SESSION or --session). A URL with credentials, a query or a fragment
+is never pinned. When the repository is bound to a satelle.dev project, the
+origin must be one of the project's repositories. --replace changes an
+existing pin. See satelle help workflows.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := kernel.OriginPinSession(sessionFromEnv()); err != nil {
@@ -371,7 +420,7 @@ satelle.dev project, the origin must be one of the project's repositories.
 			if old.Origin != "" {
 				was = old.Origin
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "pinned origin %s (was %s)\n", pin.Origin, was)
+			fmt.Fprintf(cmd.OutOrStdout(), "pinned origin %s (was %s); this person's pin overrides the automatic pin\n", pin.Origin, was)
 			return nil
 		},
 	}

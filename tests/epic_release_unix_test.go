@@ -48,9 +48,6 @@ func TestEpicClosesAfterTheReleaseRun(t *testing.T) {
 	fake := fakeClaude(t, s)
 	writeFile(t, filepath.Join(fake, "notes.ra-1"), "every child is closed: read attachments/ and the children of the epic", 0o644)
 	s.env["SATELLE_SESSION"] = "release-it"
-	origin := realDir(t, t.TempDir())
-	s.exec("git", "", "init", "-q", "--bare", origin)
-	s.git("remote", "add", "origin", origin)
 	s.git("push", "-q", "origin", "HEAD:refs/heads/main")
 	s.must("init")
 
@@ -158,7 +155,7 @@ groups = [{ mode = "sequential", gates = ["release-run"] }]
 	releaseTOML = strings.Replace(releaseTOML, `task = "tas_42301d36"`, `task = "`+task.ID+`"`, 1)
 	s.write(".satelle/queues/release.toml", releaseTOML)
 	s.must("validate")
-	s.landAndPin()
+	s.publish()
 
 	epic := s.create("story", "--title", "epic", "--tag", "epic")
 	if epic.Workflow != "epic" {

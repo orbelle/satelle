@@ -207,6 +207,8 @@ func TestOriginIsNotReadOutsideItsWriters(t *testing.T) {
 		"cli/cmd_project.go":       true,
 		"hook/bashscan.go":         true,
 		"hook/gate.go":             true,
+		"cli/doctor_pin.go":        true,
+		"gittest/gittest.go":       true,
 	}
 	needles := []string{"OriginKey", ".Origin", "ledger.Origin", "EnvRole", "WorkerFromEnv", "WorkerEnv", `"origin"`}
 	root := ".."

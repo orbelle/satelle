@@ -224,6 +224,7 @@ to = "done"
 	s.write(securitySkillRel, repoText(t, securitySkillRel))
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "baseline")
+	s.pushMain()
 	s.mustConfigValid()
 	skills, err := workflow.LoadSkills(filepath.Join(s.dir, ".satelle", "skills"))
 	if err != nil {
@@ -414,6 +415,7 @@ to = "done"
 	s.write(".satelle/workflows/taker.toml", strings.Replace(route(""), `groups = [{ mode = "sequential", gates = ["security"] }]`+"\n", "", 1))
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "baseline")
+	s.pushMain()
 
 	setup := s.create("story", "--title", "take the security pack", "--workflow", "taker").ID
 	s.must("story", "seat", setup)

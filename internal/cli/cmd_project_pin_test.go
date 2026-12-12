@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,7 +63,7 @@ func TestPinOriginOnAnUnboundRepository(t *testing.T) {
 	dir := unpinnedOrigin(t)
 	out := must(t, "project", "pin-origin")
 	b, err := os.ReadFile(pinFile(t))
-	if err != nil || !strings.Contains(out, "pinned origin file:") || !strings.Contains(out, "(was none)") || !strings.Contains(string(b), "file:") {
+	if err != nil || !strings.Contains(out, "pinned origin file:") || !strings.Contains(out, "(was none)") || !strings.Contains(out, "overrides the automatic pin") || !strings.Contains(string(b), "file:") || !strings.Contains(string(b), `source = "person"`) {
 		t.Fatalf("first pin: %v\n%s\n%s", err, out, b)
 	}
 	other := filepath.Join(t.TempDir(), "other.git")
@@ -112,5 +113,45 @@ func TestPinOriginNeverEchoesACredential(t *testing.T) {
 	}
 	if _, err := os.Stat(pinFile(t)); !os.IsNotExist(err) {
 		t.Fatalf("a refused pin wrote %s: %v", pinFile(t), err)
+	}
+}
+
+func TestBindingRecordsTheProjectRepositories(t *testing.T) {
+	newMachine(t)
+	srv := fakeserver.Start(t, testToken)
+	must(t, "project", "create", "beta", "--server", srv.URL)
+	srv.BindGitHubVia("beta", "orbelle/beta", 21)
+	must(t, "project", "bind", "beta", "--server", srv.URL)
+	r, err := findRepo("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, ok, err := loadBinding(r)
+	if err != nil || !ok || !slices.Equal(b.Repositories.List(), []string{"orbelle/beta"}) {
+		t.Fatalf("binding after project bind = %+v, %v, %v; want repositories [orbelle/beta]", b, ok, err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(r.Runtime, bindingFile))
+	if !strings.Contains(string(raw), `repositories = ["orbelle/beta"]`) {
+		t.Fatalf("project.toml does not record the repositories as an array:\n%s", raw)
+	}
+
+	srv.BindGitHubVia("beta", "orbelle/beta-site", 22)
+	c, err := dial(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	refreshWorkspace(t.Context(), r, c)
+	if b, _, _ = loadBinding(r); !slices.Equal(b.Repositories.List(), []string{"orbelle/beta", "orbelle/beta-site"}) {
+		t.Fatalf("binding after a refresh = %+v; want both repositories", b)
+	}
+
+	k, err := r.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close()
+	if ps := k.PinSources; !ps.Bound || ps.BindingSlug != "beta" || !slices.Equal(ps.BindingRepos, []string{"orbelle/beta", "orbelle/beta-site"}) {
+		t.Fatalf("kernel pin sources = %+v; want the binding's repositories", ps)
 	}
 }

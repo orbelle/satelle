@@ -1,7 +1,7 @@
 package kernel
 
 import (
-	"path/filepath"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -21,19 +21,35 @@ func outsideRuntime(t testing.TB, root string) string {
 	return d
 }
 
+var testFactories sync.Map
+
+func sshOrigin(t testing.TB, name string) (url, bare string) {
+	t.Helper()
+	url, bare, shim := gittest.SSHOrigin(t, name)
+	if !strings.HasPrefix(os.Getenv("PATH"), shim+string(os.PathListSeparator)) {
+		t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	return url, bare
+}
+
 func pinTestOrigin(t testing.TB, top, runtime string) {
 	t.Helper()
-	bare := filepath.Join(t.TempDir(), "origin.git")
-	gittest.Git(t, top, "init", "-q", "--bare", "-b", "main", bare)
+	url, _ := sshOrigin(t, "origin")
 	if strings.Contains("\n"+gittest.Git(t, top, "remote")+"\n", "\norigin\n") {
-		gittest.Git(t, top, "remote", "set-url", "origin", bare)
+		gittest.Git(t, top, "remote", "set-url", "origin", url)
 	} else {
-		gittest.Git(t, top, "remote", "add", "origin", bare)
+		gittest.Git(t, top, "remote", "add", "origin", url)
 	}
 	gittest.Git(t, top, "push", "-q", "origin", "main:main")
 	gittest.Git(t, top, "fetch", "-q", "origin", "main")
-	if _, _, err := PinOrigin(PinRequest{Runtime: runtime, Top: top}); err != nil {
-		t.Fatal(err)
+	factory := gittest.Factory(t, t.TempDir(), map[string]gittest.Registered{"origin": {Origin: url, Path: top}})
+	testFactories.Store(runtime, []string{factory})
+	t.Cleanup(func() { testFactories.Delete(runtime) })
+}
+
+func registeredPin(k *Kernel, runtime string) {
+	if v, ok := testFactories.Load(runtime); ok {
+		k.PinSources.Factories = v.([]string)
 	}
 }
 

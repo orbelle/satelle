@@ -46,6 +46,7 @@ func TestLocalPerformerEditsThroughTheInstalledHook(t *testing.T) {
 	s.write(".satelle/skills/work.md", "---\nname: work\n---\nEdit the repo.\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "config")
+	s.pushMain()
 	s.must("validate")
 	s.env["SATELLE_SESSION"] = "driver"
 

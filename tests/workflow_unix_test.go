@@ -143,6 +143,7 @@ func TestUserWorkflowDispatchesAFakeAgent(t *testing.T) {
 	s.write("src/main.go", "package main\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "config")
+	s.pushMain()
 	s.must("validate")
 
 	id := s.create("story", "--title", "pipe", "--workflow", "pipeline").ID
@@ -311,6 +312,7 @@ func TestRoundCapHoldsForTheOperator(t *testing.T) {
 	s.write(".satelle/skills/judge.md", "---\nname: judge\n---\nJudge it.\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "config")
+	s.pushMain()
 	s.must("validate")
 	if show := s.must("workflow", "show", "capped"); !strings.Contains(show, "hold 2 -> parked") {
 		t.Errorf("workflow show lacks the hold:\n%s", show)
@@ -388,6 +390,7 @@ func TestCarryGateCarriesAcrossTransitionsAndRerunsOnCoverageChange(t *testing.T
 	s.write("src/app.go", "package app\n\nvar V = 1\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "config")
+	s.pushMain()
 	s.must("validate")
 
 	count := func() int {

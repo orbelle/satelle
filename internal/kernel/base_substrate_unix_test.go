@@ -16,11 +16,13 @@ import (
 	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 )
 
 type baseFix struct {
 	dir, root, bare, runtime, marker string
-	main                             string
+	main, url, origin                string
+	factories                        []string
 	k                                *Kernel
 	d                                *fakeDispatcher
 	it                               item.Item
@@ -62,29 +64,27 @@ func baseConfig(t *testing.T, root string) {
 	write(t, filepath.Join(root, ".gitignore"), "runs/\nagents.local.toml\n")
 }
 
-func newBaseFix(t *testing.T, pin bool) *baseFix {
+func newBaseFix(t *testing.T, registered bool) *baseFix {
 	t.Helper()
 	f := &baseFix{dir: t.TempDir(), runtime: t.TempDir()}
 	f.root = filepath.Join(f.dir, ".satelle")
 	f.marker = filepath.Join(t.TempDir(), "branch-ran")
-	f.bare = filepath.Join(t.TempDir(), "origin.git")
+	f.url, f.bare = sshOrigin(t, "base")
+	f.origin, _ = reporeg.NormaliseOrigin(f.url)
 	gittest.Git(t, f.dir, "init", "-q", "-b", "main")
 	baseConfig(t, f.root)
 	write(t, filepath.Join(f.dir, "README"), "r\n")
 	gittest.Git(t, f.dir, "add", "-A")
 	gittest.Git(t, f.dir, "commit", "-q", "-m", "init")
-	gittest.Git(t, f.dir, "init", "-q", "--bare", "-b", "main", f.bare)
-	gittest.Git(t, f.dir, "remote", "add", "origin", f.bare)
+	gittest.Git(t, f.dir, "remote", "add", "origin", f.url)
 	gittest.Git(t, f.dir, "push", "-q", "-u", "origin", "main")
 	gittest.Git(t, f.dir, "fetch", "-q", "origin", "main")
 	f.main = gittest.Git(t, f.dir, "rev-parse", "HEAD")
 	gittest.Git(t, f.dir, "checkout", "-q", "-b", "feat/x")
-	f.open(t)
-	if pin {
-		if _, _, err := PinOrigin(PinRequest{Runtime: f.runtime, Top: f.dir}); err != nil {
-			t.Fatal(err)
-		}
+	if registered {
+		f.factories = []string{gittest.Factory(t, t.TempDir(), map[string]gittest.Registered{"base": {Origin: f.url, Path: f.dir}})}
 	}
+	f.open(t)
 	it, err := f.k.Create(item.Fields{Kind: ptr("story"), Title: ptr("t")}, "ada")
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +103,7 @@ func (f *baseFix) open(t *testing.T) {
 	t.Cleanup(func() { k.Close() })
 	f.d = &fakeDispatcher{answers: map[string]string{"r1": accept}}
 	k.Dispatcher = f.d
+	k.PinSources.Factories = f.factories
 	f.k = k
 }
 
@@ -170,10 +171,6 @@ func (f *baseFix) wantRefusedClean(t *testing.T, err error, reason string, conta
 
 func TestABranchCannotLoosenItsOwnCheck(t *testing.T) {
 	f := newBaseFix(t, true)
-	pinBefore, err := os.ReadFile(OriginPinPath(f.runtime))
-	if err != nil {
-		t.Fatal(err)
-	}
 	f.loosen(t)
 	write(t, filepath.Join(f.root, "skills", "guard", "scripts", "verdict.sh"), "touch '"+f.marker+"'\nexit 0\n")
 	res, err := f.k.Transition(context.Background(), f.it.ID, "b", "ada")
@@ -195,12 +192,12 @@ func TestABranchCannotLoosenItsOwnCheck(t *testing.T) {
 		t.Errorf("the base copy %s is still there after the move", sub)
 	}
 	runs := f.gateRuns(t)
-	want := "base " + f.main + " (origin/main " + f.main + " of file:"
-	if len(runs) != 1 || !strings.HasPrefix(runs[0].Substrate, want) {
-		t.Fatalf("gate.run substrate = %+v; want it to start %q", runs, want)
+	want := "base " + f.main + " (origin/main " + f.main + " of " + f.origin + "; pin from registry factory/base)"
+	if len(runs) != 1 || runs[0].Substrate != want {
+		t.Fatalf("gate.run substrate = %+v; want %q", runs, want)
 	}
-	if pinAfter, _ := os.ReadFile(OriginPinPath(f.runtime)); string(pinAfter) != string(pinBefore) {
-		t.Error("a move rewrote the origin pin")
+	if _, err := os.Stat(OriginPinPath(f.runtime)); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a move wrote an origin pin file")
 	}
 
 	t.Run("the copy is read-only", func(t *testing.T) {
@@ -485,8 +482,7 @@ func TestNoPinMeansRefused(t *testing.T) {
 			f.seat(t, "HEAD")
 		}},
 		{"origin re-pointed at a weaker main", func(t *testing.T, f *baseFix) {
-			e := filepath.Join(t.TempDir(), "e.git")
-			gittest.Git(t, f.dir, "init", "-q", "--bare", "-b", "main", e)
+			e, _ := sshOrigin(t, "e")
 			c := f.loosen(t)
 			gittest.Git(t, f.dir, "push", "-q", e, c+":refs/heads/main")
 			gittest.Git(t, f.dir, "remote", "set-url", "origin", e)
@@ -513,7 +509,7 @@ func TestNoPinMeansRefused(t *testing.T) {
 		if err != nil || res.Moved || !strings.Contains(res.Gates[0].Notes, "worktree guard") {
 			t.Fatalf("the first gated move of a fresh ledger: moved %v, err %v, gates %+v; want the work tree's guard", res.Moved, err, res.Gates)
 		}
-		if s := f.gateRuns(t)[0].Substrate; !strings.HasPrefix(s, "worktree: no origin pin and no gate run yet") {
+		if s := f.gateRuns(t)[0].Substrate; !strings.HasPrefix(s, "worktree: no origin source") {
 			t.Errorf("substrate %q", s)
 		}
 		_, err = f.k.Transition(context.Background(), f.it.ID, "b", "ada")
@@ -521,17 +517,16 @@ func TestNoPinMeansRefused(t *testing.T) {
 	})
 	t.Run("a bound project has no fresh window", func(t *testing.T) {
 		f := newBaseFix(t, false)
-		f.k.ProjectBound = true
+		f.k.PinSources = PinSources{Bound: true, BindingSlug: "beta", BindingRepos: []string{"o/other"}}
 		_, err := f.k.Transition(context.Background(), f.it.ID, "b", "ada")
-		f.wantRefusedClean(t, err, GovernUnpinned, "satelle.dev")
+		f.wantRefusedClean(t, err, GovernUnpinned, "satelle.dev project beta", "o/other")
 	})
 }
 
 func TestTheProofCannotBeRetargeted(t *testing.T) {
 	weaker := func(t *testing.T, f *baseFix) string {
 		t.Helper()
-		e := filepath.Join(t.TempDir(), "e.git")
-		gittest.Git(t, f.dir, "init", "-q", "--bare", "-b", "main", e)
+		e, _ := sshOrigin(t, "e")
 		gittest.Git(t, f.dir, "push", "-q", e, f.loosen(t)+":refs/heads/main")
 		return e
 	}
@@ -542,17 +537,17 @@ func TestTheProofCannotBeRetargeted(t *testing.T) {
 		gittest.Git(t, f.dir, "fetch", "-q", "origin", "main")
 		f.seat(t, "origin/main")
 		_, err := f.k.Transition(context.Background(), f.it.ID, "b", "ada")
-		f.wantRefusedClean(t, err, GovernOriginChanged, e, f.bare)
+		f.wantRefusedClean(t, err, GovernOriginChanged, gittest.SSHHost+"/"+gittest.SSHOwner+"/e", f.origin, "registry factory/base")
 	})
 	for _, how := range []string{"insteadOf", "include"} {
 		t.Run(how, func(t *testing.T) {
 			f := newBaseFix(t, true)
 			e := weaker(t, f)
 			if how == "insteadOf" {
-				gittest.Git(t, f.dir, "config", "url."+e+".insteadOf", f.bare)
+				gittest.Git(t, f.dir, "config", "url."+e+".insteadOf", f.url)
 			} else {
 				inc := filepath.Join(t.TempDir(), "inc")
-				write(t, inc, "[url \""+e+"\"]\n\tinsteadOf = "+f.bare+"\n")
+				write(t, inc, "[url \""+e+"\"]\n\tinsteadOf = "+f.url+"\n")
 				gittest.Git(t, f.dir, "config", "include.path", inc)
 			}
 			gittest.Git(t, f.dir, "fetch", "-q", "origin", "main")
@@ -613,7 +608,7 @@ func TestTheOriginPinRules(t *testing.T) {
 		t.Fatal("re-pinning another origin without --replace was accepted")
 	}
 	old, pin, err := PinOrigin(PinRequest{Runtime: f.runtime, Top: f.dir, Replace: true})
-	if err != nil || !strings.HasSuffix(old.Origin, "origin.git") || !strings.HasSuffix(pin.Origin, "other.git") {
+	if err != nil || !strings.HasSuffix(old.Origin, "base.git") || !strings.HasSuffix(pin.Origin, "other.git") || pin.Source != "person" {
 		t.Fatalf("--replace = %+v, %+v, %v", old, pin, err)
 	}
 }

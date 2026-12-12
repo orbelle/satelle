@@ -43,6 +43,7 @@ func newDriftStorySandbox(t *testing.T) *driftSandbox {
 	d.must("validate")
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "drift workflow")
+	d.pushMain()
 	return d
 }
 

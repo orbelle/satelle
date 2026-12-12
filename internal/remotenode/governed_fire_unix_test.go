@@ -21,14 +21,12 @@ func pinnedFire(t *testing.T) (tree string, k *kernel.Kernel, id, main string) {
 	t.Helper()
 	tree, k, it := localFixture(t, "1.0.0")
 	gittest.Git(t, tree, "branch", "-M", "main")
-	bare := filepath.Join(t.TempDir(), "origin.git")
-	gittest.Git(t, tree, "init", "-q", "--bare", "-b", "main", bare)
-	gittest.Git(t, tree, "remote", "add", "origin", bare)
+	url, _, shim := gittest.SSHOrigin(t, "origin")
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	gittest.Git(t, tree, "remote", "add", "origin", url)
 	gittest.Git(t, tree, "push", "-q", "origin", "main:main")
 	gittest.Git(t, tree, "fetch", "-q", "origin", "main")
-	if _, _, err := kernel.PinOrigin(kernel.PinRequest{Runtime: filepath.Dir(k.OriginPinFile), Top: tree}); err != nil {
-		t.Fatal(err)
-	}
+	k.PinSources.Factories = []string{gittest.Factory(t, t.TempDir(), map[string]gittest.Registered{"origin": {Origin: url, Path: tree}})}
 	gittest.Git(t, tree, "checkout", "-q", "-b", "feat/x")
 	return tree, k, it.ID, gittest.Git(t, tree, "rev-parse", "main")
 }
@@ -117,7 +115,7 @@ func TestAFreshRepositoryFireShipsTheWorkTree(t *testing.T) {
 	if err := governFire(&o); err != nil {
 		t.Fatal(err)
 	}
-	if !o.Governed.Worktree || !strings.HasPrefix(o.Governed.From, "worktree: no origin pin and no gate run yet") {
+	if !o.Governed.Worktree || !strings.HasPrefix(o.Governed.From, "worktree: no origin source") {
 		t.Fatalf("governed %+v, want the work tree", o.Governed)
 	}
 	if o.Definition.Name != def.Name || !bytes.Equal(o.Bundle, bundle) {

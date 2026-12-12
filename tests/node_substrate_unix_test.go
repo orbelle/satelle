@@ -45,6 +45,7 @@ scope = "run"
 	s.write(".satelle/remotes/docker-governed/satelle.toml", "[workflows]\ndefault = \"probe\"\n")
 	s.git("add", "-f", ".satelle")
 	s.git("commit", "-q", "-m", "governed probe")
+	s.pushMain()
 	return governed{s: s, out: out, remote: "docker-governed", task: task,
 		runtime: func(node string) string { return filepath.Join(fake, "satelle-node-"+node, "node", "runtime") }}
 }

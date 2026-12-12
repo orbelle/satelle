@@ -198,9 +198,7 @@ func TestPRGatesPassWithoutInReview(t *testing.T) {
 	n := prNames{pending: "pending-z", ready: "ready-z", approve: "publish-z", approval: "approve-z", queue: "",
 		waits: review.Waits, codeACOnRoute: true, readyOnRoute: true, approveOnRoute: true, states: &[2]workflow.State{integration, review}}
 	p := newPRSandboxNamed(t, n)
-	origin := realDir(t, t.TempDir())
-	p.exec("git", "", "init", "-q", "--bare", origin)
-	p.git("remote", "add", "origin", origin)
+	origin := p.bare
 	p.git("push", "-q", "origin", p.old+":refs/heads/stem")
 	p.git("push", "-q", "origin", "HEAD:refs/heads/change")
 	p.exec("git", "", "-C", origin, "symbolic-ref", "HEAD", "refs/heads/stem")
@@ -251,9 +249,7 @@ func TestPRGatesApproveInOneMoveWithoutInReview(t *testing.T) {
 	if _, ok := sw.States["in_review"]; ok {
 		t.Fatal("the sandbox route declares in_review")
 	}
-	origin := realDir(t, t.TempDir())
-	p.exec("git", "", "init", "-q", "--bare", origin)
-	p.git("remote", "add", "origin", origin)
+	origin := p.bare
 	p.git("push", "-q", "origin", p.old+":refs/heads/stem")
 	p.git("push", "-q", "origin", "HEAD:refs/heads/change")
 	p.exec("git", "", "-C", origin, "symbolic-ref", "HEAD", "refs/heads/stem")
@@ -473,8 +469,7 @@ esac
 	s.path = append(s.path, fake)
 	s.env["FAKE_DIR"] = fake
 
-	s.git("add", "-A")
-	s.git("commit", "-q", "-m", "config")
+	s.publish()
 	s.mustConfigValid()
 	s.env["SATELLE_SESSION"] = "pr-author"
 	p := &prSandbox{sandbox: s, srv: srv, fake: fake, reviewer: reviewer}
@@ -1280,9 +1275,7 @@ func TestPRApproveFromReviewReadsTheNamedVerdict(t *testing.T) {
 	n.queue = ""
 	n.route = func(gates string) string { return substrateRoute("delivery", gates) }
 	p := newPRSandboxNamed(t, n)
-	origin := realDir(t, t.TempDir())
-	p.exec("git", "", "init", "-q", "--bare", origin)
-	p.git("remote", "add", "origin", origin)
+	origin := p.bare
 	p.git("push", "-q", "origin", p.old+":refs/heads/trunk")
 	p.exec("git", "", "-C", origin, "symbolic-ref", "HEAD", "refs/heads/trunk")
 	p.git("fetch", "-q", "origin")
@@ -1357,9 +1350,7 @@ func TestPRApproveFromReviewTakesTheRouteValues(t *testing.T) {
 	n.codeACOnRoute = true
 	n.approveOnRoute = true
 	p := newPRSandboxNamed(t, n)
-	origin := realDir(t, t.TempDir())
-	p.exec("git", "", "init", "-q", "--bare", origin)
-	p.git("remote", "add", "origin", origin)
+	origin := p.bare
 	p.git("push", "-q", "origin", p.old+":refs/heads/trunk")
 	p.exec("git", "", "-C", origin, "symbolic-ref", "HEAD", "refs/heads/trunk")
 
@@ -2263,9 +2254,7 @@ func TestPRGateSkillsTakeTheRepoValues(t *testing.T) {
 	n := prNames{pending: "pending-x", ready: "ready-x", approve: "publish-x", approval: "approve-x", queue: "landing", base: "origin/trunk",
 		waits: "the external approval", codeACOnRoute: true, readyOnRoute: true, approveOnRoute: true}
 	p := newPRSandboxNamed(t, n)
-	origin := realDir(t, t.TempDir())
-	p.exec("git", "", "init", "-q", "--bare", origin)
-	p.git("remote", "add", "origin", origin)
+	origin := p.bare
 	p.git("push", "-q", "origin", p.old+":refs/heads/trunk")
 	p.git("push", "-q", "origin", "HEAD:refs/heads/change")
 	p.git("fetch", "-q", "origin")
@@ -2410,9 +2399,7 @@ func TestPRGateSkillsFallBackToTheRemoteDefaultBranch(t *testing.T) {
 	n := prNames{pending: "pending-y", ready: "ready-y", approve: "publish-y", approval: "approve-y", queue: "",
 		waits: "the external approval", codeACOnRoute: true, readyOnRoute: true, approveOnRoute: true}
 	p := newPRSandboxNamed(t, n)
-	origin := realDir(t, t.TempDir())
-	p.exec("git", "", "init", "-q", "--bare", origin)
-	p.git("remote", "add", "origin", origin)
+	origin := p.bare
 	p.git("push", "-q", "origin", p.old+":refs/heads/stem")
 	p.git("push", "-q", "origin", "HEAD:refs/heads/change")
 	p.exec("git", "", "-C", origin, "symbolic-ref", "HEAD", "refs/heads/stem")

@@ -85,9 +85,6 @@ func (s *sandbox) remoteRuns(id string) []gateRemote {
 func gateSandbox(t *testing.T, gateExtra, script, def string, withFake bool) (s *sandbox, fake string) {
 	t.Helper()
 	s = newSandbox(t)
-	origin := realDir(t, t.TempDir())
-	s.exec("git", "", "init", "-q", "--bare", origin)
-	s.git("remote", "add", "origin", origin)
 	s.git("checkout", "-q", "-B", "main")
 	s.must("init")
 	s.write(".satelle/workflows/default.toml", gateWorkflow(gateExtra))
@@ -143,8 +140,8 @@ echo "stdin=$(cat)"
 echo "env=$SATELLE_ITEM $SATELLE_FROM $SATELLE_TO"`
 	def := gateboxDef("\n[setup]\non_create = [\"echo up > " + host + "/svc\"]\n")
 	s, fake := gateSandbox(t, "", script, def, true)
-	head := s.branchWork("feat", true)
 	id := s.create("story", "--title", "remote gate").ID
+	head := s.branchWork("feat", true)
 
 	r := s.presentDone(id)
 	if r.code != 0 {
@@ -206,10 +203,14 @@ var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 func TestRemoteGateRecordsTheStagedSubstrateAndHead(t *testing.T) {
 	t.Parallel()
 	s, fake := gateSandbox(t, "", `echo ok`, gateboxDef(""), true)
+	ids := map[string]string{}
+	for _, title := range []string{"one", "two"} {
+		ids[title] = s.create("story", "--title", title).ID
+	}
 	head := s.branchWork("feat", true)
 	staged := func(title, wantHead string) string {
 		t.Helper()
-		id := s.create("story", "--title", title).ID
+		id := ids[title]
 		if r := s.presentDone(id); r.code != 0 {
 			t.Fatalf("set: exit %d\n%s%s\nlog:\n%s", r.code, r.out, r.err, fakeLog(t, fake))
 		}
@@ -227,9 +228,14 @@ func TestRemoteGateRecordsTheStagedSubstrateAndHead(t *testing.T) {
 	if second := staged("two", head); second != first {
 		t.Fatalf("identical staged substrate gave %s then %s", first, second)
 	}
+	s.git("checkout", "-q", "main")
 	s.write(".satelle/skills/suite-check.md", checkSkillText("echo ok again"))
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "change the check")
+	s.pushMain()
+	ids["three"] = s.create("story", "--title", "three").ID
+	s.git("checkout", "-q", "feat")
+	s.git("merge", "-q", "--no-edit", "main")
 	s.git("push", "-q", "origin", "feat")
 	next := strings.TrimSpace(s.git("rev-parse", "HEAD"))
 	if third := staged("three", next); third == first {
@@ -240,8 +246,8 @@ func TestRemoteGateRecordsTheStagedSubstrateAndHead(t *testing.T) {
 func TestRemoteGateRejectsOnTheCheckExit(t *testing.T) {
 	t.Parallel()
 	s, fake := gateSandbox(t, "", `echo "suite failed: 2 tests"; exit 3`, gateboxDef(""), true)
-	s.branchWork("feat", true)
 	id := s.create("story", "--title", "red suite").ID
+	s.branchWork("feat", true)
 	if r := s.presentDone(id); r.code == 0 {
 		t.Fatalf("set passed:\n%s", r.out)
 	}
@@ -262,8 +268,8 @@ func TestRemoteGateRejectsOnTheCheckExit(t *testing.T) {
 func TestRemoteGateNeedsAPushedCleanHead(t *testing.T) {
 	t.Parallel()
 	s, fake := gateSandbox(t, "", "exit 0", gateboxDef(""), true)
-	head := s.branchWork("local-only", false)
 	id := s.create("story", "--title", "unpushed").ID
+	head := s.branchWork("local-only", false)
 	r := s.presentDone(id)
 	g := s.remoteRuns(id)
 	if r.code == 0 || len(g) != 1 || g[0].Result != "reject" ||
@@ -430,8 +436,8 @@ func TestRemoteGateFailuresReject(t *testing.T) {
 			if c.flag != "" {
 				writeFile(t, filepath.Join(fake, c.flag), "", 0o644)
 			}
-			s.branchWork("feat", true)
 			id := s.create("story", "--title", c.name).ID
+			s.branchWork("feat", true)
 			start := time.Now()
 			r := s.presentDone(id)
 			if r.code == 0 {
@@ -501,8 +507,8 @@ now=$(date +%s)
 [ $((now - b)) -le 5 ] || { echo "stale beat $b at $now"; exit 8; }
 echo "service beat fresh; head=$(git rev-parse HEAD)"`
 	s, _ := gateSandbox(t, `timeout = "2m"`, script, def, false)
-	head := s.branchWork("feat", true)
 	id := s.create("story", "--title", "daemon gate").ID
+	head := s.branchWork("feat", true)
 	r := s.presentDone(id)
 	g := s.remoteRuns(id)
 	for _, x := range g {
@@ -530,6 +536,7 @@ func TestRemoteGateOnAShallowWorktreeMergeHead(t *testing.T) {
 	if strings.TrimSpace(s.git("rev-parse", "--is-shallow-repository")) != "true" {
 		t.Fatal("the sandbox is not shallow")
 	}
+	id := s.create("story", "--title", "shallow merge head").ID
 	wt := filepath.Join(realDir(t, t.TempDir()), "wt")
 	s.git("worktree", "add", "-q", "-b", "feat", wt, "main")
 	main := s.dir
@@ -549,7 +556,6 @@ func TestRemoteGateOnAShallowWorktreeMergeHead(t *testing.T) {
 	if parents := strings.Fields(s.git("rev-list", "--parents", "-n1", "HEAD")); len(parents) != 3 {
 		t.Fatalf("the head is not a merge: %v", parents)
 	}
-	id := s.create("story", "--title", "shallow merge head").ID
 	r := s.presentDone(id)
 	g := s.remoteRuns(id)
 	if r.code != 0 || len(g) != 1 || g[0].Result != "accept" || !strings.Contains(g[0].Notes, "head="+head) {

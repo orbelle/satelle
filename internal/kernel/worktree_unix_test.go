@@ -82,6 +82,7 @@ func (f *targetFix) pin(t *testing.T, k *Kernel) {
 	gittest.Git(t, f.ctl, "add", "-A", ".satelle")
 	gittest.Git(t, f.ctl, "commit", "-q", "-m", "satelle")
 	pinTestOrigin(t, f.ctl, filepath.Dir(k.OriginPinFile))
+	registeredPin(k, filepath.Dir(k.OriginPinFile))
 }
 
 func (f *targetFix) mapTo(t *testing.T, path string) {
@@ -122,6 +123,7 @@ groups = [{ gates = [`+f.group+`] }]
 	if err != nil {
 		t.Fatal(err)
 	}
+	registeredPin(k, outsideRuntime(t, root))
 	t.Cleanup(func() { k.Close() })
 	d := &fakeDispatcher{answers: map[string]string{"r1": accept}}
 	k.Dispatcher = d

@@ -1523,7 +1523,8 @@ func TestGatesFromTheBaseDocumented(t *testing.T) {
 	for _, want := range []string{
 		"comes from the base commit", "read-only copy", "`SATELLE_SUBSTRATE_DIR` names the read-only base copy",
 		"--from-worktree", "takes effect only once it is on the base", "on the default branch", "check skill",
-		"binding", "principles", "pinned origin", "satelle project pin-origin", "Only a person",
+		"binding", "principles", "pinned origin", "satelle project pin-origin", "only a person",
+		"taken automatically", "factory registry", "satelle.dev project binding", "satelle doctor", "override",
 		"exact commit the pinned origin answered", "ships the base copy", "git cannot read",
 		"hostile program already running as your OS user", "sto_f1fa28ff",
 	} {

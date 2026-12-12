@@ -704,18 +704,30 @@ refused. A target item uses the merge base of the control checkout with
 `origin/main`, `.satelle/repos/<part>/` included; a control checkout behind
 it is refused until it is synced.
 
-The pin lives in satelle's runtime, outside the repository. Only a person sets
-or changes it, with `satelle project pin-origin` (`--replace` to change it)
-from their own terminal with no session named; an agent session is refused,
-and a gate, a move, a dry run or a fire never writes the pin. A bound
-project's pin must name one of its satelle.dev repositories. A URL with
-credentials, a query or a fragment is never pinned or recorded, and a
-`remote.origin.url` that differs from the pin refuses the move. With no pin, a
-gated move is refused, except while this repository's ledger holds no gate run
-at all: those first moves read the work tree and record that they did. A
-repository with gate runs on its ledger refuses its gated moves, and local
-fires, until a person pins its origin once. The proof dials no credential
-helper and no `~/.ssh/config` entry: pin an `ssh://user@host:port/path` URL
+The pin is taken automatically, with no person, on every move. It comes from
+the repo's entry in a factory registry: a project on this machine (its
+`[projects] paths`) whose committed `.satelle/repos.toml` registers the repo,
+read as committed at that project's HEAD, and whose `repos.local.toml` maps
+this checkout. Else it comes from the satelle.dev project binding: the
+repositories of the bound project, which satelle records when the repo is
+bound and refreshes on each sync, one of which must match the checkout's
+origin. `satelle doctor --session <session>` shows each pin and where it came
+from. Two
+registries that name different origins for one checkout refuse the move.
+`satelle project pin-origin` is a person's override, kept in satelle's
+runtime outside the repository and outranking both sources; only a person sets
+or changes it (`--replace` to change it), from their own terminal with no
+session named. An agent session is refused, a bound project's override must
+name one of its satelle.dev repositories, and a gate, a move, a dry run, a
+fire or the doctor never writes a pin. A URL with credentials, a query or a
+fragment is never pinned or recorded, and a `remote.origin.url` that differs
+from the pin refuses the move. When no source names an origin, a gated move is
+refused, except while this repository's ledger holds no gate run at all: those
+first moves read the work tree and record that they did. A bound project has no
+such window. A repository with gate runs on its ledger and no source refuses
+its gated moves, and local fires, until a factory registers it, its binding
+names its origin, or a person pins it. The proof dials no credential helper
+and no `~/.ssh/config` entry: use an `ssh://user@host:port/path` origin URL
 (default identities and `ssh-agent` still work) or a public https URL.
 
 A checkout that git cannot read (for example with `PATH` or `GIT_*` changed in
@@ -726,8 +738,8 @@ the remote's definition and overlay from the base copy and ships the base copy
 as the node's substrate; a remote added or changed on a branch fires that way
 only once it is on the base, and the fire is refused when a gated move here
 would be. A work-tree remote's `[secrets]` never withholds `PATH`, `HOME`,
-`XDG_CONFIG_HOME`, `TMPDIR`, a `SATELLE_*` or a `GIT_*` name before the base
-is read.
+`XDG_CONFIG_HOME`, `TMPDIR`, satelle's own locating `SATELLE_*` names or a
+`GIT_*` name before the base is read.
 
 `satelle gate run` reads the base unless `--from-worktree` asks it to dry-run
 the work tree's copy, to try a gate a branch adds or changes; it prints that it
@@ -740,7 +752,9 @@ seat at the checkout itself is judged without it, noted in the run's
 `substrate`.
 
 Every `gate.run` records its `substrate`: `base <commit> (origin/main <tip>
-of <pinned origin>)`, or `worktree: <reason>` where no base applies:
+of <pinned origin>; pin from <source>)`, where the source is `person`,
+`registry <factory>/<entry>` or `binding <slug>`, or `worktree: <reason>` where
+no base applies:
 
 | Case | What happens |
 | --- | --- |
@@ -748,12 +762,13 @@ of <pinned origin>)`, or `worktree: <reason>` where no base applies:
 | `origin/main` not proved against the pinned origin | Refused |
 | `origin/main` moved after the proof | No effect: the proved commit judges |
 | `remote.origin.url` differs from the pin, or is gone | Refused |
-| No pin, and the project is bound to satelle.dev | Refused |
-| No pin, and the ledger holds a gate run | Refused |
-| No pin, and the ledger holds no gate run | The work tree, recorded |
+| Two factory registries name different origins | Refused |
+| No source, and the project is bound to satelle.dev | Refused |
+| No source, and the ledger holds a gate run | Refused |
+| No source, and the ledger holds no gate run | The work tree, recorded |
 | Pinned, proved `origin/main` with no `.satelle`, and none at the base | The work tree, recorded |
 | A `.satelle` that is a link, a gitlink or a file, or holds a link | Refused |
-| The runtime (the pin) inside the repository | Refused |
+| The runtime (the override pin) inside the repository | Refused |
 | A checkout git cannot read | Refused |
 | No git repository at all | The work tree, recorded |
 | An invalid base configuration | Refused |

@@ -44,6 +44,7 @@ func blockingSecretProbe(t *testing.T, sb *secretBox, root string) {
 	sb.s.write(".satelle/remotes/"+commandSecretProbe+"/remote.toml", body)
 	sb.s.git("add", ".satelle")
 	sb.s.git("commit", "-q", "-m", "a probe that waits for release")
+	sb.s.pushMain()
 }
 
 func endDetachedChild(t *testing.T, root, node, out string) {
@@ -368,6 +369,7 @@ func TestCommandRemoteDetachStatusTakesTheRecordedNames(t *testing.T) {
 	sb.s.write(".satelle/remotes/"+commandSecretProbe+"/remote.toml", strings.Replace(string(def), `names = ["`+secretName+`"]`, `names = ["`+other+`"]`, 1))
 	sb.s.git("add", ".satelle")
 	sb.s.git("commit", "-q", "-m", "declare another secret")
+	sb.s.pushMain()
 
 	sb.s.env[other] = "other-" + randomSecret(t)
 	r := sb.s.run("remote", "status", commandSecretProbe, sb.task)
@@ -450,6 +452,7 @@ func TestCommandRemoteDetachSecretFailedIsStopped(t *testing.T) {
 	sb.s.write(".satelle/remotes/"+commandSecretProbe+"/remote.toml", failing)
 	sb.s.git("add", ".satelle")
 	sb.s.git("commit", "-q", "-m", "a setup that prints the value and fails")
+	sb.s.pushMain()
 	node, _ := sb.fireDetached(t, root, true)
 	waitConcluded(t, root, node)
 	st, r := sb.status(t, true)

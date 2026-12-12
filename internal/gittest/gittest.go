@@ -2,12 +2,14 @@ package gittest
 
 import (
 	"encoding/pem"
+	"fmt"
 	"net/http/cgi"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -112,7 +114,91 @@ func (s *Server) Also(t testing.TB, name string) string {
 
 func write(t testing.TB, path, body string) {
 	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+const SSHHost = "satelle-test.invalid"
+
+const SSHOwner = "test"
+
+var sshRoots sync.Map
+
+const sshShim = `#!/bin/sh
+for a; do last=$a; done
+cmd=${last%% *}
+path=$(printf '%s' "${last#* }" | tr -d "'\"")
+case "$cmd" in
+git-upload-pack|git-receive-pack|git-upload-archive) ;;
+*) echo "ssh shim: unexpected command $cmd" >&2; exit 128 ;;
+esac
+exec git "${cmd#git-}" "$SATELLE_SSH_ROOT/$(basename "$path")"
+`
+
+func SSHOrigin(t testing.TB, name string) (url, bare, shimDir string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	v, loaded := sshRoots.LoadOrStore(t, [2]string{t.TempDir(), t.TempDir()})
+	dirs := v.([2]string)
+	root, shimDir := dirs[0], dirs[1]
+	if !loaded {
+		t.Cleanup(func() { sshRoots.Delete(t) })
+		body := strings.Replace(sshShim, "$SATELLE_SSH_ROOT", root, 1)
+		if err := os.WriteFile(filepath.Join(shimDir, "ssh"), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := name
+	for n := 2; ; n++ {
+		bare = filepath.Join(root, name+".git")
+		if _, err := os.Lstat(bare); os.IsNotExist(err) {
+			break
+		}
+		name = fmt.Sprintf("%s-%d", base, n)
+	}
+	Git(t, root, "init", "-q", "--bare", "-b", "main", bare)
+	return "ssh://git@" + SSHHost + "/" + SSHOwner + "/" + name + ".git", bare, shimDir
+}
+
+type Registered struct{ Origin, Path string }
+
+const factoryWorkflow = `name = "factory"
+
+[states.registered]
+start = true
+
+[states.archived]
+terminal = true
+
+[[transition]]
+from = ["registered"]
+to = "archived"
+`
+
+func Factory(t testing.TB, parent string, entries map[string]Registered) string {
+	t.Helper()
+	dir := filepath.Join(parent, "factory")
+	data := filepath.Join(dir, ".satelle")
+	if err := os.MkdirAll(data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	Git(t, dir, "init", "-q", "-b", "main")
+	var tracked, local strings.Builder
+	for name, e := range entries {
+		tracked.WriteString("[repos." + name + "]\norigin = \"" + e.Origin + "\"\n")
+		local.WriteString("[repos." + name + "]\npath = \"" + e.Path + "\"\n")
+	}
+	write(t, filepath.Join(data, "repos.toml"), tracked.String())
+	write(t, filepath.Join(data, "repos.local.toml"), local.String())
+	write(t, filepath.Join(data, "satelle.toml"), "[workflows]\ndefault = \"factory\"\n")
+	write(t, filepath.Join(data, "workflows", "factory.toml"), factoryWorkflow)
+	Git(t, dir, "add", ".satelle/repos.toml", ".satelle/satelle.toml", ".satelle/workflows/factory.toml")
+	Git(t, dir, "commit", "-q", "-m", "registry")
+	return dir
 }

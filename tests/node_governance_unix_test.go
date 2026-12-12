@@ -26,6 +26,7 @@ func governedBox(t *testing.T, script, extraDef string, files map[string]string)
 	b.s.write(".satelle/remotes/command-governed/satelle.toml", "[workflows]\ndefault = \"probe\"\n")
 	b.s.git("add", "-f", ".satelle")
 	b.s.git("commit", "-q", "-m", "governed probe")
+	b.s.pushMain()
 	return b, out
 }
 
@@ -138,6 +139,7 @@ cd '@REPO@' && GIT_PROBE_FROM_CHECK=1 satelle runtime path > "$out/own" 2>&1`, "
 	}
 	s.write(".satelle/skills/node-probe-check.md", strings.ReplaceAll(string(body), "@REPO@", s.dir))
 	s.git("commit", "-q", "-am", "probe repo")
+	s.pushMain()
 	wrap := t.TempDir()
 	writeFile(t, filepath.Join(wrap, "git"), "#!/bin/sh\nif [ -n \"$GIT_PROBE_FROM_CHECK\" ]; then { echo \"== $*\"; env; } >> '"+log+"'; fi\nexec '"+realGit+"' \"$@\"\n", 0o755)
 	s.path = append([]string{wrap}, s.path...)

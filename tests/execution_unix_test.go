@@ -41,6 +41,7 @@ groups = [{ mode = "sequential", gates = ["evidence"] }]
 	s.write(".satelle/satelle.toml", "[workflows]\ndefault = \"work\"\n[[workflows.rule]]\nworkflow = \"work\"\nkind = \"execution\"\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "config")
+	s.pushMain()
 	s.must("validate")
 	return fake
 }
