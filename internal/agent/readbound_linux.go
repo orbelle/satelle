@@ -83,14 +83,10 @@ func planReadBound(c common.Confinement, req Request, argv0 string) (readPlan, e
 		}
 		return ""
 	}
-	fresh := ""
-	if tmp := resolvedPath(os.TempDir()); tmp != "" && hiddenUnder(tmp) != "" {
-		for _, r := range candidates {
-			if under(r, tmp) {
-				return readPlan{}, fmt.Errorf("temp folder %s holds the home folder %s", tmp, r)
-			}
+	if tmp := resolvedPath(os.TempDir()); tmp != "" {
+		if r := hiddenUnder(tmp); r != "" {
+			return readPlan{}, fmt.Errorf("temp folder %s lies under the hidden folder %s", tmp, r)
 		}
-		fresh = tmp
 	}
 	var binds []string
 	add := func(path string) {
@@ -115,13 +111,17 @@ func planReadBound(c common.Confinement, req Request, argv0 string) (readPlan, e
 	for _, b := range execBinds(argv0, envValue(env, "PATH"), home, hiddenUnder) {
 		add(b)
 	}
+	for _, b := range binds {
+		for _, r := range candidates {
+			if under(r, b) {
+				return readPlan{}, fmt.Errorf("visible folder %s would expose the home folder %s", b, r)
+			}
+		}
+	}
 	slices.SortStableFunc(binds, func(a, b string) int { return len(a) - len(b) })
 	launch := []string{bwrap, "--die-with-parent", "--unshare-pid", "--dev-bind", "/", "/", "--proc", "/proc"}
 	for _, r := range p.hidden {
 		launch = append(launch, "--tmpfs", r)
-	}
-	if fresh != "" {
-		launch = append(launch, "--tmpfs", fresh)
 	}
 	for _, b := range binds {
 		if slices.ContainsFunc(p.visible, func(o string) bool { return under(b, o) }) {

@@ -109,31 +109,21 @@ func TestReadBoundHidesHome(t *testing.T) {
 	}
 }
 
-func TestReadBoundHidesTempUnderHome(t *testing.T) {
+func TestReadBoundNotAppliedForHarnessInHome(t *testing.T) {
 	h := newBoundHome(t)
 	requireReadBound(t, h.visible()...)
-	tmp := filepath.Join(h.home, "tmp")
-	if err := os.MkdirAll(tmp, 0o755); err != nil {
+	stub := filepath.Join(h.home, "claude")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\n"+h.readScript()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "t.txt"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	stub, _, _ := fake(t, "claude", fmt.Sprintf(`cat >/dev/null
-if cat '%s/t.txt' >/dev/null 2>&1; then : > '%s/ok-tmp'; else : > '%s/fail-tmp'; fi
-echo '{"result":"done"}'
-`, tmp, h.out, h.out))
 	req := Request{Binding: Binding{Name: "j", Command: stub, Tools: readGrant}, Prompt: "p", Dir: h.item,
 		Env: []string{config.SubstrateDirEnv + "=" + h.substrate}, ReadBound: h.visible(), Log: filepath.Join(t.TempDir(), "trace.log")}
-	t.Setenv("TMPDIR", tmp)
 	if _, err := (Runner{}).Dispatch(context.Background(), Judge, req); err != nil {
 		t.Fatalf("dispatch: %v\ntrace:\n%s", err, read(t, req.Log))
 	}
-	if _, err := os.Stat(filepath.Join(h.out, "fail-tmp")); err != nil {
-		t.Errorf("a file in TMPDIR under HOME was readable to the judge\ntrace:\n%s", read(t, req.Log))
-	}
-	if trace := read(t, req.Log); !strings.Contains(trace, "read bound: applied") {
-		t.Errorf("trace:\n%s", trace)
+	h.reads(t)
+	if trace := read(t, req.Log); !strings.Contains(trace, "satelle: read bound: not applied: visible folder "+h.home+" would expose the home folder") {
+		t.Errorf("a harness directly in HOME did not leave the bound unapplied:\n%s", trace)
 	}
 }
 
@@ -227,30 +217,43 @@ func TestReadBoundPlan(t *testing.T) {
 		real := homeRoots
 		homeRoots = []string{filepath.Dir(h.home)}
 		t.Cleanup(func() { homeRoots = real })
+		t.Setenv("TMPDIR", filepath.Dir(filepath.Dir(h.home)))
 		p := plan(cl, Request{ReadBound: h.visible()}, "sh")
 		if !slices.Equal(p.hidden, []string{filepath.Dir(h.home)}) || pairAt(p.launch, "--tmpfs", h.home) >= 0 {
 			t.Errorf("hidden %q launch %q", p.hidden, p.launch)
 		}
 	})
 
+	refused := func(t *testing.T, want string) {
+		t.Helper()
+		if p, err := planReadBound(cl, Request{ReadBound: h.visible()}, "sh"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("launch %q, err %v; want the bound refused with %q", p.launch, err, want)
+		}
+	}
+
 	t.Run("temp dir under HOME", func(t *testing.T) {
 		tmp := filepath.Join(h.home, "tmp")
-		if err := os.Mkdir(tmp, 0o755); err != nil {
+		if err := os.MkdirAll(tmp, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("TMPDIR", tmp)
-		p := plan(cl, Request{ReadBound: h.visible()}, "sh")
-		if pairAt(p.launch, "--bind-try", tmp) >= 0 || pairAt(p.launch, "--tmpfs", tmp) < pairAt(p.launch, "--tmpfs", h.home) {
-			t.Errorf("TMPDIR under HOME is bound, or gets no empty tmpfs after HOME is hidden: %q", p.launch)
+		for _, d := range []string{tmp, h.home} {
+			t.Setenv("TMPDIR", d)
+			refused(t, "lies under the hidden folder")
 		}
 	})
 
-	t.Run("temp dir holds HOME", func(t *testing.T) {
-		for _, tmp := range []string{h.home} {
-			t.Setenv("TMPDIR", tmp)
-			if p, err := planReadBound(cl, Request{ReadBound: h.visible()}, "sh"); err == nil || !strings.Contains(err.Error(), "holds the home folder") {
-				t.Errorf("TMPDIR %s: launch %q, err %v; want the bound refused", tmp, p.launch, err)
-			}
+	t.Run("sign-in dir is HOME", func(t *testing.T) {
+		t.Setenv("CLAUDE_CONFIG_DIR", h.home)
+		refused(t, "would expose the home folder")
+	})
+
+	t.Run("harness directly in HOME", func(t *testing.T) {
+		if err := os.WriteFile(filepath.Join(h.home, "fc"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", h.home+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if p, err := planReadBound(cl, Request{ReadBound: h.visible()}, "fc"); err == nil || !strings.Contains(err.Error(), "would expose the home folder") {
+			t.Errorf("launch %q, err %v; want the bound refused", p.launch, err)
 		}
 	})
 

@@ -516,8 +516,10 @@ cursor-agent `~/.cursor` and `~/.config/cursor`, grok `~/.grok` with a fresh
 environment such as `CLAUDE_CONFIG_DIR`, and the launcher folder and install
 folder of the harness executable and its interpreter (such as `~/.local/bin`
 and `~/.local/share/claude`). A search past those folders finds nothing.
-Where bwrap is missing, the platform is not Linux or the namespace cannot be
-made, the judge runs as before and its dispatch trace says `satelle: read
+Where bwrap is missing, the platform is not Linux, the namespace cannot be
+made, `TMPDIR` lies under one of the hidden folders (the harness writes its
+run files there), or a folder to keep visible is or holds one of them, the
+judge runs as before and its dispatch trace says `satelle: read
 bound: not applied: <reason>`; where it applies the trace says `satelle: read
 bound: applied: hid <folders>; visible <folders>`.
 
