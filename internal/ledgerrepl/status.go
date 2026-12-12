@@ -119,11 +119,11 @@ func (r *Replicator) state(ctx context.Context, id string, local []ledger.Event,
 			return "", -1, err
 		}
 		if s < min(n, len(local)) {
-			fields, err := r.sharedFields(ctx, id, local, s, n)
+			suffix, err := r.forkSuffix(ctx, id, local, s, n)
 			if err != nil {
 				return "", -1, err
 			}
-			return fmt.Sprintf("%s%d%s", divergedAt, s, bothSet(fields)), s, nil
+			return fmt.Sprintf("%s%d%s", divergedAt, s, suffix), s, nil
 		}
 	}
 	switch {
@@ -135,13 +135,23 @@ func (r *Replicator) state(ctx context.Context, id string, local []ledger.Event,
 	return Behind, -1, nil
 }
 
-func (r *Replicator) sharedFields(ctx context.Context, id string, local []ledger.Event, fork, n int) ([]string, error) {
-	if fork == 0 || !slices.ContainsFunc(local[fork:], func(e ledger.Event) bool { return e.Kind == item.KindUpdated }) {
-		return nil, nil
+func (r *Replicator) forkSuffix(ctx context.Context, id string, local []ledger.Event, fork, n int) (string, error) {
+	if fork == 0 || !slices.ContainsFunc(local[fork:], func(e ledger.Event) bool {
+		return e.Kind == item.KindUpdated || e.Kind == item.KindSeatBound
+	}) {
+		return "", nil
 	}
 	newer, err := r.Store.Events(ctx, id, fork, n)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return item.SharedFields(local[fork:], newer), nil
+	suffix := bothSet(item.SharedFields(local[fork:], newer))
+	ls, lh, lok := item.LastBound(local[fork:])
+	ss, sh, sok := item.LastBound(newer)
+	if !lok || !sok || ls.Session == ss.Session {
+		return suffix, nil
+	}
+	return suffix + bothSeated(suffix,
+		seatedSide{ls.Session, lh, ls.Machine, local[len(local)-1].Kind, len(local) - 1},
+		seatedSide{ss.Session, sh, ss.Machine, newer[len(newer)-1].Kind, n - 1}), nil
 }

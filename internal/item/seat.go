@@ -47,6 +47,31 @@ func HeldSeatSinceMoved(events []ledger.Event) bool {
 	return HeldSeat(events[FindMoved(events).At+1:])
 }
 
+func LastBound(events []ledger.Event) (seat Seat, harness string, ok bool) {
+	for i := len(events) - 1; i >= 0; i-- {
+		e := events[i]
+		if e.Kind != KindSeatBound {
+			continue
+		}
+		var s Seat
+		if e.Decode(&s) != nil || s.Session == "" {
+			continue
+		}
+		var p struct {
+			Origin *ledger.Origin `json:"origin"`
+		}
+		if e.Decode(&p) == nil && p.Origin != nil {
+			if s.Machine == "" {
+				s.Machine = p.Origin.Machine
+			}
+			harness = p.Origin.Harness
+		}
+		s.Item, s.BoundAt = e.Item, e.At
+		return s, harness, true
+	}
+	return Seat{}, "", false
+}
+
 func FoldSeats(events []ledger.Event) []Seat {
 	var seats []Seat
 	drop := func(session string) {

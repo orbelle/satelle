@@ -252,7 +252,10 @@ The rules are the same for every store:
 - Status prints one row per item, `ITEM LOCAL STORE STATE`, the event counts
   and `in sync`, `ahead`, `behind`, `diverged at <seq>` (followed by
   `: both set <fields>` when an `item.updated` on each side past the fork sets
-  the same field), `local only`,
+  the same field, or by
+  `: both seated: this runtime's session <s> (harness <h>, machine <m>, last event <kind> at <seq>), the store's session <s> (...)`
+  when each side past the fork holds a `seat.bound` by a different session;
+  when both hold it reads `: both set <fields>; both seated: ...`), `local only`,
   `store only` or `moved to project <slug> as <item>`. It writes nothing and exits 0.
 - Adopt, `satelle ledger adopt <item>... --session <session>`, resolves a fork pull refuses or
   reports as a conflict, for the named items only. For each named item whose chain diverged it writes this

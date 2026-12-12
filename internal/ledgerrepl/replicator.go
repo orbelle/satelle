@@ -91,6 +91,30 @@ func bothSet(fields []string) string {
 	return ": both set " + strings.Join(fields, ", ")
 }
 
+type seatedSide struct {
+	session, harness, machine, kind string
+	seq                             int
+}
+
+func (s seatedSide) String() string {
+	return fmt.Sprintf("session %s (harness %s, machine %s, last event %s at %d)", s.session, orUnknown(s.harness), orUnknown(s.machine), s.kind, s.seq)
+}
+
+func orUnknown(v string) string {
+	if v == "" {
+		return "unknown"
+	}
+	return v
+}
+
+func bothSeated(set string, local, store seatedSide) string {
+	sep := ": "
+	if set != "" {
+		sep = "; "
+	}
+	return fmt.Sprintf("%sboth seated: this runtime's %s, the store's %s", sep, local, store)
+}
+
 func (c Conflict) local() string { return side(c.LocalKind, c.Local) }
 
 func (c Conflict) store() string { return side(c.StoreKind, c.Store) }
