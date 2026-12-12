@@ -29,19 +29,17 @@ type Binding struct {
 }
 
 type Request struct {
-	Binding   Binding
-	System    string
-	Prompt    string
-	Deny      []string
-	Dir       string
-	Env       []string
-	Log       string
-	Trace     *Log
-	Redact    func(string) string
-	Target    *Target
-	DropEnv   []string
-	Launch    []string
-	ReadBound []string
+	Binding Binding
+	System  string
+	Prompt  string
+	Deny    []string
+	Dir     string
+	Env     []string
+	Log     string
+	Trace   *Log
+	Redact  func(string) string
+	Target  *Target
+	DropEnv []string
 }
 
 type Target struct {
@@ -54,6 +52,7 @@ type Target struct {
 	Narrowed       string
 	Outside        bool
 	Confined       bool
+	Launch         []string
 }
 
 type Confinement struct {
@@ -65,8 +64,6 @@ type Confinement struct {
 	Shell         bool
 	LoadsReadDirs bool
 	Refuse        string
-	HomeDirs      []string
-	FreshDirs     []string
 }
 
 type OnRead struct {
@@ -291,9 +288,13 @@ func RunOnce(ctx context.Context, argv []string, stdin string, req Request) ([]b
 	if err := CheckConfined(req); err != nil {
 		return nil, err
 	}
-	run, err := Wrap(req, argv)
-	if err != nil {
-		return nil, err
+	run := argv
+	if t := req.Target; t != nil && len(t.Launch) > 0 {
+		bin, err := exec.LookPath(argv[0])
+		if err != nil {
+			return nil, err
+		}
+		run = append(append(slices.Clone(t.Launch), bin), argv[1:]...)
 	}
 	cmd := exec.CommandContext(ctx, run[0], run[1:]...)
 	cmd.Dir = req.Dir
@@ -307,7 +308,7 @@ func RunOnce(ctx context.Context, argv []string, stdin string, req Request) ([]b
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	req.Trace.Argv(run)
-	err = cmd.Run()
+	err := cmd.Run()
 	req.Trace.Output("< ", out.Bytes())
 	req.Trace.Output("stderr: ", errb.Bytes())
 	if ctx.Err() != nil {
@@ -317,17 +318,6 @@ func RunOnce(ctx context.Context, argv []string, stdin string, req Request) ([]b
 		return out.Bytes(), fmt.Errorf("%s: %w: %s", argv[0], err, Tail([]byte(req.Clean(errb.String())), 2000))
 	}
 	return out.Bytes(), nil
-}
-
-func Wrap(req Request, argv []string) ([]string, error) {
-	if len(req.Launch) == 0 {
-		return argv, nil
-	}
-	bin, err := exec.LookPath(argv[0])
-	if err != nil {
-		return nil, err
-	}
-	return append(append(slices.Clone(req.Launch), bin), argv[1:]...), nil
 }
 
 func Tail(b []byte, n int) string {

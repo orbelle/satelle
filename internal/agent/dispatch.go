@@ -123,7 +123,9 @@ func (Runner) Dispatch(ctx context.Context, role Role, req Request) (Result, err
 		req.Trace.Redacting(req.Redact)
 		if !req.Target.Outside && common.GrantsBash(req.Binding.Tools) {
 			launch, note := targetGitGuard(req.Target.Worktree)
-			req.Launch = launch
+			t := *req.Target
+			t.Launch = launch
+			req.Target = &t
 			req.Trace.Line("satelle: ", []byte("target config guard: "+note))
 		}
 		locks, lerr := snapshotConfigLocks(req.Target.Worktree)
@@ -135,12 +137,6 @@ func (Runner) Dispatch(ctx context.Context, role Role, req Request) (Result, err
 			req.Trace.Line("satelle: ", []byte("target config.lock: not tracked: "+lerr.Error()))
 		}
 		defer endConfigLocks(locks, req.Trace)
-	}
-	if role == Judge {
-		var note string
-		bin, _, _ := common.CommandFields(b)
-		req.Launch, note = readBound(a, req, bin)
-		req.Trace.Line("satelle: ", []byte("read bound: "+note))
 	}
 	start := time.Now()
 	res, err := a.Run(ctx, req)

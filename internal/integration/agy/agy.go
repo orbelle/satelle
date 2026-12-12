@@ -42,7 +42,6 @@ func (Dispatch) Confinement() common.Confinement {
 	return common.Confinement{
 		ProjectFiles: []string{".agents/hooks.json", ".antigravity/settings.json"},
 		Refuse:       "its argv has no flag that stops it loading the checkout's GEMINI.md or AGENTS.md, and the harness record shows none",
-		HomeDirs:     []string{".gemini"},
 	}
 }
 
