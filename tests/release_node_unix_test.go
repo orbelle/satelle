@@ -298,18 +298,16 @@ func TestReleaseWorkflowCreatesDrafts(t *testing.T) {
 	if len(calls) != 2 {
 		t.Fatalf("%d gh release create calls in release.yml, want 2:\n%s", len(calls), strings.Join(calls, "\n--\n"))
 	}
-	serve := 0
 	for _, call := range calls {
 		args := strings.Fields(call)
-		if !slices.Contains(args, "--draft") {
-			t.Errorf("a gh release create call without --draft:\n%s", call)
+		for _, want := range []string{"--draft", "--prerelease", "--latest=false"} {
+			if !slices.Contains(args, want) {
+				t.Errorf("a gh release create call without %s:\n%s", want, call)
+			}
 		}
-		if slices.Contains(args, "--latest=false") {
-			serve++
+		if slices.Contains(args, "--latest") || slices.Contains(args, "--latest=true") {
+			t.Errorf("a gh release create call marks its release latest:\n%s", call)
 		}
-	}
-	if serve != 1 {
-		t.Errorf("%d gh release create calls keep --latest=false, want the serve release's only", serve)
 	}
 }
 

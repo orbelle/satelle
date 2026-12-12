@@ -18,7 +18,21 @@ import (
 	"github.com/bobmcallan/satelle/internal/config"
 )
 
+type fakeRelease struct {
+	tag string
+	pre bool
+}
+
 func releaseServer(t *testing.T, latest string, list []string, assets map[string]string, badSum string) {
+	t.Helper()
+	rs := make([]fakeRelease, len(list))
+	for i, tag := range list {
+		rs[i] = fakeRelease{tag: tag}
+	}
+	releaseServerWith(t, latest, rs, assets, badSum)
+}
+
+func releaseServerWith(t *testing.T, latest string, list []fakeRelease, assets map[string]string, badSum string) {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/latest", func(w http.ResponseWriter, _ *http.Request) {
@@ -26,8 +40,8 @@ func releaseServer(t *testing.T, latest string, list []string, assets map[string
 	})
 	mux.HandleFunc("/list", func(w http.ResponseWriter, _ *http.Request) {
 		var parts []string
-		for _, tag := range list {
-			parts = append(parts, fmt.Sprintf(`{"tag_name":%q}`, tag))
+		for _, r := range list {
+			parts = append(parts, fmt.Sprintf(`{"tag_name":%q,"prerelease":%t,"draft":false}`, r.tag, r.pre))
 		}
 		fmt.Fprintf(w, "[%s]", strings.Join(parts, ","))
 	})
@@ -180,6 +194,102 @@ func TestNewestServeTagComparesNumerically(t *testing.T) {
 		got, ok := newestServeTag(c.tags)
 		if got != c.want || ok != c.ok {
 			t.Errorf("newestServeTag(%v) = %q %v, want %q %v", c.tags, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestNewerPreReleaseSkipsOnlyANewerPreRelease(t *testing.T) {
+	rs := []ghRelease{
+		{Tag: "serve-v1.0.11", Prerelease: true},
+		{Tag: "serve-v1.0.10"},
+		{Tag: "serve-v1.0.9", Prerelease: true},
+		{Tag: "v1.0.11", Prerelease: true},
+		{Tag: "v1.0.10"},
+		{Tag: "serve-v1.0.12", Draft: true},
+	}
+	if got, err := latestServeTag(rs); err != nil || got != "serve-v1.0.10" {
+		t.Errorf("latestServeTag = %q %v, want serve-v1.0.10", got, err)
+	}
+	for _, c := range []struct{ prefix, than, want string }{
+		{"serve-v", "serve-v1.0.10", "serve-v1.0.11"},
+		{"serve-v", "serve-v1.0.11", ""},
+		{"v", "v1.0.10", "v1.0.11"},
+		{"v", "v1.0.12", ""},
+	} {
+		if got := newerPreRelease(rs, c.prefix, c.than); got != c.want {
+			t.Errorf("newerPreRelease(%q, %q) = %q, want %q", c.prefix, c.than, got, c.want)
+		}
+	}
+	if _, err := latestServeTag([]ghRelease{{Tag: "serve-v1.0.1", Prerelease: true}}); err == nil {
+		t.Error("latestServeTag found a promoted satelled among pre-releases only")
+	}
+}
+
+func preReleaseServer(t *testing.T) {
+	t.Helper()
+	releaseServerWith(t, "v2.0.0", []fakeRelease{
+		{tag: "v2.1.0", pre: true},
+		{tag: "serve-v2.1.0", pre: true},
+		{tag: "v2.0.0"},
+		{tag: "serve-v2.0.0"},
+	}, map[string]string{
+		"v2.1.0/" + asset("satelle", "2.1.0"):        "cli 2.1.0",
+		"serve-v2.1.0/" + asset("satelled", "2.1.0"): "daemon 2.1.0",
+		"v2.0.0/" + asset("satelle", "2.0.0"):        "cli 2.0.0",
+		"serve-v2.0.0/" + asset("satelled", "2.0.0"): "daemon 2.0.0",
+	}, "")
+}
+
+func TestUpdateSkipsPreReleasesWithoutAVersion(t *testing.T) {
+	isolate(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake satelled is a shell script")
+	}
+	cli, daemon := fakeInstall(t, true)
+	preReleaseServer(t)
+	out := must(t, "update")
+	for _, want := range []string{
+		"→ 2.0.0",
+		"satelled 0.1.0 → 2.0.0",
+		"satelle v2.1.0 is a pre-release and was not installed; 'satelle update --version 2.1.0' installs it",
+		"satelled serve-v2.1.0 is a pre-release and was not installed; 'satelle update --version 2.1.0' installs it",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("update output lacks %q:\n%s", want, out)
+		}
+	}
+	if got := readString(t, cli); got != "cli 2.0.0" {
+		t.Errorf("cli = %q", got)
+	}
+	if got := readString(t, daemon); got != "daemon 2.0.0" {
+		t.Errorf("satelled = %q", got)
+	}
+}
+
+func TestUpdateVersionInstallsAPreRelease(t *testing.T) {
+	isolate(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake satelled is a shell script")
+	}
+	cli, daemon := fakeInstall(t, true)
+	preReleaseServer(t)
+	out := must(t, "update", "--version", "2.1.0")
+	if !strings.Contains(out, "→ 2.1.0") || !strings.Contains(out, "satelled 0.1.0 → 2.1.0") || strings.Contains(out, "is a pre-release") {
+		t.Errorf("update printed:\n%s", out)
+	}
+	if got := readString(t, cli); got != "cli 2.1.0" {
+		t.Errorf("cli = %q", got)
+	}
+	if got := readString(t, daemon); got != "daemon 2.1.0" {
+		t.Errorf("satelled = %q", got)
+	}
+}
+
+func TestHelpUpdateSaysAPreReleaseNeedsItsVersion(t *testing.T) {
+	out := strings.Join(strings.Fields(must(t, "help", "update")), " ")
+	for _, want := range []string{"A pre-release is installed only by naming its version", "--version X.Y.Z installs satelle vX.Y.Z and satelled serve-vX.Y.Z"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("satelle help update lacks %q:\n%s", want, out)
 		}
 	}
 }
