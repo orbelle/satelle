@@ -40,13 +40,18 @@ A TOML table such as `+"`[[transition]]`"+` is not a link.
 	return s
 }
 
-func driftCheck(t *testing.T, s *sandbox) result {
+func driftCheckScript(t *testing.T) string {
 	t.Helper()
 	script, err := filepath.Abs("../scripts/drift-check.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s.exec("bash", "", script)
+	return script
+}
+
+func driftCheck(t *testing.T, s *sandbox) result {
+	t.Helper()
+	return s.exec("bash", "", driftCheckScript(t), s.dir)
 }
 
 func TestDriftCheckCleanFixtureExits0(t *testing.T) {
@@ -101,10 +106,7 @@ func TestDriftCheckReportsEachKind(t *testing.T) {
 func TestDriftCheckNoBinaryExits2(t *testing.T) {
 	t.Parallel()
 	s := newSandbox(t)
-	script, err := filepath.Abs("../scripts/drift-check.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := driftCheckScript(t)
 	bin := t.TempDir()
 	for _, tool := range []string{"bash", "git", "jq"} {
 		p, err := exec.LookPath(tool)
@@ -115,13 +117,51 @@ func TestDriftCheckNoBinaryExits2(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command(filepath.Join(bin, "bash"), script)
+	cmd := exec.Command(filepath.Join(bin, "bash"), script, s.dir)
 	cmd.Dir = s.dir
 	cmd.Env = []string{"PATH=" + bin, "HOME=" + s.home}
 	out, err := cmd.CombinedOutput()
 	ee, ok := err.(*exec.ExitError)
 	if !ok || ee.ExitCode() != 2 || !strings.Contains(string(out), "satelle is not on PATH") {
 		t.Fatalf("no satelle on PATH: %v\n%s", err, out)
+	}
+}
+
+func TestDriftCheckNoRootExits2(t *testing.T) {
+	t.Parallel()
+	s := driftCheckSandbox(t)
+	r := s.exec("bash", "", driftCheckScript(t))
+	if r.code != 2 || r.out != "" ||
+		!strings.Contains(r.err, "usage: scripts/drift-check.sh <root>") ||
+		!strings.Contains(r.err, "<root>, the repository root whose .satelle is checked, is required") {
+		t.Fatalf("no root: exit %d, want 2 naming <root>\nstdout: %s\nstderr: %s", r.code, r.out, r.err)
+	}
+}
+
+func TestDriftCheckRootWithoutSubstrateExits2(t *testing.T) {
+	t.Parallel()
+	s := newSandbox(t)
+	s.env["SATELLE_BIN"] = satelleBin
+	r := driftCheck(t, s)
+	if r.code != 2 || r.out != "" || !strings.Contains(r.err, "holds no .satelle to check") || !strings.Contains(r.err, s.dir) {
+		t.Fatalf("root with no .satelle: exit %d, want 2 naming %s\nstdout: %s\nstderr: %s", r.code, s.dir, r.out, r.err)
+	}
+}
+
+func TestDriftCheckChecksTheRootGiven(t *testing.T) {
+	t.Parallel()
+	dirty := driftCheckSandbox(t)
+	dirty.write(".satelle/tasks/README.md", "Archive with `satelle task archive <id>`.\n")
+	dirty.git("add", "-A")
+	dirty.git("commit", "-q", "-m", "drift")
+	clean := driftCheckSandbox(t)
+	script := driftCheckScript(t)
+
+	if r := clean.exec("bash", "", script, dirty.dir); r.code != 1 || !strings.Contains(r.out, ".satelle/tasks/README.md:1: command: satelle task archive") {
+		t.Fatalf("cwd clean, root dirty: exit %d, want 1 naming the dirty root's miss\n%s%s", r.code, r.out, r.err)
+	}
+	if r := dirty.exec("bash", "", script, clean.dir); r.code != 0 || r.out != "" {
+		t.Fatalf("cwd dirty, root clean: exit %d, want 0 and no output\n%s%s", r.code, r.out, r.err)
 	}
 }
 
