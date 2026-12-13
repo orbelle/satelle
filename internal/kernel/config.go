@@ -42,14 +42,12 @@ type Settings struct {
 type RepoSettings struct {
 	ProvisionExclude []string `toml:"provision_exclude"`
 	BranchPrefixes   []string `toml:"branch_prefixes"`
-	Origin           string   `toml:"origin"`
+	RepoOrigin
 }
 
 func (r RepoSettings) problems() []error {
 	var errs []error
-	if p := declaredOriginProblem(r.Origin); p != "" {
-		errs = append(errs, fmt.Errorf("%s [repo] origin: %s", config.ConfigName, p))
-	}
+	errs = append(errs, r.RepoOrigin.problems()...)
 	for i, e := range r.ProvisionExclude {
 		if !reporeg.ExcludeEntryOK(e) {
 			errs = append(errs, fmt.Errorf("%s [repo] provision_exclude: entry %d is not a relative path of letters, digits and . _ / + @ -", config.ConfigName, i+1))

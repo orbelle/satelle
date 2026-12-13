@@ -224,6 +224,17 @@ func PinOrigin(req PinRequest) (old, pin OriginPin, err error) {
 	return old, pin, nil
 }
 
+type RepoOrigin struct {
+	Origin string `toml:"origin"`
+}
+
+func (d RepoOrigin) problems() []error {
+	if p := declaredOriginProblem(d.Origin); p != "" {
+		return []error{fmt.Errorf("%s [repo] origin: %s", config.ConfigName, p)}
+	}
+	return nil
+}
+
 func declaredOriginProblem(raw string) string {
 	if raw == "" || localOrigin(raw) || reporeg.CheckOrigin("origin", raw) == nil {
 		return ""
