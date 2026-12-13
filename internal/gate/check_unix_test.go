@@ -40,6 +40,29 @@ func TestCheckEnvNamesTheSubstrate(t *testing.T) {
 	}
 }
 
+func TestCheckEnvNamesThePolicy(t *testing.T) {
+	for _, name := range []string{"SATELLE_SUBSTRATE_DIR", "SATELLE_POLICY_DIR"} {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	both := "printf '%s|%s' \"${SATELLE_SUBSTRATE_DIR-unset}\" \"${SATELLE_POLICY_DIR-unset}\""
+	work, policy := t.TempDir(), t.TempDir()
+	for _, c := range []struct {
+		name string
+		env  CheckEnv
+		want string
+	}{
+		{"a snapshot", CheckEnv{Substrate: work, Policy: policy}, work + "|" + policy},
+		{"no snapshot", CheckEnv{Substrate: work}, work + "|" + work},
+		{"no substrate", CheckEnv{}, "unset|unset"},
+	} {
+		ok, notes, err := RunCheck(context.Background(), both, t.TempDir(), c.env, time.Minute)
+		if err != nil || !ok || notes != c.want {
+			t.Errorf("%s: ok %v notes %q err %v, want %q", c.name, ok, notes, err, c.want)
+		}
+	}
+}
+
 func TestCheckEnvWorktree(t *testing.T) {
 	base := CheckEnv{Item: "i", From: "a", To: "b", Base: "c"}
 	with := base

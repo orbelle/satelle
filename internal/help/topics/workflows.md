@@ -345,8 +345,10 @@ shown as `*`, and name `submodules` for a checkout with submodules. Filter
 and diff drivers that the target's committed attributes select, Git LFS
 included, run as they always have and can use these helpers, because a
 target's committed content is reviewed like the control repository's own.
-Read `.satelle` through `$SATELLE_SUBSTRATE_DIR`, which is always the control
-repository's, as the read-only copy of its verified origin/main snapshot. The validate command lists a part check whose check block reads
+Read the control repository's work-tree `.satelle` through
+`$SATELLE_SUBSTRATE_DIR`, and trusted policy files through `$SATELLE_POLICY_DIR`
+(the read-only copy of the verified origin/main snapshot) or
+`$SATELLE_SKILL_DIR`. The validate command lists a part check whose check block reads
 `.satelle/` by a relative path or through a variable such as `$root/.satelle/`
 (an `echo` or `printf` argument is message text, not a read). When the worktree cannot be resolved the move is refused, and a
 part check never runs in another tree. For a self item neither variable is set
@@ -398,18 +400,23 @@ injection, in `[hook] inject` of `.satelle/repos/X/satelle.toml`; see
 
 Every check (a gate's check, its trigger, an after skill, a doctor check),
 every dispatched performer and every judge also gets `SATELLE_SUBSTRATE_DIR`:
-the absolute directory of the `.satelle` governing the run. For a gated move,
-and for `satelle gate run` unless `--from-worktree` is given,
-`SATELLE_SUBSTRATE_DIR` names the read-only copy of the move's verified
-origin/main snapshot: the `.satelle` of the exact commit the governing origin
-(declared or pinned) answered when the move started, or for a delivery item or
-a factory with no declared origin the `.satelle` committed on main, materialised for the run and removed when it
-ends. A script should read the substrate through it, never through a
-`.satelle/...` path relative to its working directory, which is the branch's
-work tree under judgement and not the snapshot. On a remote gate it names the
-copy staged on the node (`$root/in/substrate`); on a node a local fire
-started, the snapshot copy the fire shipped. Where no snapshot applies (see
-the table below) it is the work tree's `.satelle`.
+the absolute `.satelle` of the work tree under test, the checkout the move
+runs in, which holds the branch's own `.satelle` (its tests and fixtures).
+Every check also gets `SATELLE_POLICY_DIR`: for a gated move, and for
+`satelle gate run` unless `--from-worktree` is given, the read-only copy of
+the move's verified origin/main snapshot, the `.satelle` of the exact commit
+the governing origin (declared or pinned) answered when the move started, or
+for a delivery item or a factory with no declared origin the `.satelle`
+committed on main, materialised for the run and removed when it ends. A judge
+also gets `SATELLE_POLICY_DIR` when a snapshot applies. Where no snapshot
+applies (see the table below) `SATELLE_POLICY_DIR` names the same directory as
+`SATELLE_SUBSTRATE_DIR`. A script reads trusted policy files through
+`SATELLE_POLICY_DIR` or `SATELLE_SKILL_DIR`, and the work tree's `.satelle`
+through `SATELLE_SUBSTRATE_DIR`, never through a `.satelle/...` path relative
+to its working directory. On a remote gate `SATELLE_SUBSTRATE_DIR` is the work
+tree's `$root/work/.satelle` and `SATELLE_POLICY_DIR` the copy staged on the
+node (`$root/in/substrate`); on a node a local fire started, both name the
+snapshot copy the fire shipped.
 `satelle doctor --session <session>` notes each skill, task or remote `[setup]`
 line that reads the substrate by such a relative path.
 
@@ -722,7 +729,9 @@ transitions, each gate, its check skill and scripts, its trigger and after
 skills, its judge binding (`agents.toml`), and the constitution, principles
 and part rule files its judges get. The snapshot is materialised as a
 read-only copy for the run and removed when the run ends, also on a refusal or
-a failure; `SATELLE_SUBSTRATE_DIR` names that read-only copy. A capped move's
+a failure; `SATELLE_POLICY_DIR` names that read-only copy, and
+`SATELLE_SUBSTRATE_DIR` names the work tree's `.satelle`, so a helper reached
+through `SATELLE_SUBSTRATE_DIR` is the branch's. A capped move's
 hold reuses the same snapshot.
 
 The recorded base is for the diff only. The item's seat base still decides
