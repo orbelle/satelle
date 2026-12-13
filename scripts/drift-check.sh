@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+[ $# -eq 1 ] && [ -n "$1" ] || {
+  echo "drift-check: usage: scripts/drift-check.sh <root>: <root>, the repository root whose .satelle is checked, is required (for satelle, the satelle-factory checkout that governs it)" >&2
+  exit 2
+}
+
 bin=${SATELLE_BIN:-satelle}
 for tool in "$bin" git jq; do
   command -v "$tool" >/dev/null 2>&1 || { echo "drift-check: $tool is not on PATH, so the substrate cannot be checked" >&2; exit 2; }
 done
 
-root=${1:-$(git rev-parse --show-toplevel 2>/dev/null)}
-[ -n "$root" ] && git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "drift-check: ${root:-.} is not a git work tree" >&2; exit 2; }
+root=$1
+git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "drift-check: $root is not a git work tree" >&2; exit 2; }
+[ -d "$root/.satelle" ] || { echo "drift-check: <root> $root holds no .satelle to check" >&2; exit 2; }
 cd "$root" || exit 2
 
 tmp=$(mktemp -d) || exit 2
