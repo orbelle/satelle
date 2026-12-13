@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/item"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 )
 
 var (
@@ -59,6 +61,8 @@ type sandbox struct {
 	dir  string
 	env  map[string]string
 	path []string
+	bare string
+	url  string
 }
 
 var scrubbed = []string{"HOME", "USERPROFILE", "XDG_", "SATELLE_", "CLAUDE_", "GIT_", "CLAUDECODE", "CURSOR_", "PI_", "GROK_", "ANTIGRAVITY_", "DBUS_"}
@@ -123,7 +127,48 @@ func newSandboxAt(t *testing.T, dir string) *sandbox {
 		}
 	}
 	s.initRepo("git")
+	s.initOrigin()
 	return s
+}
+
+func (s *sandbox) initOrigin() {
+	s.t.Helper()
+	url, bare, shim := gittest.SSHOrigin(s.t, "sandbox")
+	s.bare, s.url = realDir(s.t, bare), url
+	s.path = append([]string{shim}, s.path...)
+	s.git("remote", "add", "origin", url)
+	s.pushMain()
+	factory := gittest.Factory(s.t, s.home, map[string]gittest.Registered{"sandbox": {Origin: url, Path: s.dir}})
+	s.must("project", "add", factory)
+}
+
+func (s *sandbox) reorigin(url string) {
+	s.t.Helper()
+	id, err := reporeg.NormaliseOrigin(url)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	registered := "ssh://git@" + id + ".git"
+	if err := os.Symlink(s.bare, filepath.Join(filepath.Dir(s.bare), path.Base(registered))); err != nil {
+		s.t.Fatal(err)
+	}
+	factory := filepath.Join(s.home, "factory")
+	writeFile(s.t, filepath.Join(factory, ".satelle", "repos.toml"), "[repos.sandbox]\norigin = \""+registered+"\"\n", 0o644)
+	gittest.Git(s.t, factory, "commit", "-q", "-am", "reorigin")
+	s.git("remote", "set-url", "origin", url)
+}
+
+func (s *sandbox) publish() {
+	s.t.Helper()
+	s.git("add", "-A")
+	s.git("commit", "-q", "--allow-empty", "-m", "publish")
+	s.pushMain()
+}
+
+func (s *sandbox) pushMain() {
+	s.t.Helper()
+	s.git("push", "-q", "origin", "HEAD:refs/heads/main")
+	s.git("fetch", "-q", "origin", "main")
 }
 
 const setupAttempts = 3
@@ -321,6 +366,7 @@ type gateRun struct {
 	Changed    []string `json:"changed"`
 	Warning    string   `json:"warning"`
 	Answer     string   `json:"answer"`
+	Substrate  string   `json:"substrate"`
 }
 
 func (s *sandbox) ledger(id, kind string) []event {

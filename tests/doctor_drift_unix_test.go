@@ -36,8 +36,7 @@ to = "done"
 from = ["backlog"]
 to = "cancelled"
 `)
-	s.git("add", "-A")
-	s.git("commit", "-q", "-m", "doctor drift ownership")
+	s.publish()
 	s.mustConfigValid()
 	return s
 }

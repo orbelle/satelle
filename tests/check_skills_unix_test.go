@@ -42,11 +42,6 @@ func newCheckSandbox(t *testing.T, extra map[string]string) *checkSandbox {
 	c := &checkSandbox{sandbox: s}
 	s.env["SATELLE_SESSION"] = "checks-it"
 	s.git("branch", "-M", "main")
-	origin := t.TempDir()
-	if r := s.exec("git", "", "init", "-q", "--bare", origin); r.code != 0 {
-		t.Fatalf("%s", gitFailure([]string{"init", "--bare"}, r))
-	}
-	s.git("remote", "add", "origin", origin)
 	s.must("init")
 	s.write(".satelle/satelle.toml", `[workflows]
 default = "checks"

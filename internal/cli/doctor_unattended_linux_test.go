@@ -185,7 +185,7 @@ func closedPort(t *testing.T) int {
 }
 
 func TestAutosyncReleasesStaleSeats(t *testing.T) {
-	newDoctorFixture(t)
+	pinFixture(t, newDoctorFixture(t).dir)
 	project := registered(t)
 	home := config.GlobalDir()
 
@@ -629,6 +629,7 @@ func TestAutosyncLeavesSeatsUnderInvalidConfig(t *testing.T) {
 func TestSessionStartListsOnlyWhatThePassLeft(t *testing.T) {
 	t.Run("released seats leave the notice; other issues stay", func(t *testing.T) {
 		f := newDoctorFixture(t)
+		pinFixture(t, f.dir)
 		registered(t)
 		writeFile(t, filepath.Join(f.dir, "FAIL"), "one\n")
 		id := createID(t, "story", "create", "--title", "finished", "--criteria", "c")
@@ -645,6 +646,7 @@ func TestSessionStartListsOnlyWhatThePassLeft(t *testing.T) {
 	})
 	t.Run("a clean repo after the pass has no notice; a seat made since waits for the next pass", func(t *testing.T) {
 		f := newDoctorFixture(t)
+		pinFixture(t, f.dir)
 		registered(t)
 		id := createID(t, "story", "create", "--title", "finished", "--criteria", "c")
 		must(t, "story", "set", id, "--status", "done")

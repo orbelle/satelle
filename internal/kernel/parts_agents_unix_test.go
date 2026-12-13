@@ -104,7 +104,7 @@ func partAgentsRoot(t *testing.T, partAgents string, withPart bool) string {
 
 func openPartAgents(t *testing.T, root string) (*Kernel, *fakeDispatcher) {
 	t.Helper()
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

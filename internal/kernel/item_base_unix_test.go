@@ -64,7 +64,7 @@ func openElsewhere(t *testing.T, f *targetFix) (*Kernel, string) {
 	w := filepath.Join(t.TempDir(), "elsewhere")
 	gittest.Git(t, f.ctl, "worktree", "add", "-q", "-b", "scratch", w, "main")
 	local := commitFile(t, w, "scratch/a.go", "package scratch\n")
-	k, err := Open(Options{Root: filepath.Join(f.ctl, ".satelle"), Dir: w})
+	k, err := Open(Options{Root: filepath.Join(f.ctl, ".satelle"), Runtime: outsideRuntime(t, filepath.Join(f.ctl, ".satelle")), Dir: w})
 	if err != nil {
 		t.Fatal(err)
 	}

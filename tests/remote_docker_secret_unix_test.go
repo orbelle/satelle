@@ -73,6 +73,7 @@ func secretSandbox(t *testing.T, withFake bool, edit func(def string) string) *s
 	s.write(".satelle/remotes/docker-secret-probe/remote.toml", pinned)
 	s.git("add", ".satelle")
 	s.git("commit", "-q", "-m", "secret probe")
+	s.pushMain()
 
 	logs := t.TempDir()
 	realGit, err := exec.LookPath("git")
@@ -262,6 +263,7 @@ func TestDockerLocalFireSecretEchoRedacted(t *testing.T) {
 	echo := strings.Replace(string(body), "set -u\n", "set -u\nprintf 'the step read %s\\n' \"$SATELLE_PROBE_SECRET\"\n", 1)
 	b.s.write(".satelle/skills/satelle-probe-secret-check.md", echo)
 	b.s.git("commit", "-q", "-am", "echo the secret")
+	b.s.pushMain()
 	notes := b.assertProbe(t, b.fire())
 	if !strings.Contains(notes, "the step read [secret]") {
 		t.Fatalf("the echoed value was not redacted at the source:\n%s", notes)
@@ -560,6 +562,7 @@ func (b *secretBox) repoEnv(t *testing.T, ignore bool, body string) {
 		b.s.write(".gitignore", ".env\n")
 		b.s.git("add", ".gitignore")
 		b.s.git("commit", "-q", "-m", "ignore .env")
+		b.s.pushMain()
 	}
 	b.s.write(".satelle/.env", body)
 }

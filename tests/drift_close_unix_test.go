@@ -58,6 +58,7 @@ func (d *driftCloseSandbox) registerDriftRepo() {
 	d.must("validate")
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "repo "+d.repo)
+	d.pushMain()
 }
 
 func (d *driftCloseSandbox) workflow() string {

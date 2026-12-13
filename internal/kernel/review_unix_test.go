@@ -39,7 +39,7 @@ func reviewRoot(t *testing.T, settings string) string {
 
 func TestReviewTierRecordedOnGateRun(t *testing.T) {
 	root := reviewRoot(t, reviewTable)
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestReviewTierRecordedOnGateRun(t *testing.T) {
 	if _, err := k.Transition(ctx, it.ID, "work", "me"); err != nil {
 		t.Fatal(err)
 	}
-	dry, err := k.GateDry(ctx, GateDryRequest{Workflow: "flow", Gate: "review", Item: it.ID, From: "work", To: "closed", ShowInput: true})
+	dry, err := k.GateDry(ctx, GateDryRequest{Ref: "flow/review", Item: it.ID, From: "work", To: "closed", ShowInput: true})
 	if err != nil || dry.Input == nil || dry.Input.Tier != "high" || strings.Join(dry.Input.Judges, ",") != "r1,r2" {
 		t.Fatalf("dry input: %v %+v", err, dry.Input)
 	}
@@ -103,7 +103,7 @@ func TestATierRecordedMidTransitionPicksTheLaterPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestReviewProblems(t *testing.T) {
 			t.Errorf("validate %q lacks %q", p, w)
 		}
 	}
-	if _, err := Open(Options{Root: reviewRoot(t, bad)}); err == nil {
+	if _, err := Open(Options{Root: reviewRoot(t, bad), Runtime: outsideRuntime(t, reviewRoot(t, bad))}); err == nil {
 		t.Error("the kernel opened with a bad [review]")
 	}
 }
@@ -235,7 +235,7 @@ func TestReviewUnknownKeysRefused(t *testing.T) {
 			root := reviewRoot(t, tc.extra)
 			_, serr := LoadSettings(root)
 			_, cerr := LoadConfig(root)
-			_, oerr := Open(Options{Root: root})
+			_, oerr := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 			var vmsg []string
 			for _, e := range Validate(root) {
 				vmsg = append(vmsg, e.Error())

@@ -405,7 +405,7 @@ func TestResolveReleasesSeatsOnTerminalItems(t *testing.T) {
 	for _, row := range rows {
 		for _, withTTY := range []bool{false, true} {
 			t.Run(row.name+"/"+map[bool]string{false: "no terminal", true: "terminal"}[withTTY], func(t *testing.T) {
-				newDoctorFixture(t)
+				registeredFixture(t, newDoctorFixture(t).dir)
 				id := createID(t, "story", "create", "--title", "finished", "--criteria", "c")
 				must(t, "story", "set", id, "--status", "done")
 				row.seat(t, id)
@@ -487,7 +487,7 @@ func TestResolveLeftNamesWhy(t *testing.T) {
 
 func TestDoctorActsOnCountsWhatResolveActsOn(t *testing.T) {
 	t.Run("valid configuration", func(t *testing.T) {
-		newDoctorFixture(t)
+		registeredFixture(t, newDoctorFixture(t).dir)
 		done := createID(t, "story", "create", "--title", "finished", "--criteria", "c")
 		must(t, "story", "set", done, "--status", "done")
 		staleSeat(t, done, "s-done", "", "")

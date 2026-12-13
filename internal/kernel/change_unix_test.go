@@ -58,14 +58,15 @@ groups = [{ gates = ["final"] }]
 	write(t, filepath.Join(dir, ".gitignore"), ".satelle/runtime/\n")
 	gittest.Git(t, dir, "add", "-A")
 	gittest.Git(t, dir, "commit", "-q", "-m", "config")
-	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", gittest.Git(t, dir, "rev-parse", "HEAD"))
+	pinTestOrigin(t, dir, outsideRuntime(t, root))
 	gittest.Git(t, dir, "checkout", "-q", "-b", "feat/x")
 	var err error
-	k, err = Open(Options{Root: root, Dir: dir})
+	k, err = Open(Options{Root: root, Runtime: outsideRuntime(t, root), Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { k.Close() })
+	registeredPin(k, outsideRuntime(t, root))
 	k.Dispatcher = &fakeDispatcher{answers: map[string]string{"r1": accept}}
 	return dir, k
 }

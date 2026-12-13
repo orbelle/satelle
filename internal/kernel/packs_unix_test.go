@@ -61,7 +61,7 @@ agents = ["r1"]
 		t.Fatalf("expected no .satelle/packs.toml, got err=%v", err)
 	}
 
-	k1, err := Open(Options{Root: root})
+	k1, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatalf("Open v1: %v", err)
 	}
@@ -100,7 +100,7 @@ agents = ["r1"]
 	if errs := Validate(root); len(errs) != 0 {
 		t.Fatalf("Validate after editing member skill bytes: %v", errs)
 	}
-	k2, err := Open(Options{Root: root})
+	k2, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatalf("Open v2: %v", err)
 	}

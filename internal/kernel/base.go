@@ -273,3 +273,28 @@ func (k *Kernel) seatBase(wt worktree, ref string) (string, error) {
 	}
 	return commit, nil
 }
+
+const (
+	GovernUnproved      = "unproved"
+	GovernOriginChanged = "originChanged"
+	GovernUnpinned      = "unpinned"
+	GovernPinInTree     = "pinInTree"
+	GovernNoGit         = "noGit"
+	GovernPinConflict   = "pinConflict"
+)
+
+type GoverningBaseError struct {
+	Item, Ref, Reason string
+	Message           string
+}
+
+func (e *GoverningBaseError) Error() string { return e.Message }
+
+type BaseSubstrateError struct {
+	Commit   string
+	Problems []error
+}
+
+func (e *BaseSubstrateError) Error() string {
+	return fmt.Sprintf("the .satelle of the verified origin/main snapshot %s cannot judge this move:\n%v", shortOID(e.Commit), errors.Join(e.Problems...))
+}

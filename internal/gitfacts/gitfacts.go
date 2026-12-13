@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bobmcallan/satelle/internal/config"
 )
 
 type Repo struct {
@@ -59,6 +61,10 @@ func UntrustedTreeEnv(helpers ...[2]string) []string {
 		pairs = append(pairs, helpers...)
 		pairs = append(pairs, keptHelperPins...)
 	}
+	return configEnv(pairs)
+}
+
+func configEnv(pairs [][2]string) []string {
 	out := []string{fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(pairs))}
 	for i, kv := range pairs {
 		out = append(out, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
@@ -467,13 +473,60 @@ func (r Repo) RemoteHead(remote, ref string, timeout time.Duration) (string, err
 		}
 		return "", fmt.Errorf("git ls-remote %s %s: %w: %s", remote, ref, err, strings.TrimSpace(errb.String()))
 	}
-	for _, line := range strings.Split(out.String(), "\n") {
-		oid, name, ok := strings.Cut(strings.TrimSuffix(line, "\r"), "\t")
-		if ok && name == ref && objectID.MatchString(oid) {
-			return oid, nil
-		}
+	if oid, ok := headOf(out.String(), ref); ok {
+		return oid, nil
 	}
 	return "", fmt.Errorf("git ls-remote %s %s: no such ref on the remote", remote, ref)
+}
+
+func headOf(out, ref string) (string, bool) {
+	for _, line := range strings.Split(out, "\n") {
+		oid, name, ok := strings.Cut(strings.TrimSuffix(line, "\r"), "\t")
+		if ok && name == ref && objectID.MatchString(oid) {
+			return oid, true
+		}
+	}
+	return "", false
+}
+
+func PinnedRemoteHead(url, ref string, timeout time.Duration) (string, error) {
+	if url == "" || strings.HasPrefix(url, "-") {
+		return "", errors.New("ls-remote of the pinned origin: no usable URL")
+	}
+	dir, err := os.MkdirTemp("", "satelle-ls-remote-")
+	if err != nil {
+		return "", fmt.Errorf("ls-remote of the pinned origin %s: no temporary directory: %w", ref, err)
+	}
+	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "ls-remote", "--exit-code", url, ref)
+	cmd.Dir = dir
+	env := append(config.WithoutGitEnv(os.Environ()),
+		"GIT_CEILING_DIRECTORIES="+dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	cmd.Env = append(env, pinnedProofConfig()...)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("ls-remote of the pinned origin %s: timed out after %s", ref, timeout)
+		}
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return "", fmt.Errorf("ls-remote of the pinned origin %s: exit status %d", ref, ee.ExitCode())
+		}
+		return "", fmt.Errorf("ls-remote of the pinned origin %s: git could not run", ref)
+	}
+	if oid, ok := headOf(out.String(), ref); ok {
+		return oid, nil
+	}
+	return "", fmt.Errorf("ls-remote of the pinned origin %s: no such ref on the remote", ref)
+}
+
+func pinnedProofConfig() []string {
+	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.askPass", ""}, [2]string{"core.sshCommand", "ssh -F " + os.DevNull}, [2]string{"core.hooksPath", os.DevNull})
+	return configEnv(append(pairs, keptHelperPins...))
 }
 
 func (r Repo) Branch() (string, error) {

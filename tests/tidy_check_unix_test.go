@@ -16,9 +16,6 @@ func TestTidyCheckRemovesOnlyFinishedLandedWorktrees(t *testing.T) {
 	}
 	s := newSandbox(t)
 	s.env["SATELLE_SESSION"] = "s-tidy"
-	origin := realDir(t, t.TempDir())
-	s.exec("git", "", "init", "-q", "--bare", origin)
-	s.git("remote", "add", "origin", origin)
 	s.git("checkout", "-q", "-B", "main")
 	s.must("init")
 	s.must("validate")
@@ -165,8 +162,10 @@ func TestTidyCheckKeepsEveryWorktreeWithoutOriginMain(t *testing.T) {
 	s.env["SATELLE_SESSION"] = "s-tidy-nomain"
 	s.git("checkout", "-q", "-B", "main")
 	s.must("init")
-	s.git("add", "-A")
-	s.git("commit", "-q", "-m", "base")
+	s.write(".satelle/workflows/default.toml", tidyAfterUnorigin)
+	s.write(".satelle/skills/unorigin.md", unoriginCheck)
+	s.must("validate")
+	s.publish()
 
 	f := s.create("story", "--title", "finished").ID
 	mv := s.create("story", "--title", "moved").ID
@@ -180,7 +179,11 @@ func TestTidyCheckKeepsEveryWorktreeWithoutOriginMain(t *testing.T) {
 		s.git("commit", "-q", "-m", "work on no remote")
 	})
 
+	writeFile(t, filepath.Join(strings.TrimSpace(s.git("rev-parse", "--absolute-git-dir")), "unorigin"), "", 0o644)
 	s.must("story", "set", mv, "--status", "done")
+	if out := s.git("remote"); strings.TrimSpace(out) != "" {
+		t.Fatalf("the move left remotes %q, want origin removed before tidy ran", out)
+	}
 	var notes string
 	for _, g := range s.gateRuns(mv) {
 		if g.Gate == "tidy" {
@@ -201,3 +204,25 @@ func TestTidyCheckKeepsEveryWorktreeWithoutOriginMain(t *testing.T) {
 		t.Errorf("branch %s, whose commit is on no remote, was deleted", f)
 	}
 }
+
+const tidyAfterUnorigin = `name = "default"
+
+[states.backlog]
+start = true
+
+[states.done]
+terminal = true
+
+[gates.unorigin]
+skill = "unorigin"
+
+[gates.tidy]
+skill = "satelle-tidy-check"
+
+[[transition]]
+from = ["backlog"]
+to = "done"
+groups = [{ mode = "sequential", gates = ["unorigin", "tidy"] }]
+`
+
+const unoriginCheck = "---\ntype: check\n---\n```sh\nmarker=\"$(git rev-parse --absolute-git-dir)/unorigin\"\nif [ -e \"$marker\" ]; then\n  git remote remove origin && rm -f \"$marker\" && echo \"origin removed after the move proved it\"\nelse\n  echo \"origin kept\"\nfi\n```\n"

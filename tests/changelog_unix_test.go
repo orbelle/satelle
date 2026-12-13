@@ -44,9 +44,6 @@ func newChangelogSandbox(t *testing.T) *changelogSandbox {
 	}
 	s := newSandbox(t)
 	s.env["SATELLE_SESSION"] = "changelog-it"
-	origin := realDir(t, t.TempDir())
-	s.exec("git", "", "init", "-q", "--bare", origin)
-	s.git("remote", "add", "origin", origin)
 	s.must("init")
 	s.write(".version", "satelle.version: 1.0.0\nsatelled.version: 1.0.0\n")
 	s.write("docs/releases/v1.0.0.md", baseChangelog)

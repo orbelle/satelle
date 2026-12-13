@@ -26,6 +26,7 @@ type BashTargets struct {
 	OwnerSet        bool
 	PersonNote      bool
 	ProjectBind     bool
+	OriginPin       bool
 	CdWrite         bool
 	Unreadable      string
 	Pushes          []PushDest
@@ -71,6 +72,7 @@ func ScanBashWith(command, cwd, root string, isFile func(string) bool, data Data
 	t.OwnerSet = operatorCommand(command, 0, pc, ownerVerb)
 	t.PersonNote = operatorCommand(command, 0, pc, personNoteVerb)
 	t.ProjectBind = operatorCommand(command, 0, pc, bindVerb)
+	t.OriginPin = operatorCommand(command, 0, pc, pinVerb)
 	segs, why := readPlainLine(command)
 	gitWrites := false
 	if why == "" {
@@ -1932,6 +1934,7 @@ var (
 	ownerSetText    = verbFlagText(ownerSetVerbWord, ownerSetFlag)
 	personNoteText  = verbFlagText(personNoteVerbWord, personNoteFlag)
 	projectBindText = regexp.MustCompile(`(?m)(?:` + verbFlagPattern("project", "bind") + `)|(?:` + verbFlagPattern("create", "--bind") + `)`)
+	originPinText   = verbFlagText("project", "pin-origin")
 )
 
 type textMatcher interface{ MatchString(string) bool }
@@ -1950,6 +1953,7 @@ var (
 	ownerVerb      = operatorVerb{words: ownerSetWords, text: ownerSetText}
 	personNoteVerb = operatorVerb{words: personNoteWords, text: personNoteText}
 	bindVerb       = operatorVerb{words: projectBindWords, text: projectBindText}
+	pinVerb        = operatorVerb{words: originPinWords, text: originPinText}
 )
 
 var dataCommands = map[string]bool{
@@ -2631,6 +2635,8 @@ func projectBindWords(toks []bashTok) bool {
 		verbFlagWords(toks, "project", "--bind") && verbFlagWords(toks, "create", "--bind")
 }
 
+func originPinWords(toks []bashTok) bool { return verbFlagWords(toks, "project", "pin-origin") }
+
 func verbFlagWords(toks []bashTok, verb, flag string) bool {
 	return verbFlagIn(expandedWords(shellArgWords(toks)), verb, flag) || verbFlagIn(expandedWords(bareWords(toks)), verb, flag)
 }
@@ -2918,7 +2924,7 @@ func listedProse(toks, cmd []bashTok, pc proseCheck) bool {
 			return false
 		}
 	}
-	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) || unresolvedCloseWords(cmd) || ownerSetWords(cmd) || personNoteWords(cmd) || projectBindWords(cmd) {
+	if operatorRecordWords(cmd) || requestAnswerWords(cmd) || requestRateWords(cmd) || unresolvedCloseWords(cmd) || ownerSetWords(cmd) || personNoteWords(cmd) || projectBindWords(cmd) || originPinWords(cmd) {
 		return false
 	}
 	mentions := false

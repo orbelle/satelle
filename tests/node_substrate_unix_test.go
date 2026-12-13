@@ -45,6 +45,7 @@ scope = "run"
 	s.write(".satelle/remotes/docker-governed/satelle.toml", "[workflows]\ndefault = \"probe\"\n")
 	s.git("add", "-f", ".satelle")
 	s.git("commit", "-q", "-m", "governed probe")
+	s.pushMain()
 	return governed{s: s, out: out, remote: "docker-governed", task: task,
 		runtime: func(node string) string { return filepath.Join(fake, "satelle-node-"+node, "node", "runtime") }}
 }
@@ -112,7 +113,8 @@ echo done > "$out/node-probe"`, nil)
 	}
 	b.write(".satelle/workflows/probe.toml", firing+"\n[gates.firing-only]\nskill = \"firing-only-check\"\n")
 	b.write(".satelle/skills/firing-only-check.md", "---\nname: firing-only-check\ntype: check\ndescription: probe\n---\n\n```sh\necho firing-only > '"+out+"/firing'\n```\n")
-	b.git("add", ".satelle/skills/firing-only-check.md")
+	b.git("add", "-f", ".satelle")
+	b.publish()
 	g.fire(t)
 	if got := readOut(t, out, "firing"); got != "firing-only" {
 		t.Fatalf("the firing tree's gate wrote %q", got)

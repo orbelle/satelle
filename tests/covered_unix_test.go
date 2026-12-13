@@ -68,6 +68,7 @@ func coveredSandbox(t *testing.T, check bool) *sandbox {
 	s.write(".satelle/satelle.toml", "[workflows]\ndefault = \"covered\"\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "config")
+	s.pushMain()
 	s.must("validate")
 	return s
 }
@@ -204,6 +205,7 @@ func judgedEntry(s *sandbox, id string) judgedJSON {
 func TestTheDiffReportsJudgedChanges(t *testing.T) {
 	t.Parallel()
 	s := coveredSandbox(t, false)
+	s.git("checkout", "-q", "-b", "feat/local")
 	id := reviewedItem(s)
 	if j := judgedEntry(s, id); j.Now != j.Judged || j.PushedHead != "" {
 		t.Fatalf("before a later commit: %+v, want now == judged and no pushed_head", j)
@@ -345,11 +347,6 @@ func TestDoneFromMainAfterALandingIsAccepted(t *testing.T) {
 		s := coveredSandbox(t, true)
 		s.git("config", "diff.mnemonicPrefix", "true")
 		s.git("config", "diff.algorithm", "histogram")
-		origin := t.TempDir()
-		if r := s.exec("git", "", "init", "-q", "--bare", origin); r.code != 0 {
-			t.Fatalf("%s", gitFailure([]string{"init", "--bare"}, r))
-		}
-		s.git("remote", "add", "origin", origin)
 		s.git("push", "-q", "origin", "main")
 		s.git("checkout", "-q", "-b", "feat/x")
 		id := reviewedItem(s)

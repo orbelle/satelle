@@ -45,7 +45,7 @@ func actKernel(t *testing.T, class string) (*Kernel, string, string) {
 	writeExec(t, filepath.Join(root, "scripts", "act.sh"), actFixture)
 	dir := t.TempDir()
 	t.Setenv("ACT_TEST_DIR", dir)
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

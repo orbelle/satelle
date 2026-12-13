@@ -116,6 +116,7 @@ func commandSandbox(t *testing.T, scope string) *commandBox {
 	s.write(".satelle/remotes/command-task-fail/satelle.toml", "[workflows]\ndefault = \"probe-fail\"\n")
 	s.git("add", ".satelle")
 	s.git("commit", "-q", "-m", "command remotes")
+	s.pushMain()
 	root, guard := installCommandNode(t, s)
 	return &commandBox{s: s, task: task, root: root, guard: guard}
 }
@@ -303,6 +304,7 @@ func commandSecretSandbox(t *testing.T) (sb *secretBox, root, guard string) {
 	s.write(".satelle/remotes/command-secret-probe/satelle.toml", string(overlay))
 	s.git("add", ".satelle")
 	s.git("commit", "-q", "-m", "command secret probe")
+	s.pushMain()
 	root, guard = installCommandNode(t, s)
 	nodeGitIsTheNodes(t, s, root)
 	return sb, root, guard
@@ -453,6 +455,7 @@ func TestCommandRemoteDefinitionRefused(t *testing.T) {
 		if r := b.s.run("validate"); r.code == 0 || !strings.Contains(r.out+r.err, "remotes/command-bad/remote.toml: "+c.key) {
 			t.Fatalf("%s: validate exit %d\n%s%s", c.key, r.code, r.out, r.err)
 		}
+		b.s.publish()
 		f := b.s.run("remote", "fire", "command-bad", b.task)
 		if f.code == 0 || !strings.Contains(f.err, c.key) {
 			t.Fatalf("%s: fire exit %d\n%s%s", c.key, f.code, f.out, f.err)
@@ -483,6 +486,7 @@ func TestCommandRemoteNetworkAllow(t *testing.T) {
 			b.s.write(".satelle/remotes/command-net/satelle.toml", string(overlay))
 			b.s.git("add", ".satelle")
 			b.s.git("commit", "-q", "-m", "command-net")
+			b.s.pushMain()
 			if c.report != "" {
 				writeFile(t, filepath.Join(b.root, "network-report"), c.report, 0o644)
 			}

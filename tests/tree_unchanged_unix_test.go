@@ -78,12 +78,7 @@ func newTreeSandbox(t *testing.T, withOrigin bool) *treeSandbox {
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "tree fixture")
 	if withOrigin {
-		origin := t.TempDir()
-		if r := s.exec("git", "", "init", "-q", "--bare", origin); r.code != 0 {
-			t.Fatalf("%s", gitFailure([]string{"init", "--bare"}, r))
-		}
-		s.git("remote", "add", "origin", origin)
-		s.git("push", "-q", "origin", "main")
+		s.pushMain()
 	}
 	return &treeSandbox{s}
 }
@@ -256,6 +251,15 @@ func TestTreeUnchangedRefusesAChangedTree(t *testing.T) {
 			s.must("story", "seat", id, "--base", "coded")
 			s.refused(id, []string{"code.go"}, []string{"left origin/main", notUsed("coded"), "The base used is origin/main"}, nil)
 			s.git("branch", "origin/main", "HEAD")
+			s.must("story", "seat", id, "--base", "origin/main")
+			before := len(s.gateRuns(id))
+			if r := s.run("story", "set", id, "--status", "build"); r.code != 1 || !strings.Contains(r.err, "origin/main does not name refs/remotes/origin/main") {
+				t.Fatalf("a local branch named origin/main: exit %d, want the snapshot unproved\n%s%s", r.code, r.out, r.err)
+			}
+			if n := len(s.gateRuns(id)); n != before {
+				t.Fatalf("a gate ran with origin/main unproved (%d gate.run, was %d)", n, before)
+			}
+			s.git("branch", "-D", "origin/main")
 			s.must("story", "seat", id, "--base", "origin/main")
 			s.refused(id, []string{"code.go"}, []string{"left origin/main"}, []string{notUsed("origin/main"), "is not used"})
 			s.must("story", "seat", id, "--base", "refs/remotes/origin/main")
@@ -461,13 +465,20 @@ func TestTreeUnchangedNamesEveryPath(t *testing.T) {
 
 func TestTreeUnchangedFailsClosedWithoutOrigin(t *testing.T) {
 	t.Parallel()
-	s := newTreeSandbox(t, false)
+	s := newTreeSandbox(t, true)
 	id := s.item("a")
+	s.git("remote", "remove", "origin")
 	for _, seat := range [][]string{nil, {"--base", "HEAD"}} {
 		s.must(append([]string{"story", "seat", id}, seat...)...)
-		code, g := s.present(id)
-		if code != 2 || g.Result != "reject" || !strings.Contains(g.Notes, "origin/main") {
-			t.Fatalf("seat %v: exit %d, gate %+v; want a refusal naming origin/main", seat, code, g)
+		r := s.run("story", "set", id, "--status", "build")
+		if r.code != 1 || !strings.Contains(r.err, "origin") {
+			t.Fatalf("seat %v: exit %d; want a refusal naming origin\n%s%s", seat, r.code, r.out, r.err)
+		}
+		if n := len(s.gateRuns(id)); n != 0 {
+			t.Fatalf("seat %v: %d gate.run with no origin, want none", seat, n)
+		}
+		if st := s.get(id).Status; st != "plan" {
+			t.Fatalf("seat %v: status %q after a refusal, want plan", seat, st)
 		}
 	}
 }
@@ -475,7 +486,7 @@ func TestTreeUnchangedFailsClosedWithoutOrigin(t *testing.T) {
 func treeToolBin(t *testing.T, shasum bool) string {
 	t.Helper()
 	bin := realDir(t, t.TempDir())
-	for _, tool := range []string{"sh", "git", "jq", "awk", "sort", "cut", "wc", "tr"} {
+	for _, tool := range []string{"sh", "git", "jq", "awk", "sort", "cut", "wc", "tr", "basename"} {
 		p, err := exec.LookPath(tool)
 		if err != nil {
 			t.Fatalf("%s is required by %s and is not on PATH", tool, treeCheck)
@@ -513,7 +524,7 @@ func TestTreeUnchangedHashesWithShasum(t *testing.T) {
 		id := s.item("a")
 		s.git("checkout", "-q", "-b", id)
 		s.must("story", "seat", id)
-		s.env["PATH"] = treeToolBin(t, true)
+		s.env["PATH"] = treeToolBin(t, true) + string(os.PathListSeparator) + s.sshShimDir()
 		s.accepted(id, "origin/main")
 		s.must("story", "set", id, "--status", "plan")
 		s.write("new.go", "package changed\n")
@@ -532,7 +543,7 @@ func TestTreeUnchangedHashesWithShasum(t *testing.T) {
 		id := s.item("a")
 		s.git("checkout", "-q", "-b", id)
 		s.must("story", "seat", id)
-		s.env["PATH"] = treeToolBin(t, false)
+		s.env["PATH"] = treeToolBin(t, false) + string(os.PathListSeparator) + s.sshShimDir()
 		code, g := s.present(id)
 		if code != 2 || g.Result != "reject" || !strings.Contains(g.Notes, "sha256sum") || !strings.Contains(g.Notes, "shasum") {
 			t.Fatalf("exit %d, gate %+v; want a refusal naming sha256sum and shasum", code, g)

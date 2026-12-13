@@ -150,7 +150,7 @@ func newCandidateSandboxWith(t *testing.T, red bool, base map[string]string) *ca
 	s.env["GIT_CONFIG_KEY_3"] = "url." + origin + ".insteadOf"
 	s.env["GIT_CONFIG_VALUE_3"] = releaseRepo
 	s.env["ORIGIN"] = origin
-	s.git("remote", "set-url", "origin", releaseRepo)
+	s.reorigin(releaseRepo)
 	s.git("fetch", "-q", "origin")
 	c.base = s.rev("HEAD")
 
@@ -187,6 +187,7 @@ to = "done"
 groups = [{ mode = "sequential", gates = ["release-run"] }]
 `)
 	s.must("validate")
+	c.publishBase()
 
 	c.fake = realDir(t, t.TempDir())
 	writeFile(t, filepath.Join(c.fake, "gh"), releaseGH, 0o755)
@@ -845,6 +846,7 @@ from = ["*"]
 to = "cancelled"
 `)
 	c.must("validate")
+	c.publishBase()
 	return c
 }
 

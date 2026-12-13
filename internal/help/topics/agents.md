@@ -550,7 +550,10 @@ panel).
 whose `.satelle/.gitignore` predates it adds the line `agents.local.toml`
 in a commit of its own, through its workflow; doctor names it until then. The
 file is not locked against agent edits by default; a repo that wants that sets
-`[gate] locked_paths = [".satelle/agents.local.toml"]`.
+`[gate] locked_paths = [".satelle/agents.local.toml"]`. A gated move never
+applies `agents.local.toml` from the work tree under judgement: its judges are
+bound from the `agents.toml` of the move's verified origin/main snapshot, with the main checkout's
+`agents.local.toml` only when the seat is a linked worktree outside it.
 
 ## herdr panel
 

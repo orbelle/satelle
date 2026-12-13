@@ -98,6 +98,11 @@ Its checks:
              otherwise, since an item whose workflow does not resolve and that
              holds no seat moves only by a person's close (satelle <kind>
              set with --reason)
+  origin-pin each origin pin of this checkout, where it came from (person,
+             factory registry, satelle.dev binding) and which governs gated
+             moves; registries that disagree, a checkout origin that is not
+             the pinned one, and no source while the ledger holds a gate run
+             are issues. It never writes a pin and never contacts an origin
   harness    a harness in use (agents.toml runs it, or the repo has its
              .claude, .cursor, .grok or .pi directory) whose hook file differs
              from satelle's current hooks: absent, holding none, running a

@@ -113,6 +113,7 @@ func dockerLocalSandbox(t *testing.T, withFake bool) (s *sandbox, id, fake strin
 	s.write(".satelle/remotes/docker-probe/remote.toml", string(probe))
 	s.git("add", ".satelle")
 	s.git("commit", "-q", "-m", "satelle")
+	s.pushMain()
 	id = s.create("story", "--title", "probe me").ID
 	if withFake {
 		fake = t.TempDir()
@@ -547,7 +548,6 @@ func taskSandbox(t *testing.T, withFake bool) (s *sandbox, task, input, fake str
 	s.write(".satelle/skills/probe-fail-check.md", failCheck)
 	s.write(".satelle/remotes/docker-task-fail/satelle.toml", "[workflows]\ndefault = \"probe-fail\"\n")
 	task = s.create("task", "--title", "Probe a docker-local task drive", "--input-kind", "story", "--input-tag", "remote-probe").ID
-	input = s.create("story", "--title", "a probe input", "--tag", "remote-probe").ID
 	def, err := os.ReadFile(filepath.Join(s.dir, ".satelle", "remotes", "docker-task-probe", "remote.toml"))
 	if err != nil {
 		t.Fatal(err)
@@ -557,6 +557,8 @@ func taskSandbox(t *testing.T, withFake bool) (s *sandbox, task, input, fake str
 	s.write(".satelle/remotes/docker-task-fail/remote.toml", strings.Replace(pinned, `name = "docker-task-probe"`, `name = "docker-task-fail"`, 1))
 	s.git("add", ".satelle")
 	s.git("commit", "-q", "-m", "task probe")
+	s.pushMain()
+	input = s.create("story", "--title", "a probe input", "--tag", "remote-probe").ID
 	return s, task, input, fake
 }
 

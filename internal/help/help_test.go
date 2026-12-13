@@ -1581,3 +1581,42 @@ func TestJudgeTimeLimitDocumented(t *testing.T) {
 		}
 	}
 }
+
+func TestGatesFromTheSnapshotDocumented(t *testing.T) {
+	flat := func(name string) string {
+		top, ok := Get(name)
+		if !ok {
+			t.Fatalf("no %s topic", name)
+		}
+		return strings.Join(strings.Fields(top.Body), " ")
+	}
+	wf := flat("workflows")
+	for _, want := range []string{
+		"one verified origin/main snapshot", "for the whole move", "workflows", "check skill", "scripts",
+		"binding", "principles", "constitution", "SATELLE_SUBSTRATE_DIR", "read-only copy",
+		"recorded base is for the diff only", "takes effect only on a later move", "--from-worktree",
+		"never records", "trusted snapshot by default", "factory registry", "satelle.dev project binding",
+		"satelle doctor", "satelle project pin-origin", "only a person", "taken automatically", "override",
+		"exact commit the pinned origin answered", "git cannot read",
+		"hostile program already running as your OS user", "sto_f1fa28ff",
+	} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("the workflows topic lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"as committed at HEAD", "it is `<worktree>/.satelle`", "Gates come from the base\"", "must be an ancestor"} {
+		if strings.Contains(wf, gone) {
+			t.Errorf("the workflows topic still says %q", gone)
+		}
+	}
+	rem := flat("remotes")
+	if !strings.Contains(rem, "verified origin/main snapshot") || strings.Contains(rem, "still the firing tree's") {
+		t.Error("the remotes topic does not say a fire ships the verified origin/main snapshot")
+	}
+	if !strings.Contains(flat("agents"), "verified origin/main snapshot") {
+		t.Error("the agents topic does not say judges are bound from the verified origin/main snapshot")
+	}
+	if !strings.Contains(flat("edit-gate"), "satelle project pin-origin") {
+		t.Error("the edit-gate topic does not list satelle project pin-origin as a person's verb")
+	}
+}

@@ -40,6 +40,7 @@ func driftNodeSandbox(t *testing.T, withFake bool) (s *sandbox, task, fake strin
 		regexp.MustCompile(`(?m)^task = ".*"$`).ReplaceAllString(string(def), `task = "`+task+`"`))
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "drift node")
+	s.pushMain()
 	return s, task, fake
 }
 
@@ -155,6 +156,7 @@ func TestDockerLocalFireDriftCheckRejects(t *testing.T) {
 	s.write(".satelle/skills/stale.md", "---\nname: stale\ntype: skill\ndescription: s\n---\n\nRun `satelle nosuchcmd <id>`.\n")
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "drift")
+	s.pushMain()
 
 	r := s.run("remote", "fire", "docker-drift-check", task)
 	t.Logf("fire:\n%s%s", r.out, r.err)

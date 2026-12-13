@@ -15,11 +15,6 @@ const substratePushedSkill = "satelle-substrate-pushed-check"
 func substratePushedSandbox(t *testing.T) *sandbox {
 	t.Helper()
 	s := newSandbox(t)
-	remote := realDir(t, t.TempDir())
-	if r := s.exec("git", "", "init", "-q", "--bare", remote); r.code != 0 {
-		t.Fatalf("%s", gitFailure([]string{"init", "--bare", remote}, r))
-	}
-	s.git("remote", "add", "origin", remote)
 	s.git("checkout", "-q", "-b", "sto_pushed")
 	s.write("tracked.txt", "one\n")
 	s.git("add", "tracked.txt")

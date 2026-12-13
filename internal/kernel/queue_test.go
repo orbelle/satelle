@@ -70,7 +70,7 @@ terminal = true
 from = ["backlog"]
 to = "done"
 `)
-		k, err := Open(Options{Root: root})
+		k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -433,7 +433,7 @@ enqueue = ["`+ref+`"]
 from = ["backlog"]
 to = "done"
 `)
-		_, err := Open(Options{Root: root})
+		_, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 		if err == nil || !strings.Contains(err.Error(), "enqueues into \""+ref+"\", which has no .satelle/queues/"+ref+".toml") {
 			t.Fatalf("enqueue %q opened: %v", ref, err)
 		}

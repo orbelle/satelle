@@ -285,6 +285,7 @@ to = "retired"
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "v0.0.2")
 	s.git("tag", "v0.0.2")
+	s.pushMain()
 	return d
 }
 
@@ -761,9 +762,6 @@ VERIFICATION: on a binary-unchanged head the drift-report opens "# Drift review 
 func unchangedDriftSandbox(t *testing.T, files map[string]string) (*driftCloseSandbox, string) {
 	t.Helper()
 	d := newDriftCloseSandbox(t)
-	origin := realDir(t, t.TempDir())
-	d.exec("git", "", "init", "-q", "--bare", origin)
-	d.git("remote", "add", "origin", origin)
 	d.git("tag", "-f", "v0.0.2")
 	for p, body := range files {
 		d.write(p, body)

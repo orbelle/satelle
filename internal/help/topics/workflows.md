@@ -261,15 +261,17 @@ the move leaves, `to` (`SATELLE_TO`) the state it enters, and `base`
 (`SATELLE_BASE`) the base commit the item's change is read against.
 
 When a check skill is a directory (`.satelle/skills/<name>/SKILL.md`),
-`SATELLE_SKILL_DIR` is set to the skill's directory and `skill_dir` is added to
-the stdin JSON object. The script still runs with the item's worktree as its
+`SATELLE_SKILL_DIR` is set to the skill's directory (in the read-only copy of
+the move's verified origin/main snapshot, see "Gates come from the verified
+origin/main snapshot") and `skill_dir`
+is added to the stdin JSON object. The script still runs with the item's worktree as its
 working directory, and shell check scripts resolve relative `scripts/<file>`
 and `assets/<file>` paths against `$SATELLE_SKILL_DIR` automatically, both
 locally and on a remote node. On a remote node `SATELLE_SKILL_DIR` names a
-read-only copy of the skill directory, staged from this repo's substrate into
-the node's gate input and never read from the checked-out head: the target repo
-needs no `.satelle/skills`, and a commit cannot change the check that judges
-it. A remote gate refuses a skill that holds a symlink or special file, and
+read-only copy of the skill directory, staged from the verified origin/main
+snapshot's `.satelle` into the node's gate input and never read from the checked-out head:
+the target repo needs no `.satelle/skills`, and a commit cannot change the
+check that judges it. A remote gate refuses a skill that holds a symlink or special file, and
 `*.local.*` files in the skill are not shipped.
 
 When the item targets a repository registered in `.satelle/repos.toml`, every
@@ -344,7 +346,7 @@ and diff drivers that the target's committed attributes select, Git LFS
 included, run as they always have and can use these helpers, because a
 target's committed content is reviewed like the control repository's own.
 Read `.satelle` through `$SATELLE_SUBSTRATE_DIR`, which is always the control
-repository's. The validate command lists a part check whose check block reads
+repository's, as the read-only copy of its verified origin/main snapshot. The validate command lists a part check whose check block reads
 `.satelle/` by a relative path or through a variable such as `$root/.satelle/`
 (an `echo` or `printf` argument is message text, not a read). When the worktree cannot be resolved the move is refused, and a
 part check never runs in another tree. For a self item neither variable is set
@@ -367,10 +369,16 @@ of its own ends any accept a gate would carry. A control repository with no
 A judge of a story whose repo is X gets, in the prompt's last block ("Rule
 files for this judgement", directly before the answer line), copies in the
 run's read-only record folder of `.satelle/repos/X/constitution.md` and
-`.satelle/repos/X/principles/*.md` as committed at HEAD, each in place of the
-shared file of the same name, and of the shared `.satelle/constitution.md`
-and `.satelle/principles/` otherwise. Only committed files count: a tracked
-file's uncommitted edit or delete does not change the rules, while a new
+`.satelle/repos/X/principles/*.md` as committed at the move's verified
+origin/main snapshot (see "Gates come from the verified origin/main
+snapshot"), each in place of the shared file of the same name,
+and of the shared `.satelle/constitution.md` and `.satelle/principles/`
+otherwise. A branch's edit of a principle or the constitution, committed or
+not, does not reach its own judges; it applies on a later move that verifies
+an `origin/main` tip containing it. Outside
+a gated move (a repository with no git, or no pin and no gate run yet), only
+committed files count: a tracked file's uncommitted edit or delete does not
+change the rules, while a new
 uncommitted part rule file, or a committed part removed from the worktree,
 refuses X's stories until it is committed, restored or removed. A
 principle's name is its file stem and must be a valid repository-style name.
@@ -389,11 +397,17 @@ injection, in `[hook] inject` of `.satelle/repos/X/satelle.toml`; see
 
 Every check (a gate's check, its trigger, an after skill, a doctor check),
 every dispatched performer and every judge also gets `SATELLE_SUBSTRATE_DIR`:
-the absolute directory of the `.satelle` governing the run. A script should
-read the substrate through it, not through a `.satelle/...` path relative to
-its working directory. In a single-repo project it is `<worktree>/.satelle`
-and the working directory is unchanged, so a relative read still works; on a
-remote node it names the `.satelle` of the checkout there.
+the absolute directory of the `.satelle` governing the run. For a gated move,
+and for `satelle gate run` unless `--from-worktree` is given,
+`SATELLE_SUBSTRATE_DIR` names the read-only copy of the move's verified
+origin/main snapshot: the `.satelle` of the exact commit the pinned origin
+answered when the move started, materialised for the run and removed when it
+ends. A script should read the substrate through it, never through a
+`.satelle/...` path relative to its working directory, which is the branch's
+work tree under judgement and not the snapshot. On a remote gate it names the
+copy staged on the node (`$root/in/substrate`); on a node a local fire
+started, the snapshot copy the fire shipped. Where no snapshot applies (see
+the table below) it is the work tree's `.satelle`.
 `satelle doctor --session <session>` notes each skill, task or remote `[setup]`
 line that reads the substrate by such a relative path.
 
@@ -695,6 +709,117 @@ untracked. A new file counts as a changed path once it is added (`git add`).
 `satelle <kind> diff <id> --stat --session <session>` adds each changed path's
 added and removed line counts and a total; a binary file is marked `binary`;
 untracked files are not counted.
+
+## Gates come from the verified origin/main snapshot
+
+Each gated move selects one verified origin/main snapshot when it starts and
+uses it for the whole move, even if `origin/main` advances, locally or on the
+remote, while the move runs. Every policy input of the move comes from that
+snapshot, never from the branch under judgement: the move's workflows and
+transitions, each gate, its check skill and scripts, its trigger and after
+skills, its judge binding (`agents.toml`), and the constitution, principles
+and part rule files its judges get. The snapshot is materialised as a
+read-only copy for the run and removed when the run ends, also on a refusal or
+a failure; `SATELLE_SUBSTRATE_DIR` names that read-only copy. A capped move's
+hold reuses the same snapshot.
+
+The recorded base is for the diff only. The item's seat base still decides
+`SATELLE_BASE`, the changed paths, the story diff, tree-unchanged, a stacked
+story's diff against its parent and a drift run's diff against the previous
+tag; it is never read as policy, and a move is not refused because its base is
+off `origin/main` or carries a different `.satelle`. The change itself is
+still the branch's work tree.
+
+When policy changes take effect: a change to a workflow, gate, check skill or
+script, binding or rule file takes effect only on a later move that verifies
+an `origin/main` tip containing it, and the workflow-change gate keeps judging
+such changes. Keep a check's scripts in its skill directory: a script
+elsewhere in the repository is the branch's.
+
+Verified means proved: `origin/main` is checked against the pinned origin with
+a `git ls-remote` of the pinned URL, run outside every repository and with no
+git configuration, and the snapshot is the exact commit the pinned origin
+answered, never a second read of `origin/main`. A local `origin/main` that is
+not that commit refuses the move until `git fetch origin main`. A `.satelle`
+on that commit that is not a directory, or holds a link, is refused. A
+registered target takes its policy from the control repository's snapshot,
+`.satelle/repos/<part>/` included, never from the target branch.
+
+The pin is taken automatically, with no person, on every move. It comes from
+the repo's entry in a factory registry: a project on this machine (its
+`[projects] paths`) whose committed `.satelle/repos.toml` registers the repo,
+read as committed at that project's HEAD, and whose `repos.local.toml` maps
+this checkout. Else it comes from the satelle.dev project binding: the
+repositories of the bound project, which satelle records when the repo is
+bound and refreshes on each sync, one of which must match the checkout's
+origin. `satelle doctor --session <session>` shows each pin and where it came
+from. Two
+registries that name different origins for one checkout refuse the move.
+`satelle project pin-origin` is a person's override, kept in satelle's
+runtime outside the repository and outranking both sources; only a person sets
+or changes it (`--replace` to change it), from their own terminal with no
+session named. An agent session is refused, a bound project's override must
+name one of its satelle.dev repositories, and a gate, a move, a dry run, a
+fire or the doctor never writes a pin. A URL with credentials, a query or a
+fragment is never pinned or recorded, and a `remote.origin.url` that differs
+from the pin refuses the move. When no source names an origin, a gated move is
+refused, except while this repository's ledger holds no gate run at all: those
+first moves read the work tree and record that they did. A bound project has no
+such window. A repository with gate runs on its ledger and no source refuses
+its gated moves, and local fires, until a factory registers it, its binding
+names its origin, or a person pins it. The proof dials no credential helper
+and no `~/.ssh/config` entry: use an `ssh://user@host:port/path` origin URL
+(default identities and `ssh-agent` still work) or a public https URL.
+
+A checkout that git cannot read (for example with `PATH` or `GIT_*` changed in
+satelle's environment) is refused, never treated as having no repository.
+
+A local fire (`satelle remote fire` to a docker-local or command node) takes
+the remote's definition and overlay from the verified origin/main snapshot and
+ships the snapshot copy as the node's substrate; a remote added or changed on
+a branch fires that way only once a verified tip contains it, and the fire is
+refused when a gated move here would be. A work-tree remote's `[secrets]`
+never withholds `PATH`, `HOME`, `XDG_CONFIG_HOME`, `TMPDIR`, satelle's own
+locating `SATELLE_*` names or a `GIT_*` name before the snapshot is read.
+
+`satelle gate run` reads the trusted snapshot by default, as a gated move
+does. Only the explicit `--from-worktree` dry-runs the work tree's copy, to try
+a gate a branch adds or changes; it prints that it did and never records a
+move or gate result, and it never counts as a move.
+
+Machine-local files: `repos.local.toml` is read from the main checkout as
+before. A gated move never applies `agents.local.toml` from the work tree under
+judgement; the main checkout's applies to a seat in a linked worktree, and a
+seat at the checkout itself is judged without it, noted in the run's
+`substrate`.
+
+Every `gate.run` records its `substrate`: `origin/main <tip> of <pinned
+origin>; pin from <source>`, where the source is `person`,
+`registry <factory>/<entry>` or `binding <slug>`, or `worktree: <reason>` where
+no snapshot applies:
+
+| Case | What happens |
+| --- | --- |
+| Any recorded base (own branch, stacked parent, tag, earlier main) | The diff only; policy is the snapshot |
+| `origin/main` not proved against the pinned origin | Refused |
+| `origin/main` moved after the proof | No effect on this move: the proved commit judges; a later move proves the new tip |
+| `remote.origin.url` differs from the pin, or is gone | Refused |
+| Two factory registries name different origins | Refused |
+| No source, and the project is bound to satelle.dev | Refused |
+| No source, and the ledger holds a gate run | Refused |
+| No source, and the ledger holds no gate run | The work tree, recorded |
+| Pinned, proved `origin/main` with no `.satelle` | The work tree, recorded |
+| A `.satelle` that is a link, a gitlink or a file, or holds a link | Refused |
+| The runtime (the override pin) inside the repository | Refused |
+| A checkout git cannot read | Refused |
+| No git repository at all | The work tree, recorded |
+| An invalid snapshot configuration | Refused |
+
+Scope: these rules keep a branch from choosing its own judge. They do not
+defend against a hostile program already running as your OS user (its
+environment such as `GIT_DIR` or `GIT_WORK_TREE`, its git or user
+configuration, its local refs or object store, or a script that unsets
+`SATELLE_SESSION`), which is tracked as sto_f1fa28ff.
 
 ## Performers
 

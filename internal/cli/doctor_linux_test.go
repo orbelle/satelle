@@ -207,6 +207,7 @@ func TestDoctorReportsEachIssueAndChangesNothing(t *testing.T) {
 			if err := os.RemoveAll(wt); err != nil {
 				t.Fatal(err)
 			}
+			registeredFixture(t, f.dir)
 		}, want: []want{
 			{"seats", "a terminal state", "--session s-done"},
 			{"seats", "no longer exists", "--session s-gone"},

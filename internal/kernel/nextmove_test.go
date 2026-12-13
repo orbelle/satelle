@@ -76,7 +76,7 @@ to = "done"
 	}
 	write(t, filepath.Join(root, "queues", "overlapq.toml"), "title = \"overlapq\"\n[trigger]\nworkflow = \"runbook\"\nmin_size = 0\noverlap = \"allow\"\n")
 	write(t, filepath.Join(root, "queues", "badref.toml"), "title = \"badref\"\n[trigger]\nworkflow = \"runbook\"\nbase = \"refs/heads/nope\"\nmin_size = 0\n")
-	k, err := Open(Options{Root: root})
+	k, err := Open(Options{Root: root, Runtime: outsideRuntime(t, root)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -45,8 +45,7 @@ func stackSandbox(t *testing.T) *sandbox {
 	s.write(".satelle/workflows/stack.toml", stackWorkflow)
 	s.write(".satelle/skills/ok.md", "---\ntype: check\n---\n```sh\ntrue\n```\n")
 	s.write(".satelle/satelle.toml", "[workflows]\ndefault = \"stack\"\n")
-	s.git("add", "-A")
-	s.git("commit", "-q", "-m", "config")
+	s.publish()
 	s.must("validate")
 	return s
 }

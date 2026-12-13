@@ -20,6 +20,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/integration"
 	"github.com/bobmcallan/satelle/internal/kernel"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 	sub "github.com/bobmcallan/satelle/internal/substrate"
 	"github.com/bobmcallan/satelle/internal/substratetest"
 )
@@ -57,7 +58,7 @@ func TestRepoFindingsMatchTheRecordedBase(t *testing.T) {
 	standInAgents(t, s)
 
 	got := repoFindings(t, s, bin)
-	derived := substrateFindings(t, s)
+	derived := derivedFindings(t, s)
 	if write {
 		head := gittest.Git(t, tree, "rev-parse", "HEAD")
 		recorded := withoutLines(got, derived)
@@ -78,7 +79,7 @@ func TestRepoFindingsMatchTheRecordedBase(t *testing.T) {
 		}
 		setCancelPanel(t, s, partCancelAgent)
 		standInAgents(t, s)
-		derived := substrateFindings(t, s)
+		derived := derivedFindings(t, s)
 		if !slices.ContainsFunc(derived, func(l string) bool { return strings.HasPrefix(l, "doctor note agents: "+partCancelAgent+" resolves ") }) {
 			t.Fatalf("the derived findings carry no agents note for %s:\n%s", partCancelAgent, strings.Join(derived, "\n"))
 		}
@@ -110,7 +111,7 @@ func TestRepoFindingsMatchTheRecordedBase(t *testing.T) {
 		appendAgents(t, s, bindings)
 		setCancelPanel(t, s, added...)
 		standInAgents(t, s)
-		derived := substrateFindings(t, s)
+		derived := derivedFindings(t, s)
 		for _, name := range added {
 			if !slices.ContainsFunc(derived, func(l string) bool { return strings.HasPrefix(l, "doctor note agents: "+name+" resolves ") }) {
 				t.Errorf("the derived findings carry no agents note for %s", name)
@@ -355,6 +356,20 @@ func sandboxConfig(t *testing.T, s *sandbox) *kernel.Config {
 		t.Fatal(err)
 	}
 	return cfg
+}
+
+func derivedFindings(t *testing.T, s *sandbox) []string {
+	t.Helper()
+	return append(substrateFindings(t, s), sandboxPinFinding(t, s))
+}
+
+func sandboxPinFinding(t *testing.T, s *sandbox) string {
+	t.Helper()
+	id, err := reporeg.NormaliseOrigin(s.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "doctor note origin-pin: " + id + " from registry factory/sandbox at <home>/factory (governs)"
 }
 
 func substrateFindings(t *testing.T, s *sandbox) []string {
