@@ -42,15 +42,16 @@ func checkPath(t *testing.T) string {
 	return bin
 }
 
-func runIntegrationCheck(t *testing.T, r *fixtureRepo) (string, int) {
+func runIntegrationCheck(t *testing.T, r *fixtureRepo) (string, int, string) {
 	t.Helper()
+	home := t.TempDir()
 	script := filepath.Join(t.TempDir(), "check.sh")
 	if err := os.WriteFile(script, []byte(integrationCheckScript(t)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("bash", script)
 	cmd.Dir = r.dir
-	cmd.Env = append(append(os.Environ(), gittest.Env()...), "PATH="+checkPath(t), "GOFLAGS=", "GOWORK=off")
+	cmd.Env = append(append(os.Environ(), gittest.Env()...), "PATH="+checkPath(t), "GOFLAGS=", "GOWORK=off", "SATELLE_HOME="+home)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if err != nil {
@@ -60,7 +61,7 @@ func runIntegrationCheck(t *testing.T, r *fixtureRepo) (string, int) {
 		}
 		code = ee.ExitCode()
 	}
-	return string(out), code
+	return string(out), code, home
 }
 
 func releaseTargetsRepo(t *testing.T, extra map[string]string) *fixtureRepo {
@@ -73,7 +74,7 @@ func releaseTargetsRepo(t *testing.T, extra map[string]string) *fixtureRepo {
 			"          - { artifact: satelled, pkg: ./cmd/satelled, goos: darwin,  goarch: arm64 }\n", 1)
 	files := map[string]string{
 		".github/workflows/release.yml": yml,
-		"Makefile":                      "test:\n\t@echo suite ran\n",
+		"Makefile":                      "test:\n\t@echo suite ran SATELLE_HOME=$$SATELLE_HOME\n",
 	}
 	for p, b := range extra {
 		files[p] = b
@@ -85,7 +86,7 @@ func TestIntegrationCheckRejectsAReleaseTargetThatDoesNotBuild(t *testing.T) {
 	r := releaseTargetsRepo(t, map[string]string{
 		"internal/a/stat_unix.go": "//go:build unix\n\npackage a\n\nimport \"syscall\"\n\nfunc Ctime(st *syscall.Stat_t) int64 { return st.Ctim.Sec }\n",
 	})
-	out, code := runIntegrationCheck(t, r)
+	out, code, _ := runIntegrationCheck(t, r)
 	if code == 0 {
 		t.Fatalf("integration check accepted a head that does not build for darwin:\n%s", out)
 	}
@@ -111,9 +112,23 @@ func TestIntegrationCheckRejectsAReleaseTargetThatDoesNotBuild(t *testing.T) {
 
 func TestIntegrationCheckAcceptsAHeadThatBuildsForEveryReleaseTarget(t *testing.T) {
 	r := releaseTargetsRepo(t, nil)
-	out, code := runIntegrationCheck(t, r)
+	out, code, home := runIntegrationCheck(t, r)
 	if code != 0 {
 		t.Fatalf("integration check exited %d on a head that builds for every target:\n%s", code, out)
+	}
+	if !strings.Contains(out, "suite ran SATELLE_HOME="+home+"\n") {
+		t.Errorf("the suite the integration check ran did not see SATELLE_HOME %s:\n%s", home, out)
+	}
+	if strings.Contains(integrationCheckScript(t), "suite.lock") {
+		if want := "took the per-machine suite lock " + filepath.Join(home, "suite.lock"); !strings.Contains(out, want) {
+			t.Errorf("integration check output lacks %q:\n%s", want, out)
+		}
+		if strings.Contains(out, "cannot open the per-machine suite lock") {
+			t.Errorf("integration check could not open its suite lock under SATELLE_HOME %s:\n%s", home, out)
+		}
+		t.Logf("the integration-check block took its suite lock at %s", filepath.Join(home, "suite.lock"))
+	} else {
+		t.Logf("this substrate's integration-check block takes no suite lock")
 	}
 	for _, want := range []string{
 		"release target darwin/arm64 builds ./cmd/satelle",
