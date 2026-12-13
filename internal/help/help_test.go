@@ -434,8 +434,11 @@ func TestSubstrateDirDocumented(t *testing.T) {
 			set = append(set, kv)
 		}
 	}
-	if len(set) != 1 || set[0] != config.SubstrateDirEnv+"=x" {
-		t.Errorf("CheckEnv{Substrate} sets %q, want only %s", set, config.SubstrateDirEnv)
+	if !slices.Equal(set, []string{config.SubstrateDirEnv + "=x", config.PolicyDirEnv + "=x"}) {
+		t.Errorf("CheckEnv{Substrate} sets %q, want %s and %s", set, config.SubstrateDirEnv, config.PolicyDirEnv)
+	}
+	if v := (gate.CheckEnv{Substrate: "x", Policy: "y"}).Vars(); !slices.Contains(v, config.PolicyDirEnv+"=y") || !slices.Contains(v, config.SubstrateDirEnv+"=x") {
+		t.Errorf("CheckEnv{Substrate, Policy} sets %q, want %s=x and %s=y", v, config.SubstrateDirEnv, config.PolicyDirEnv)
 	}
 }
 
@@ -1604,6 +1607,7 @@ func TestGatesFromTheSnapshotDocumented(t *testing.T) {
 		"| No `main` branch, or `main` with no `.satelle` |",
 		"| A `[repo] origin` on `main` that is not a plain repository URL |",
 		"hostile program already running as your OS user", "sto_f1fa28ff",
+		"SATELLE_POLICY_DIR", "the work tree under test", "read-only copy of the move's verified origin/main snapshot",
 	} {
 		if !strings.Contains(wf, want) {
 			t.Errorf("the workflows topic lacks %q", want)
@@ -1611,7 +1615,8 @@ func TestGatesFromTheSnapshotDocumented(t *testing.T) {
 	}
 	for _, gone := range []string{"as committed at HEAD", "it is `<worktree>/.satelle`", "Gates come from the base\"", "must be an ancestor",
 		"factory registry", "taken automatically", "Two factory registries", "the project is bound to satelle.dev",
-		"the ledger holds a gate run", "the ledger holds no gate run", "the factory checkout's rules"} {
+		"the ledger holds a gate run", "the ledger holds no gate run", "the factory checkout's rules",
+		"`SATELLE_SUBSTRATE_DIR` names that read-only copy", "which is always the control repository's, as the read-only copy"} {
 		if strings.Contains(wf, gone) {
 			t.Errorf("the workflows topic still says %q", gone)
 		}
