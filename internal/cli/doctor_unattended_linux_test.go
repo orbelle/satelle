@@ -395,6 +395,7 @@ func TestAutosyncLeavesSeatsWhenTheStoreIsNotReached(t *testing.T) {
 func TestAutosyncLeavesSeatsOnUnsyncedItems(t *testing.T) {
 	srv := fakeserver.Start(t, testToken)
 	a, b := boundPair(t, srv)
+	writeFile(t, filepath.Join(b.dir, ".satelle", "workflows", "default.toml"), gatelessDefault)
 	a.use(t)
 	x := createID(t, "story", "create", "--title", "forks", "--criteria", "c")
 	autosync(t, a)
