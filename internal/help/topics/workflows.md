@@ -376,7 +376,8 @@ and of the shared `.satelle/constitution.md` and `.satelle/principles/`
 otherwise. A branch's edit of a principle or the constitution, committed or
 not, does not reach its own judges; it applies on a later move that verifies
 an `origin/main` tip containing it. Outside
-a gated move (a repository with no git, or no pin and no gate run yet), only
+a gated move (a repository with no git, or one with no main branch or no
+`.satelle` on main), only
 committed files count: a tracked file's uncommitted edit or delete does not
 change the rules, while a new
 uncommitted part rule file, or a committed part removed from the worktree,
@@ -400,8 +401,9 @@ every dispatched performer and every judge also gets `SATELLE_SUBSTRATE_DIR`:
 the absolute directory of the `.satelle` governing the run. For a gated move,
 and for `satelle gate run` unless `--from-worktree` is given,
 `SATELLE_SUBSTRATE_DIR` names the read-only copy of the move's verified
-origin/main snapshot: the `.satelle` of the exact commit the pinned origin
-answered when the move started, materialised for the run and removed when it
+origin/main snapshot: the `.satelle` of the exact commit the governing origin
+(declared or pinned) answered when the move started, or for a delivery item or
+a factory with no declared origin the `.satelle` committed on main, materialised for the run and removed when it
 ends. A script should read the substrate through it, never through a
 `.satelle/...` path relative to its working directory, which is the branch's
 work tree under judgement and not the snapshot. On a remote gate it names the
