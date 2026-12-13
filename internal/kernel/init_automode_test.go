@@ -116,9 +116,9 @@ func TestInitAutoModeNamesNoStepAbsentFromTemplateWorkflows(t *testing.T) {
 			}
 		}
 	}
-	if len(tplGates) != 0 || len(tplPerformers) != 0 || len(tplQueues) != 0 || len(tplRemotes) != 0 {
-		t.Fatalf("template workflow unexpectedly has gates=%d performers=%d queues=%d remotes=%d",
-			len(tplGates), len(tplPerformers), len(tplQueues), len(tplRemotes))
+	if got := sortedKeys(tplGates); !slices.Equal(got, []string{"tidy"}) || len(tplPerformers) != 0 || len(tplQueues) != 0 || len(tplRemotes) != 0 {
+		t.Fatalf("template workflow unexpectedly has gates=%v performers=%d queues=%d remotes=%d",
+			got, len(tplPerformers), len(tplQueues), len(tplRemotes))
 	}
 
 	forbiddenSet := map[string]bool{}
@@ -134,7 +134,13 @@ func TestInitAutoModeNamesNoStepAbsentFromTemplateWorkflows(t *testing.T) {
 			addForbidden(term)
 		}
 	}
-	if len(tplGates) == 0 {
+	agentGates := 0
+	for g := range tplGates {
+		if g != "tidy" {
+			agentGates++
+		}
+	}
+	if agentGates == 0 {
 		addForbidden("gate", "gates", "review", "reviewer", "reviewers")
 	}
 	if len(tplPerformers) == 0 {
