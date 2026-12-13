@@ -21,19 +21,6 @@ type machine struct {
 	ms        *mirror.Store
 }
 
-const gatelessDefault = `name = "default"
-
-[states.backlog]
-start = true
-
-[states.done]
-terminal = true
-
-[[transition]]
-from = ["backlog"]
-to = "done"
-`
-
 func newMachine(t *testing.T) machine {
 	t.Helper()
 	dir := isolate(t)

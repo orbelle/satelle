@@ -390,11 +390,7 @@ its `commands` key.
   ledger is refused there, naming `satelle -C <control checkout> <command>`,
   and any other command still finds no `.satelle`: run it from the control
   repository (`satelle -C <control checkout> <command>`).
-- `workflows/<name>.toml` — one workflow per file. A first
-  `satelle init --session <session>` writes `workflows/default.toml`, the
-  starter workflow: its backlog → done move runs the `satelle-tidy-check` check
-  gate, which removes the linked worktrees of finished items and names each one
-  it keeps. The repo edits or replaces it.
+- `workflows/<name>.toml` — one workflow per file.
 - `skills/<name>.md` or `skills/<name>/SKILL.md` — the skills performers, gates
   and checks follow. A skill may be a single file (`skills/<name>.md`) or a
   self-contained directory in the Agent Skills layout (`skills/<name>/SKILL.md`

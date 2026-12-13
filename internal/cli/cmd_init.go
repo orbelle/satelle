@@ -32,9 +32,7 @@ func initCmd() *cobra.Command {
 		Short: "Create .satelle/ here, or list what a configured repo lacks; --print gives a shipped file",
 		Long: `In a directory with no .satelle/satelle.toml, init writes the starter
 configuration into ./.satelle (satelle.toml, agents.toml, init.toml and
-workflows/default.toml: backlog → done through the satelle-tidy-check check
-gate, shipped in skills/satelle-tidy-check/, which removes the linked worktrees
-of finished items) and validates the result.
+workflows/default.toml: backlog → done, no gates) and validates the result.
 The configuration is yours to edit and replace. When it writes volatile.toml it
 says so, and how many lines the volatile check then flags.
 

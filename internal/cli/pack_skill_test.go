@@ -48,13 +48,9 @@ start = true
 [states.done]
 terminal = true
 
-[gates.tidy]
-skill = "satelle-tidy-check"
-
 [[transition]]
 from = ["backlog"]
 to = "done"
-groups = [{ mode = "sequential", gates = ["tidy"] }]
 `
 
 const packSkillTemplate = "../../internal/kernel/template/skills/satelle-pack.md"

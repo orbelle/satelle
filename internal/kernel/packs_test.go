@@ -149,13 +149,6 @@ func TestValidateWithSkills(t *testing.T) {
 	}
 	prospect := filepath.Join(t.TempDir(), SkillsDir)
 	write(t, filepath.Join(prospect, "extra.md"), "---\nname: extra\ntype: check\n---\n\n```sh\nexit 0\n```\n")
-	for _, rel := range []string{"satelle-tidy-check/SKILL.md", "satelle-tidy-check/scripts/tidy.py"} {
-		b, err := Shipped(SkillsDir + "/" + rel)
-		if err != nil {
-			t.Fatal(err)
-		}
-		write(t, filepath.Join(prospect, filepath.FromSlash(rel)), string(b))
-	}
 	if errs := ValidateWithSkills(root, prospect); len(errs) != 0 {
 		t.Fatalf("ValidateWithSkills = %v, want none", errs)
 	}
