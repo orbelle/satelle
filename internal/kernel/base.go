@@ -275,12 +275,11 @@ func (k *Kernel) seatBase(wt worktree, ref string) (string, error) {
 }
 
 const (
-	GovernUnproved      = "unproved"
-	GovernOriginChanged = "originChanged"
-	GovernUnpinned      = "unpinned"
-	GovernPinInTree     = "pinInTree"
-	GovernNoGit         = "noGit"
-	GovernPinConflict   = "pinConflict"
+	GovernUnproved       = "unproved"
+	GovernOriginChanged  = "originChanged"
+	GovernPinInTree      = "pinInTree"
+	GovernNoGit          = "noGit"
+	GovernBadDeclaration = "badDeclaration"
 )
 
 type GoverningBaseError struct {

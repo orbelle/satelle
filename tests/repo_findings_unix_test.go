@@ -360,16 +360,12 @@ func sandboxConfig(t *testing.T, s *sandbox) *kernel.Config {
 
 func derivedFindings(t *testing.T, s *sandbox) []string {
 	t.Helper()
-	return append(substrateFindings(t, s), sandboxPinFinding(t, s))
+	return append(substrateFindings(t, s), sandboxPinFinding(t, s), "doctor note origin-pin: delivery items (a registered target) read the factory's rules committed on main and consult no origin pin")
 }
 
 func sandboxPinFinding(t *testing.T, s *sandbox) string {
 	t.Helper()
-	id, err := reporeg.NormaliseOrigin(s.url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return "doctor note origin-pin: " + id + " from registry factory/sandbox at <home>/factory (governs)"
+	return "doctor note origin-pin: none declared: this factory's own gated moves read the .satelle committed on main; fix: add [repo] origin = \"" + reporeg.DisplayOrigin(s.url) + "\" to .satelle/satelle.toml and land it on main"
 }
 
 func substrateFindings(t *testing.T, s *sandbox) []string {

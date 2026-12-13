@@ -67,7 +67,7 @@ func targetFixture(t *testing.T, floor bool) *targetFix {
 	f := &targetFix{ctl: t.TempDir(), tgt: t.TempDir(), group: `"code-ac"`}
 	gittest.Git(t, f.ctl, "init", "-q", "-b", "main")
 	write(t, filepath.Join(f.ctl, "ctl", "a.go"), "package ctl\n")
-	write(t, filepath.Join(f.ctl, ".gitignore"), ".satelle/runtime/\n.satelle/repos.local.toml\n")
+	write(t, filepath.Join(f.ctl, ".gitignore"), ".satelle/runtime/\n.satelle/runs/\n.satelle/repos.local.toml\n")
 	gittest.Git(t, f.ctl, "add", "-A")
 	gittest.Git(t, f.ctl, "commit", "-q", "-m", "init")
 	gittest.Git(t, f.ctl, "update-ref", "refs/remotes/origin/main", gittest.Git(t, f.ctl, "rev-parse", "HEAD"))
@@ -81,8 +81,7 @@ func (f *targetFix) pin(t *testing.T, k *Kernel) {
 	t.Helper()
 	gittest.Git(t, f.ctl, "add", "-A", ".satelle")
 	gittest.Git(t, f.ctl, "commit", "-q", "-m", "satelle")
-	pinTestOrigin(t, f.ctl, filepath.Dir(k.OriginPinFile))
-	registeredPin(k, filepath.Dir(k.OriginPinFile))
+	pinTestOrigin(t, f.ctl)
 }
 
 func (f *targetFix) mapTo(t *testing.T, path string) {
@@ -123,7 +122,6 @@ groups = [{ gates = [`+f.group+`] }]
 	if err != nil {
 		t.Fatal(err)
 	}
-	registeredPin(k, outsideRuntime(t, root))
 	t.Cleanup(func() { k.Close() })
 	d := &fakeDispatcher{answers: map[string]string{"r1": accept}}
 	k.Dispatcher = d
@@ -461,6 +459,9 @@ func TestTargetGitEnvWithholdsCredentials(t *testing.T) {
 					t.Fatal("no control reads")
 				}
 				for _, c := range ctl {
+					if strings.HasSuffix(c.argv, " -- .satelle") || strings.HasSuffix(c.argv, " refs/heads/main^{commit}") {
+						continue
+					}
 					if !slices.Contains(c.env, "API_TOKEN=t") || strings.Contains(c.argv, " -c ") || strings.Contains(c.argv, "--attr-source") || strings.Contains(c.argv, "--no-textconv") || strings.Contains(c.argv, "--ignore-submodules") || strings.Contains(c.argv, "--get-regexp") || strings.HasPrefix(c.argv, "-C "+f.ctl+" version") {
 						t.Errorf("self read %q (env %d entries)", c.argv, len(c.env))
 					}

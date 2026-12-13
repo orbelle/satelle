@@ -341,6 +341,10 @@ func (r Repo) Resolve(ref string) (string, error) {
 	return "", fmt.Errorf("resolve %s: %w", ref, last)
 }
 
+func (r Repo) BranchCommit(name string) (string, bool, error) {
+	return r.verifyRev("refs/heads/" + name + "^{commit}")
+}
+
 func (r Repo) RefCommit(ref string) (string, bool, error) {
 	if !strings.HasPrefix(ref, "refs/") {
 		return "", false, fmt.Errorf("ref %q is not a full ref under refs/", ref)
