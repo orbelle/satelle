@@ -63,7 +63,7 @@ func TestPinOriginOnAnUnboundRepository(t *testing.T) {
 	dir := unpinnedOrigin(t)
 	out := must(t, "project", "pin-origin")
 	b, err := os.ReadFile(pinFile(t))
-	if err != nil || !strings.Contains(out, "pinned origin file:") || !strings.Contains(out, "(was none)") || !strings.Contains(out, "overrides the automatic pin") || !strings.Contains(string(b), "file:") || !strings.Contains(string(b), `source = "person"`) {
+	if err != nil || !strings.Contains(out, "pinned origin file:") || !strings.Contains(out, "(was none)") || !strings.Contains(out, "overrides the declared origin") || !strings.Contains(string(b), "file:") || !strings.Contains(string(b), `source = "person"`) {
 		t.Fatalf("first pin: %v\n%s\n%s", err, out, b)
 	}
 	other := filepath.Join(t.TempDir(), "other.git")
@@ -146,12 +146,19 @@ func TestBindingRecordsTheProjectRepositories(t *testing.T) {
 		t.Fatalf("binding after a refresh = %+v; want both repositories", b)
 	}
 
-	k, err := r.open()
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestPinOriginHelpDescribesTheFactoryCheck(t *testing.T) {
+	isolate(t)
+	out := strings.Join(strings.Fields(must(t, "project", "pin-origin", "--help")), " ")
+	for _, want := range []string{"Only a factory checks its origin", "[repo] origin", ".satelle/satelle.toml", "committed on main", "refused", "naming both origins", "delivery item", "never refused", "person-only override", "refuses any named agent session"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("pin-origin help lacks %q:\n%s", want, out)
+		}
 	}
-	defer k.Close()
-	if ps := k.PinSources; !ps.Bound || ps.BindingSlug != "beta" || !slices.Equal(ps.BindingRepos, []string{"orbelle/beta", "orbelle/beta-site"}) {
-		t.Fatalf("kernel pin sources = %+v; want the binding's repositories", ps)
+	for _, gone := range []string{"factory registry", "automatic"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("pin-origin help still says %q", gone)
+		}
 	}
 }

@@ -78,6 +78,7 @@ its `commands` key.
       [repo]
       provision_exclude = []      # literal paths `satelle repo provision` leaves out of a target checkout (".satelle/", ".claude/"); none: a full checkout
       branch_prefixes = []        # prefixes the seatless worktree add and recreate accept before an item id ("feature/"); none: <id> only
+      origin = ""                 # this factory's own origin; its gated moves are refused when remote.origin.url differs (read from main)
 
       [substrate]                 # optional budgets, see Substrate budgets below; a key left out is not enforced
       skill_bytes = <bytes>       # most bytes per skill (a directory skill: all its files)
@@ -242,6 +243,20 @@ its `commands` key.
   accepted, in every form.
   An unsafe prefix still loads; the edit gate refuses a branch under it and
   `satelle doctor --session <session>` reports it. See `satelle help edit-gate --session <session>`.
+
+  `[repo] origin` declares the factory's own origin. Only a factory checks
+  its origin, and it reads this key from the `.satelle/satelle.toml` committed
+  on `main`, never from a branch or an uncommitted edit: a gated move on the
+  factory's own items is refused, naming both, when `remote.origin.url`
+  differs from it. Delivery items in a registered target consult no origin
+  pin. With the key absent a move is never refused for it, and
+  `satelle doctor --session <session>` shows the missing line. A value with
+  credentials, a query or a fragment is refused. A person overrides the
+  declaration with the pin-origin subcommand of the project command. A
+  satelle older than this key refuses it, since `[repo]` is decoded strictly:
+  land it after every machine runs a satelle that knows it. See `satelle help
+  workflows --session <session>`, "Gates come from the verified origin/main
+  snapshot".
 
   `[review]` picks a gate's reviewers from the item's tier. The tier is the
   value of the item's tag whose key is `tier_tag`, set by whatever the repo

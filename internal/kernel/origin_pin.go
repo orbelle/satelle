@@ -34,16 +34,12 @@ type OriginPin struct {
 
 const pinFromPerson = "person"
 
-type PinSources struct {
-	Factories    []string
-	Bound        bool
-	BindingSlug  string
-	BindingRepos []string
-}
+const PinFromDeclaration = "[repo] origin on main"
+
+const factoryMain = "main"
 
 type PinCandidate struct {
 	Pin     OriginPin
-	Factory string
 	Problem string
 }
 
@@ -228,89 +224,87 @@ func PinOrigin(req PinRequest) (old, pin OriginPin, err error) {
 	return old, pin, nil
 }
 
-func (k *Kernel) OriginPins(g gitfacts.Repo, top string) (cands []PinCandidate, chosen int, regErrs []error, err error) {
+type RepoOrigin struct {
+	Origin string `toml:"origin"`
+}
+
+func (d RepoOrigin) problems() []error {
+	if p := declaredOriginProblem(d.Origin); p != "" {
+		return []error{fmt.Errorf("%s [repo] origin: %s", config.ConfigName, p)}
+	}
+	return nil
+}
+
+func declaredOriginProblem(raw string) string {
+	if raw == "" || localOrigin(raw) || reporeg.CheckOrigin("origin", raw) == nil {
+		return ""
+	}
+	return displayOrigin(raw) + " is not a plain ssh, scp-style or http(s) repository URL"
+}
+
+func (k *Kernel) declaredOrigin(g gitfacts.Repo, top string) (decl, mainOID string, present bool, problem string, err error) {
+	oid, ok, err := g.BranchCommit(factoryMain)
+	if err != nil || !ok {
+		return "", "", false, "", err
+	}
+	tt, err := OpenCommitTree(top, oid, governedDir)
+	if err != nil {
+		return "", oid, false, "", err
+	}
+	b, ok, err := tt.Read(governedDir + "/" + config.ConfigName)
+	if err != nil || !ok {
+		return "", oid, false, "", err
+	}
+	var s struct {
+		Repo struct {
+			Origin string `toml:"origin"`
+		} `toml:"repo"`
+	}
+	if _, err := toml.Decode(string(b), &s); err != nil {
+		return "", oid, true, config.ConfigName + " is not valid TOML", nil
+	}
+	if s.Repo.Origin == "" {
+		return "", oid, false, "", nil
+	}
+	return s.Repo.Origin, oid, true, declaredOriginProblem(s.Repo.Origin), nil
+}
+
+func (k *Kernel) OriginPins(g gitfacts.Repo, top string) (cands []PinCandidate, chosen int, err error) {
 	chosen = -1
 	person, ok, err := ReadOriginPin(k.OriginPinFile)
 	if err != nil {
-		return nil, -1, nil, err
+		return nil, -1, err
 	}
 	if ok {
 		if person.Source == "" {
 			person.Source = pinFromPerson
 		}
 		cands = append(cands, PinCandidate{Pin: person})
-	}
-	if len(k.PinSources.Factories) == 0 && !k.PinSources.Bound {
-		if ok {
-			chosen = 0
-		}
-		return cands, chosen, nil, nil
-	}
-	live, lerr := g.RemoteURL("origin")
-	liveOrigin := ""
-	if lerr == nil {
-		liveOrigin, _ = reporeg.NormaliseOrigin(live)
-	}
-	var regs []reporeg.Registration
-	if len(k.PinSources.Factories) > 0 {
-		env := ruleGitEnv(os.Environ())
-		regs, regErrs = reporeg.RegisteredOrigins(k.PinSources.Factories, config.CanonicalRepoRootEnv(top, env), env)
-	}
-	firstReg := -1
-	for _, r := range regs {
-		if firstReg < 0 {
-			firstReg = len(cands)
-		}
-		cands = append(cands, PinCandidate{Factory: r.Factory, Pin: OriginPin{
-			Origin: r.Origin, URL: r.URL,
-			Source: "registry " + config.RepoName(r.Factory) + "/" + r.Name,
-		}})
-	}
-	firstBinding := -1
-	if k.PinSources.Bound {
-		slug := k.PinSources.BindingSlug
-		var bound []string
-		match := ""
-		for _, repo := range k.PinSources.BindingRepos {
-			if reporeg.HasUnsafe(repo) || strings.TrimSpace(repo) == "" {
-				continue
-			}
-			bound = append(bound, repo)
-			if match == "" && liveOrigin != "" && strings.EqualFold(liveOrigin, "github.com/"+repo) {
-				match = repo
-			}
-		}
-		if match != "" {
-			firstBinding = len(cands)
-			cands = append(cands, PinCandidate{Pin: OriginPin{Origin: liveOrigin, URL: live, Repository: match, Source: "binding " + slug}})
-		} else {
-			list := strings.Join(bound, ", ")
-			if list == "" {
-				list = "none"
-			}
-			shown := "unset"
-			if lerr == nil {
-				shown = displayOrigin(live)
-			}
-			cands = append(cands, PinCandidate{Pin: OriginPin{Source: "binding " + slug}, Problem: fmt.Sprintf("satelle.dev project %s binds no repository matching origin %s (binds: %s)", slug, shown, list)})
-		}
-	}
-	switch {
-	case ok:
 		chosen = 0
-	case firstReg >= 0:
-		first := cands[firstReg].Pin
-		for _, c := range cands[firstReg:] {
-			if c.Factory == "" || c.Pin.Origin == first.Origin {
-				continue
-			}
-			return cands, -1, regErrs, &GoverningBaseError{Reason: GovernPinConflict, Message: fmt.Sprintf("registries disagree on this checkout's origin: %s names %s, %s names %s; fix the factory registries (or a person pins the origin with satelle project pin-origin)", first.Source, first.Origin, c.Pin.Source, c.Pin.Origin)}
-		}
-		chosen = firstReg
-	case firstBinding >= 0:
-		chosen = firstBinding
 	}
-	return cands, chosen, regErrs, nil
+	decl, oid, present, problem, err := k.declaredOrigin(g, top)
+	if err != nil {
+		return cands, chosen, &GoverningBaseError{Reason: GovernNoGit, Message: fmt.Sprintf("the factory's main branch in %s could not be read for its declared origin: %v", top, err)}
+	}
+	if !present {
+		return cands, chosen, nil
+	}
+	c := PinCandidate{Pin: OriginPin{Source: PinFromDeclaration}}
+	if problem == "" {
+		origin, url, perr := pinnableOrigin(decl, top)
+		if perr != nil {
+			problem = perr.Error()
+		}
+		c.Pin.Origin, c.Pin.URL = origin, url
+	}
+	if problem != "" {
+		c.Problem = fmt.Sprintf("%s/%s on main %s [repo] origin: %s", governedDir, config.ConfigName, shortOID(oid), problem)
+	}
+	cands = append(cands, c)
+	if chosen < 0 && c.Problem == "" {
+		chosen = len(cands) - 1
+	}
+	return cands, chosen, nil
 }
 
 func (k *Kernel) GoverningPin(g gitfacts.Repo, top string) (OriginPin, bool, error) {
@@ -321,17 +315,36 @@ func (k *Kernel) originPin(g gitfacts.Repo, top string) (OriginPin, bool, error)
 	if k.OriginPinFile != "" && !outsideTree(k.OriginPinFile, top) {
 		return OriginPin{}, false, &GoverningBaseError{Reason: GovernPinInTree, Message: fmt.Sprintf("the origin pin %s lies in the work tree under judgement; open satelle with its runtime outside the repository", k.OriginPinFile)}
 	}
-	cands, chosen, _, err := k.OriginPins(g, top)
-	if err != nil || chosen < 0 {
+	cands, chosen, err := k.OriginPins(g, top)
+	if err != nil {
 		return OriginPin{}, false, err
 	}
+	if chosen < 0 {
+		for _, c := range cands {
+			if c.Problem != "" {
+				return OriginPin{}, false, &GoverningBaseError{Reason: GovernBadDeclaration, Message: c.Problem + "; fix it on main, or a person overrides with satelle project pin-origin"}
+			}
+		}
+		return OriginPin{}, false, nil
+	}
 	pin := cands[chosen].Pin
+	declared := pin.Source == PinFromDeclaration
 	live, lerr := g.RemoteURL("origin")
 	if lerr != nil {
-		return pin, false, &GoverningBaseError{Reason: GovernOriginChanged, Message: fmt.Sprintf("remote.origin.url is unset or unreadable; the pinned origin is %s (from %s); restore it, then present again", pin.Origin, pin.Source)}
+		return pin, false, &GoverningBaseError{Reason: GovernOriginChanged, Message: fmt.Sprintf("remote.origin.url is unset or unreadable; %s; restore it with git remote set-url origin %s, then present again", governingNamed(pin, declared), displayOrigin(pin.URL))}
 	}
 	if origin, _, err := pinnableOrigin(live, top); err != nil || origin != pin.Origin {
-		return pin, false, &GoverningBaseError{Reason: GovernOriginChanged, Message: fmt.Sprintf("remote.origin.url %s is not the pinned origin %s (from %s); restore it with git remote set-url origin %s", displayOrigin(live), pin.Origin, pin.Source, displayOrigin(pin.URL))}
+		if declared {
+			return pin, false, &GoverningBaseError{Reason: GovernOriginChanged, Message: fmt.Sprintf("remote.origin.url %s is not the origin %s declared in %s/%s [repo] origin on main; restore it with git remote set-url origin %s, or a person overrides the declaration with satelle project pin-origin", displayOrigin(live), displayOrigin(pin.URL), governedDir, config.ConfigName, displayOrigin(pin.URL))}
+		}
+		return pin, false, &GoverningBaseError{Reason: GovernOriginChanged, Message: fmt.Sprintf("remote.origin.url %s is not the origin %s a person pinned; restore it with git remote set-url origin %s, or a person re-pins with satelle project pin-origin --replace", displayOrigin(live), displayOrigin(pin.URL), displayOrigin(pin.URL))}
 	}
 	return pin, true, nil
+}
+
+func governingNamed(pin OriginPin, declared bool) string {
+	if declared {
+		return fmt.Sprintf("the origin declared in %s/%s [repo] origin on main is %s", governedDir, config.ConfigName, displayOrigin(pin.URL))
+	}
+	return fmt.Sprintf("the origin a person pinned is %s; a person re-pins with satelle project pin-origin --replace", displayOrigin(pin.URL))
 }

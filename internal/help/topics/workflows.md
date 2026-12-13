@@ -376,7 +376,8 @@ and of the shared `.satelle/constitution.md` and `.satelle/principles/`
 otherwise. A branch's edit of a principle or the constitution, committed or
 not, does not reach its own judges; it applies on a later move that verifies
 an `origin/main` tip containing it. Outside
-a gated move (a repository with no git, or no pin and no gate run yet), only
+a gated move (a repository with no git, or one with no main branch or no
+`.satelle` on main), only
 committed files count: a tracked file's uncommitted edit or delete does not
 change the rules, while a new
 uncommitted part rule file, or a committed part removed from the worktree,
@@ -400,8 +401,9 @@ every dispatched performer and every judge also gets `SATELLE_SUBSTRATE_DIR`:
 the absolute directory of the `.satelle` governing the run. For a gated move,
 and for `satelle gate run` unless `--from-worktree` is given,
 `SATELLE_SUBSTRATE_DIR` names the read-only copy of the move's verified
-origin/main snapshot: the `.satelle` of the exact commit the pinned origin
-answered when the move started, materialised for the run and removed when it
+origin/main snapshot: the `.satelle` of the exact commit the governing origin
+(declared or pinned) answered when the move started, or for a delivery item or
+a factory with no declared origin the `.satelle` committed on main, materialised for the run and removed when it
 ends. A script should read the substrate through it, never through a
 `.satelle/...` path relative to its working directory, which is the branch's
 work tree under judgement and not the snapshot. On a remote gate it names the
@@ -736,42 +738,43 @@ an `origin/main` tip containing it, and the workflow-change gate keeps judging
 such changes. Keep a check's scripts in its skill directory: a script
 elsewhere in the repository is the branch's.
 
-Verified means proved: `origin/main` is checked against the pinned origin with
-a `git ls-remote` of the pinned URL, run outside every repository and with no
-git configuration, and the snapshot is the exact commit the pinned origin
-answered, never a second read of `origin/main`. A local `origin/main` that is
+Verified means proved: `origin/main` is checked against the governing origin
+(declared or pinned) with a `git ls-remote` of its URL, run outside every
+repository and with no git configuration, and the snapshot is the exact commit
+the governing origin answered, never a second read of `origin/main`. A local `origin/main` that is
 not that commit refuses the move until `git fetch origin main`. A `.satelle`
 on that commit that is not a directory, or holds a link, is refused. A
-registered target takes its policy from the control repository's snapshot,
-`.satelle/repos/<part>/` included, never from the target branch.
+delivery item in a registered target takes its policy from the factory's rules
+committed on `main`, `.satelle/repos/<part>/` included, and consults no origin
+pin: never the target branch and never a factory item branch.
 
-The pin is taken automatically, with no person, on every move. It comes from
-the repo's entry in a factory registry: a project on this machine (its
-`[projects] paths`) whose committed `.satelle/repos.toml` registers the repo,
-read as committed at that project's HEAD, and whose `repos.local.toml` maps
-this checkout. Else it comes from the satelle.dev project binding: the
-repositories of the bound project, which satelle records when the repo is
-bound and refreshes on each sync, one of which must match the checkout's
-origin. `satelle doctor --session <session>` shows each pin and where it came
-from. Two
-registries that name different origins for one checkout refuse the move.
-The pin-origin subcommand of the project command is a person's override of
-the automatic pin, kept in satelle's runtime outside the repository and
-outranking both sources; only a person sets or changes it (its `--replace`
-flag changes an existing pin), from their own terminal with no session named,
-and the project command's own help shows its usage. Every agent session is
-refused, by the bash scan and by the kernel, a bound project's override must
-name one of its satelle.dev repositories, and a gate, a move, a dry run, a
-fire or the doctor never writes a pin. A URL with credentials, a query or a
-fragment is never pinned or recorded, and a `remote.origin.url` that differs
-from the pin refuses the move. When no source names an origin, a gated move is
-refused, except while this repository's ledger holds no gate run at all: those
-first moves read the work tree and record that they did. A bound project has no
-such window. A repository with gate runs on its ledger and no source refuses
-its gated moves, and local fires, until a factory registers it, its binding
-names its origin, or a person pins it. The proof dials no credential helper
-and no `~/.ssh/config` entry: use an `ssh://user@host:port/path` origin URL
-(default identities and `ssh-agent` still work) or a public https URL.
+Only a factory checks its origin. A factory declares its own origin in its
+tracked `.satelle/satelle.toml` as `[repo] origin = "<url>"`, and satelle reads
+it from the `.satelle` committed on `main`, never from the branch under
+judgement or an uncommitted edit. A gated move on one of the factory's own
+items (an item with no target repository) proves `origin/main` against that
+declaration, and is refused, naming both, when `remote.origin.url` differs from
+it or is gone. A declaration that is not a plain repository URL (one with
+credentials, a query or a fragment) is refused, and `satelle validate --session <session>` reports
+it. A delivery item, whose repository is a registered target, is never checked:
+its moves read the factory's rules committed on `main` and never read or write
+an origin pin. A factory with no declaration is never refused for it: its
+moves read the `.satelle` committed on `main`, and the work tree only where
+there is no `main` branch or `main` holds no `.satelle`, recorded either way.
+`satelle doctor --session <session>` shows the declared origin and where it
+came from, or the missing line and its fix. The pin-origin subcommand of the
+project command is a person's override of the declared origin, kept in
+satelle's runtime outside the repository and outranking the declaration; only
+a person sets or changes it (its `--replace` flag changes an existing pin),
+from their own terminal with no session named, and the project command's own
+help shows its usage. Every agent session is refused, by the bash scan and by
+the kernel, a bound project's override must name one of its satelle.dev
+repositories, and a gate, a move, a dry run, a fire or the doctor never writes
+a pin. A URL with credentials, a query or a fragment is never pinned or
+recorded, and a `remote.origin.url` that differs from a person's pin refuses
+the move too. The proof dials no credential helper and no `~/.ssh/config`
+entry: use an `ssh://user@host:port/path` origin URL (default identities and
+`ssh-agent` still work) or a public https URL.
 
 A checkout that git cannot read (for example with `PATH` or `GIT_*` changed in
 satelle's environment) is refused, never treated as having no repository.
@@ -795,22 +798,23 @@ judgement; the main checkout's applies to a seat in a linked worktree, and a
 seat at the checkout itself is judged without it, noted in the run's
 `substrate`.
 
-Every `gate.run` records its `substrate`: `origin/main <tip> of <pinned
-origin>; pin from <source>`, where the source is `person`,
-`registry <factory>/<entry>` or `binding <slug>`, or `worktree: <reason>` where
-no snapshot applies:
+Every `gate.run` records its `substrate`: `origin/main <tip> of <origin>; pin
+from <source>`, where the source is `person` or `[repo] origin on main`;
+`main <tip>; delivery item for target <name>, no origin pin`; `main <tip>; no
+origin declared ([repo] origin on main) and no person's pin`; or
+`worktree: <reason>` where no committed rules apply:
 
 | Case | What happens |
 | --- | --- |
 | Any recorded base (own branch, stacked parent, tag, earlier main) | The diff only; policy is the snapshot |
-| `origin/main` not proved against the pinned origin | Refused |
+| `origin/main` not proved against the governing origin | Refused |
 | `origin/main` moved after the proof | No effect on this move: the proved commit judges; a later move proves the new tip |
-| `remote.origin.url` differs from the pin, or is gone | Refused |
-| Two factory registries name different origins | Refused |
-| No source, and the project is bound to satelle.dev | Refused |
-| No source, and the ledger holds a gate run | Refused |
-| No source, and the ledger holds no gate run | The work tree, recorded |
-| Pinned, proved `origin/main` with no `.satelle` | The work tree, recorded |
+| `remote.origin.url` differs from the declared origin or the person's pin, or is gone | Refused |
+| A delivery item (its repository is a registered target) | The factory's rules committed on `main`; no origin pin consulted |
+| A `[repo] origin` on `main` that is not a plain repository URL | Refused |
+| No declared origin and no person's pin | The `.satelle` committed on `main`, recorded |
+| No `main` branch, or `main` with no `.satelle` | The work tree, recorded |
+| Declared or pinned, proved `origin/main` with no `.satelle` | The work tree, recorded |
 | A `.satelle` that is a link, a gitlink or a file, or holds a link | Refused |
 | The runtime (the override pin) inside the repository | Refused |
 | A checkout git cannot read | Refused |
@@ -821,7 +825,10 @@ Scope: these rules keep a branch from choosing its own judge. They do not
 defend against a hostile program already running as your OS user (its
 environment such as `GIT_DIR` or `GIT_WORK_TREE`, its git or user
 configuration, its local refs or object store, or a script that unsets
-`SATELLE_SESSION`), which is tracked as sto_f1fa28ff.
+`SATELLE_SESSION`), which is tracked as sto_f1fa28ff. A plumbing `git
+update-ref` of `main`, or a push to `main` the edit gate does not judge, moves
+the ref the declaration and the committed-main rules are read from, and stays
+in that scope.
 
 ## Performers
 
