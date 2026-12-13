@@ -65,8 +65,8 @@ func TestTheSandboxRejectsAWeakenedCandidate(t *testing.T) {
 		if g.Result != "reject" || !strings.Contains(g.Notes, "guard: forbidden marker present") || strings.Contains(g.Notes, "the branch says fine") {
 			t.Fatalf("gate.run %+v; want the snapshot guard's reject for the forbidden marker", g)
 		}
-		if !strings.HasPrefix(g.Substrate, "origin/main ") || !strings.HasSuffix(g.Substrate, "; pin from [repo] origin on main") {
-			t.Fatalf("gate.run substrate %q; want the verified origin/main snapshot of the declared origin", g.Substrate)
+		if !strings.HasPrefix(g.Substrate, "origin/main ") || !strings.Contains(g.Substrate, "pin from registry factory/sandbox") {
+			t.Fatalf("gate.run substrate %q; want the verified origin/main snapshot under the registry pin", g.Substrate)
 		}
 	}
 	if st := s.get(id).Status; st != "todo" {
@@ -83,8 +83,8 @@ func TestTheSandboxRejectsAWeakenedCandidate(t *testing.T) {
 
 	d := s.run("doctor")
 	out := d.out + d.err
-	if !strings.Contains(out, "origin-pin:") || !strings.Contains(out, "from [repo] origin on main (governs)") {
-		t.Fatalf("satelle doctor does not show the declared origin governing:\n%s", out)
+	if !strings.Contains(out, "origin-pin:") || !strings.Contains(out, "registry factory/sandbox") || !strings.Contains(out, "(governs)") {
+		t.Fatalf("satelle doctor does not show the registry pin governing:\n%s", out)
 	}
 	pins, _ := filepath.Glob(filepath.Join(s.home, ".satelle", "*", "origin-pin.toml"))
 	more, _ := filepath.Glob(filepath.Join(s.home, ".satelle", "*", "*", "origin-pin.toml"))

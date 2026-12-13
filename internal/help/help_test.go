@@ -1595,23 +1595,16 @@ func TestGatesFromTheSnapshotDocumented(t *testing.T) {
 		"one verified origin/main snapshot", "for the whole move", "workflows", "check skill", "scripts",
 		"binding", "principles", "constitution", "SATELLE_SUBSTRATE_DIR", "read-only copy",
 		"recorded base is for the diff only", "takes effect only on a later move", "--from-worktree",
-		"never records", "trusted snapshot by default", "Only a factory checks its origin", "[repo] origin",
-		"committed on `main`", "delivery item", "naming both", "never refused",
-		"satelle doctor", "only a person", "override",
-		"exact commit the governing origin answered", "git cannot read",
-		"| No declared origin and no person's pin |",
-		"| A delivery item (its repository is a registered target) | The factory's rules committed on `main`",
-		"| No `main` branch, or `main` with no `.satelle` |",
-		"| A `[repo] origin` on `main` that is not a plain repository URL |",
+		"never records", "trusted snapshot by default", "factory registry", "satelle.dev project binding",
+		"satelle doctor", "only a person", "taken automatically", "override",
+		"exact commit the pinned origin answered", "git cannot read",
 		"hostile program already running as your OS user", "sto_f1fa28ff",
 	} {
 		if !strings.Contains(wf, want) {
 			t.Errorf("the workflows topic lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"as committed at HEAD", "it is `<worktree>/.satelle`", "Gates come from the base\"", "must be an ancestor",
-		"factory registry", "taken automatically", "Two factory registries", "the project is bound to satelle.dev",
-		"the ledger holds a gate run", "the ledger holds no gate run", "the factory checkout's rules"} {
+	for _, gone := range []string{"as committed at HEAD", "it is `<worktree>/.satelle`", "Gates come from the base\"", "must be an ancestor"} {
 		if strings.Contains(wf, gone) {
 			t.Errorf("the workflows topic still says %q", gone)
 		}
@@ -1626,7 +1619,7 @@ func TestGatesFromTheSnapshotDocumented(t *testing.T) {
 	for _, topic := range []string{"workflows", "edit-gate"} {
 		body := flat(topic)
 		for _, want := range []string{
-			"pin-origin subcommand of the project command", "person", "override", "declared",
+			"pin-origin subcommand of the project command", "person", "override", "automatic",
 			"own terminal with no session named", "`--replace`", "changes an existing pin",
 			"project command's own help", "by the kernel",
 		} {

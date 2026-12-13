@@ -380,20 +380,14 @@ func pinOriginCmd(server *string) *cobra.Command {
 	var replace bool
 	cmd := &cobra.Command{
 		Use:   "pin-origin [--replace]",
-		Short: "Override the declared origin of this factory's gated moves (a person's verb)",
-		Long: `Only a factory checks its origin. A gated move on the factory's own items
-proves origin/main against the origin declared in its tracked
-.satelle/satelle.toml as [repo] origin, read as committed on main (never from
-a branch), and reads its gates from that commit's .satelle. A move is refused,
-naming both origins, when remote.origin.url differs from the declaration. A
-delivery item in a target repository is never checked: its moves read the
-factory's rules committed on main and consult no origin pin. A factory with no
-declaration is never refused for it: its moves read the .satelle committed on
-main, and satelle doctor shows the missing line and its fix.
-
-This command is the person-only override: it pins this repository's origin in
-satelle's runtime, outside the repository, and that pin outranks the
-declaration. Only a person pins: the command refuses any named agent session
+		Short: "Override the automatic origin pin of this repository's gated moves (a person's verb)",
+		Long: `Pin this repository's origin in satelle's runtime, outside the repository,
+as a person's override of the automatic pin. Every gated move proves
+origin/main against the pinned origin and reads its gates from that commit's
+.satelle. The pin is taken automatically from the repo's entry in a factory
+registry, else from the satelle.dev project binding (satelle doctor shows each
+pin and its source); this override outranks both and is not needed before a
+gated move. Only a person pins: the command refuses any named agent session
 (SATELLE_SESSION or --session). A URL with credentials, a query or a fragment
 is never pinned. When the repository is bound to a satelle.dev project, the
 origin must be one of the project's repositories. --replace changes an
@@ -426,7 +420,7 @@ existing pin. See satelle help workflows.`,
 			if old.Origin != "" {
 				was = old.Origin
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "pinned origin %s (was %s); this person's pin overrides the declared origin\n", pin.Origin, was)
+			fmt.Fprintf(cmd.OutOrStdout(), "pinned origin %s (was %s); this person's pin overrides the automatic pin\n", pin.Origin, was)
 			return nil
 		},
 	}

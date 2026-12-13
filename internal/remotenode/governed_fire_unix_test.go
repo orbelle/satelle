@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bobmcallan/satelle/internal/gate"
 	"github.com/bobmcallan/satelle/internal/gittest"
 	"github.com/bobmcallan/satelle/internal/kernel"
 )
@@ -23,17 +24,9 @@ func pinnedFire(t *testing.T) (tree string, k *kernel.Kernel, id, main string) {
 	url, _, shim := gittest.SSHOrigin(t, "origin")
 	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
 	gittest.Git(t, tree, "remote", "add", "origin", url)
-	settings := filepath.Join(tree, ".satelle", "satelle.toml")
-	body, err := os.ReadFile(settings)
-	if err != nil || strings.Contains(string(body), "[repo]") {
-		t.Fatalf("satelle.toml %q, %v; want one with no [repo] table", body, err)
-	}
-	if err := os.WriteFile(settings, append(body, []byte("\n[repo]\norigin = \""+url+"\"\n")...), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gittest.Git(t, tree, "commit", "-q", "-am", "declare origin")
 	gittest.Git(t, tree, "push", "-q", "origin", "main:main")
 	gittest.Git(t, tree, "fetch", "-q", "origin", "main")
+	k.PinSources.Factories = []string{gittest.Factory(t, t.TempDir(), map[string]gittest.Registered{"origin": {Origin: url, Path: tree}})}
 	gittest.Git(t, tree, "checkout", "-q", "-b", "feat/x")
 	return tree, k, it.ID, gittest.Git(t, tree, "rev-parse", "main")
 }
@@ -101,28 +94,32 @@ func TestARemoteOnlyOnTheBranchIsNotFiredLocally(t *testing.T) {
 }
 
 func TestAFireIsRefusedWhenTheMoveWouldBe(t *testing.T) {
-	tree, k, id, _ := pinnedFire(t)
-	gittest.Git(t, tree, "remote", "set-url", "origin", "https://example.invalid/o/elsewhere.git")
-	_, err := FireLocal(context.Background(), fireOf(t, tree, k, id, "probe"))
+	tree, k, it := localFixture(t, "1.0.0")
+	if _, err := k.Ledger.Append(it.ID, gate.KindRun, "satelle", gate.Result{Gate: "g", Result: gate.Accept}); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Cache.Sync(k.Ledger); err != nil {
+		t.Fatal(err)
+	}
+	_, err := FireLocal(context.Background(), fireOf(t, tree, k, it.ID, "probe"))
 	var gbe *kernel.GoverningBaseError
-	if !errors.As(err, &gbe) || gbe.Reason != kernel.GovernOriginChanged || !strings.Contains(err.Error(), "[repo] origin on main") {
-		t.Fatalf("a fire from a checkout whose origin is not the declared one: %v", err)
+	if !errors.As(err, &gbe) || gbe.Reason != kernel.GovernUnpinned {
+		t.Fatalf("an unpinned fire after a gate run: %v", err)
 	}
 }
 
-func TestAScratchRepositoryFireShipsTheWorkTree(t *testing.T) {
+func TestAFreshRepositoryFireShipsTheWorkTree(t *testing.T) {
 	tree, k, it := localFixture(t, "1.0.0")
-	gittest.Git(t, tree, "branch", "-M", "trunk")
 	o := fireOf(t, tree, k, it.ID, "probe")
 	def, bundle := o.Definition, o.Bundle
 	if err := governFire(&o); err != nil {
 		t.Fatal(err)
 	}
-	if !o.Governed.Worktree || !strings.HasPrefix(o.Governed.From, "worktree: no origin declared") || !strings.HasSuffix(o.Governed.From, "no main branch to read the factory's rules from") {
+	if !o.Governed.Worktree || !strings.HasPrefix(o.Governed.From, "worktree: no origin source") {
 		t.Fatalf("governed %+v, want the work tree", o.Governed)
 	}
 	if o.Definition.Name != def.Name || !bytes.Equal(o.Bundle, bundle) {
-		t.Fatal("a scratch repository's fire did not keep the definition it was given")
+		t.Fatal("a fresh repository's fire did not keep the definition it was given")
 	}
 }
 

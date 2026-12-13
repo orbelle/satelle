@@ -356,11 +356,11 @@ Always and never:
   every agent session, whatever the session variable says, since a rebind
   would change who may seat the repo's stories; a person rebinds it from
   their own terminal.
-  Overriding the declared origin, the pin-origin subcommand of the
+  Overriding the automatic origin pin, the pin-origin subcommand of the
   project command (with or without its `--replace` flag, which changes an
   existing pin), is a person's verb too, run from the person's own terminal
   with no session named: refused for every agent session by this scan and by
-  the kernel whenever a session is named, since the governing origin decides
+  the kernel whenever a session is named, since the pinned origin decides
   which commit's gates judge every gated move (see
   `satelle help workflows --session <session>`, "Gates come from the verified
   origin/main snapshot"). The project command's own help shows its usage.

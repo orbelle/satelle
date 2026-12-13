@@ -74,9 +74,6 @@ func newTreeSandbox(t *testing.T, withOrigin bool) *treeSandbox {
 		}
 	}
 	s.write(".satelle/.gitignore", strings.Join(kept, "\n"))
-	if withOrigin {
-		s.declareOrigin(s.url)
-	}
 	s.mustConfigValid()
 	s.git("add", "-A")
 	s.git("commit", "-q", "-m", "tree fixture")

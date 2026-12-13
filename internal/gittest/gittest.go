@@ -165,3 +165,40 @@ func SSHOrigin(t testing.TB, name string) (url, bare, shimDir string) {
 	Git(t, root, "init", "-q", "--bare", "-b", "main", bare)
 	return "ssh://git@" + SSHHost + "/" + SSHOwner + "/" + name + ".git", bare, shimDir
 }
+
+type Registered struct{ Origin, Path string }
+
+const factoryWorkflow = `name = "factory"
+
+[states.registered]
+start = true
+
+[states.archived]
+terminal = true
+
+[[transition]]
+from = ["registered"]
+to = "archived"
+`
+
+func Factory(t testing.TB, parent string, entries map[string]Registered) string {
+	t.Helper()
+	dir := filepath.Join(parent, "factory")
+	data := filepath.Join(dir, ".satelle")
+	if err := os.MkdirAll(data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	Git(t, dir, "init", "-q", "-b", "main")
+	var tracked, local strings.Builder
+	for name, e := range entries {
+		tracked.WriteString("[repos." + name + "]\norigin = \"" + e.Origin + "\"\n")
+		local.WriteString("[repos." + name + "]\npath = \"" + e.Path + "\"\n")
+	}
+	write(t, filepath.Join(data, "repos.toml"), tracked.String())
+	write(t, filepath.Join(data, "repos.local.toml"), local.String())
+	write(t, filepath.Join(data, "satelle.toml"), "[workflows]\ndefault = \"factory\"\n")
+	write(t, filepath.Join(data, "workflows", "factory.toml"), factoryWorkflow)
+	Git(t, dir, "add", ".satelle/repos.toml", ".satelle/satelle.toml", ".satelle/workflows/factory.toml")
+	Git(t, dir, "commit", "-q", "-m", "registry")
+	return dir
+}

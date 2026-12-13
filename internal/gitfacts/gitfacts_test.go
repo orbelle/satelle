@@ -118,27 +118,6 @@ func TestBranch(t *testing.T) {
 	}
 }
 
-func TestBranchCommit(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	dir := t.TempDir()
-	gittest.Git(t, dir, "init", "-q", "-b", "main")
-	gittest.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "one")
-	r := Repo{Dir: dir}
-	head, _ := r.Head()
-	if oid, ok, err := r.BranchCommit("main"); err != nil || !ok || oid != head {
-		t.Fatalf("present branch: %q %v %v; want %s", oid, ok, err, head)
-	}
-	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/trunk", head)
-	if oid, ok, err := r.BranchCommit("trunk"); err != nil || ok || oid != "" {
-		t.Fatalf("absent branch: %q %v %v; want absent, never the remote-tracking ref", oid, ok, err)
-	}
-	if _, _, err := (Repo{Dir: t.TempDir()}).BranchCommit("main"); err == nil {
-		t.Fatal("outside a repository: want an error")
-	}
-}
-
 func TestCleanTreeDiffEqualsDiffBetweenHead(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")

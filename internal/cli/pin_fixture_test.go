@@ -29,37 +29,26 @@ func pinFixture(t *testing.T, dir string) string {
 	return bare
 }
 
-func declaredFixture(t *testing.T, dir string) string {
+func registeredFixture(t *testing.T, dir string) string {
 	t.Helper()
 	url, _, shim := gittest.SSHOrigin(t, "origin")
 	if !strings.HasPrefix(os.Getenv("PATH"), shim+string(os.PathListSeparator)) {
 		t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
-	declareOrigin(t, dir, url)
 	originFixture(t, dir, url)
+	registerCheckout(t, dir, url)
 	return url
 }
 
-func declareOrigin(t *testing.T, dir, url string) {
+func registerCheckout(t *testing.T, dir, url string) {
 	t.Helper()
-	path := filepath.Join(dir, ".satelle", config.ConfigName)
-	b, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
+	factory := gittest.Factory(t, t.TempDir(), map[string]gittest.Registered{"origin": {Origin: url, Path: dir}})
+	gc, err := config.LoadGlobal()
+	if err != nil {
 		t.Fatal(err)
 	}
-	body, line := string(b), "origin = \""+url+"\"\n"
-	if i := strings.Index(body, "[repo]\n"); i >= 0 {
-		body = body[:i+len("[repo]\n")] + line + body[i+len("[repo]\n"):]
-	} else {
-		if body != "" && !strings.HasSuffix(body, "\n") {
-			body += "\n"
-		}
-		body += "[repo]\n" + line
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	gc.Projects.Add(factory)
+	if err := config.SaveGlobal(gc); err != nil {
 		t.Fatal(err)
 	}
 }

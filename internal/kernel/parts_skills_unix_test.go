@@ -80,6 +80,7 @@ func openSkills(t *testing.T, root string) (*Kernel, *fakeDispatcher) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { k.Close() })
+	registeredPin(k, outsideRuntime(t, root))
 	d := &fakeDispatcher{answers: map[string]string{"r1": accept, "doer": "did"}}
 	k.Dispatcher = d
 	k.Git = fakeGit{changed: []string{"src/a.go"}}

@@ -67,6 +67,7 @@ type Kernel struct {
 	QuotaFile        string
 	OriginPinFile    string
 	NodeRun          bool
+	PinSources       PinSources
 	substrate        string
 	CapacityCooldown time.Duration
 	Redact           func(string) string

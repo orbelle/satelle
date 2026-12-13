@@ -44,7 +44,7 @@ func ruleRoot(t *testing.T, files map[string]string) string {
 	writeRuleFiles(t, root, files)
 	gittest.Git(t, filepath.Dir(root), "init", "-q", "-b", "main")
 	commitAll(t, root)
-	pinTestOrigin(t, filepath.Dir(root))
+	pinTestOrigin(t, filepath.Dir(root), outsideRuntime(t, root))
 	return root
 }
 
@@ -286,10 +286,10 @@ func TestPartContentEndsCarry(t *testing.T) {
 	}{
 		{"unchanged", nil, gate.Carried},
 		{"uncommitted constitution edit", put(ConstitutionFile, "X2\n", false), gate.Carried},
-		{"constitution edit committed on main and not pushed", func(t *testing.T, root string) {
+		{"committed but not landed constitution edit", func(t *testing.T, root string) {
 			put(ConstitutionFile, "X2\n", false)(t, root)
 			commitAll(t, root)
-		}, gate.Accept},
+		}, gate.Carried},
 		{"landed constitution edit", put(ConstitutionFile, "X2\n", true), gate.Accept},
 		{"landed principle added", put(PrinciplesDir+"/c.md", "C\n", true), gate.Accept},
 		{"landed principle removed", drop(PrinciplesDir + "/b.md"), gate.Accept},
@@ -302,7 +302,7 @@ func TestPartContentEndsCarry(t *testing.T) {
 			writeRuleFiles(t, root, map[string]string{"repos/x/constitution.md": "X\n", "repos/x/principles/b.md": "B\n"})
 			gittest.Git(t, filepath.Dir(root), "init", "-q", "-b", "main")
 			commitAll(t, root)
-			pinTestOrigin(t, filepath.Dir(root))
+			pinTestOrigin(t, filepath.Dir(root), outsideRuntime(t, root))
 			ctx := context.Background()
 			k, _ := openSkills(t, root)
 			it := newSkillItem(t, k, "x")

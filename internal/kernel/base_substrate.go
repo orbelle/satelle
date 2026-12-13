@@ -42,8 +42,8 @@ func (k *Kernel) repoPresence() (worktreeWhy string, err error) {
 }
 
 type policySnapshot struct {
-	tip, origin, source, worktreeWhy, label string
-	files                                   []GovernedFile
+	tip, origin, source, worktreeWhy string
+	files                            []GovernedFile
 }
 
 func (k *Kernel) governingTop() string {
@@ -57,23 +57,27 @@ func (k *Kernel) governingTop() string {
 func (k *Kernel) governingSnapshot(it item.Item) (policySnapshot, error) {
 	top := k.governingTop()
 	g := gitfacts.Repo{Dir: top, Env: ruleGitEnv(os.Environ())}
-	if target := it.Target(); target != reporeg.Self {
-		return k.committedMainSnapshot(g, top, "delivery item for target "+target+", no origin pin")
-	}
 	pin, ok, err := k.originPin(g, top)
 	if err != nil {
-		if gbe, is := err.(*GoverningBaseError); is && gbe.Item == "" {
-			gbe.Item = it.ID
-		}
 		return policySnapshot{}, err
 	}
 	if !ok {
-		return k.committedMainSnapshot(g, top, "no origin declared ([repo] origin on main) and no person's pin")
+		if k.PinSources.Bound {
+			return policySnapshot{}, &GoverningBaseError{Item: it.ID, Reason: GovernUnpinned, Message: k.unboundMessage(g)}
+		}
+		runs, err := k.Cache.Events("", item.KindGateRun)
+		if err != nil {
+			return policySnapshot{}, err
+		}
+		if len(runs) == 0 {
+			return policySnapshot{worktreeWhy: "no origin source (factory registry, satelle.dev binding or a person's pin) and no gate run yet on this repository's ledger"}, nil
+		}
+		return policySnapshot{}, &GoverningBaseError{Item: it.ID, Reason: GovernUnpinned, Message: "no source names this repository's governing origin: register the checkout in a factory's .satelle/repos.toml (mapped in its repos.local.toml), bind it to a satelle.dev project, or a person runs satelle project pin-origin; then present again"}
 	}
 	tip, fail := proveOriginMain(g, top, pin.URL)
 	if fail != "" || !commitID.MatchString(tip) {
 		if fail == "" {
-			fail = "the governing origin answered no commit"
+			fail = "the pinned origin answered no commit"
 		}
 		return policySnapshot{}, &GoverningBaseError{Item: it.ID, Ref: DefaultBaseBranch, Reason: GovernUnproved, Message: fmt.Sprintf("the default branch cannot be proved in %s: %s", top, fail)}
 	}
@@ -91,26 +95,16 @@ func (k *Kernel) governingSnapshot(it item.Item) (policySnapshot, error) {
 	return policySnapshot{tip: tip, origin: pin.Origin, source: pin.Source, files: files}, nil
 }
 
-func (k *Kernel) committedMainSnapshot(g gitfacts.Repo, top, why string) (policySnapshot, error) {
-	oid, ok, err := g.BranchCommit(factoryMain)
-	if err != nil {
-		return policySnapshot{}, &GoverningBaseError{Reason: GovernNoGit, Message: fmt.Sprintf("the factory's main branch in %s could not be read (%v); the gates of a move here come from the .satelle committed on main, so the move is refused", top, err)}
+func (k *Kernel) unboundMessage(g gitfacts.Repo) string {
+	shown := "unset"
+	if live, err := g.RemoteURL("origin"); err == nil {
+		shown = displayOrigin(live)
 	}
-	if !ok {
-		return policySnapshot{worktreeWhy: why + "; no main branch to read the factory's rules from"}, nil
+	list := strings.Join(k.PinSources.BindingRepos, ", ")
+	if list == "" {
+		list = "none"
 	}
-	tt, err := OpenCommitTree(top, oid, governedDir)
-	if err != nil {
-		return policySnapshot{}, &BaseSubstrateError{Commit: oid, Problems: []error{err}}
-	}
-	_, files, tok, err := tt.Under(governedDir)
-	if err != nil {
-		return policySnapshot{}, &BaseSubstrateError{Commit: oid, Problems: []error{err}}
-	}
-	if !tok {
-		return policySnapshot{worktreeWhy: why + "; main " + shortOID(oid) + " has no .satelle"}, nil
-	}
-	return policySnapshot{tip: oid, files: files, label: "main " + oid + "; " + why}, nil
+	return fmt.Sprintf("this repository is bound to satelle.dev project %s, which binds no repository matching its origin %s (binds: %s); bind the repository to the project, let satelle refresh the binding (satelle ledger sync), or a person pins the origin with satelle project pin-origin", k.PinSources.BindingSlug, shown, list)
 }
 
 type GovernedSubstrate struct {
@@ -145,9 +139,6 @@ func (k *Kernel) GoverningSubstrate(id string) (GovernedSubstrate, error) {
 }
 
 func (snap policySnapshot) from() string {
-	if snap.label != "" {
-		return snap.label
-	}
 	return fmt.Sprintf("origin/main %s of %s; pin from %s", snap.tip, snap.origin, snap.source)
 }
 

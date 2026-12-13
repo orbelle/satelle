@@ -10,7 +10,7 @@ import (
 )
 
 func TestStorySetDoneReleasesEverySeat(t *testing.T) {
-	declaredFixture(t, newDoctorFixture(t).dir)
+	registeredFixture(t, newDoctorFixture(t).dir)
 	sessions := []string{"s-one", "s-two"}
 	seated := func() string {
 		id := createID(t, "story", "create", "--title", "finished", "--criteria", "c")

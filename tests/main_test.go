@@ -5,13 +5,11 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -140,37 +138,8 @@ func (s *sandbox) initOrigin() {
 	s.path = append([]string{shim}, s.path...)
 	s.git("remote", "add", "origin", url)
 	s.pushMain()
-}
-
-var repoOriginDeclared = regexp.MustCompile(`(?m)^\[repo\]\n(?:[^\[\n].*\n|\n)*?origin = "`)
-
-func (s *sandbox) declareOrigin(url string) {
-	s.t.Helper()
-	p := filepath.Join(s.dir, ".satelle", "satelle.toml")
-	b, err := os.ReadFile(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return
-	}
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	body, line := string(b), "origin = \""+url+"\"\n"
-	declared := regexp.MustCompile(`(?m)^origin = "[^"]*"\n`)
-	if i := strings.Index(body, "[repo]\n"); i >= 0 {
-		head, rest := body[:i+len("[repo]\n")], body[i+len("[repo]\n"):]
-		end := len(rest)
-		if j := strings.Index(rest, "\n["); j >= 0 {
-			end = j + 1
-		}
-		table := declared.ReplaceAllString(rest[:end], "")
-		body = head + line + table + rest[end:]
-	} else {
-		if body != "" && !strings.HasSuffix(body, "\n") {
-			body += "\n"
-		}
-		body += "[repo]\n" + line
-	}
-	writeFile(s.t, p, body, 0o644)
+	factory := gittest.Factory(s.t, s.home, map[string]gittest.Registered{"sandbox": {Origin: url, Path: s.dir}})
+	s.must("project", "add", factory)
 }
 
 func (s *sandbox) reorigin(url string) {
@@ -179,21 +148,18 @@ func (s *sandbox) reorigin(url string) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	declared := "ssh://git@" + id + ".git"
-	if err := os.Symlink(s.bare, filepath.Join(filepath.Dir(s.bare), path.Base(declared))); err != nil {
+	registered := "ssh://git@" + id + ".git"
+	if err := os.Symlink(s.bare, filepath.Join(filepath.Dir(s.bare), path.Base(registered))); err != nil {
 		s.t.Fatal(err)
 	}
-	s.declareOrigin(declared)
-	s.git("commit", "-q", "-am", "reorigin")
-	s.git("push", "-q", "origin", "HEAD:refs/heads/main")
+	factory := filepath.Join(s.home, "factory")
+	writeFile(s.t, filepath.Join(factory, ".satelle", "repos.toml"), "[repos.sandbox]\norigin = \""+registered+"\"\n", 0o644)
+	gittest.Git(s.t, factory, "commit", "-q", "-am", "reorigin")
 	s.git("remote", "set-url", "origin", url)
 }
 
 func (s *sandbox) publish() {
 	s.t.Helper()
-	if b, err := os.ReadFile(filepath.Join(s.dir, ".satelle", "satelle.toml")); err == nil && !repoOriginDeclared.Match(b) {
-		s.declareOrigin(s.url)
-	}
 	s.git("add", "-A")
 	s.git("commit", "-q", "--allow-empty", "-m", "publish")
 	s.pushMain()
