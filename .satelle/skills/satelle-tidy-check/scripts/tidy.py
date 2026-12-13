@@ -53,12 +53,22 @@ def held(control, wt, ids):
 
 
 def landed(main, wt, ids):
-    if not out(wt, "rev-list", "-1", "--no-merges", "origin/main..HEAD"):
+    if git(main, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}").returncode:
+        return False, "origin/main names no commit here"
+    ahead = git(wt, "rev-list", "-1", "--no-merges", "origin/main..HEAD")
+    if ahead.returncode:
+        return False, "git could not compare it with origin/main"
+    if not ahead.stdout.strip():
         return True, "no commits off origin/main"
-    if not any(l.startswith("+") for l in out(wt, "cherry", "origin/main", "HEAD").splitlines()):
+    cherry = git(wt, "cherry", "origin/main", "HEAD")
+    if cherry.returncode:
+        return False, "git could not compare it with origin/main"
+    if not any(l.startswith("+") for l in cherry.stdout.splitlines()):
         return True, "its commits are on origin/main"
-    on_main = set(ID.findall(out(main, "log", "--format=%s", "origin/main")))
-    if ids and ids <= on_main:
+    history = git(main, "log", "--format=%s", "origin/main")
+    if history.returncode:
+        return False, "git could not read the history of origin/main"
+    if ids and ids <= set(ID.findall(history.stdout)):
         return True, f"{', '.join(sorted(ids))} merged on origin/main"
     return False, "it has commits not on origin/main"
 

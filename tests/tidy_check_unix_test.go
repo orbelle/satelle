@@ -156,3 +156,48 @@ func TestTidyCheckWithNoItemTidiesNothing(t *testing.T) {
 		t.Errorf("tidy block output:\n%s", out)
 	}
 }
+
+func TestTidyCheckKeepsEveryWorktreeWithoutOriginMain(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not on PATH: the shipped tidy check cannot run")
+	}
+	s := newSandbox(t)
+	s.env["SATELLE_SESSION"] = "s-tidy-nomain"
+	s.git("checkout", "-q", "-B", "main")
+	s.must("init")
+	s.git("add", "-A")
+	s.git("commit", "-q", "-m", "base")
+
+	f := s.create("story", "--title", "finished").ID
+	mv := s.create("story", "--title", "moved").ID
+	s.must("story", "set", f, "--status", "done")
+
+	fWt := filepath.Join(realDir(t, t.TempDir()), f)
+	s.git("worktree", "add", "-q", "-b", f, fWt, "main")
+	s.at(fWt, func() {
+		writeFile(t, filepath.Join(fWt, "work.txt"), "work\n", 0o644)
+		s.git("add", "-A")
+		s.git("commit", "-q", "-m", "work on no remote")
+	})
+
+	s.must("story", "set", mv, "--status", "done")
+	var notes string
+	for _, g := range s.gateRuns(mv) {
+		if g.Gate == "tidy" {
+			if g.Result != "accept" {
+				t.Errorf("tidy gate result %q, want accept", g.Result)
+			}
+			notes = g.Notes
+		}
+	}
+	want := "kept " + fWt + ": its items are finished, but origin/main names no commit here"
+	if !strings.Contains(notes, want) {
+		t.Errorf("tidy notes lack %q:\n%s", want, notes)
+	}
+	if _, err := os.Stat(fWt); err != nil {
+		t.Errorf("%s was removed with no origin/main to judge it against: %v", fWt, err)
+	}
+	if strings.TrimSpace(s.git("branch", "--list", f)) == "" {
+		t.Errorf("branch %s, whose commit is on no remote, was deleted", f)
+	}
+}

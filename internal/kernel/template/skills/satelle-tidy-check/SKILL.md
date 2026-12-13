@@ -19,8 +19,10 @@ branch, when each of its items is done or cancelled with no seat bound there
 (each item read from the control directory, `$SATELLE_PROJECT_DIR`), git
 status lists nothing in it, and its work is on origin/main: no commits off
 origin/main, every commit on origin/main by patch, or each of its items named
-in a commit on origin/main (a squash merge). Otherwise it names the worktree
-and why. It exits 0 whatever it finds: its notes are the report.
+in a commit on origin/main (a squash merge). Otherwise it keeps the worktree
+and names it and why, as it does when origin/main names no commit here or git
+cannot compare the worktree with it. It exits 0 whatever it finds: its notes
+are the report.
 
 ```sh
 set -u
