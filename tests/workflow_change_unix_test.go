@@ -32,8 +32,8 @@ func TestWorkflowChangeGateIsWiredOnWorkflowRoutes(t *testing.T) {
 		workflow, from, to string
 		after, before      []string
 	}{
-		{"delivery", "in_progress", "integration", []string{"definition-unchanged", "judge-differs", "format-vet", "build-unit", "security", "constitution"}, []string{"code-ac"}},
-		{"chore", "in_progress", "integration", []string{"judge-differs", "format-vet", "build-unit", "security", "constitution"}, []string{"code-ac"}},
+		{"delivery", "in_progress", "integration", []string{"definition-unchanged", "judge-differs", "format-vet", "security", "constitution"}, []string{"code-ac"}},
+		{"chore", "in_progress", "integration", []string{"judge-differs", "format-vet", "security", "constitution"}, []string{"code-ac"}},
 		{"substrate", "in_progress", "integration", []string{"substrate-paths", "substrate-validate", "judge-differs", "volatile-literals"}, []string{"reference-review"}},
 	} {
 		w, ok := routes[c.workflow]
@@ -68,7 +68,7 @@ func TestWorkflowChangeGateIsWiredOnWorkflowRoutes(t *testing.T) {
 		}
 	}
 	checks := seqGroup("definition-unchanged", "judge-differs", "format-vet", "build-unit")
-	notLater := []string{"definition-unchanged", "judge-differs", "format-vet", "build-unit", "security", "constitution"}
+	notLater := []string{"definition-unchanged", "judge-differs", "format-vet", "security", "constitution"}
 	for _, f := range []struct {
 		name   string
 		groups []workflow.Group
@@ -78,7 +78,8 @@ func TestWorkflowChangeGateIsWiredOnWorkflowRoutes(t *testing.T) {
 		{"sequential groups", []workflow.Group{checks, seqGroup("security", "constitution", "workflow-change"), seqGroup("code-ac")}, true},
 		{"workflow-change absent", []workflow.Group{checks, parGroup("security", "constitution", "code-ac")}, false},
 		{"code-ac in an earlier group", []workflow.Group{checks, seqGroup("code-ac"), parGroup("security", "constitution", "workflow-change")}, false},
-		{"a check after workflow-change", []workflow.Group{seqGroup("definition-unchanged", "judge-differs", "format-vet"), parGroup("security", "constitution", "workflow-change", "code-ac"), seqGroup("build-unit")}, false},
+		{"build-unit after the judged group", []workflow.Group{seqGroup("definition-unchanged", "judge-differs", "format-vet"), parGroup("security", "constitution", "workflow-change", "code-ac"), seqGroup("build-unit")}, true},
+		{"a check after workflow-change", []workflow.Group{seqGroup("definition-unchanged", "judge-differs", "build-unit"), parGroup("security", "constitution", "workflow-change", "code-ac"), seqGroup("format-vet")}, false},
 	} {
 		tr := &workflow.Transition{From: []string{"in_progress"}, To: "integration", Groups: f.groups}
 		if got := orderProblems(tr, "workflow-change", notLater, []string{"code-ac"}); (len(got) == 0) != f.ok {
