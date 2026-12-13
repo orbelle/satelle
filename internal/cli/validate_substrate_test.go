@@ -176,6 +176,28 @@ func readmePathMisses(root, data, text string) []string {
 	return out
 }
 
+func TestReadmeSaysSatelleFactoryHoldsTheProcess(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	if !strings.Contains(text, "satelle-factory") {
+		t.Error("README.md does not say satelle-factory holds satelle's process")
+	}
+	if strings.Contains(text, "this repo's own satelle gates") {
+		t.Error("README.md still says the tests run in this repo's own satelle gates")
+	}
+	for n, line := range strings.Split(text, "\n") {
+		for _, m := range reReadmeTarget.FindAllStringSubmatch(line, -1) {
+			p := strings.TrimPrefix(m[1], "./")
+			if p == ".satelle" || strings.HasPrefix(p, ".satelle/") {
+				t.Errorf("README.md:%d: link %s points at a .satelle in this repository", n+1, m[1])
+			}
+		}
+	}
+}
+
 func TestReadmeNamesTheBinaryAndRepo(t *testing.T) {
 	root := filepath.Join("..", "..")
 	b, err := os.ReadFile(filepath.Join(root, "README.md"))
