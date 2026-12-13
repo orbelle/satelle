@@ -49,7 +49,7 @@ func TestInitTwoStateEndToEnd(t *testing.T) {
 		t.Fatalf("created %+v", it)
 	}
 	res, err := k.Transition(context.Background(), it.ID, "done", "tester")
-	if err != nil || !res.Moved || res.Item.Status != "done" || len(res.Gates) != 0 {
+	if err != nil || !res.Moved || res.Item.Status != "done" || len(res.Gates) != 1 || res.Gates[0].Gate != "tidy" || res.Gates[0].Result != "accept" {
 		t.Fatalf("transition %+v %v", res, err)
 	}
 	if _, err := k.Transition(context.Background(), it.ID, "backlog", "tester"); err == nil {

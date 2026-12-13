@@ -45,7 +45,7 @@ func TestInitWalksAStoryToDone(t *testing.T) {
 	for _, e := range s.ledger(it.ID, "") {
 		kinds = append(kinds, e.Kind)
 	}
-	if strings.Join(kinds, " ") != "item.created item.transitioned" {
+	if strings.Join(kinds, " ") != "item.created gate.start gate.run item.transitioned" {
 		t.Errorf("ledger kinds = %v", kinds)
 	}
 	if r := s.run("story", "set", it.ID, "--status", "backlog"); r.code == 0 {
