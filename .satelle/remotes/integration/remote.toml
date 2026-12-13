@@ -1,0 +1,19 @@
+version = 1
+name = "integration"
+provider = "docker-local"
+satelle_version = "1.0.26"
+
+[machine]
+image = "golang:1.27-alpine"
+
+[drive]
+kind = "item"
+
+[setup]
+on_create = ["apk add --no-cache git make bash jq curl"]
+
+[network]
+allow = ["dl-cdn.alpinelinux.org", "proxy.golang.org", "sum.golang.org", "storage.googleapis.com"]
+
+[lifecycle]
+scope = "run"

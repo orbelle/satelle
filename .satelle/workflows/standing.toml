@@ -1,0 +1,12 @@
+name = "standing"
+
+[states.defined]
+start = true
+waits = "a decision to retire it; a standing definition is not driven"
+
+[states.retired]
+terminal = true
+
+[[transition]]
+from = ["defined"]
+to = "retired"

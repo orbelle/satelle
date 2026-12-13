@@ -1,0 +1,51 @@
+name = "runbook"
+
+[states.backlog]
+start = true
+
+[states.in_progress]
+performer = { agent = "executor", skill = "task-run" }
+
+[states.done]
+terminal = true
+
+[states.cancelled]
+terminal = true
+
+[gates.validate-before]
+skill = "satelle-task-validate-before-review"
+
+[gates.validate-after]
+skill = "satelle-task-validate-after-review"
+panel = ["reviewer-gemini-4-hydrogen-medium"]
+combine = "all"
+after = ["satelle-verdict-notes-check", "satelle-verdict-reference-check", "satelle-drift-accept-quoted"]
+
+[gates.release-kept]
+skill = "satelle-release-kept-check"
+
+[gates.drift-constitution]
+skill = "satelle-drift-constitution-review"
+panel = ["reviewer-gemini-4-hydrogen-high"]
+combine = "all"
+trigger = "satelle-drift-run-trigger"
+paths = ["cmd/**", "internal/**", "go.mod", "go.sum", ".satelle/constitution.md", ".satelle/principles/**"]
+after = ["satelle-verdict-notes-check", "satelle-verdict-reference-check", "satelle-drift-diff-covered"]
+
+[gates.drift-closures]
+skill = "satelle-drift-closures-check"
+trigger = "satelle-drift-run-trigger"
+
+[[transition]]
+from = ["backlog"]
+to = "in_progress"
+groups = [{ mode = "sequential", gates = ["validate-before"] }]
+
+[[transition]]
+from = ["in_progress"]
+to = "done"
+groups = [{ mode = "sequential", gates = ["release-kept", "drift-constitution", "drift-closures", "validate-after"] }]
+
+[[transition]]
+from = ["*"]
+to = "cancelled"

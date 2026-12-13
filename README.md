@@ -207,17 +207,15 @@ go test ./...        # the unit tests of every package
 make test            # every package and the integration suite under tests/, in a hermetic home
 make integration     # only the integration suite
 make install         # build both binaries into ~/.local/bin
-SATELLE_SUBSTRATE=<satelle-factory>/.satelle/repos/satelle make test   # the substrate-reading tests, against satelle's process in satelle-factory; unset, they skip naming SATELLE_SUBSTRATE
 ```
 
 The integration suite builds `satelle` and `satelled` once and drives them as a
 user would, each test in its own home and a fresh git repo.
 
-GitHub runs no tests: they run locally, in the gates satelle-factory holds
-for satelle. satelle is built with satelle, but this repository holds no
-.satelle of its own: satelle-factory governs it and holds satelle's process,
-its part under .satelle/repos/satelle. A release is cut by that process,
-which dispatches [`.github/workflows/release.yml`](./.github/workflows/release.yml); a push to
+GitHub runs no tests: they run locally, in this repo's own satelle gates.
+satelle is built with satelle; its process is the configuration under
+[`.satelle/`](./.satelle). A release is cut by that process, which dispatches
+[`.github/workflows/release.yml`](./.github/workflows/release.yml); a push to
 main publishes nothing. `.version` holds the version of each binary.
 
 ## License
