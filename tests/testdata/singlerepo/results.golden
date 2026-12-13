@@ -54,12 +54,9 @@ Edits are allowed only while this session holds a seat, at this worktree, on an 
 
 Drive each seated item to a terminal state of its workflow. A turn may end with one short of that only at a park state or at a state that declares it waits on an external party (waits: a person's approval, an outside CI or score). Otherwise the stop is blocked once, naming the next move: make it. The stop straight after a blocked one is let through.
 satelle doctor: N issue(s) (read-only; `satelle doctor` lists each with its fix)
-  init (2): this release ships .satelle/skills/satelle-tidy-check/SKILL.md, which the repo lacks — fix: adding it changes the substrate, which is a substrate story, and raising one is the user's decision. That story's session writes the file from: satelle init --print .satelle/skills/satelle-tidy-check/SKILL.md --session <session>. Raise it with: satelle story create --category 'substrate' --title 'Add the .satelle files this release ships' --criteria 'satelle doctor no longer reports init: this release ships .satelle/skills/satelle-tidy-check/SKILL.md, which the repo lacks' --criteria 'satelle doctor no longer reports init: this release ships .satelle/skills/satelle-tidy-check/scripts/tidy.py, which the repo lacks' --session <session>
   harness (1): claude: .claude/settings.json is absent, so this session has no satelle context or edit gate — fix: satelle agents install claude
-  substrate findings (2): fixing them changes the substrate. Ask the user: should I raise and implement a satelle story to update and fix substrate issues?
 [system message]
 satelle doctor: N issue(s); run `satelle doctor` for each
-  init (2) — fix: adding it changes the substrate, which is a substrate story, and raising one is the user's decision. That story's session writes the file from: satelle init --print .satelle/skills/satelle-tidy-check/SKILL.md --session <session>. Raise it with: satelle story create --category 'substrate' --title 'Add the .satelle files this release ships' --criteria 'satelle doctor no longer reports init: this release ships .satelle/skills/satelle-tidy-check/SKILL.md, which the repo lacks' --criteria 'satelle doctor no longer reports init: this release ships .satelle/skills/satelle-tidy-check/scripts/tidy.py, which the repo lacks' --session <session>
   harness (1) — fix: satelle agents install claude
 [exit 0]
 === seat sto_35c66e93
