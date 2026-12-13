@@ -445,7 +445,13 @@ verdict). Besides the check variables each sees
 `SATELLE_GATE_BINDING`, and its stdin JSON object adds `gate`, `result`, `binding`,
 `notes` and, for a judged gate, `members`: each judge's own `binding`,
 `result` and `notes` (one entry for a single judge, one per panel member in
-panel order; none for a check gate or a carry). Exit 0 keeps the result and
+panel order; none for a check gate or a carry). For a gate a single-judge
+slot (`[review.select.<gate>]`) judged or carried, each also sees
+`SATELLE_GATE_TIER`, `SATELLE_GATE_REQUESTED` (empty without a preference),
+`SATELLE_GATE_CHOSEN` and `SATELLE_GATE_ELIGIBLE` (the eligible bindings,
+comma-joined in configured order), and its stdin adds `selection`, the same
+object the gate.run records; a gate without a slot sees none of them, so an
+after check can verify the effective choice and refuse it. Exit 0 keeps the result and
 its output, if any, joins the notes as `after <skill>: …`. Any other exit (or a
 check that times out, cannot start or is missing) turns the result into a
 reject with its output, and the checks after it do not run: each is noted
@@ -483,6 +489,11 @@ dry run (`satelle gate run`) records neither. A gate with `carry = true`
 reuses an earlier accept of the same gate on the same item across transitions
 while its coverage is unchanged (and while its review `tier` is unchanged when
 `[review]` in `satelle.toml` picked its reviewers; `satelle help configuration --session <session>`).
+A gate a single-judge slot judges carries an accept only when the earlier
+accept also has a `selection` with the same `eligible` list and, when the
+move prefers a binding (`--prefer-judge`), only when that binding was the
+`chosen` one; the carried `gate.run` keeps the earlier `selection` with
+`reason` `carried`.
 The carried `gate.run` names the reused accept's transition and time in
 `notes` and `carried_from`, even across chained carries; any change to
 coverage, or a newer reject or error, runs the gate again.

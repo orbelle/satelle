@@ -148,7 +148,7 @@ func (k *Kernel) holdIfCapped(ctx context.Context, res TransitionResult, w *work
 		return res, nil
 	}
 	h := holdOf(res.From, counted)
-	moved, err := k.transitionWith(ctx, id, hc.To, actor, "", &h, bv)
+	moved, err := k.transitionWith(ctx, id, hc.To, actor, "", &h, bv, nil)
 	if err != nil {
 		return res, fmt.Errorf("%s reached its cap of %d rejected rounds leaving %s, but holding it at %s failed: %w", id, hc.Rounds, res.From, hc.To, err)
 	}

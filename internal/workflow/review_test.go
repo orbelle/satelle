@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,43 @@ func TestReviewWith(t *testing.T) {
 	}
 	if len(shared.Panels["review"]) != 2 {
 		t.Errorf("With changed the shared review: %+v", shared)
+	}
+}
+
+func TestReviewSelectSlot(t *testing.T) {
+	sel := map[string]map[string][]string{"g": {"high": {"ra", "rb"}}}
+	part := Review{Select: sel}
+	if part.Empty() {
+		t.Fatal("a review holding only select is empty")
+	}
+	if got := (Review{TierTag: "risk"}).With(part); !reflect.DeepEqual(got.Select, sel) || got.Panels != nil {
+		t.Fatalf("With a select-only part = %+v", got)
+	}
+	shared := Review{TierTag: "risk", Panels: map[string]map[string][]string{"g": {"high": {"p"}}, "h": {"high": {"q"}}}}
+	got := shared.With(part)
+	if _, ok := got.Panels["g"]; ok || !reflect.DeepEqual(got.Select["g"], sel["g"]) || len(got.Panels["h"]["high"]) != 1 {
+		t.Fatalf("a part slot over a shared panel: %+v", got)
+	}
+	back := Review{TierTag: "risk", Select: sel}.With(Review{Panels: map[string]map[string][]string{"g": {"high": {"p"}}}})
+	if _, ok := back.Select["g"]; ok || len(back.Panels["g"]["high"]) != 1 {
+		t.Fatalf("a part panel over a shared slot: %+v", back)
+	}
+	if got := shared.With(Review{Panels: map[string]map[string][]string{"h": {"high": {"z"}}}}); !reflect.DeepEqual(got.Panels["g"], shared.Panels["g"]) || got.Select != nil {
+		t.Fatalf("With without select changed the panels: %+v", got)
+	}
+
+	rev := Review{TierTag: "risk", Select: sel}
+	g, tier, err := rev.Resolve("g", Gate{Agent: "own", Panel: []string{"x"}}, []string{"high"})
+	if err != nil || tier != "high" || g.Agent != "ra" || g.Panel != nil || !slices.Equal(rev.Eligible("g", tier), []string{"ra", "rb"}) {
+		t.Fatalf("resolve: %+v %q %v", g, tier, err)
+	}
+	if g, tier, _ := rev.Resolve("g", Gate{Agent: "own"}, []string{"low"}); g.Agent != "own" || tier != "" || rev.Eligible("g", "low") != nil {
+		t.Fatalf("a tier with no slot: %+v %q", g, tier)
+	}
+	if !slices.Equal(rev.SelectAgents("g"), []string{"ra", "rb"}) || len(rev.Agents("g")) != 0 {
+		t.Fatalf("agents %v %v", rev.SelectAgents("g"), rev.Agents("g"))
+	}
+	if !slices.Equal(rev.Tiers([]string{"risk:high", "x:y", "risk:high"}), []string{"high"}) {
+		t.Fatalf("tiers %v", rev.Tiers([]string{"risk:high"}))
 	}
 }

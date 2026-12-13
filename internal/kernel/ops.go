@@ -401,15 +401,19 @@ func (k *Kernel) TransitionAs(ctx context.Context, id, to, actor, session string
 	return k.transitionAs(ctx, id, to, actor, session, nil)
 }
 
+func (k *Kernel) TransitionPrefer(ctx context.Context, id, to, actor, session string, prefer map[string]string) (TransitionResult, error) {
+	return k.transitionWith(ctx, id, to, actor, session, nil, nil, prefer)
+}
+
 func (k *Kernel) transition(ctx context.Context, id, to, actor string, hold *item.Hold) (TransitionResult, error) {
 	return k.transitionAs(ctx, id, to, actor, "", hold)
 }
 
 func (k *Kernel) transitionAs(ctx context.Context, id, to, actor, session string, hold *item.Hold) (TransitionResult, error) {
-	return k.transitionWith(ctx, id, to, actor, session, hold, nil)
+	return k.transitionWith(ctx, id, to, actor, session, hold, nil, nil)
 }
 
-func (k *Kernel) transitionWith(ctx context.Context, id, to, actor, session string, hold *item.Hold, bv *policyView) (TransitionResult, error) {
+func (k *Kernel) transitionWith(ctx context.Context, id, to, actor, session string, hold *item.Hold, bv *policyView, prefer map[string]string) (TransitionResult, error) {
 	it, events, err := k.load(id)
 	if err != nil {
 		return TransitionResult{}, err
@@ -442,6 +446,9 @@ func (k *Kernel) transitionWith(ctx context.Context, id, to, actor, session stri
 	}
 	if typ, ok := w.States[it.Status].Operated(); ok && !operatorRecorded(item.SinceEntered(events), typ) {
 		return res, &OperatorRecordError{Item: id, Kind: it.Kind, State: it.Status, Type: typ}
+	}
+	if err := preferProblem(kv.ReviewFor(it), it, tr, prefer); err != nil {
+		return res, err
 	}
 	var accepted *item.Request
 	if hold == nil && tr.Request != nil {
@@ -478,6 +485,7 @@ func (k *Kernel) transitionWith(ctx context.Context, id, to, actor, session stri
 	}
 	defer done()
 	run.SubstrateFrom, run.SubstrateCopy = bv.from, kv.substrate != ""
+	run.Prefer = prefer
 	rec := &recorder{k: k, id: id, actor: actor, key: gate.TransitionKey(it.Status, to), at: item.NewID("att"), head: events[len(events)-1].Hash}
 	run.Started, run.Finished = rec.start, rec.finish
 	run.Tags = func() ([]string, error) {
@@ -1174,4 +1182,35 @@ func rejections(it item.Item, events []ledger.Event) string {
 		}
 	}
 	return b.String()
+}
+
+func preferProblem(rev workflow.Review, it item.Item, tr *workflow.Transition, prefer map[string]string) error {
+	if len(prefer) == 0 {
+		return nil
+	}
+	tiers := rev.Tiers(it.Tags)
+	for _, gname := range sortedKeys(prefer) {
+		binding := prefer[gname]
+		on := false
+		for _, g := range tr.Groups {
+			on = on || slices.Contains(g.Gates, gname)
+		}
+		if !on {
+			return fmt.Errorf("--prefer-judge %s=%s: gate %q is not on the move %s -> %s", gname, binding, gname, it.Status, tr.To)
+		}
+		if _, ok := rev.Select[gname]; !ok {
+			return fmt.Errorf("--prefer-judge %s=%s: gate %q has no single-judge slot; [review.select.%s] is not configured", gname, binding, gname, gname)
+		}
+		if len(tiers) != 1 {
+			return fmt.Errorf("--prefer-judge %s=%s: item %s carries %d %s tag(s), so no single-judge slot of gate %q applies", gname, binding, it.ID, len(tiers), rev.TierTag, gname)
+		}
+		eligible := rev.Eligible(gname, tiers[0])
+		if len(eligible) == 0 {
+			return fmt.Errorf("--prefer-judge %s=%s: gate %q has no single-judge slot at tier %s", gname, binding, gname, tiers[0])
+		}
+		if !slices.Contains(eligible, binding) {
+			return fmt.Errorf("--prefer-judge %s=%s: %q is not eligible for gate %q at tier %s (eligible: %s)", gname, binding, binding, gname, tiers[0], strings.Join(eligible, ", "))
+		}
+	}
+	return nil
 }

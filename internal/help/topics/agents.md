@@ -55,6 +55,13 @@ judge (the same rule as a judge's grant), that is a judge of the same
 gate's judge set (its default judges, or one `[review.panels.<gate>]` tier's
 panel, each apart, since a tier's panel replaces the default), or that another
 judge of that set also names, so one binding never answers for two judges.
+A binding listed in a single-judge slot (`[review.select.<gate>]`, see
+`satelle help configuration --session <session>`) may name a fallback only
+inside the eligible set: the fallback must be in the same tier's list, and
+`satelle validate --session <session>` refuses one outside it. A slot never
+inserts a member's fallback out of order: its alternatives are the list
+itself, walked in configured order, and quota and capacity memory applies to
+every member of the slot whether or not it names a fallback.
 
 When a judge with a fallback is refused for quota and the refusal states a
 reset time (`... quota ... Resets in 41m25s`, as agy reports it), satelle

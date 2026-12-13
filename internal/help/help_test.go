@@ -1646,3 +1646,38 @@ func TestGatesFromTheSnapshotDocumented(t *testing.T) {
 		t.Error("the workflows topic lacks the heading edit-gate cites")
 	}
 }
+
+func TestSelectSlotDocumented(t *testing.T) {
+	para := func(topic, start string) string {
+		t.Helper()
+		top, ok := Get(topic)
+		if !ok {
+			t.Fatalf("no %s topic", topic)
+		}
+		i := strings.Index(top.Body, start)
+		if i < 0 {
+			t.Fatalf("the %s topic has no paragraph starting %q", topic, start)
+		}
+		p := top.Body[i:]
+		if end := strings.Index(p, "\n\n"); end >= 0 {
+			p = p[:end]
+		}
+		return strings.Join(strings.Fields(p), " ")
+	}
+	slot := para("configuration", "`[review.select.<gate>]` is a single-judge slot")
+	if strings.Contains(slot, "[review] picks a gate's reviewers") || !strings.Contains(slot, "separate from `[review.panels]`") || !strings.Contains(slot, "never a model, level or grant") {
+		t.Errorf("the configuration topic's slot paragraph: %q", slot)
+	}
+	if panels := para("configuration", "`[review]` picks a gate's reviewers"); strings.Contains(panels, "[review.select.") {
+		t.Errorf("the panels paragraph describes the slot: %q", panels)
+	}
+	if p := para("agents", "A binding listed in a single-judge slot"); !strings.Contains(p, "the fallback must be in the same tier's list") {
+		t.Errorf("the agents topic does not bound a slot member's fallback: %q", p)
+	}
+	if p := para("workflows", "A gate's `after` is a list of check skills"); !strings.Contains(p, "`SATELLE_GATE_CHOSEN`") || !strings.Contains(p, "`selection`") {
+		t.Errorf("the after-check paragraph does not document the selection: %q", p)
+	}
+	if p := para("workflows", "Each gate of a presentation is recorded"); !strings.Contains(p, "`selection` with the same `eligible` list") {
+		t.Errorf("the carry rule does not cover a slot: %q", p)
+	}
+}

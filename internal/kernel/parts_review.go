@@ -77,7 +77,7 @@ func (c *Config) usedJudges(w *workflow.Workflow, gname string) []string {
 		if len(p.Problems) > 0 {
 			continue
 		}
-		for _, a := range p.Review.Agents(gname) {
+		for _, a := range append(p.Review.Agents(gname), p.Review.SelectAgents(gname)...) {
 			if !slices.Contains(out, a) {
 				out = append(out, a)
 			}
@@ -100,7 +100,7 @@ func (c *Config) partReviewProblems(p *Part) []error {
 	}
 	eff := shared.With(p.Review)
 	cat := c.Agents.Overlay(c.PartAgents[x])
-	for _, e := range (workflow.Review{TierTag: eff.TierTag, Panels: p.Review.Panels}).Validate(file, c.reviewGateIn(x), cat.Has) {
+	for _, e := range (workflow.Review{TierTag: eff.TierTag, Panels: p.Review.Panels, Select: p.Review.Select}).Validate(file, c.reviewGateIn(x), cat.Has) {
 		errs = append(errs, partSafe(e))
 	}
 	for _, w := range c.servingWorkflows(x) {
@@ -108,15 +108,20 @@ func (c *Config) partReviewProblems(p *Part) []error {
 			continue
 		}
 		wcat := c.AgentsFor(w)
-		for _, gname := range sortedKeys(p.Review.Panels) {
-			if _, ok := w.Gates[gname]; !ok {
-				continue
-			}
-			for _, tier := range sortedKeys(p.Review.Panels[gname]) {
-				for _, a := range p.Review.Panels[gname][tier] {
-					if cat.Has(a) && !wcat.Has(a) {
-						errs = append(errs, partErr("%s: [review.panels.%s] %s: agent %s is not in the shared %s, which shared workflow %s dispatches gate %s from",
-							file, gname, tier, strconv.Quote(a), AgentsFile, w.Name, strconv.Quote(gname)))
+		for _, kind := range []struct {
+			name string
+			m    map[string]map[string][]string
+		}{{"panels", p.Review.Panels}, {"select", p.Review.Select}} {
+			for _, gname := range sortedKeys(kind.m) {
+				if _, ok := w.Gates[gname]; !ok {
+					continue
+				}
+				for _, tier := range sortedKeys(kind.m[gname]) {
+					for _, a := range kind.m[gname][tier] {
+						if cat.Has(a) && !wcat.Has(a) {
+							errs = append(errs, partErr("%s: [review.%s.%s] %s: agent %s is not in the shared %s, which shared workflow %s dispatches gate %s from",
+								file, kind.name, gname, tier, strconv.Quote(a), AgentsFile, w.Name, strconv.Quote(gname)))
+						}
 					}
 				}
 			}

@@ -732,6 +732,7 @@ func printListLine(w io.Writer, it item.Item, withRepo bool) {
 func itemSetCmd(kind string) *cobra.Command {
 	var f fieldFlags
 	var status, reselect, reason, owner string
+	var preferJudge []string
 	var asJSON *bool
 	cmd := &cobra.Command{
 		Use:   "set <id>",
@@ -747,6 +748,19 @@ gate with a long timeout (see satelle workflow show) can outlast a harness's
 bound on one shell command. Run such a move as the harness's background
 command, with that command's own timeout above the sum of the sequential
 gates' bounds.
+
+--prefer-judge <gate>=<binding>, with --status, names the judge the driver
+prefers for a gate that has a single-judge slot ([review.select.<gate>] in
+satelle.toml). It is a bounded choice, separate from a panel: the binding
+must be one the slot lists for the item's tier, and the driver names only
+that binding, never a model, level, skill or tool grant, which all come from
+the agents catalog and the gate. An unknown binding, one not eligible at the
+item's tier, a gate with no slot or a gate not on the move is refused before
+any gate runs. Without a preference the slot's configured order applies: the
+first eligible binding that can be asked judges, and a binding passed over
+(out of quota or capacity, or a failed dispatch) is recorded with why. A real
+answer, a rejection included, is final and is never asked of another judge.
+Repeat the flag for another gate; naming a gate twice is refused.
 
 --reselect <workflow> moves the item to that workflow, when the repo's rules
 now select that workflow for it and its own workflow has neither moved nor
@@ -790,6 +804,10 @@ workflow resolves.` + ownerSetHelp(kind),
 				if len(others) > 0 {
 					return fmt.Errorf("--reselect takes no other field flag and no --status (got %s)", strings.Join(others, ", "))
 				}
+			}
+			prefer, err := preferJudges(preferJudge, cmd.Flags().Changed("status"))
+			if err != nil {
+				return err
 			}
 			if cmd.Flags().Changed("reason") {
 				if !cmd.Flags().Changed("status") {
@@ -858,7 +876,7 @@ workflow resolves.` + ownerSetHelp(kind),
 				}
 				return nil
 			}
-			res, err := k.TransitionAs(cmd.Context(), it.ID, status, actor(), sessionFromEnv())
+			res, err := k.TransitionPrefer(cmd.Context(), it.ID, status, actor(), sessionFromEnv(), prefer)
 			var refused *kernel.RequestRefusal
 			if errors.As(err, &refused) {
 				return &exitError{code: ExitBlocked, msg: refused.Error()}
@@ -872,12 +890,35 @@ workflow resolves.` + ownerSetHelp(kind),
 	f.register(cmd, kind, false)
 	cmd.Flags().StringVar(&status, "status", "", "present the transition to this state; for an item whose workflow does not resolve, with --reason, a terminal state of its last committed workflow definition (a person's move, outside any agent session)")
 	cmd.Flags().StringVar(&reason, "reason", "", "with --status, why a person moves an item whose workflow does not resolve to a terminal state of its last committed workflow definition (a person's move; refused in an agent session)")
+	cmd.Flags().StringArrayVar(&preferJudge, "prefer-judge", nil, "with --status, <gate>=<binding>: prefer this eligible binding of the gate's single-judge slot ([review.select.<gate>]) for the move; repeat for another gate")
 	cmd.Flags().StringVar(&reselect, "reselect", "", "move the item to this workflow (at its moved_state when the workflow has it, else its start state), when the rules now select it and its workflow has neither moved nor judged it; a client's own migrate placement alone is not a move; only the moves and gate runs since its latest migration count for a migrated item")
 	if kind == "story" {
 		cmd.Flags().StringVar(&owner, "owner", "", "hand the story over to this signed-in identity: a person's verb, run outside any agent session, by the story's owner (or anyone signed in, on an unowned story)")
 	}
 	asJSON = jsonFlag(cmd)
 	return cmd
+}
+
+func preferJudges(vals []string, moving bool) (map[string]string, error) {
+	if len(vals) == 0 {
+		return nil, nil
+	}
+	if !moving {
+		return nil, errors.New("--prefer-judge applies only with --status, to the gates of that move")
+	}
+	out := map[string]string{}
+	for _, v := range vals {
+		g, b, ok := strings.Cut(v, "=")
+		g, b = strings.TrimSpace(g), strings.TrimSpace(b)
+		if !ok || g == "" || b == "" {
+			return nil, fmt.Errorf("--prefer-judge %q: want <gate>=<binding>", v)
+		}
+		if prev, dup := out[g]; dup {
+			return nil, fmt.Errorf("--prefer-judge names gate %s twice (%s and %s); a gate has one preferred judge", g, prev, b)
+		}
+		out[g] = b
+	}
+	return out, nil
 }
 
 func ownerSetHelp(kind string) string {
