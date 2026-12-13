@@ -245,12 +245,12 @@ func TestRiskTierRecordWritesOneRiskTag(t *testing.T) {
 	id := s.create("story", "--title", "rate me", "--tag", "keep:me").ID
 	s.env["SATELLE_ITEM"] = id
 	for _, c := range []struct{ name, stdin, want string }{
-		{"low", `{"result":"accept","notes":"TIER: low\nwhy"}`, "risk:low"},
+		{"low", `{"result":"accept","notes":"TIER: low\nCOMPLEXITY: low - one fixture line changes\nIMPACT: low - only the test item's tags change"}`, "risk:low"},
 		{"high replaces low", `{"result":"accept","notes":"TIER: high\nwhy"}`, "risk:high"},
-		{"back to low", `{"result":"accept","notes":"TIER: low\nwhy"}`, "risk:low"},
+		{"back to low", `{"result":"accept","notes":"TIER: low\nCOMPLEXITY: low - one fixture line changes\nIMPACT: low - only the test item's tags change"}`, "risk:low"},
 		{"a later line cannot rate", `{"result":"accept","notes":"see the plan\nTIER: low"}`, "risk:high"},
 		{"the first line only", `{"result":"accept","notes":"TIER: high\nquoted: TIER: low"}`, "risk:high"},
-		{"a panel member's first line", `{"result":"accept","notes":"panel (all): 1 of 1 accept","members":[{"notes":"TIER: low\nwhy"}]}`, "risk:low"},
+		{"a panel member's first line", `{"result":"accept","notes":"panel (all): 1 of 1 accept","members":[{"notes":"TIER: low\nCOMPLEXITY: low - one fixture line changes\nIMPACT: low - only the test item's tags change"}]}`, "risk:low"},
 		{"unreadable", `{"result":"accept","notes":""}`, "risk:high"},
 		{"not json", "garbage", "risk:high"},
 	} {
