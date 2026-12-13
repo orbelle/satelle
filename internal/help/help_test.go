@@ -1596,7 +1596,7 @@ func TestGatesFromTheSnapshotDocumented(t *testing.T) {
 		"binding", "principles", "constitution", "SATELLE_SUBSTRATE_DIR", "read-only copy",
 		"recorded base is for the diff only", "takes effect only on a later move", "--from-worktree",
 		"never records", "trusted snapshot by default", "factory registry", "satelle.dev project binding",
-		"satelle doctor", "satelle project pin-origin", "only a person", "taken automatically", "override",
+		"satelle doctor", "only a person", "taken automatically", "override",
 		"exact commit the pinned origin answered", "git cannot read",
 		"hostile program already running as your OS user", "sto_f1fa28ff",
 	} {
@@ -1616,7 +1616,26 @@ func TestGatesFromTheSnapshotDocumented(t *testing.T) {
 	if !strings.Contains(flat("agents"), "verified origin/main snapshot") {
 		t.Error("the agents topic does not say judges are bound from the verified origin/main snapshot")
 	}
-	if !strings.Contains(flat("edit-gate"), "satelle project pin-origin") {
-		t.Error("the edit-gate topic does not list satelle project pin-origin as a person's verb")
+	for _, topic := range []string{"workflows", "edit-gate"} {
+		body := flat(topic)
+		for _, want := range []string{
+			"pin-origin subcommand of the project command", "person", "override", "automatic",
+			"own terminal with no session named", "`--replace`", "changes an existing pin",
+			"project command's own help", "by the kernel",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the %s topic does not describe the pin-origin override: lacks %q", topic, want)
+			}
+		}
+		if !strings.Contains(body, "refused for every agent session") && !strings.Contains(body, "Every agent session is refused") {
+			t.Errorf("the %s topic does not say every agent session is refused the pin-origin override", topic)
+		}
+	}
+	eg := flat("edit-gate")
+	if !strings.Contains(eg, `"Gates come from the verified origin/main snapshot"`) || strings.Contains(eg, `"Gates come from the base"`) {
+		t.Error(`the edit-gate topic does not cite the workflows heading "Gates come from the verified origin/main snapshot"`)
+	}
+	if !strings.Contains(wf, "## Gates come from the verified origin/main snapshot") {
+		t.Error("the workflows topic lacks the heading edit-gate cites")
 	}
 }

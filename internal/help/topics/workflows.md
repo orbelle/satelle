@@ -755,10 +755,12 @@ bound and refreshes on each sync, one of which must match the checkout's
 origin. `satelle doctor --session <session>` shows each pin and where it came
 from. Two
 registries that name different origins for one checkout refuse the move.
-`satelle project pin-origin` is a person's override, kept in satelle's
-runtime outside the repository and outranking both sources; only a person sets
-or changes it (`--replace` to change it), from their own terminal with no
-session named. An agent session is refused, a bound project's override must
+The pin-origin subcommand of the project command is a person's override of
+the automatic pin, kept in satelle's runtime outside the repository and
+outranking both sources; only a person sets or changes it (its `--replace`
+flag changes an existing pin), from their own terminal with no session named,
+and the project command's own help shows its usage. Every agent session is
+refused, by the bash scan and by the kernel, a bound project's override must
 name one of its satelle.dev repositories, and a gate, a move, a dry run, a
 fire or the doctor never writes a pin. A URL with credentials, a query or a
 fragment is never pinned or recorded, and a `remote.origin.url` that differs
