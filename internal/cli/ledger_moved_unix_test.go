@@ -152,6 +152,7 @@ func migrateThroughStore(t *testing.T, state func(w *workflow.Workflow) string) 
 	appendMoved(t, id, want)
 	must(t, "ledger", "push")
 	b := newMachine(t)
+	writeFile(t, filepath.Join(b.dir, ".satelle", "workflows", "default.toml"), gatelessDefault)
 	storeOn(t, b, root)
 	if out := must(t, "ledger", "pull"); !strings.Contains(out, "Placed 1 item(s)") {
 		t.Fatalf("pull:\n%s", out)
@@ -761,10 +762,24 @@ func writePartX(t *testing.T, sat string) {
 	writeFile(t, filepath.Join(part, "skills", "part-ok.md"), "---\ntype: check\n---\n```sh\necho part-gate-ran\n```\n")
 }
 
+const gatelessDefault = `name = "default"
+
+[states.backlog]
+start = true
+
+[states.done]
+terminal = true
+
+[[transition]]
+from = ["backlog"]
+to = "done"
+`
+
 func partMachineWith(t *testing.T, root string, names []string, origins map[string]string, withPart bool) (checkouts map[string]string) {
 	t.Helper()
 	b := newMachine(t)
 	writeGatedWorkflow(t, b.dir)
+	writeFile(t, filepath.Join(b.dir, ".satelle", "workflows", "default.toml"), gatelessDefault)
 	var reg, local strings.Builder
 	checkouts = map[string]string{}
 	for _, n := range names {

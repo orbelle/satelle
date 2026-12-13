@@ -54,8 +54,9 @@ satelle doctor --session <session>
 ```
 
 - `satelle init --session <session>` writes the starter configuration into `.satelle/`
-  (`satelle.toml`, `agents.toml` and a two-state workflow, backlog to done, no
-  gates) and validates the result. In a repo that already has one it writes
+  (`satelle.toml`, `agents.toml` and a two-state workflow, backlog to done,
+  whose move runs the satelle-tidy-check check gate to remove the linked
+  worktrees of finished items) and validates the result. In a repo that already has one it writes
   nothing under `.satelle/`: it lists the files this release ships that the repo
   lacks and prints the command that raises a substrate story for them, which is
   the user's decision.
