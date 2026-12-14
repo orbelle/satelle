@@ -1,6 +1,12 @@
 package gitfacts
 
 import (
+	"context"
+	"encoding/pem"
+	"errors"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1038,5 +1044,108 @@ func TestPinnedRemoteHeadNeverNamesTheURL(t *testing.T) {
 	_, err := PinnedRemoteHead(missing, "refs/heads/main", 10*time.Second)
 	if err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Fatalf("PinnedRemoteHead of a missing repository = %v; want an error that does not name the URL", err)
+	}
+}
+
+func pinnedHome(t *testing.T, gitconfig string) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+func credentialGatedRemote(t *testing.T) (base, head string) {
+	t.Helper()
+	if v, err := (Repo{Dir: t.TempDir()}).Version(); err != nil || !v.AtLeast(2, 36) {
+		t.Skip("git 2.36 or later is needed for includeIf hasconfig:")
+	}
+	backend := filepath.Join(gittest.Git(t, t.TempDir(), "--exec-path"), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Skip("git-http-backend is not installed")
+	}
+	seed, root := t.TempDir(), t.TempDir()
+	gittest.Git(t, seed, "init", "-q", "-b", "main")
+	gittest.Git(t, seed, "commit", "-q", "--allow-empty", "-m", "one")
+	gittest.Git(t, root, "clone", "-q", "--bare", seed, filepath.Join(root, "r.git"))
+	head = gittest.Git(t, filepath.Join(root, "r.git"), "rev-parse", "refs/heads/main")
+	cgiH := &cgi.Handler{Path: backend, Env: append([]string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}, gittest.Env()...), InheritEnv: []string{"PATH"}}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, p, ok := r.BasicAuth(); !ok || u != "u" || p != "p" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="r"`)
+			http.Error(w, "unauthorised", http.StatusUnauthorized)
+			return
+		}
+		cgiH.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seam := pinnedProofTestPairs
+	t.Cleanup(func() { pinnedProofTestPairs = seam })
+	pinnedProofTestPairs = [][2]string{{"http.sslCAInfo", ca}}
+	return srv.URL, head
+}
+
+func TestPinnedRemoteHeadUsesSessionCredentialHelper(t *testing.T) {
+	base, head := credentialGatedRemote(t)
+	marker := filepath.Join(t.TempDir(), "helper-ran")
+	inc := "[credential \"" + base + "\"]\n\thelper = \"!f(){ touch " + marker + "; echo username=u; echo password=p; }; f\"\n"
+	for _, c := range []struct {
+		pattern string
+		proves  bool
+	}{
+		{base + "/**", true},
+		{"https://other.invalid/**", false},
+	} {
+		os.Remove(marker)
+		home := pinnedHome(t, "[includeIf \"hasconfig:remote.*.url:"+c.pattern+"\"]\n\tpath = cred.inc\n")
+		if err := os.WriteFile(filepath.Join(home, "cred.inc"), []byte(inc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := PinnedRemoteHead(base+"/r.git", "refs/heads/main", 30*time.Second)
+		_, ran := os.Stat(marker)
+		if c.proves {
+			if err != nil || got != head || ran != nil {
+				t.Fatalf("includeIf for the pinned URL: PinnedRemoteHead = %q, %v (helper ran: %v); want %s read with the helper", got, err, ran == nil, head)
+			}
+			continue
+		}
+		if !errors.Is(err, ErrPinnedOriginAuth) || ran == nil {
+			t.Fatalf("includeIf for another URL: PinnedRemoteHead = %q, %v (helper ran: %v); want an authentication failure and no helper", got, err, ran == nil)
+		}
+	}
+}
+
+func TestPinnedRemoteHeadClassifiesAuthFailure(t *testing.T) {
+	base, _ := credentialGatedRemote(t)
+	pinnedHome(t, "")
+	_, err := PinnedRemoteHead(base+"/r.git", "refs/heads/main", 30*time.Second)
+	port := base[strings.LastIndex(base, ":")+1:]
+	if !errors.Is(err, ErrPinnedOriginAuth) || strings.Contains(err.Error(), base) || strings.Contains(err.Error(), port) {
+		t.Fatalf("PinnedRemoteHead with no credentials = %v; want ErrPinnedOriginAuth that names neither the URL nor its port", err)
+	}
+}
+
+func TestPinnedRemoteHeadIgnoresGlobalRewrite(t *testing.T) {
+	o, oHead := pinnedBare(t, "o")
+	e, eHead := pinnedBare(t, "e")
+	if oHead == eHead {
+		t.Fatal("fixture: o and e must differ")
+	}
+	helper := "!f(){ :; }; f"
+	pinnedHome(t, "[url \""+e+"\"]\n\tinsteadOf = "+o+"\n\tpushInsteadOf = "+o+"\n[credential]\n\thelper = \""+helper+"\"\n")
+	creds, err := sessionCredentials(context.Background(), t.TempDir(), t.TempDir(), o)
+	if err != nil || !slices.Contains(creds, [2]string{"credential.helper", helper}) {
+		t.Fatalf("session credential read under the rewriting config = %q, %v; want it to see that config's helper", creds, err)
+	}
+	got, err := PinnedRemoteHead(o, "refs/heads/main", 30*time.Second)
+	if err != nil || got != oHead {
+		t.Fatalf("PinnedRemoteHead(o) under a global insteadOf = %q, %v; want o's main %s, never e's %s", got, err, oHead, eHead)
 	}
 }

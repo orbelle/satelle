@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bobmcallan/satelle/internal/gitfacts"
+	"github.com/bobmcallan/satelle/internal/reporeg"
 )
 
 type SyncDest struct {
@@ -153,6 +155,12 @@ func OriginMainFailure(r gitfacts.Repo, dir, url string) (proved, failure string
 		return c, ""
 	}
 	head, err := pinnedRemoteHead(url, syncMergeRef, syncRemoteWait)
+	if errors.Is(err, gitfacts.ErrPinnedOriginAuth) {
+		return "", "the pinned origin " + reporeg.DisplayOrigin(url) + " refused authentication, so its main was not read (this is not a moved origin/main): " +
+			"satelle signs in to it only with the credential.* settings (helper, username, useHttpPath) your system and global git config give for that URL, " +
+			"include and includeIf conditions evaluated, and never through a url insteadOf rewrite; " +
+			"configure a credential helper for it there (git config --global credential.<url>.helper <helper>), or declare an ssh:// origin"
+	}
 	if err != nil || head != c {
 		return "", "origin/main is not the commit origin's main holds at the pinned origin (or it could not be read); run git -C " + dir + " fetch origin main first"
 	}

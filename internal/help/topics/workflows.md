@@ -749,7 +749,13 @@ elsewhere in the repository is the branch's.
 
 Verified means proved: `origin/main` is checked against the governing origin
 (declared or pinned) with a `git ls-remote` of its URL, run outside every
-repository and with no git configuration, and the snapshot is the exact commit
+repository with system and global config off, so no url rewrite (`insteadOf`,
+`pushInsteadOf`), proxy, `http.*` or other transport setting applies and no
+`~/.ssh/config` entry is dialled. Before it runs, satelle reads only the
+`credential.*` settings (`helper`, `username`, `useHttpPath`, URL-scoped ones
+included) that the system and global config give, with their `include` and
+`includeIf` conditions evaluated for a scratch repository whose origin is the
+pinned URL, and applies those alone to the proof. The snapshot is the exact commit
 the governing origin answered, never a second read of `origin/main`. A local `origin/main` that is
 not that commit refuses the move until `git fetch origin main`. A `.satelle`
 on that commit that is not a directory, or holds a link, is refused. A
@@ -781,9 +787,11 @@ the kernel, a bound project's override must name one of its satelle.dev
 repositories, and a gate, a move, a dry run, a fire or the doctor never writes
 a pin. A URL with credentials, a query or a fragment is never pinned or
 recorded, and a `remote.origin.url` that differs from a person's pin refuses
-the move too. The proof dials no credential helper and no `~/.ssh/config`
-entry: use an `ssh://user@host:port/path` origin URL (default identities and
-`ssh-agent` still work) or a public https URL.
+the move too. A private https origin is signed in with those credential
+settings; an `ssh://user@host:port/path` origin still uses default identities
+and `ssh-agent` but no `~/.ssh/config` entry. An origin that refuses the
+sign-in refuses the move, naming an authentication failure at the pinned
+origin and its fix, never a moved `origin/main`.
 
 A checkout that git cannot read (for example with `PATH` or `GIT_*` changed in
 satelle's environment) is refused, never treated as having no repository.
@@ -817,6 +825,7 @@ origin declared ([repo] origin on main) and no person's pin`; or
 | --- | --- |
 | Any recorded base (own branch, stacked parent, tag, earlier main) | The diff only; policy is the snapshot |
 | `origin/main` not proved against the governing origin | Refused |
+| The governing origin refuses the proof's sign-in | Refused, naming an authentication failure at the pinned origin and how to configure a credential helper for it |
 | `origin/main` moved after the proof | No effect on this move: the proved commit judges; a later move proves the new tip |
 | `remote.origin.url` differs from the declared origin or the person's pin, or is gone | Refused |
 | A delivery item (its repository is a registered target) | The factory's rules committed on `main`; no origin pin consulted |
