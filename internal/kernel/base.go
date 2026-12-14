@@ -289,6 +289,18 @@ type GoverningBaseError struct {
 
 func (e *GoverningBaseError) Error() string { return e.Message }
 
+func originProofFailure(err error) (*GoverningBaseError, bool) {
+	var gbe *GoverningBaseError
+	if !errors.As(err, &gbe) {
+		return nil, false
+	}
+	switch gbe.Reason {
+	case GovernUnproved, GovernOriginChanged, GovernBadDeclaration, GovernPinInTree:
+		return gbe, true
+	}
+	return nil, false
+}
+
 type BaseSubstrateError struct {
 	Commit   string
 	Problems []error

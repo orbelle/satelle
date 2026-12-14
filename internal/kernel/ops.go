@@ -424,7 +424,7 @@ func (k *Kernel) transitionWith(ctx context.Context, id, to, actor, session stri
 		}
 	}
 	if bv == nil {
-		view, dropBase, err := k.gateView(it)
+		view, dropBase, err := k.gateView(it, to)
 		if err != nil {
 			return res, err
 		}

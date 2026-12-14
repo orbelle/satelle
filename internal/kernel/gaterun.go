@@ -278,7 +278,7 @@ func (k *Kernel) GateDry(ctx context.Context, req GateDryRequest) (GateDryResult
 	}
 	bv := policyView{kv: k, from: FromWorktreeSubstrate}
 	if !req.FromWorktree {
-		view, dropBase, err := k.gateView(it)
+		view, dropBase, err := k.gateView(it, "")
 		if err != nil {
 			return out, err
 		}
