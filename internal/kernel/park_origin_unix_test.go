@@ -4,11 +4,13 @@ package kernel
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/gittest"
+	"github.com/bobmcallan/satelle/internal/item"
 )
 
 const parkedCheck = "---\ntype: check\n---\n```sh\necho 'parked: ok'\nexit 0\n```\n"
@@ -82,6 +84,32 @@ func TestAParkMoveNeverDependsOnTheOriginProof(t *testing.T) {
 		failProof(t, "")
 		res, err := f.k.Transition(context.Background(), f.it.ID, "held", "ada")
 		f.wantParked(t, res, err, "main "+main+"; park move to held; origin proof "+GovernOriginChanged+": ")
+	})
+
+	t.Run("a broken declaration does not block a park move", func(t *testing.T) {
+		f, _ := parkFix(t)
+		tip := f.publish(t, ".satelle/satelle.toml", "[workflows]\ndefault = \"flow\"\n[repo]\norigin = \"https://tok-SECRET@h.invalid/o/r.git\"\n")
+		failProof(t, "")
+		res, err := f.k.Transition(context.Background(), f.it.ID, "held", "ada")
+		f.wantParked(t, res, err, "main "+tip+"; park move to held; origin proof "+GovernBadDeclaration+": ")
+		if run := lastRun(t, f.k, f.it.ID); strings.Contains(run.Substrate, "SECRET") {
+			t.Errorf("substrate %q names the credential", run.Substrate)
+		}
+	})
+
+	t.Run("a pin inside the work tree does not block a park move", func(t *testing.T) {
+		f, main := parkFix(t)
+		f.runtime = filepath.Join(f.root, "runtime")
+		f.open(t)
+		it, err := f.k.Create(item.Fields{Kind: ptr("story"), Title: ptr("t")}, "ada")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.it = it
+		f.seat(t, "origin/main")
+		failProof(t, "")
+		res, err := f.k.Transition(context.Background(), f.it.ID, "held", "ada")
+		f.wantParked(t, res, err, "main "+main+"; park move to held; origin proof "+GovernPinInTree+": ")
 	})
 
 	t.Run("a non-park move is still refused", func(t *testing.T) {

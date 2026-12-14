@@ -178,7 +178,7 @@ func (k *Kernel) gateView(it item.Item, to string) (policyView, func(), error) {
 		}
 		return policyView{}, noDrop, err
 	}
-	return k.viewOf(snap)
+	return k.viewOf(snap, false)
 }
 
 func (k *Kernel) parkView(it item.Item, to string, proof *GoverningBaseError) (policyView, func(), bool) {
@@ -188,7 +188,7 @@ func (k *Kernel) parkView(it item.Item, to string, proof *GoverningBaseError) (p
 	if err != nil || snap.tip == "" {
 		return policyView{}, noDrop, false
 	}
-	view, drop, err := k.viewOf(snap)
+	view, drop, err := k.viewOf(snap, true)
 	if err != nil {
 		return policyView{}, noDrop, false
 	}
@@ -200,7 +200,7 @@ func (k *Kernel) parkView(it item.Item, to string, proof *GoverningBaseError) (p
 	return view, drop, true
 }
 
-func (k *Kernel) viewOf(snap policySnapshot) (policyView, func(), error) {
+func (k *Kernel) viewOf(snap policySnapshot, park bool) (policyView, func(), error) {
 	if snap.tip == "" {
 		return policyView{kv: k, from: "worktree: " + snap.worktreeWhy}, noDrop, nil
 	}
@@ -209,6 +209,9 @@ func (k *Kernel) viewOf(snap policySnapshot) (policyView, func(), error) {
 		return policyView{}, noDrop, err
 	}
 	cfg, err := LoadConfigAt(dir, k.Root, snap.tip, snap.files)
+	if err != nil && park && cfg != nil {
+		err = withoutDeclaredOrigin(err, cfg.Settings.Repo.RepoOrigin)
+	}
 	var problems []error
 	if err != nil {
 		problems = append(problems, err)

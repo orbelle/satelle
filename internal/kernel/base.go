@@ -301,6 +301,32 @@ func originProofFailure(err error) (*GoverningBaseError, bool) {
 	return nil, false
 }
 
+func withoutDeclaredOrigin(err error, d RepoOrigin) error {
+	skip := map[string]bool{}
+	for _, p := range d.problems() {
+		skip[p.Error()] = true
+	}
+	var keep []error
+	for _, e := range leafErrors(err) {
+		if !skip[e.Error()] {
+			keep = append(keep, e)
+		}
+	}
+	return errors.Join(keep...)
+}
+
+func leafErrors(err error) []error {
+	j, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return []error{err}
+	}
+	var out []error
+	for _, e := range j.Unwrap() {
+		out = append(out, leafErrors(e)...)
+	}
+	return out
+}
+
 type BaseSubstrateError struct {
 	Commit   string
 	Problems []error
