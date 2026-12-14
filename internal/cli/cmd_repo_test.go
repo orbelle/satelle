@@ -302,3 +302,50 @@ func repoGitCall(args, other string) bool {
 	}
 	return false
 }
+
+func TestRepoAddSaysTargetMustDropItsSatelle(t *testing.T) {
+	repoControl(t, "", "s-1")
+	marker := filepath.Join(t.TempDir(), "fetched")
+	co := checkoutWith(t, "https://github.com/o/r")
+	publishBranch(t, co, "main", map[string]string{".satelle/satelle.toml": ""})
+	before := gitState(t, co)
+	out := must(t, "repo", "add", "r", "--origin", "https://github.com/o/r", "--path", co, "--fetch", "touch "+marker, "--session", "s-1")
+	for _, want := range []string{"registered r", "mapped r", "origin/main", "tracks .satelle/", "remove .satelle/ from r's default branch through a change to that repository"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("repo add output lacks %q:\n%s", want, out)
+		}
+	}
+	if _, ok := repoList(t)["r"]; !ok {
+		t.Error("r is not registered")
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("repo add ran the repository's fetch command")
+	}
+	if _, err := os.Stat(filepath.Join(co, ".git", "FETCH_HEAD")); err == nil {
+		t.Error("repo add fetched")
+	}
+	if after := gitState(t, co); after != before {
+		t.Errorf("repo add changed the checkout's git state:\n%s\n---\n%s", before, after)
+	}
+
+	missing := filepath.Join(t.TempDir(), "missing")
+	out = must(t, "repo", "add", "q", "--origin", "https://github.com/o/q", "--path", missing, "--session", "s-1")
+	if !strings.Contains(out, "does not exist yet") || strings.Contains(out, "default branch") {
+		t.Errorf("repo add of a path that does not exist yet:\n%s", out)
+	}
+
+	noRef := checkoutWith(t, "https://github.com/o/s")
+	writeFile(t, filepath.Join(noRef, ".satelle", "satelle.toml"), "")
+	gittest.Git(t, noRef, "add", "-A")
+	gittest.Git(t, noRef, "commit", "-q", "-m", "own substrate")
+	out = must(t, "repo", "add", "s", "--origin", "https://github.com/o/s", "--path", noRef, "--session", "s-1")
+	if !strings.Contains(out, "registered s") || strings.Contains(out, "default branch") {
+		t.Errorf("repo add of a checkout with no origin/main ref:\n%s", out)
+	}
+	rows := repoList(t)
+	for _, n := range []string{"q", "s"} {
+		if _, ok := rows[n]; !ok {
+			t.Errorf("%s is not registered", n)
+		}
+	}
+}

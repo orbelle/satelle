@@ -74,14 +74,23 @@ Its checks:
              credentials, query or fragment); a checkout that holds a path
              .satelle/satelle.toml [repo] provision_exclude lists (fix:
              satelle repo provision <name> --session <session>); a checkout
-             whose .satelle/ holds no satelle.toml, leftover runtime from
-             before its substrate moved to this control repository (fix:
-             remove it; doctor removes nothing); a checkout that another control
+             whose default branch (origin/<base>, base from repos.toml,
+             default main, as this machine last fetched it) tracks .satelle/,
+             since a repository a factory governs carries no .satelle of its
+             own (fix: remove it from that branch through a change to that
+             repository); a .satelle/ in a checkout's working tree that
+             origin/<base> does not track, with or without satelle.toml,
+             leftover runtime from before its substrate moved to this control
+             repository (fix: rm -r it; doctor removes nothing); a checkout
+             with no origin/<base> ref is not checked for .satelle until it
+             has one; a checkout that another control
              repository of this machine ([projects] paths) also maps, or that
              is either one's own root, naming both; more repositories than
              .satelle/doctor.toml [repos] max_count; and repos.local.toml not
              covered by an ignore rule or tracked by git. Its git commands
-             are a read of each existing checkout's origin URL and, for an
+             are a read of each existing checkout's origin URL, one
+             read-only git ls-tree of each existing checkout's origin/<base>
+             for .satelle and, for an
              item below whose workflow does not resolve and whose last move
              carries no terminal mark, a read-only history query and object
              reads (git rev-list, git ls-tree and git cat-file) for the last
@@ -227,8 +236,10 @@ when it finds nothing and 1 when it finds an issue.
 It never edits or commits files, and the only git commands doctor runs, with
 or without --resolve, are read-only queries: the repo's top level, and
 git check-ignore for the harness and agents checks, and git ls-files for the
-agents check, and, for an item whose workflow does not resolve, git rev-list,
-git ls-tree and git cat-file. Everything else is listed with its
+agents check, git ls-tree of each registered target checkout's origin/<base>
+for its .satelle path for the repos check, and, for an item whose workflow
+does not resolve, git rev-list, git ls-tree and git cat-file; it never
+fetches and makes no git write. Everything else is listed with its
 fix, and each issue left with a why: line saying why it was left. Plain
 doctor's "acts on N" line counts what --resolve would act on from this
 terminal: the seats it would ask about only when a terminal is attached, and

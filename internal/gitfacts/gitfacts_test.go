@@ -1040,3 +1040,46 @@ func TestPinnedRemoteHeadNeverNamesTheURL(t *testing.T) {
 		t.Fatalf("PinnedRemoteHead of a missing repository = %v; want an error that does not name the URL", err)
 	}
 }
+
+func TestTreeAtReadsARemoteTrackingRef(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	gittest.Git(t, dir, "init", "-q", "-b", "main")
+	commitAll(t, dir, "one", map[string]string{"a.md": "A\n"})
+	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	commitAll(t, dir, "two", map[string]string{".satelle/satelle.toml": "x\n"})
+	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+	r := Repo{Dir: dir, Untrusted: true}
+	if got, err := r.TreeAt("refs/remotes/origin/main", ".satelle"); err != nil || len(got) != 0 {
+		t.Errorf("origin/main without .satelle: %v %v, want none", got, err)
+	}
+	got, err := r.TreeAt("refs/remotes/origin/trunk", ".satelle")
+	if err != nil || len(got) != 1 || got[0].Path != ".satelle" || got[0].Type != "tree" {
+		t.Errorf("origin/trunk with .satelle: %v %v, want one tree .satelle", got, err)
+	}
+	if _, err := r.TreeAt("refs/remotes/origin/none", ".satelle"); err == nil {
+		t.Error("a missing ref read without an error")
+	}
+	for _, ref := range []string{"HEAD", "origin/main", "main"} {
+		if _, err := r.TreeAt(ref, ".satelle"); err == nil {
+			t.Errorf("TreeAt accepted %q, which is not a full ref name", ref)
+		}
+	}
+	for _, p := range []string{"", "-r"} {
+		if _, err := r.TreeAt("refs/remotes/origin/main", p); err == nil {
+			t.Errorf("TreeAt accepted the path %q", p)
+		}
+	}
+	cmd, err := r.command("ls-tree", "-z", "refs/remotes/origin/main", "--", ".satelle")
+	if err != nil {
+		t.Fatalf("an untrusted ls-tree with no attribute source refused: %v", err)
+	}
+	if !slices.Contains(cmd.Args, "core.fsmonitor=false") {
+		t.Errorf("untrusted ls-tree argv %v lacks the untrusted config pins", cmd.Args)
+	}
+	if _, err := r.command("diff"); err != ErrNoAttrSource {
+		t.Errorf("an untrusted diff with no attribute source: %v, want ErrNoAttrSource", err)
+	}
+}

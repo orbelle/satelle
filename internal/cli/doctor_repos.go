@@ -2,9 +2,7 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -212,14 +210,20 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 				Problem: prefix + checkoutProblem(reg, name, co),
 				Fix:     "clone " + tracked + " on this machine, then " + remap(name)})
 		case repoOK:
-			dir, leftover := leftoverRuntime(co.path)
-			if leftover {
+			sub := reporeg.OwnSubstrate(co.path, reg.Tracked[name], in.r.gitEnv)
+			switch sub.State {
+			case reporeg.SubstrateTracked:
 				out = append(out, doctorIssue{Check: checkReposName,
-					Problem: prefix + "checkout " + show(co.path) + " holds " + show(dir) + " with no " + config.ConfigName + ": leftover runtime from before its substrate moved to the control repository " + show(in.r.Tree) + "; it can be removed",
-					Fix:     "rm -r " + shq.Quote(dir) + " (doctor removes nothing)"})
+					Problem: prefix + "the default branch origin/" + show(sub.Base) + " of checkout " + show(co.path) + ", as this machine last fetched it, tracks " + config.DefaultDataDir + "/: a repository a factory governs carries no " + config.DefaultDataDir + " of its own, and the control repository " + show(in.r.Tree) + " governs this one",
+					Fix:     ownSubstrateFix(name)})
+			case reporeg.SubstrateLeftover:
+				out = append(out, doctorIssue{Check: checkReposName,
+					Problem: prefix + "checkout " + show(co.path) + " holds " + show(sub.Dir) + ", which its default branch origin/" + show(sub.Base) + " does not track: leftover runtime from before its substrate moved to the control repository " + show(in.r.Tree) + "; it can be removed",
+					Fix:     "rm -r " + shq.Quote(sub.Dir) + " (doctor removes nothing)"})
 			}
+			reported := sub.State == reporeg.SubstrateTracked || sub.State == reporeg.SubstrateLeftover
 			for _, e := range reporeg.HeldExcluded(co.path, in.cfg.Settings.Repo.ProvisionExclude) {
-				if leftover && strings.TrimSuffix(e, "/") == config.DefaultDataDir {
+				if reported && strings.TrimSuffix(e, "/") == config.DefaultDataDir {
 					continue
 				}
 				out = append(out, doctorIssue{Check: checkReposName,
@@ -255,13 +259,8 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 	return out, notes
 }
 
-func leftoverRuntime(checkout string) (string, bool) {
-	dir := filepath.Join(checkout, config.DefaultDataDir)
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return dir, false
-	}
-	_, err := os.Lstat(filepath.Join(dir, config.ConfigName))
-	return dir, errors.Is(err, fs.ErrNotExist)
+func ownSubstrateFix(name string) string {
+	return "remove " + config.DefaultDataDir + "/ from " + show(name) + "'s default branch through a change to that repository"
 }
 
 func unboundRepositories(ctx context.Context, in *doctorInput, reg reporeg.Registry) ([]doctorIssue, []string) {
