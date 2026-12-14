@@ -112,6 +112,8 @@ func TestJudgeDiffersCheck(t *testing.T) {
 		"tier panel on a gate that is a check in another workflow": "\n[review]\ntier_tag = \"risk\"\n\n[review.panels.look]\nhigh = [\"gem\"]\n",
 		"literal-quoted review header":                             "\n[review]\ntier_tag = \"risk\"\n\n['review'.panels.look]\nhigh = [\"twin\"]\n",
 		"unreadable tier panel":                                    "\n[review]\ntier_tag = \"risk\"\n\n[review.panels.look]\nhigh = [\n  \"twin\",\n  \"gpt\",\n]\n",
+		"select slot all of another family":                        "\n[review]\ntier_tag = \"risk\"\n\n[review.select.look]\nhigh = [\"gem\", \"gpt\"]\n",
+		"select slot with a same-family member":                    "\n[review]\ntier_tag = \"risk\"\n\n[review.select.look]\nhigh = [\"gem\", \"twin\"]\n",
 	}
 	orders := map[string][]string{
 		"passing gate with a session performer": {
@@ -171,6 +173,10 @@ func TestJudgeDiffersCheck(t *testing.T) {
 			[]string{"gate look (tier high)", "twin (claude), twin2 (claude)", "1 gate(s) have no judge"}, []string{"gate look:"}},
 		{"tier panel with another family", judgeDiffersAgents, judgeDiffersFlow(look("gem"), `"look"`, "", ""), "", 0,
 			[]string{"2 gates compared"}, nil},
+		{"select slot all of another family", judgeDiffersAgents, judgeDiffersFlow(look("gem"), `"look"`, "", ""), "", 0,
+			[]string{"2 gates compared"}, nil},
+		{"select slot with a same-family member", judgeDiffersAgents, judgeDiffersFlow(look("gem"), `"look"`, "", ""), "", 1,
+			[]string{"gate look (tier high, select)", "twin (claude)", "1 gate(s) have no judge"}, []string{"gem (gemini)"}},
 		{"unreadable tier panel", judgeDiffersAgents, judgeDiffersFlow(look("gem"), `"look"`, "", ""), "", 2,
 			[]string{"satelle.toml:", "cannot read the line high ="}, nil},
 		{"tier panel on a gate that is a check in another workflow", judgeDiffersAgents, judgeDiffersFlow(look("gem"), `"look"`, "", ""), "", 0,

@@ -434,7 +434,9 @@ binding names a `fallback` counts as differing only when its fallback is of
 another family than the performer too. A session performer has no model in
 config and is not compared. It also judges each part's `[review]` panels: on
 shared workflows against the shared bindings, and on the part's workflows
-against the part's.
+against the part's. It reads `[review.select]` single-judge slots the same
+way, and a slot tier passes only when every member is of another family than
+the performer, since any member may be the one judge.
 
 A gate's `trigger` is a check skill whose exit decides relevance: exit 0 means
 relevant and the gate runs; exit 1 means not relevant, and the gate is recorded
