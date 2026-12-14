@@ -288,8 +288,8 @@ its `commands` key.
   one judges the gate. Selection is not a panel vote. The gate keeps its own
   skill, carry, after list and timeout; only its judge is chosen. A driver
   may prefer one eligible binding for a move with `satelle story set <id>
-  --status <state> --prefer-judge <gate>=<binding>`, naming only a binding,
-  never a model, level or grant. Without a preference the configured order
+  --status <state> --prefer-judge <gate>=<binding> --session <session>`,
+  naming only a binding, never a model, level or grant. Without a preference the configured order
   applies: satelle walks the list and the first binding that can be asked
   judges; a binding passed over (out of quota or capacity, or a failed
   dispatch) is recorded with why, and a member's `fallback` is never inserted
