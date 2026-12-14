@@ -418,7 +418,10 @@ tree's `$root/work/.satelle` and `SATELLE_POLICY_DIR` the copy staged on the
 node (`$root/in/substrate`); on a node a local fire started, both name the
 snapshot copy the fire shipped.
 `satelle doctor --session <session>` notes each skill, task or remote `[setup]`
-line that reads the substrate by such a relative path.
+line that reads the substrate by such a relative path, suggesting
+`"$SATELLE_POLICY_DIR"` for a line in a check skill's check block, since a
+check reads trusted policy, and `"$SATELLE_SUBSTRATE_DIR"` for a task or any
+other skill or `[setup]` line.
 
 Reviewer independence is the repo's configuration, not the binary's. `satelle
 init --session <session>` writes the check skill `satelle-judge-differs-from-performer-check` to
@@ -431,7 +434,9 @@ binding names a `fallback` counts as differing only when its fallback is of
 another family than the performer too. A session performer has no model in
 config and is not compared. It also judges each part's `[review]` panels: on
 shared workflows against the shared bindings, and on the part's workflows
-against the part's.
+against the part's. It reads `[review.select]` single-judge slots the same
+way, and a slot tier passes only when every member is of another family than
+the performer, since any member may be the one judge.
 
 A gate's `trigger` is a check skill whose exit decides relevance: exit 0 means
 relevant and the gate runs; exit 1 means not relevant, and the gate is recorded
@@ -768,7 +773,13 @@ included) that the system and global config give, with their `include` and
 `includeIf` conditions evaluated for a scratch repository whose origin is the
 pinned URL, and applies those alone to the proof. The snapshot is the exact commit
 the governing origin answered, never a second read of `origin/main`. A local `origin/main` that is
-not that commit refuses the move until `git fetch origin main`. A `.satelle`
+not that commit refuses the move until `git fetch origin main`. A move to a
+park state (`blocked`, or any state the workflow on `main` marks `park = true`)
+never depends on the proof. When the proof fails or cannot be read
+(`origin/main` unproved, `remote.origin.url` changed or gone, an unusable
+`[repo] origin`, or a pin inside the work tree), the park move reads the
+`.satelle` committed on `main` and records the failure instead of refusing.
+Every other gated move is still refused. A `.satelle`
 on that commit that is not a directory, or holds a link, is refused. A
 delivery item in a registered target takes its policy from the factory's rules
 committed on `main`, `.satelle/repos/<part>/` included, and consults no origin
@@ -788,7 +799,8 @@ an origin pin. A factory with no declaration is never refused for it: its
 moves read the `.satelle` committed on `main`, and the work tree only where
 there is no `main` branch or `main` holds no `.satelle`, recorded either way.
 `satelle doctor --session <session>` shows the declared origin and where it
-came from, or the missing line and its fix. The pin-origin subcommand of the
+came from, or the missing line as optional information with no fix line; an
+undeclared origin is never counted as an issue. The pin-origin subcommand of the
 project command is a person's override of the declared origin, kept in
 satelle's runtime outside the repository and outranking the declaration; only
 a person sets or changes it (its `--replace` flag changes an existing pin),
@@ -829,18 +841,20 @@ seat at the checkout itself is judged without it, noted in the run's
 Every `gate.run` records its `substrate`: `origin/main <tip> of <origin>; pin
 from <source>`, where the source is `person` or `[repo] origin on main`;
 `main <tip>; delivery item for target <name>, no origin pin`; `main <tip>; no
-origin declared ([repo] origin on main) and no person's pin`; or
+origin declared ([repo] origin on main) and no person's pin`; `main <tip>;
+park move to <state>; origin proof <reason>: <message>`; or
 `worktree: <reason>` where no committed rules apply:
 
 | Case | What happens |
 | --- | --- |
 | Any recorded base (own branch, stacked parent, tag, earlier main) | The diff only; policy is the snapshot |
-| `origin/main` not proved against the governing origin | Refused |
-| The governing origin refuses the proof's sign-in | Refused, naming an authentication failure at the pinned origin and how to configure a credential helper for it |
+| `origin/main` not proved against the governing origin | Refused (any move but a park move) |
+| The governing origin refuses the proof's sign-in | Refused (any move but a park move), naming an authentication failure at the pinned origin and how to configure a credential helper for it |
+| A park move whose origin proof fails or cannot be read | The `.satelle` committed on `main`, recorded with the failure |
 | `origin/main` moved after the proof | No effect on this move: the proved commit judges; a later move proves the new tip |
-| `remote.origin.url` differs from the declared origin or the person's pin, or is gone | Refused |
+| `remote.origin.url` differs from the declared origin or the person's pin, or is gone | Refused (any move but a park move) |
 | A delivery item (its repository is a registered target) | The factory's rules committed on `main`; no origin pin consulted |
-| A `[repo] origin` on `main` that is not a plain repository URL | Refused |
+| A `[repo] origin` on `main` that is not a plain repository URL | Refused (any move but a park move) |
 | No declared origin and no person's pin | The `.satelle` committed on `main`, recorded |
 | No `main` branch, or `main` with no `.satelle` | The work tree, recorded |
 | Declared or pinned, proved `origin/main` with no `.satelle` | The work tree, recorded |

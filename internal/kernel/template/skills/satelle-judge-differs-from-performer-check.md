@@ -1,7 +1,7 @@
 ---
 name: satelle-judge-differs-from-performer-check
 type: check
-description: Fails a gate where no judge is of another model family (claude, gpt, gemini, grok) than the performer of the state the move leaves; a single judge must differ, a panel passes when one member differs, a judge with a fallback differs only when its fallback differs too, and a session performer has no model in config and is not compared. Opt-in, deterministic, no agent; reads satelle status, satelle workflow show, agents.toml and the [review] tier panels of satelle.toml. A workflow whose file is in repos/X/workflows/ is compared against repos/X/agents.toml over the shared bindings, a part binding replacing a shared one of the same name whole. Each part's repos/X/satelle.toml [review.panels.*] tables are read with the same reader and judged as one more judge set of their gate: on every shared workflow against the shared bindings, and on X's own workflows against X's bindings in place of the shared panel of that gate.
+description: Fails a gate where no judge is of another model family (claude, gpt, gemini, grok) than the performer of the state the move leaves; a single judge must differ, a panel passes when one member differs, every member of a [review.select] slot tier must differ, a judge with a fallback differs only when its fallback differs too, and a session performer has no model in config and is not compared. Opt-in, deterministic, no agent; reads satelle status, satelle workflow show, agents.toml and the [review] tier panels and select slots of satelle.toml. A workflow whose file is in repos/X/workflows/ is compared against repos/X/agents.toml over the shared bindings, a part binding replacing a shared one of the same name whole. Each part's repos/X/satelle.toml [review.panels.*] and [review.select.*] tables are read with the same reader and judged as one more judge set of their gate: on every shared workflow against the shared bindings, and on X's own workflows against X's bindings in place of the shared panel of that gate.
 ---
 
 # Judge differs from performer (reviewer independence)
@@ -61,7 +61,7 @@ those shared bindings, read the same way, a part binding replacing a shared
 one of the same name whole; a workflow whose file is in `<root>/workflows/`
 reads the shared bindings alone, whatever its name, and a file anywhere else
 stops the check (exit 2).
-The `[review.panels.*]` tables of `satelle.toml` are read too, and those of
+The `[review.panels.*]` and `[review.select.*]` tables of `satelle.toml` are read too, and those of
 each part's `repos/X/satelle.toml` with the same reader (see Tier panels).
 A part's `satelle.toml` that is a symbolic link or not a regular file stops
 the check (exit 2); a directory under `repos/` whose name is not a valid
@@ -74,6 +74,17 @@ finding names the tier. A gate that runs a check skill in a workflow
 dispatches no judge there, so its tier panels are not judged in that workflow. The reader takes each tier as `tier = ["agent", ...]`
 on one line of plain double-quoted names; any other form in a
 `[review.panels.GATE]` table stops the check (exit 2) naming the file and line.
+
+**Select slots.** A `[review.select.GATE]` table is read with the same
+reader, one `tier = ["agent", ...]` line per tier, and judged wherever a tier
+panel of that gate would be. A slot tier dispatches one judge, `slot[0]` by
+default and any member `--prefer-judge` names, so any member may judge alone:
+a slot tier passes only when **every** member is of another family than the
+performer (and, for a member with a `fallback`, its fallback too). Its
+finding names only the members that are not, under
+`gate GATE (tier T, select)` or `gate GATE (part X, tier T, select)`. A
+part's gate replaces the shared gate whole, whether either is a panel or a
+slot.
 A part's `[review.panels.GATE]` judges only that repository's stories, which
 reach the gate on its own workflows and on the shared ones. So on every
 shared workflow each part's tier panels of the gate are judged against the
@@ -287,7 +298,7 @@ cat=$(printf '%s' "$rows" | jq -Rn --arg fam "$FAMILIES" '
 
 read_panels() {
   awk -v q="'" -v src="$2" '
-    function bad(why) { printf "%s:%d: %s; this check reads [review.panels.GATE] tables only as tier = [\"agent\", ...] on one line\n", FILENAME, FNR, why; exit 2 }
+    function bad(why) { printf "%s:%d: %s; this check reads [review.panels.GATE] or [review.select.GATE] tables only as tier = [\"agent\", ...] on one line\n", FILENAME, FNR, why; exit 2 }
     {
       line = $0
       sub(/^[ \t]+/, "", line)
@@ -297,10 +308,14 @@ read_panels() {
         hdr = line
         sub(/[ \t]*#.*$/, "", hdr)
         gate = ""
+        kind = ""
         inreview = 0
-        if (hdr ~ /^\[[ \t]*review[ \t]*\.[ \t]*panels[ \t]*\.[ \t]*[A-Za-z0-9_-]+[ \t]*\]$/) {
+        if (hdr ~ /^\[[ \t]*review[ \t]*\.[ \t]*(panels|select)[ \t]*\.[ \t]*[A-Za-z0-9_-]+[ \t]*\]$/) {
           gate = hdr
-          sub(/^\[[ \t]*review[ \t]*\.[ \t]*panels[ \t]*\.[ \t]*/, "", gate)
+          sub(/^\[[ \t]*review[ \t]*\.[ \t]*/, "", gate)
+          kind = gate
+          sub(/[ \t]*\..*$/, "", kind)
+          sub(/^(panels|select)[ \t]*\.[ \t]*/, "", gate)
           sub(/[ \t]*\]$/, "", gate)
         } else if (hdr ~ /^\[[ \t]*review[ \t]*\]$/) {
           inreview = 1
@@ -310,7 +325,7 @@ read_panels() {
         next
       }
       if (inreview) {
-        if (line ~ /^"?panels"?[ \t]*[.=]/) bad("cannot read a dotted or inline panels key")
+        if (line ~ /^"?(panels|select)"?[ \t]*[.=]/) bad("cannot read a dotted or inline panels or select key")
         if (substr(line, 1, 1) == q) bad("cannot read a literal-quoted key")
         next
       }
@@ -332,7 +347,7 @@ read_panels() {
         if (a == "") continue
         if (a !~ /^"[^"\\]*"$/) bad("cannot read the panel member " a)
         gsub(/"/, "", a)
-        printf "%s\t%s\t%s\t%s\n", src, gate, tier, a
+        printf "%s\t%s\t%s\t%s\t%s\n", src, gate, tier, a, kind
       }
     }
   ' "$1"
@@ -376,7 +391,8 @@ for ((i = 0; i < ${#pfiles[@]}; i++)); do
 "
 done
 panels=$(printf '%s' "$review" | jq -Rn 'reduce (inputs | select(length > 0) | split("\t")) as $r ({shared: {}, parts: {}};
-  if $r[0] == "-" then .shared[$r[1]][$r[2]] += [$r[3]] else .parts[$r[0]][$r[1]][$r[2]] += [$r[3]] end)') || { echo "could not build the [review] tier panels from ${pfiles[*]}"; exit 2; }
+  (if $r[0] == "-" then ["shared", $r[1], $r[2]] else ["parts", $r[0], $r[1], $r[2]] end) as $at
+  | setpath($at; {kind: $r[4], js: ((getpath($at).js // []) + [$r[3]])}))') || { echo "could not build the [review] tier panels and slots from ${pfiles[*]}"; exit 2; }
 
 nl='
 '
@@ -400,7 +416,7 @@ for ((i = 0; i < ${#wnames[@]}; i++)); do
           else [] end;
       def explicit($to): [$T[] | select(.To == $to) | (.From // [])[] | select(. != "*")];
       def firstwild($to): ([$T | to_entries[] | select(.value.To == $to and ((.value.From // []) | index("*"))) | .key] | first);
-      def tiers($p; $x): ($p // {}) | to_entries[] | {part: $x, tier: .key, js: .value};
+      def tiers($p; $x): ($p // {}) | to_entries[] | {part: $x, tier: .key, kind: .value.kind, js: .value.js};
       def describe($b): if ($b.model // "") != "" then "model \($b.model)" else "no model, command \($b.command // "")" end;
       [ $T | to_entries[] | .key as $i | .value as $t
         | ($t.From // [])[] as $f
@@ -414,7 +430,7 @@ for ((i = 0; i < ${#wnames[@]}; i++)); do
         | select($p != null and ($p.Agent // "") != "" and ($p.Operator // "") == "")
         | ($agents[$p.Agent] // {command: "", model: "", session: false, family: "unknown"}) as $pb
         | [ ($t.Groups // [])[] | (.Gates // [])[] ] | unique[] as $g
-        | ([{part: "", tier: "", js: judges($g)}]
+        | ([{part: "", tier: "", kind: "", js: judges($g)}]
            + (if (judges($g) | length) > 0 then
                 (if $wf.part == "" then
                    [tiers($panels.shared[$g]; "")]
@@ -424,7 +440,8 @@ for ((i = 0; i < ${#wnames[@]}; i++)); do
               else [] end))[] as $set
         | select(($set.js | length) > 0)
         | $set.js as $js
-        | (if $set.tier == "" then "gate \($g)" elif $set.part == "" then "gate \($g) (tier \($set.tier))" else "gate \($g) (part \($set.part), tier \($set.tier))" end) as $gl
+        | (if $set.kind == "select" then ", select" else "" end) as $sk
+        | (if $set.tier == "" then "gate \($g)" elif $set.part == "" then "gate \($g) (tier \($set.tier)\($sk))" else "gate \($g) (part \($set.part), tier \($set.tier)\($sk))" end) as $gl
         | if $pb.session then
             {kind: "note", text: "workflow \($w): state \($from): performer \($p.Agent) is the session: it has no model in config and is not compared"}
           elif $pb.family == "unknown" then
@@ -433,10 +450,16 @@ for ((i = 0; i < ${#wnames[@]}; i++)); do
             ([ $js[] | . as $j | ($agents[$j].fallback // "") as $fb
                | {j: $j, f: ($agents[$j].family // "unknown"), fb: $fb, ff: (if $fb == "" then "" else ($agents[$fb].family // "unknown") end)} ]) as $jfs
             | def differs($x): $x != "unknown" and $x != $pb.family;
-              if any($jfs[]; differs(.f) and (.fb == "" or differs(.ff))) then {kind: "pass"}
-              else {kind: "find", text: ("workflow \($w): \($from) -> \($t.To): \($gl): no judge is of another model family than performer \($p.Agent) (\($pb.family), \(describe($pb))): "
-                     + ([ $jfs[] | "\(.j) (\(.f)\(if .fb != "" then ", fallback \(.fb) (\(.ff))" else "" end))" ] | join(", "))
-                     + (if any($jfs[]; .f == "unknown" or .ff == "unknown") then "; add an unknown name to FAMILIES" else "" end))}
+              def independent: differs(.f) and (.fb == "" or differs(.ff));
+              def named($l): ([ $l[] | "\(.j) (\(.f)\(if .fb != "" then ", fallback \(.fb) (\(.ff))" else "" end))" ] | join(", "))
+                + (if any($l[]; .f == "unknown" or .ff == "unknown") then "; add an unknown name to FAMILIES" else "" end);
+              if $set.kind == "select" then
+                [ $jfs[] | select(independent | not) ] as $bad
+                | if ($bad | length) == 0 then {kind: "pass"}
+                  else {kind: "find", text: "workflow \($w): \($from) -> \($t.To): \($gl): slot member(s) not of another model family than performer \($p.Agent) (\($pb.family), \(describe($pb))): \(named($bad))"}
+                  end
+              elif any($jfs[]; independent) then {kind: "pass"}
+              else {kind: "find", text: "workflow \($w): \($from) -> \($t.To): \($gl): no judge is of another model family than performer \($p.Agent) (\($pb.family), \(describe($pb))): \(named($jfs))"}
               end
           end
       ] as $rows

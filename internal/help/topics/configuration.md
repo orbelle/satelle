@@ -255,7 +255,8 @@ its `commands` key.
   factory's own items is refused, naming both, when `remote.origin.url`
   differs from it. Delivery items in a registered target consult no origin
   pin. With the key absent a move is never refused for it, and
-  `satelle doctor --session <session>` shows the missing line. A value with
+  `satelle doctor --session <session>` shows the missing line as optional
+  information, never an issue. A value with
   credentials, a query or a fragment is refused. A person overrides the
   declaration with the pin-origin subcommand of the project command. A
   satelle older than this key refuses it, since `[repo]` is decoded strictly:
@@ -740,8 +741,10 @@ runs what `.satelle/doctor.toml` names:
 
 The substrate-dir check notes each skill, task or remote `[setup]` line whose
 shell text reads a `.satelle/...` path relative to the working directory, with
-its file, its line and the `"$SATELLE_SUBSTRATE_DIR/..."` form to use, and
-changes nothing; the session-start hook skips it. A path that begins with a
+its file, its line and the form to use: `"$SATELLE_POLICY_DIR/..."` (the
+verified policy snapshot) for a line in a check skill's check block, since a
+check reads trusted policy, and `"$SATELLE_SUBSTRATE_DIR/..."` for a task, any
+other skill line, a skill script or a remote `[setup]` line. It changes nothing; the session-start hook skips it. A path that begins with a
 variable or a command substitution is anchored and not noted, and neither is a
 line inside a heredoc whose delimiter is quoted. A remote's `[connect]` argv
 is not read, and the docker-local exception is in

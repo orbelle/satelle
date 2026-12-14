@@ -7,12 +7,13 @@ import (
 
 	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/kernel"
-	"github.com/bobmcallan/satelle/internal/reporeg"
 )
 
 const checkOriginPinName = "origin-pin"
 
 const deliveryPinNote = checkOriginPinName + ": delivery items (a registered target) read the factory's rules committed on main and consult no origin pin"
+
+const noDeclarationNote = checkOriginPinName + ": none declared: optional information, never an issue; this factory's own gated moves read the .satelle committed on main"
 
 func checkOriginPin(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 	k := &kernel.Kernel{OriginPinFile: kernel.OriginPinPath(in.r.Runtime)}
@@ -37,11 +38,7 @@ func checkOriginPin(_ context.Context, in *doctorInput) ([]doctorIssue, []string
 		notes = append(notes, line)
 	}
 	if err == nil && !declared {
-		shown := "<your origin URL>"
-		if live, lerr := g.RemoteURL("origin"); lerr == nil {
-			shown = reporeg.DisplayOrigin(live)
-		}
-		notes = append(notes, checkOriginPinName+": none declared: this factory's own gated moves read the .satelle committed on main; fix: add [repo] origin = \""+show(shown)+"\" to .satelle/satelle.toml and land it on main")
+		notes = append(notes, noDeclarationNote)
 	}
 	if err == nil && !declared && in.cfg != nil && in.cfg.Settings.Repo.Origin != "" {
 		notes = append(notes, checkOriginPinName+": [repo] origin is set in this work tree but not on main; it governs once it lands on main")

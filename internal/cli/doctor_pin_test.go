@@ -76,9 +76,19 @@ func TestDoctorReportsTheMissingDeclaration(t *testing.T) {
 		if len(issues) != 0 || len(missing) != 1 {
 			t.Fatalf("%s: issues %+v, notes %q; want only the missing-line note", when, issues, notes)
 		}
-		for _, w := range []string{"[repo] origin", "land it on main", "example.invalid/o/factory"} {
+		for _, w := range []string{"optional information", "never an issue"} {
 			if !strings.Contains(missing[0], w) {
 				t.Errorf("%s: note %q lacks %q", when, missing[0], w)
+			}
+		}
+		for _, w := range []string{"fix", "[repo] origin =", "example.invalid/o/factory"} {
+			if strings.Contains(missing[0], w) {
+				t.Errorf("%s: note %q holds %q; an undeclared origin carries no fix", when, missing[0], w)
+			}
+		}
+		for _, n := range pinNotes(notes, "") {
+			if strings.Contains(n, "fix:") {
+				t.Errorf("%s: origin-pin note %q carries a fix line", when, n)
 			}
 		}
 		if len(pinNotes(notes, "delivery items")) != 1 {
