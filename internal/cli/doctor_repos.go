@@ -109,7 +109,7 @@ func unregisteredTargets(in *doctorInput) ([]doctorIssue, []string) {
 			notes = append(notes, checkReposName+": "+problem+"; its workflow does not resolve and it holds no seat, so it moves only by a person's close to a terminal state of its last committed workflow (satelle "+ri.it.Kind+" set "+id+" --status <state> --reason <text>, outside any agent session); fix: "+fix)
 			continue
 		}
-		out = append(out, doctorIssue{Check: checkReposName, Problem: problem, Fix: fix})
+		out = append(out, doctorIssue{Kind: kindReposItemTargetUnregistered, Check: checkReposName, Problem: problem, Fix: fix})
 	}
 	return out, notes
 }
@@ -122,12 +122,20 @@ func partIssues(in *doctorInput) []doctorIssue {
 		if reporeg.ValidName(w.Dir) && !reporeg.HasUnsafe(w.Dir) && w.Dir != reporeg.Self {
 			fix = "register it with satelle repo add " + w.Dir + " --origin <url> --path <dir>, or " + fix
 		}
-		out = append(out, doctorIssue{Check: checkReposName, Problem: w.String(), Fix: fix})
+		repos := []string{reporeg.Literal(w.Dir)}
+		switch w.Cause {
+		case kernel.PartCauseInvalidName:
+			out = append(out, doctorIssue{Kind: kindReposPartInvalidName, Repos: repos, Check: checkReposName, Problem: w.String(), Fix: fix})
+		case kernel.PartCauseSelf:
+			out = append(out, doctorIssue{Kind: kindReposPartSelf, Repos: repos, Check: checkReposName, Problem: w.String(), Fix: fix})
+		default:
+			out = append(out, doctorIssue{Kind: kindReposPartUnregistered, Repos: repos, Check: checkReposName, Problem: w.String(), Fix: fix})
+		}
 	}
 	unresolved := in.cfg.Unresolved()
 	for _, x := range slices.Sorted(maps.Keys(unresolved)) {
 		for _, e := range unresolved[x] {
-			out = append(out, doctorIssue{Check: checkReposName,
+			out = append(out, doctorIssue{Kind: kindReposPartUnresolved, Repos: []string{reporeg.Literal(x)}, Check: checkReposName,
 				Problem: kernel.PartsDir + "/" + reporeg.Literal(x) + ": " + e.Error() + "; its stories are refused until it resolves",
 				Fix:     "satelle validate"})
 		}
@@ -139,7 +147,7 @@ func branchPrefixIssues(in *doctorInput) []doctorIssue {
 	var out []doctorIssue
 	for _, p := range in.cfg.Settings.Repo.BranchPrefixes {
 		if problem := hook.BranchPrefixProblem(p); problem != "" {
-			out = append(out, doctorIssue{Check: checkReposName,
+			out = append(out, doctorIssue{Kind: kindReposBranchPrefixUnsafe, Check: checkReposName,
 				Problem: "[repo] branch_prefixes: " + show(p) + " is not a safe ref fragment: " + problem,
 				Fix:     "edit .satelle/satelle.toml [repo] branch_prefixes: each prefix is letters, digits and . _ + @ - in non-empty segments, with no .., no leading - and a trailing /"})
 		}
@@ -156,7 +164,7 @@ func staleLocalIssues(in *doctorInput) []doctorIssue {
 	if _, err := os.Lstat(own); err != nil {
 		return nil
 	}
-	return []doctorIssue{{Check: checkReposName,
+	return []doctorIssue{{Kind: kindReposLocalStaleCopy, Check: checkReposName,
 		Problem: ".satelle/" + kernel.ReposLocalFile + " in this linked worktree is a stale copy satelle never reads: every worktree reads the machine-local repo map " + show(shared),
 		Fix:     "rm " + shq.Quote(own)}}
 }
@@ -203,21 +211,22 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 		co := checkoutOf(reg, name, in.r.gitEnv)
 		tracked := showOrigin(reg.Tracked[name].URL)
 		prefix := show(name) + ": "
+		repos := []string{reporeg.Literal(name)}
 		repointFix := "point the checkout's origin at " + tracked + ", or map the checkout that has it (" + remap(name) + ")"
 		switch co.state {
 		case repoUnmapped:
-			out = append(out, doctorIssue{Check: checkReposName,
+			out = append(out, doctorIssue{Kind: kindReposCheckoutUnmapped, Repos: repos, Check: checkReposName,
 				Problem: prefix + checkoutProblem(reg, name, co),
 				Fix:     "clone " + tracked + " on this machine, then " + remap(name)})
 		case repoOK:
 			sub := reporeg.OwnSubstrate(co.path, reg.Tracked[name], in.r.gitEnv)
 			switch sub.State {
 			case reporeg.SubstrateTracked:
-				out = append(out, doctorIssue{Check: checkReposName,
+				out = append(out, doctorIssue{Kind: kindReposSubstrateTracked, Repos: repos, Check: checkReposName,
 					Problem: prefix + "the default branch origin/" + show(sub.Base) + " of checkout " + show(co.path) + ", as this machine last fetched it, tracks " + config.DefaultDataDir + "/: a repository a factory governs carries no " + config.DefaultDataDir + " of its own, and the control repository " + show(in.r.Tree) + " governs this one",
 					Fix:     ownSubstrateFix(name)})
 			case reporeg.SubstrateLeftover:
-				out = append(out, doctorIssue{Check: checkReposName,
+				out = append(out, doctorIssue{Kind: kindReposSubstrateLeftover, Repos: repos, Check: checkReposName,
 					Problem: prefix + "checkout " + show(co.path) + " holds " + show(sub.Dir) + ", which its default branch origin/" + show(sub.Base) + " does not track: leftover runtime from before its substrate moved to the control repository " + show(in.r.Tree) + "; it can be removed",
 					Fix:     "rm -r " + shq.Quote(sub.Dir) + " (doctor removes nothing)"})
 			}
@@ -226,7 +235,7 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 				if reported && strings.TrimSuffix(e, "/") == config.DefaultDataDir {
 					continue
 				}
-				out = append(out, doctorIssue{Check: checkReposName,
+				out = append(out, doctorIssue{Kind: kindReposExcludedPath, Repos: repos, Check: checkReposName,
 					Problem: prefix + "checkout " + show(co.path) + " holds " + show(e) + ", which .satelle/" + config.ConfigName + " [repo] provision_exclude leaves out of a target checkout",
 					Fix:     provision(name) + " (on an idle checkout it re-applies the sparse pattern that leaves " + show(e) + " out)"})
 			}
@@ -235,13 +244,15 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 			if !reporeg.CloneTarget(reporeg.Checkout{State: reporeg.CheckoutMissing, Path: co.path}) {
 				fix = "remove what lies at " + show(co.path) + ", then " + provision(name) + " (it clones " + tracked + " there), or " + remap(name) + " to map another checkout"
 			}
-			out = append(out, doctorIssue{Check: checkReposName,
+			out = append(out, doctorIssue{Kind: kindReposCheckoutMissing, Repos: repos, Check: checkReposName,
 				Problem: prefix + checkoutProblem(reg, name, co),
 				Fix:     fix})
-		case repoUnreadable, repoMismatch:
-			out = append(out, doctorIssue{Check: checkReposName, Problem: prefix + checkoutProblem(reg, name, co), Fix: repointFix})
+		case repoUnreadable:
+			out = append(out, doctorIssue{Kind: kindReposOriginUnreadable, Repos: repos, Check: checkReposName, Problem: prefix + checkoutProblem(reg, name, co), Fix: repointFix})
+		case repoMismatch:
+			out = append(out, doctorIssue{Kind: kindReposOriginMismatch, Repos: repos, Check: checkReposName, Problem: prefix + checkoutProblem(reg, name, co), Fix: repointFix})
 		case repoUnsafe:
-			out = append(out, doctorIssue{Check: checkReposName,
+			out = append(out, doctorIssue{Kind: kindReposCheckoutUnsafePath, Repos: repos, Check: checkReposName,
 				Problem: prefix + checkoutProblem(reg, name, co),
 				Fix:     "move or clone the checkout to a path of those characters, then " + remap(name)})
 		}
@@ -252,7 +263,7 @@ func checkRepos(ctx context.Context, in *doctorInput) ([]doctorIssue, []string) 
 	out = append(out, dup...)
 	notes = append(append(append(unregNotes, unboundNotes...), notes...), undeclared...)
 	if m := in.cfg.Doctor.Repos.MaxCount; m != nil && *m > 0 && reg.Declared() > *m {
-		out = append(out, doctorIssue{Check: checkReposName,
+		out = append(out, doctorIssue{Kind: kindReposOverMaxCount, Check: checkReposName,
 			Problem: fmt.Sprintf("%d repositories registered, over .satelle/%s [repos] max_count = %d", reg.Declared(), kernel.DoctorFile, *m),
 			Fix:     "split the control repository, or raise [repos] max_count in .satelle/" + kernel.DoctorFile})
 	}
@@ -334,7 +345,7 @@ func unboundRepositories(ctx context.Context, in *doctorInput, reg reporeg.Regis
 		if n, _ := reporeg.NormaliseOrigin(raw); set[n] {
 			continue
 		}
-		out = append(out, doctorIssue{Check: checkReposName,
+		out = append(out, doctorIssue{Kind: kindReposUnbound, Repos: []string{reporeg.Literal(name)}, Check: checkReposName,
 			Problem: show(name) + ": .satelle/" + kernel.ReposFile + " registers " + showOrigin(raw) + ", which satelle.dev project " + show(b.Slug) + " is not bound to (bound: " + list + "), so satelle.dev refuses its reviews and statuses",
 			Fix:     "install the satelle GitHub app on " + showOrigin(raw) + " for project " + show(b.Slug) + ", or remove [repos." + show(name) + "] from .satelle/" + kernel.ReposFile + " through this repo's workflow"})
 	}
@@ -384,7 +395,7 @@ func onboardingIssues(in *doctorInput, reg reporeg.Registry) ([]doctorIssue, []s
 			if !claimed {
 				continue
 			}
-			out = append(out, doctorIssue{Check: checkReposName,
+			out = append(out, doctorIssue{Kind: kindReposOnboardedTwice, Repos: []string{reporeg.Literal(mine[co])}, Check: checkReposName,
 				Problem: fmt.Sprintf("%s is onboarded by two control repositories: %s (as %s) and %s (as %s)",
 					show(co), show(here), show(mine[co]), show(root), show(other)),
 				Fix: "a checkout is onboarded by one control repository: remove its entry from one .satelle/" + kernel.ReposLocalFile})
@@ -402,12 +413,12 @@ func machineFileIssues(in *doctorInput, check, file, what string) []doctorIssue 
 	g := gitfacts.Repo{Dir: in.r.Tree, Env: in.r.gitEnv}
 	var out []doctorIssue
 	if ignored, err := g.IgnoredBy(rel); err == nil && ignored[rel] == "" {
-		out = append(out, doctorIssue{Check: check,
+		out = append(out, doctorIssue{Kind: kindLocalFileNotIgnored, Check: check,
 			Problem: "no ignore rule covers " + rel + ", so " + what + " would show as a change in git",
 			Fix:     "add the line " + file + " to .satelle/.gitignore and commit it through this repo's workflow", Resolve: resolveFixItem})
 	}
 	if tracked, err := g.Tracks(rel); err == nil && tracked {
-		out = append(out, doctorIssue{Check: check,
+		out = append(out, doctorIssue{Kind: kindLocalFileTracked, Check: check,
 			Problem: rel + " is this machine's file but git tracks it",
 			Fix:     "git rm --cached " + rel + " and commit, through this repo's workflow", Resolve: resolveFixItem})
 	}

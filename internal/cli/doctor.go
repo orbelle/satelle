@@ -44,10 +44,12 @@ const (
 var agentProbeTimeout = 90 * time.Second
 
 type doctorIssue struct {
-	Check    string `json:"check"`
-	Problem  string `json:"problem"`
-	Fix      string `json:"fix"`
-	Resolve  string `json:"resolve,omitempty"`
+	Check    string   `json:"check"`
+	Problem  string   `json:"problem"`
+	Fix      string   `json:"fix"`
+	Resolve  string   `json:"resolve,omitempty"`
+	Kind     string   `json:"kind"`
+	Repos    []string `json:"repos"`
 	item     string
 	session  string
 	path     string
@@ -213,7 +215,12 @@ func runDoctor(ctx context.Context, in *doctorInput) doctorReport {
 			rep.Unchecked = append(rep.Unchecked, c.name)
 			continue
 		}
-		rep.Issues = append(rep.Issues, results[i].issues...)
+		for _, is := range results[i].issues {
+			if is.Repos == nil {
+				is.Repos = []string{}
+			}
+			rep.Issues = append(rep.Issues, is)
+		}
 		rep.Notes = append(rep.Notes, results[i].notes...)
 	}
 	if in.target != "" {
@@ -230,7 +237,7 @@ func checkUpgrade(_ context.Context, in *doctorInput) ([]doctorIssue, []string) 
 		here = filepath.Dir(in.r.DataDir)
 	}
 	if len(in.legacy) > 0 {
-		issues = append(issues, doctorIssue{Check: "upgrade", Problem: needsUpgradeLine(in.r.Tree, in.legacy), Fix: kernel.UpgradeCommand})
+		issues = append(issues, doctorIssue{Kind: kindUpgradePre10, Check: "upgrade", Problem: needsUpgradeLine(in.r.Tree, in.legacy), Fix: kernel.UpgradeCommand})
 	}
 	for _, p := range registeredLegacy() {
 		if p.Root != here {
@@ -250,10 +257,10 @@ func checkConfig(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 					if shared := reporeg.LocalFilePath(in.r.DataDir); local == kernel.ReposLocalFile && shared != filepath.Join(in.r.DataDir, kernel.ReposLocalFile) {
 						fix = "edit " + show(shared) + " (this machine's file, shared by every worktree)"
 					}
-					out = append(out, doctorIssue{Check: "config", Problem: line, Fix: fix})
+					out = append(out, doctorIssue{Kind: kindConfigMachineFileInvalid, Check: "config", Problem: line, Fix: fix})
 					continue
 				}
-				out = append(out, doctorIssue{Check: "config", Problem: line, Fix: "satelle validate", Resolve: resolveFixItem})
+				out = append(out, doctorIssue{Kind: kindConfigInvalid, Check: "config", Problem: line, Fix: "satelle validate", Resolve: resolveFixItem})
 			}
 		}
 	}
@@ -280,7 +287,7 @@ func checkUnknownKeys(_ context.Context, in *doctorInput) ([]doctorIssue, []stri
 	}
 	out := make([]doctorIssue, 0, len(in.cfg.UnknownKeys))
 	for _, u := range in.cfg.UnknownKeys {
-		out = append(out, doctorIssue{
+		out = append(out, doctorIssue{Kind: kindUnknownKeysKey,
 			Check:   checkUnknownKeysName,
 			Problem: u.String(),
 			Fix:     unknownKeyFix,
@@ -379,7 +386,7 @@ func resolveBindings(in *doctorInput) (missing, resolved []usedBinding, placed [
 }
 
 func missingIssue(m usedBinding) doctorIssue {
-	return doctorIssue{Check: "agents",
+	return doctorIssue{Kind: kindAgentsBindingMissing, Check: "agents",
 		Problem: fmt.Sprintf("binding %s (command %q) is missing on this machine: %v; used by %s", m.name, m.b.Command, m.err, m.uses),
 		Fix:     fmt.Sprintf("install %s on this machine's PATH (or create the path it names), or set agents.%s.command in .satelle/%s to a command this machine has; then satelle doctor", m.bin, m.name, kernel.AgentsLocalFile),
 		Resolve: resolveAgentSetup}
@@ -416,7 +423,7 @@ func probeResolved(ctx context.Context, in *doctorInput, resolved []usedBinding)
 	for i, r := range resolved {
 		out[i] = bindingOutcome{ub: r, took: took[i]}
 		if d, ok := agent.Diagnose(r.b, errs[i]); ok {
-			out[i].issue = doctorIssue{Check: "agents",
+			out[i].issue = doctorIssue{Kind: kindAgentsBindingCommandPath, Check: "agents",
 				Problem: fmt.Sprintf("binding %s (command %q) %s; used by %s", r.name, r.b.Command, d.Problem, r.uses),
 				Fix:     d.Fix,
 				Resolve: resolveAgentSetup}
@@ -427,14 +434,14 @@ func probeResolved(ctx context.Context, in *doctorInput, resolved []usedBinding)
 			if a, err := agent.AdapterFor(r.b); err == nil && len(a.Confinement().AuthEnv) > 0 {
 				via = " (" + strings.Join(a.Confinement().AuthEnv, ", ") + ")"
 			}
-			out[i].issue = doctorIssue{Check: "agents",
+			out[i].issue = doctorIssue{Kind: kindAgentsBindingDispatchEnv, Check: "agents",
 				Problem: fmt.Sprintf("binding %s (command %q) answers in this shell but cannot sign in when dispatched: with a dispatch's allowlisted environment it fails: %v; used by %s", r.name, r.b.Command, errs[i], r.uses),
 				Fix:     fmt.Sprintf("sign %s in through its harness's own sign-in variable%s, which a dispatch passes, or add a non-credential variable it needs to [dispatch] target_env in satelle.toml; then satelle doctor", r.bin, via),
 				Resolve: resolveAgentSetup}
 			continue
 		}
 		if errs[i] != nil {
-			out[i].issue = doctorIssue{Check: "agents",
+			out[i].issue = doctorIssue{Kind: kindAgentsBindingNoAnswer, Check: "agents",
 				Problem: fmt.Sprintf("binding %s (command %q) does not answer a probe: %v; used by %s", r.name, r.b.Command, errs[i], r.uses),
 				Fix:     fmt.Sprintf("run %s once by hand on this machine to sign it in or see why it fails, or set agents.%s.command in .satelle/%s; then satelle doctor", r.bin, r.name, kernel.AgentsLocalFile),
 				Resolve: resolveAgentSetup}
@@ -466,7 +473,7 @@ func checkBindings(ctx context.Context, in *doctorInput) ([]doctorIssue, []strin
 				named = append(named, fmt.Sprintf("%s (%s)", m.name, m.bin))
 				fix = append(fix, fmt.Sprintf("%s (%s)", m.bin, m.name))
 			}
-			out = append(out, doctorIssue{Check: "agents",
+			out = append(out, doctorIssue{Kind: kindAgentsBindingsMissingSummary, Check: "agents",
 				Problem: "agent binding(s) missing on this machine: " + strings.Join(named, ", ") + "; satelle doctor names the states and gates that use each",
 				Fix:     "install " + strings.Join(fix, ", ") + " or set its command in .satelle/" + kernel.AgentsLocalFile,
 				Resolve: resolveAgentSetup})
@@ -516,11 +523,11 @@ func bindingField(b agent.Binding, field string) string {
 func checkSubstrate(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 	found, err := substrate.Check(in.r.DataDir, substrateTree(NewRootCmd()))
 	if err != nil {
-		return []doctorIssue{{Check: substrate.Field, Problem: err.Error(), Fix: "satelle validate", Resolve: resolveFixItem}}, nil
+		return []doctorIssue{{Kind: kindSubstrateUnreadable, Check: substrate.Field, Problem: err.Error(), Fix: "satelle validate", Resolve: resolveFixItem}}, nil
 	}
 	var out []doctorIssue
 	for _, f := range found {
-		out = append(out, doctorIssue{Check: substrate.Field, Problem: f.String(),
+		out = append(out, doctorIssue{Kind: kindSubstrateMissingSurface, Check: substrate.Field, Problem: f.String(),
 			Fix: "edit that line to name what this binary has (satelle help, satelle <command> --help)", Resolve: resolveFixItem})
 	}
 	return out, nil
@@ -544,7 +551,7 @@ func checkVolatile(_ context.Context, in *doctorInput) ([]doctorIssue, []string)
 	}
 	found, err := in.cfg.VolatileFindings()
 	if err != nil {
-		return []doctorIssue{{Check: substrate.VolatileField, Problem: err.Error(), Fix: "satelle validate", Resolve: resolveFixItem}}, nil
+		return []doctorIssue{{Kind: kindVolatileUnreadable, Check: substrate.VolatileField, Problem: err.Error(), Fix: "satelle validate", Resolve: resolveFixItem}}, nil
 	}
 	fix := "reword the line so it stays true"
 	if d := in.cfg.Volatile.Dated; d != "" {
@@ -564,7 +571,7 @@ func checkVolatile(_ context.Context, in *doctorInput) ([]doctorIssue, []string)
 			}
 			fx += "; do not edit it in place"
 		}
-		out = append(out, doctorIssue{Check: substrate.VolatileField, Problem: f.String(), Fix: fx, Resolve: resolveFixItem})
+		out = append(out, doctorIssue{Kind: kindVolatileLine, Check: substrate.VolatileField, Problem: f.String(), Fix: fx, Resolve: resolveFixItem})
 	}
 	return out, nil
 }
@@ -572,7 +579,7 @@ func checkVolatile(_ context.Context, in *doctorInput) ([]doctorIssue, []string)
 func checkInit(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 	out, err := initIssues(in.r.DataDir)
 	if err != nil {
-		return []doctorIssue{{Check: "init", Problem: fmt.Sprintf("cannot read the init template: %v", err), Fix: "satelle update"}}, nil
+		return []doctorIssue{{Kind: kindInitTemplateUnreadable, Check: "init", Problem: fmt.Sprintf("cannot read the init template: %v", err), Fix: "satelle update"}}, nil
 	}
 	return out, nil
 }
@@ -614,20 +621,20 @@ func checkHarness(_ context.Context, in *doctorInput) ([]doctorIssue, []string) 
 				suffix += "; [hook] refresh = false, so satelle update leaves it"
 			}
 			for _, p := range problems {
-				issues = append(issues, doctorIssue{Check: checkHarnessName, Problem: p + suffix, Fix: wireFix(w.Harness)})
+				issues = append(issues, doctorIssue{Kind: kindHarnessHookStale, Check: checkHarnessName, Problem: p + suffix, Fix: wireFix(w.Harness)})
 			}
 			continue
 		}
 		switch {
 		case w.Wired():
 		case w.Harness == in.harness:
-			issues = append(issues, doctorIssue{Check: checkHarnessName, Problem: unwiredProblem(in, w), Fix: wireFix(w.Harness)})
+			issues = append(issues, doctorIssue{Kind: kindHarnessUnwired, Check: checkHarnessName, Problem: unwiredProblem(in, w), Fix: wireFix(w.Harness)})
 		default:
 			unwired = append(unwired, w.Harness)
 		}
 	}
 	if in.harness == "" && !anyWired && len(inUse) == 0 {
-		return []doctorIssue{{Check: checkHarnessName,
+		return []doctorIssue{{Kind: kindHarnessNoneWired, Check: checkHarnessName,
 			Problem: fmt.Sprintf("no harness is wired (%s): no agent session here gets satelle's context or edit gate", strings.Join(hook.Harnesses, ", ")),
 			Fix:     wireFix("<harness>")}}, notes
 	}
@@ -678,7 +685,7 @@ func inUseHarnessProblems(in *doctorInput, w hook.Wiring, tree substrate.Tree, s
 func checkVersions(ctx context.Context, _ *doctorInput) ([]doctorIssue, []string) {
 	gc, err := config.LoadGlobal()
 	if err != nil {
-		return []doctorIssue{{Check: "versions", Problem: err.Error(), Fix: "satelle settings"}}, nil
+		return []doctorIssue{{Kind: kindVersionsSettingsUnreadable, Check: "versions", Problem: err.Error(), Fix: "satelle settings"}}, nil
 	}
 	if gc.Service.External() {
 		return externalVersions(ctx, gc), nil
@@ -696,7 +703,7 @@ func checkVersions(ctx context.Context, _ *doctorInput) ([]doctorIssue, []string
 		if _, err := os.Stat(path); err != nil {
 			return nil, []string{"versions: no satelled " + defNoun + " or binary is installed on this machine (satelle service install)"}
 		}
-		out = append(out, doctorIssue{Check: "versions", Problem: fmt.Sprintf("%s is not installed, so %s (%s) does not run", daemonDefName, buildinfo.DaemonName, path),
+		out = append(out, doctorIssue{Kind: kindVersionsDaemonNotInstalled, Check: "versions", Problem: fmt.Sprintf("%s is not installed, so %s (%s) does not run", daemonDefName, buildinfo.DaemonName, path),
 			Fix: "satelle service install", Resolve: resolveInstallService})
 	}
 	home := config.GlobalDir()
@@ -714,7 +721,7 @@ func checkVersions(ctx context.Context, _ *doctorInput) ([]doctorIssue, []string
 		ep := fmt.Sprintf("http://127.0.0.1:%d/healthz", gc.Service.ResolvePort())
 		r, ok := healthzBuild(ctx, ep)
 		if !ok {
-			out = append(out, doctorIssue{Check: "versions", Problem: fmt.Sprintf("satelled is installed but not answering at %s", ep), Fix: "satelle service restart", Resolve: resolveRestartService})
+			out = append(out, doctorIssue{Kind: kindVersionsDaemonNotAnswering, Check: "versions", Problem: fmt.Sprintf("satelled is installed but not answering at %s", ep), Fix: "satelle service restart", Resolve: resolveRestartService})
 		} else {
 			running = r
 		}
@@ -725,7 +732,7 @@ func checkVersions(ctx context.Context, _ *doctorInput) ([]doctorIssue, []string
 		if skew {
 			res = resolveRestartService
 		}
-		out = append(out, doctorIssue{Check: "versions", Problem: m.Text, Fix: m.Remedy, Resolve: res, skew: skew})
+		out = append(out, doctorIssue{Kind: kindVersionsSkew, Check: "versions", Problem: m.Text, Fix: m.Remedy, Resolve: res, skew: skew})
 	}
 	return out, nil
 }
@@ -748,7 +755,7 @@ func externalVersions(ctx context.Context, gc config.GlobalConfig) []doctorIssue
 	ep := fmt.Sprintf("http://127.0.0.1:%d/healthz", gc.Service.ResolvePort())
 	running, ok := healthzBuild(ctx, ep)
 	if !ok {
-		return []doctorIssue{{Check: "versions", Problem: fmt.Sprintf("satelled is not answering at %s; its supervisor runs it ([service] supervisor = %q)", ep, config.SupervisorExternal),
+		return []doctorIssue{{Kind: kindVersionsSupervisedDaemonNotAnswering, Check: "versions", Problem: fmt.Sprintf("satelled is not answering at %s; its supervisor runs it ([service] supervisor = %q)", ep, config.SupervisorExternal),
 			Fix: "start satelled through its supervisor", Resolve: resolveSupervisor}}
 	}
 	var out []doctorIssue
@@ -757,7 +764,7 @@ func externalVersions(ctx context.Context, gc config.GlobalConfig) []doctorIssue
 		if slices.Contains(m.Lines, "running") {
 			res = resolveSupervisor
 		}
-		out = append(out, doctorIssue{Check: "versions", Problem: m.Text, Fix: m.Remedy, Resolve: res})
+		out = append(out, doctorIssue{Kind: kindVersionsSupervisedSkew, Check: "versions", Problem: m.Text, Fix: m.Remedy, Resolve: res})
 	}
 	return out
 }
@@ -806,14 +813,14 @@ func replicates(st syncstate.State, ok bool) bool {
 func checkSync(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 	gc, err := config.LoadGlobal()
 	if err != nil {
-		return []doctorIssue{{Check: "sync", Problem: err.Error(), Fix: "satelle settings"}}, nil
+		return []doctorIssue{{Kind: kindSyncSettingsUnreadable, Check: "sync", Problem: err.Error(), Fix: "satelle settings"}}, nil
 	}
 	if gc.Service.External() {
 		return externalSync(in, time.Now())
 	}
 	st, ok, err := syncstate.Load(config.GlobalDir(), uiRepoRoot(in.r))
 	if err != nil {
-		return []doctorIssue{{Check: "sync", Problem: err.Error(), Fix: "satelle ledger status"}}, nil
+		return []doctorIssue{{Kind: kindSyncStatusUnreadable, Check: "sync", Problem: err.Error(), Fix: "satelle ledger status"}}, nil
 	}
 	if !replicates(st, ok) {
 		return nil, nil
@@ -827,7 +834,7 @@ func checkSync(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 func externalSync(in *doctorInput, now time.Time) ([]doctorIssue, []string) {
 	st, ok, err := syncstate.Load(config.GlobalDir(), uiRepoRoot(in.r))
 	if err != nil {
-		return []doctorIssue{{Check: "sync", Problem: err.Error(), Fix: "satelle ledger status"}}, nil
+		return []doctorIssue{{Kind: kindSyncStatusUnreadable, Check: "sync", Problem: err.Error(), Fix: "satelle ledger status"}}, nil
 	}
 	var last time.Time
 	if ok {
@@ -840,10 +847,10 @@ func externalSync(in *doctorInput, now time.Time) ([]doctorIssue, []string) {
 	var out []doctorIssue
 	switch {
 	case last.IsZero():
-		out = append(out, doctorIssue{Check: "sync", Problem: "the sync is not running: no automatic sync pass is recorded for this project; " + runs,
+		out = append(out, doctorIssue{Kind: kindSyncNoPassRecorded, Check: "sync", Problem: "the sync is not running: no automatic sync pass is recorded for this project; " + runs,
 			Fix: "start satelle ledger autosync through its supervisor", Resolve: resolveSupervisor})
 	case now.Sub(last) > mirror.SyncFresh:
-		out = append(out, doctorIssue{Check: "sync", Problem: fmt.Sprintf("the sync is not running: the last automatic sync pass was at %s, more than %s ago; %s",
+		out = append(out, doctorIssue{Kind: kindSyncStale, Check: "sync", Problem: fmt.Sprintf("the sync is not running: the last automatic sync pass was at %s, more than %s ago; %s",
 			last.Local().Format("2006-01-02 15:04:05"), mirror.SyncFresh, runs),
 			Fix: "start satelle ledger autosync through its supervisor", Resolve: resolveSupervisor})
 	}
@@ -857,11 +864,11 @@ func externalSync(in *doctorInput, now time.Time) ([]doctorIssue, []string) {
 func syncPassReport(st syncstate.State, ok bool) ([]doctorIssue, []string) {
 	var out []doctorIssue
 	if ok && st.SyncReason != "" {
-		out = append(out, doctorIssue{Check: "sync", Problem: "the last sync pass failed: " + st.SyncReason, Fix: "satelle ledger status"})
+		out = append(out, doctorIssue{Kind: kindSyncPassFailed, Check: "sync", Problem: "the last sync pass failed: " + st.SyncReason, Fix: "satelle ledger status"})
 	}
 	if ok {
 		for _, f := range st.SyncForks {
-			out = append(out, doctorIssue{Check: "sync", item: f.Item,
+			out = append(out, doctorIssue{Kind: kindSyncFork, Check: "sync", item: f.Item,
 				Problem: fmt.Sprintf("%s (recorded by the sync pass at %s)", forkLine(f), st.SyncLastAttempt.Local().Format("2006-01-02 15:04:05")),
 				Fix:     "satelle ledger adopt " + f.Item})
 		}
@@ -911,7 +918,7 @@ func heldForks(forks []syncstate.Fork) string {
 func checkSyncTimerOnly(context.Context, *doctorInput) ([]doctorIssue, []string) {
 	gc, err := config.LoadGlobal()
 	if err != nil {
-		return []doctorIssue{{Check: "sync", Problem: err.Error(), Fix: "satelle settings"}}, nil
+		return []doctorIssue{{Kind: kindSyncTimerSettingsUnreadable, Check: "sync", Problem: err.Error(), Fix: "satelle settings"}}, nil
 	}
 	if gc.Service.External() {
 		return nil, nil
@@ -927,10 +934,10 @@ func timerIssues() ([]doctorIssue, []string) {
 		return nil, []string{"sync: satelle manages the sync timer only under systemd and launchd; run `satelle ledger autosync` yourself"}
 	}
 	if _, err := os.Stat(syncDefPath()); err != nil {
-		return []doctorIssue{{Check: "sync", Problem: syncDefName + " is not installed, so nothing replicates this repo's ledger on its own", Fix: "satelle service install", Resolve: resolveInstallService}}, nil
+		return []doctorIssue{{Kind: kindSyncTimerNotInstalled, Check: "sync", Problem: syncDefName + " is not installed, so nothing replicates this repo's ledger on its own", Fix: "satelle service install", Resolve: resolveInstallService}}, nil
 	}
 	if s := syncTimerState(); !syncTimerLive(s) {
-		return []doctorIssue{{Check: "sync", Problem: fmt.Sprintf("%s is %s", syncDefName, s), Fix: "satelle service install", Resolve: resolveInstallService}}, nil
+		return []doctorIssue{{Kind: kindSyncTimerInactive, Check: "sync", Problem: fmt.Sprintf("%s is %s", syncDefName, s), Fix: "satelle service install", Resolve: resolveInstallService}}, nil
 	}
 	return nil, nil
 }
@@ -938,7 +945,7 @@ func timerIssues() ([]doctorIssue, []string) {
 func checkSeats(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 	items, err := readItems(in)
 	if err != nil {
-		return []doctorIssue{{Check: "seats", Problem: err.Error(), Fix: "satelle ledger verify"}}, nil
+		return []doctorIssue{{Kind: kindSeatsUnreadable, Check: "seats", Problem: err.Error(), Fix: "satelle ledger verify"}}, nil
 	}
 	home := config.GlobalDir()
 	here, _ := config.ReadMachineID(home)
@@ -987,7 +994,7 @@ func checkSeats(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 			if st == seatlife.Gone || terminal {
 				res = resolveReleaseSeat
 			}
-			out = append(out, doctorIssue{Check: "seats",
+			out = append(out, doctorIssue{Kind: kindSeatsOrphaned, Check: "seats",
 				Problem: fmt.Sprintf("%s is seated by session %s at %s, but %s (item %s; machine: %s; session %s: %s (%s); bound %s)",
 					ri.it.ID, s.Session, s.Location, why, ri.it.Status, seatMachine(s, here), s.Session, st, ev, seatBound(s)),
 				Fix:     fmt.Sprintf("satelle %s release %s --session %s", ri.it.Kind, ri.it.ID, s.Session),
@@ -1012,14 +1019,14 @@ func checkSeats(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 func checkMoved(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 	items, err := readItems(in)
 	if err != nil {
-		return []doctorIssue{{Check: "moved", Problem: err.Error(), Fix: "satelle ledger verify"}}, nil
+		return []doctorIssue{{Kind: kindMovedUnreadable, Check: "moved", Problem: err.Error(), Fix: "satelle ledger verify"}}, nil
 	}
 	var out []doctorIssue
 	res := in.cfg.Resolver()
 	for _, ri := range items {
 		if ri.moved.Placed >= 0 {
 			if name, land, err := res.Reselection(ri.it, ri.events); err == nil && name != ri.it.Workflow {
-				out = append(out, doctorIssue{Check: "moved",
+				out = append(out, doctorIssue{Kind: kindMovedReselect, Check: "moved",
 					Problem: fmt.Sprintf("%s was migrated and placed by this client on workflow %s at %s, and has not moved since; the repo's rules now select workflow %s, where it lands at %s",
 						ri.it.ID, ri.it.Workflow, ri.it.Status, name, land),
 					Fix:     fmt.Sprintf("satelle %s set %s --reselect %s", ri.it.Kind, ri.it.ID, name),
@@ -1037,7 +1044,7 @@ func checkMoved(_ context.Context, in *doctorInput) ([]doctorIssue, []string) {
 		if _, ok := w.States[ri.moved.State]; ok {
 			continue
 		}
-		out = append(out, doctorIssue{Check: "moved",
+		out = append(out, doctorIssue{Kind: kindMovedUnknownState, Check: "moved",
 			Problem: fmt.Sprintf("%s was migrated with moved_state %q, which names no state of its workflow %s; this client placed it at the start state %s",
 				ri.it.ID, ri.moved.State, ri.it.Workflow, ri.moved.PlacedTo),
 			Fix:     fmt.Sprintf("satelle %s set %s --status <state>", ri.it.Kind, ri.it.ID),
@@ -1129,7 +1136,7 @@ func readItemsAt(runtime string, res kernel.Resolver) ([]readItem, error) {
 func openItems(in *doctorInput, o kernel.DoctorOpen) ([]doctorIssue, []string) {
 	items, err := readItems(in)
 	if err != nil {
-		return []doctorIssue{{Check: "open:" + o.Name, Problem: err.Error(), Fix: "satelle ledger verify"}}, nil
+		return []doctorIssue{{Kind: kindOpenItemsUnreadable, Check: "open:" + o.Name, Problem: err.Error(), Fix: "satelle ledger verify"}}, nil
 	}
 	sel := o.Selection()
 	var out []doctorIssue
@@ -1140,7 +1147,7 @@ func openItems(in *doctorInput, o kernel.DoctorOpen) ([]doctorIssue, []string) {
 		if itemTerminal(ri.it, in.cfg.Resolver()) {
 			continue
 		}
-		out = append(out, doctorIssue{Check: "open:" + o.Name,
+		out = append(out, doctorIssue{Kind: kindOpenItem, Check: "open:" + o.Name,
 			Problem: fmt.Sprintf("%s is %s: %s", ri.it.ID, ri.it.Status, ri.it.Title),
 			Fix:     strings.ReplaceAll(o.Fix, "{id}", ri.it.ID)})
 	}
@@ -1151,7 +1158,7 @@ func runConfiguredCheck(ctx context.Context, in *doctorInput, c kernel.DoctorChe
 	name := "check:" + c.Skill
 	sk, ok := in.cfg.Skills[c.Skill]
 	if !ok || !sk.IsCheck() {
-		return []doctorIssue{{Check: name, Problem: fmt.Sprintf("skill %s is not a check skill", c.Skill), Fix: "satelle validate"}}, nil
+		return []doctorIssue{{Kind: kindCheckSkillNotCheck, Check: name, Problem: fmt.Sprintf("skill %s is not a check skill", c.Skill), Fix: "satelle validate"}}, nil
 	}
 	skillPath := ".satelle/skills/" + c.Skill + ".md"
 	if sk.IsDir() {
@@ -1159,11 +1166,11 @@ func runConfiguredCheck(ctx context.Context, in *doctorInput, c kernel.DoctorChe
 	}
 	code, out, err := gate.RunCheckCode(ctx, sk.Script, in.r.Tree, gate.CheckEnv{SkillDir: sk.Dir, Substrate: in.r.DataDir}, doctorCheckTimeout)
 	if ctx.Err() != nil {
-		return []doctorIssue{{Check: name, Problem: errUnchecked.Error()}}, nil
+		return []doctorIssue{{Kind: kindNotChecked, Check: name, Problem: errUnchecked.Error()}}, nil
 	}
 	switch {
 	case err != nil:
-		return []doctorIssue{{Check: name, Problem: "could not check: " + err.Error(), Fix: "run the script in " + skillPath}}, nil
+		return []doctorIssue{{Kind: kindCheckSkillCouldNotRun, Check: name, Problem: "could not check: " + err.Error(), Fix: "run the script in " + skillPath}}, nil
 	case code == 0:
 		var notes []string
 		for _, line := range strings.Split(out, "\n") {
@@ -1176,15 +1183,15 @@ func runConfiguredCheck(ctx context.Context, in *doctorInput, c kernel.DoctorChe
 		var issues []doctorIssue
 		for _, line := range strings.Split(out, "\n") {
 			if line = strings.TrimSpace(line); line != "" {
-				issues = append(issues, doctorIssue{Check: name, Problem: line, Fix: c.Fix, Resolve: resolveFixItem})
+				issues = append(issues, doctorIssue{Kind: kindCheckSkillFinding, Check: name, Problem: line, Fix: c.Fix, Resolve: resolveFixItem})
 			}
 		}
 		if len(issues) == 0 {
-			issues = append(issues, doctorIssue{Check: name, Problem: "the check failed and printed nothing", Fix: c.Fix, Resolve: resolveFixItem})
+			issues = append(issues, doctorIssue{Kind: kindCheckSkillFailedSilent, Check: name, Problem: "the check failed and printed nothing", Fix: c.Fix, Resolve: resolveFixItem})
 		}
 		return issues, nil
 	default:
-		return []doctorIssue{{Check: name, Problem: fmt.Sprintf("could not check (exit %d): %s", code, strings.TrimSpace(out)), Fix: "run the script in " + skillPath}}, nil
+		return []doctorIssue{{Kind: kindCheckSkillCouldNotCheck, Check: name, Problem: fmt.Sprintf("could not check (exit %d): %s", code, strings.TrimSpace(out)), Fix: "run the script in " + skillPath}}, nil
 	}
 }
 

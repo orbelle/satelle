@@ -18,8 +18,14 @@ import (
 )
 
 type PartWarning struct {
-	Dir, Reason string
+	Dir, Reason, Cause string
 }
+
+const (
+	PartCauseInvalidName  = "invalid-name"
+	PartCauseSelf         = "self"
+	PartCauseUnregistered = "unregistered"
+)
 
 func (w PartWarning) String() string {
 	return fmt.Sprintf("%s/%s: not loaded: %s", PartsDir, reporeg.Literal(w.Dir), w.Reason)
@@ -234,15 +240,20 @@ func partErr(format string, a ...any) error {
 }
 
 func partSkip(reg reporeg.Registry, x string) string {
+	_, reason := partSkipCause(reg, x)
+	return reason
+}
+
+func partSkipCause(reg reporeg.Registry, x string) (cause, reason string) {
 	switch {
 	case !reporeg.ValidName(x):
-		return "not a valid repository name"
+		return PartCauseInvalidName, "not a valid repository name"
 	case x == reporeg.Self:
-		return "self is the control repository; its workflows are the shared " + WorkflowsDir + "/"
+		return PartCauseSelf, "self is the control repository; its workflows are the shared " + WorkflowsDir + "/"
 	case !reg.EntryOK(x):
-		return reporeg.TrackedFile + " registers no valid repository of that name"
+		return PartCauseUnregistered, reporeg.TrackedFile + " registers no valid repository of that name"
 	}
-	return ""
+	return "", ""
 }
 
 func (c *Config) loadParts() error {
@@ -272,8 +283,8 @@ func (c *Config) loadParts() error {
 		}
 	}
 	for _, x := range sortedKeys(names) {
-		if reason := partSkip(c.Repos, x); reason != "" {
-			c.PartWarnings = append(c.PartWarnings, PartWarning{Dir: x, Reason: reason})
+		if cause, reason := partSkipCause(c.Repos, x); reason != "" {
+			c.PartWarnings = append(c.PartWarnings, PartWarning{Dir: x, Reason: reason, Cause: cause})
 			continue
 		}
 		c.loadPart(dir, x)

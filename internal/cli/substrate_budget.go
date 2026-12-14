@@ -52,11 +52,11 @@ func checkSubstrateBudget(ctx context.Context, in *doctorInput) ([]doctorIssue, 
 		return nil, nil
 	}
 	if ctx.Err() != nil {
-		return []doctorIssue{{Check: checkSubstrateBudgetName, Problem: errUnchecked.Error()}}, nil
+		return []doctorIssue{{Kind: kindNotChecked, Check: checkSubstrateBudgetName, Problem: errUnchecked.Error()}}, nil
 	}
 	found, err := substrateBudget(in.r, in.cfg)
 	if err != nil {
-		return []doctorIssue{{Check: checkSubstrateBudgetName, Problem: err.Error(), Fix: "satelle validate", Resolve: resolveFixItem}}, nil
+		return []doctorIssue{{Kind: kindSubstrateBudgetUnreadable, Check: checkSubstrateBudgetName, Problem: err.Error(), Fix: "satelle validate", Resolve: resolveFixItem}}, nil
 	}
 	settings := path.Join(".satelle", kernel.SettingsFile)
 	var issues []doctorIssue
@@ -64,10 +64,10 @@ func checkSubstrateBudget(ctx context.Context, in *doctorInput) ([]doctorIssue, 
 	for _, f := range found {
 		switch f.Verdict {
 		case kernel.BudgetOver:
-			issues = append(issues, doctorIssue{Check: checkSubstrateBudgetName, Problem: f.String(),
+			issues = append(issues, doctorIssue{Kind: kindSubstrateBudgetOver, Check: checkSubstrateBudgetName, Problem: f.String(),
 				Fix: "trim the file or load below its limit through a story, or raise [substrate] " + f.Key + " in " + settings, Resolve: resolveFixItem})
 		case kernel.BudgetAboveException:
-			issues = append(issues, doctorIssue{Check: checkSubstrateBudgetName, Problem: f.String(),
+			issues = append(issues, doctorIssue{Kind: kindSubstrateBudgetExceptionGrown, Check: checkSubstrateBudgetName, Problem: f.String(),
 				Fix: "trim it back to its exception's size or below through a story; an exception may only shrink", Resolve: resolveFixItem})
 		case kernel.BudgetExcepted:
 			notes = append(notes, checkSubstrateBudgetName+": "+f.String())

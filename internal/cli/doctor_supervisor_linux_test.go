@@ -303,8 +303,8 @@ func TestDoctorExternalSupervisorSyncStale(t *testing.T) {
 
 func TestDoctorNoSupervisorChecksUnits(t *testing.T) {
 	want := []doctorIssue{
-		{Check: "versions", Problem: "satelled is installed but not answering at http://127.0.0.1:1/healthz", Fix: "satelle service restart", Resolve: resolveRestartService},
-		{Check: "sync", Problem: "satelle-sync.timer is unknown", Fix: "satelle service install", Resolve: resolveInstallService},
+		{Check: "versions", Problem: "satelled is installed but not answering at http://127.0.0.1:1/healthz", Fix: "satelle service restart", Resolve: resolveRestartService, Kind: kindVersionsDaemonNotAnswering, Repos: []string{}},
+		{Check: "sync", Problem: "satelle-sync.timer is unknown", Fix: "satelle service install", Resolve: resolveInstallService, Kind: kindSyncTimerInactive, Repos: []string{}},
 	}
 	live := regexp.MustCompile(`(?m)^supervisor\s*=`)
 	t.Run("absent", func(t *testing.T) {
@@ -322,7 +322,7 @@ func TestDoctorNoSupervisorChecksUnits(t *testing.T) {
 			t.Fatalf("install wrote a supervisor:\n%s", b)
 		}
 		rep, calls := goldenDoctor(t, g)
-		if got := serviceIssues(rep); !slices.Equal(got, want) {
+		if got := serviceIssues(rep); !sameIssues(got, want) {
 			t.Errorf("issues %+v, want %+v", got, want)
 		}
 		goldenCalls(t, "doctor", calls, []string{"--user is-active satelle-sync.timer"})
@@ -339,7 +339,7 @@ func TestDoctorNoSupervisorChecksUnits(t *testing.T) {
 			t.Fatal(err)
 		}
 		rep, calls := goldenDoctor(t, g)
-		if got := serviceIssues(rep); !slices.Equal(got, want) {
+		if got := serviceIssues(rep); !sameIssues(got, want) {
 			t.Errorf("issues %+v, want %+v", got, want)
 		}
 		goldenCalls(t, "doctor", calls, []string{"--user is-active satelle-sync.timer"})

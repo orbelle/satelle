@@ -316,6 +316,7 @@ func TestPartUnregisteredIsIgnored(t *testing.T) {
 func TestPartWarningNames(t *testing.T) {
 	root := partRoot(t, true)
 	write(t, filepath.Join(root, PartsDir, "self", SettingsFile), "")
+	write(t, filepath.Join(root, PartsDir, "z", SettingsFile), "")
 	if runtime.GOOS != "windows" {
 		write(t, filepath.Join(root, PartsDir, "a\x1b[31m\nb", SettingsFile), "")
 	}
@@ -339,6 +340,21 @@ func TestPartWarningNames(t *testing.T) {
 	}
 	if len(cfg.Parts) != 0 {
 		t.Errorf("parts %v", cfg.Parts)
+	}
+	byDir := map[string]PartWarning{}
+	for _, w := range cfg.PartWarnings {
+		byDir[w.Dir] = w
+	}
+	if w := byDir["z"]; w.Cause != PartCauseUnregistered || w.String() != "repos/z: not loaded: repos.toml registers no valid repository of that name" {
+		t.Errorf("unregistered part warning %+v (%q)", w, w.String())
+	}
+	if w := byDir["self"]; w.Cause != PartCauseSelf {
+		t.Errorf("self part warning %+v", w)
+	}
+	if runtime.GOOS != "windows" {
+		if w := byDir["a\x1b[31m\nb"]; w.Cause != PartCauseInvalidName {
+			t.Errorf("invalid-name part warning %+v", w)
+		}
 	}
 }
 

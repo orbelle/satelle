@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -792,5 +793,99 @@ func TestDoctorReposUnsafeCheckoutPath(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(p, ".git")); err == nil {
 			t.Errorf("doctor wrote into %s", p)
 		}
+	}
+}
+
+func excludedPathFixture(t *testing.T) string {
+	t.Helper()
+	dir := repoControl(t, "", "s-1")
+	co := checkoutWith(t, "https://github.com/o/satelle")
+	must(t, "repo", "add", "satelle", "--origin", "https://github.com/o/satelle", "--path", co, "--session", "s-1")
+	writeFile(t, filepath.Join(co, ".satelle", "skill.md"), "x\n")
+	writeFile(t, filepath.Join(co, ".satelle", "satelle.toml"), "")
+	settings := filepath.Join(dir, ".satelle", "satelle.toml")
+	writeFile(t, settings, readFileString(t, settings)+"\n[repo]\nprovision_exclude = [\".satelle/\"]\n")
+	return co
+}
+
+func unregisteredPartFixture(t *testing.T) {
+	t.Helper()
+	dir := repoControl(t, "", "s-1")
+	part := filepath.Join(dir, ".satelle", "repos", "x")
+	writeFile(t, filepath.Join(part, "satelle.toml"), "[[workflows.rule]]\nworkflow = \"delivery\"\ncategory = \"c\"\n")
+	writeFile(t, filepath.Join(part, "workflows", "delivery.toml"), foreignPartWorkflow)
+}
+
+func twiceOnboardedFixture(t *testing.T) (a, b, co string) {
+	t.Helper()
+	a = repoControl(t, "", "s-1")
+	b = repoControl(t, canonical(t.TempDir()), "s-2")
+	registerProjects(t, a, b)
+	co = checkoutWith(t, "https://github.com/o/r")
+	must(t, "repo", "add", "r", "--origin", "https://github.com/o/r", "--path", co, "--session", "s-1")
+	must(t, "-C", b, "repo", "add", "shared", "--origin", "https://github.com/o/r", "--path", co, "--session", "s-2")
+	return a, b, co
+}
+
+func doctorRawIssues(t *testing.T) []map[string]any {
+	t.Helper()
+	out, _ := run(t, "", "doctor", "--json")
+	var raw struct{ Issues []map[string]any }
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		t.Fatalf("doctor --json: %v\n%s", err, out)
+	}
+	return raw.Issues
+}
+
+func oneRawIssue(t *testing.T, match func(map[string]any) bool) map[string]any {
+	t.Helper()
+	issues := doctorRawIssues(t)
+	var got []map[string]any
+	for _, is := range issues {
+		if match(is) {
+			got = append(got, is)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("matching issues %v of %v, want one", got, issues)
+	}
+	return got[0]
+}
+
+func TestDoctorJSONScopesExcludedPathToRepo(t *testing.T) {
+	excludedPathFixture(t)
+	is := oneRawIssue(t, func(is map[string]any) bool {
+		p, _ := is["problem"].(string)
+		return strings.HasPrefix(p, "satelle: checkout ") && strings.Contains(p, "provision_exclude")
+	})
+	if k, _ := is["kind"].(string); k != kindReposExcludedPath || !kindPattern.MatchString(k) {
+		t.Errorf("kind %v, want %s", is["kind"], kindReposExcludedPath)
+	}
+	if !reflect.DeepEqual(is["repos"], []any{"satelle"}) {
+		t.Errorf("repos %#v, want [satelle]", is["repos"])
+	}
+}
+
+func TestDoctorJSONScopesUnregisteredPart(t *testing.T) {
+	unregisteredPartFixture(t)
+	is := oneRawIssue(t, func(is map[string]any) bool {
+		return is["problem"] == "repos/x: not loaded: repos.toml registers no valid repository of that name"
+	})
+	if is["kind"] != kindReposPartUnregistered || is["kind"] == kindReposExcludedPath {
+		t.Errorf("kind %v, want %s", is["kind"], kindReposPartUnregistered)
+	}
+	if !reflect.DeepEqual(is["repos"], []any{"x"}) {
+		t.Errorf("repos %#v, want [x]", is["repos"])
+	}
+}
+
+func TestDoctorJSONScopesTwiceOnboardedToOwnName(t *testing.T) {
+	twiceOnboardedFixture(t)
+	is := oneRawIssue(t, func(is map[string]any) bool { return is["check"] == checkReposName })
+	if k := is["kind"]; k != kindReposOnboardedTwice || k == kindReposExcludedPath || k == kindReposPartUnregistered {
+		t.Errorf("kind %v, want %s", k, kindReposOnboardedTwice)
+	}
+	if !reflect.DeepEqual(is["repos"], []any{"r"}) {
+		t.Errorf("repos %#v, want only this factory's name [r]", is["repos"])
 	}
 }

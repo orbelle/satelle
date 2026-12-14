@@ -23,7 +23,7 @@ func checkHerdr(_ context.Context, _ *doctorInput) ([]doctorIssue, []string) {
 	record := filepath.Join(config.GlobalDir(), herdr.RecordName)
 	var out []doctorIssue
 	for _, k := range kept {
-		out = append(out, doctorIssue{Check: checkHerdrName,
+		out = append(out, doctorIssue{Kind: kindHerdrFileChanged, Check: checkHerdrName,
 			Problem: k.Path + ": " + k.Reason + ": its sha256 differs from the one satelle herdr install recorded in " + record,
 			Fix:     herdrForceFix})
 	}
