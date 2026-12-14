@@ -158,7 +158,7 @@ type policyView struct {
 
 func noDrop() {}
 
-func (k *Kernel) gateView(it item.Item) (policyView, func(), error) {
+func (k *Kernel) gateView(it item.Item, to string) (policyView, func(), error) {
 	if k.NodeRun {
 		return policyView{kv: k}, noDrop, nil
 	}
@@ -171,8 +171,36 @@ func (k *Kernel) gateView(it item.Item) (policyView, func(), error) {
 	}
 	snap, err := k.governingSnapshot(it)
 	if err != nil {
+		if gbe, ok := originProofFailure(err); ok && to != "" {
+			if view, drop, ok := k.parkView(it, to, gbe); ok {
+				return view, drop, nil
+			}
+		}
 		return policyView{}, noDrop, err
 	}
+	return k.viewOf(snap, false)
+}
+
+func (k *Kernel) parkView(it item.Item, to string, proof *GoverningBaseError) (policyView, func(), bool) {
+	top := k.governingTop()
+	g := gitfacts.Repo{Dir: top, Env: ruleGitEnv(os.Environ())}
+	snap, err := k.committedMainSnapshot(g, top, "park move to "+to+"; origin proof "+proof.Reason+": "+proof.Message)
+	if err != nil || snap.tip == "" {
+		return policyView{}, noDrop, false
+	}
+	view, drop, err := k.viewOf(snap, true)
+	if err != nil {
+		return policyView{}, noDrop, false
+	}
+	w, err := view.kv.workflowOf(it)
+	if err != nil || !w.States[to].Park {
+		drop()
+		return policyView{}, noDrop, false
+	}
+	return view, drop, true
+}
+
+func (k *Kernel) viewOf(snap policySnapshot, park bool) (policyView, func(), error) {
 	if snap.tip == "" {
 		return policyView{kv: k, from: "worktree: " + snap.worktreeWhy}, noDrop, nil
 	}
@@ -181,6 +209,9 @@ func (k *Kernel) gateView(it item.Item) (policyView, func(), error) {
 		return policyView{}, noDrop, err
 	}
 	cfg, err := LoadConfigAt(dir, k.Root, snap.tip, snap.files)
+	if err != nil && park && cfg != nil {
+		err = withoutDeclaredOrigin(err, cfg.Settings.Repo.RepoOrigin)
+	}
 	var problems []error
 	if err != nil {
 		problems = append(problems, err)

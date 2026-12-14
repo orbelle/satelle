@@ -765,7 +765,13 @@ Verified means proved: `origin/main` is checked against the governing origin
 (declared or pinned) with a `git ls-remote` of its URL, run outside every
 repository and with no git configuration, and the snapshot is the exact commit
 the governing origin answered, never a second read of `origin/main`. A local `origin/main` that is
-not that commit refuses the move until `git fetch origin main`. A `.satelle`
+not that commit refuses the move until `git fetch origin main`. A move to a
+park state (`blocked`, or any state the workflow on `main` marks `park = true`)
+never depends on the proof. When the proof fails or cannot be read
+(`origin/main` unproved, `remote.origin.url` changed or gone, an unusable
+`[repo] origin`, or a pin inside the work tree), the park move reads the
+`.satelle` committed on `main` and records the failure instead of refusing.
+Every other gated move is still refused. A `.satelle`
 on that commit that is not a directory, or holds a link, is refused. A
 delivery item in a registered target takes its policy from the factory's rules
 committed on `main`, `.satelle/repos/<part>/` included, and consults no origin
@@ -825,17 +831,19 @@ seat at the checkout itself is judged without it, noted in the run's
 Every `gate.run` records its `substrate`: `origin/main <tip> of <origin>; pin
 from <source>`, where the source is `person` or `[repo] origin on main`;
 `main <tip>; delivery item for target <name>, no origin pin`; `main <tip>; no
-origin declared ([repo] origin on main) and no person's pin`; or
+origin declared ([repo] origin on main) and no person's pin`; `main <tip>;
+park move to <state>; origin proof <reason>: <message>`; or
 `worktree: <reason>` where no committed rules apply:
 
 | Case | What happens |
 | --- | --- |
 | Any recorded base (own branch, stacked parent, tag, earlier main) | The diff only; policy is the snapshot |
-| `origin/main` not proved against the governing origin | Refused |
+| `origin/main` not proved against the governing origin | Refused (any move but a park move) |
+| A park move whose origin proof fails or cannot be read | The `.satelle` committed on `main`, recorded with the failure |
 | `origin/main` moved after the proof | No effect on this move: the proved commit judges; a later move proves the new tip |
-| `remote.origin.url` differs from the declared origin or the person's pin, or is gone | Refused |
+| `remote.origin.url` differs from the declared origin or the person's pin, or is gone | Refused (any move but a park move) |
 | A delivery item (its repository is a registered target) | The factory's rules committed on `main`; no origin pin consulted |
-| A `[repo] origin` on `main` that is not a plain repository URL | Refused |
+| A `[repo] origin` on `main` that is not a plain repository URL | Refused (any move but a park move) |
 | No declared origin and no person's pin | The `.satelle` committed on `main`, recorded |
 | No `main` branch, or `main` with no `.satelle` | The work tree, recorded |
 | Declared or pinned, proved `origin/main` with no `.satelle` | The work tree, recorded |
