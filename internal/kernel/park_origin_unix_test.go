@@ -111,4 +111,19 @@ func TestAParkMoveNeverDependsOnTheOriginProof(t *testing.T) {
 		_, err := f.k.Transition(context.Background(), f.it.ID, "b", "ada")
 		f.wantRefusedClean(t, err, GovernUnproved, privateRepo)
 	})
+
+	t.Run("a park move with no committed main to read is still refused", func(t *testing.T) {
+		f, _ := parkFix(t)
+		if _, _, err := PinOrigin(PinRequest{Runtime: f.runtime, Top: f.dir}); err != nil {
+			t.Fatal(err)
+		}
+		gittest.Git(t, f.dir, "branch", "-q", "-D", "main")
+		f.open(t)
+		failProof(t, privateRepo)
+		res, err := f.k.Transition(context.Background(), f.it.ID, "held", "ada")
+		if res.Moved {
+			t.Error("the park move was judged by the work tree")
+		}
+		f.wantRefusedClean(t, err, GovernUnproved, privateRepo)
+	})
 }

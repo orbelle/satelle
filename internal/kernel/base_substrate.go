@@ -185,7 +185,7 @@ func (k *Kernel) parkView(it item.Item, to string, proof *GoverningBaseError) (p
 	top := k.governingTop()
 	g := gitfacts.Repo{Dir: top, Env: ruleGitEnv(os.Environ())}
 	snap, err := k.committedMainSnapshot(g, top, "park move to "+to+"; origin proof "+proof.Reason+": "+proof.Message)
-	if err != nil {
+	if err != nil || snap.tip == "" {
 		return policyView{}, noDrop, false
 	}
 	view, drop, err := k.viewOf(snap)

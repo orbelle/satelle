@@ -823,12 +823,12 @@ park move to <state>; origin proof <reason>: <message>`; or
 | Case | What happens |
 | --- | --- |
 | Any recorded base (own branch, stacked parent, tag, earlier main) | The diff only; policy is the snapshot |
-| `origin/main` not proved against the governing origin (any move but a park move) | Refused |
+| `origin/main` not proved against the governing origin | Refused (any move but a park move) |
 | A park move whose origin proof fails or cannot be read | The `.satelle` committed on `main`, recorded with the failure |
 | `origin/main` moved after the proof | No effect on this move: the proved commit judges; a later move proves the new tip |
-| `remote.origin.url` differs from the declared origin or the person's pin, or is gone (any move but a park move) | Refused |
+| `remote.origin.url` differs from the declared origin or the person's pin, or is gone | Refused (any move but a park move) |
 | A delivery item (its repository is a registered target) | The factory's rules committed on `main`; no origin pin consulted |
-| A `[repo] origin` on `main` that is not a plain repository URL (any move but a park move) | Refused |
+| A `[repo] origin` on `main` that is not a plain repository URL | Refused (any move but a park move) |
 | No declared origin and no person's pin | The `.satelle` committed on `main`, recorded |
 | No `main` branch, or `main` with no `.satelle` | The work tree, recorded |
 | Declared or pinned, proved `origin/main` with no `.satelle` | The work tree, recorded |
