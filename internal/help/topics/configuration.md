@@ -250,7 +250,8 @@ its `commands` key.
   factory's own items is refused, naming both, when `remote.origin.url`
   differs from it. Delivery items in a registered target consult no origin
   pin. With the key absent a move is never refused for it, and
-  `satelle doctor --session <session>` shows the missing line. A value with
+  `satelle doctor --session <session>` shows the missing line as optional
+  information, never an issue. A value with
   credentials, a query or a fragment is refused. A person overrides the
   declaration with the pin-origin subcommand of the project command. A
   satelle older than this key refuses it, since `[repo]` is decoded strictly:

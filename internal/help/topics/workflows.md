@@ -771,7 +771,8 @@ an origin pin. A factory with no declaration is never refused for it: its
 moves read the `.satelle` committed on `main`, and the work tree only where
 there is no `main` branch or `main` holds no `.satelle`, recorded either way.
 `satelle doctor --session <session>` shows the declared origin and where it
-came from, or the missing line and its fix. The pin-origin subcommand of the
+came from, or the missing line as optional information with no fix line; an
+undeclared origin is never counted as an issue. The pin-origin subcommand of the
 project command is a person's override of the declared origin, kept in
 satelle's runtime outside the repository and outranking the declaration; only
 a person sets or changes it (its `--replace` flag changes an existing pin),
