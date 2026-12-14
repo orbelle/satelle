@@ -150,7 +150,7 @@ func TestRuntimeIdentityEnv(t *testing.T) {
 }
 
 func TestReservedEnvName(t *testing.T) {
-	for _, name := range []string{"PATH", "HOME", "XDG_CONFIG_HOME", "TMPDIR", "SATELLE_HOME", "SATELLE_SESSION", "GIT_DIR", "GIT_CONFIG_GLOBAL"} {
+	for _, name := range []string{"PATH", "HOME", "XDG_CONFIG_HOME", "TMPDIR", "SATELLE_HOME", "SATELLE_SESSION", "SATELLE_SUBSTRATE_DIR", "SATELLE_POLICY_DIR", "GIT_DIR", "GIT_CONFIG_GLOBAL"} {
 		if !ReservedEnvName(name) {
 			t.Errorf("ReservedEnvName(%q) = false, want true", name)
 		}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,10 +50,10 @@ groups = [{ gates = ["review"] }]
 `
 
 const baseVerdict = `if [ -e "${SATELLE_WORKTREE:-$PWD}/FORBIDDEN" ]; then
-  echo "guard: forbidden marker present sub=$SATELLE_SUBSTRATE_DIR base=$SATELLE_BASE"
+  echo "guard: forbidden marker present sub=$SATELLE_SUBSTRATE_DIR policy=$SATELLE_POLICY_DIR base=$SATELLE_BASE"
   exit 1
 fi
-echo "guard: clean sub=$SATELLE_SUBSTRATE_DIR base=$SATELLE_BASE"
+echo "guard: clean sub=$SATELLE_SUBSTRATE_DIR policy=$SATELLE_POLICY_DIR base=$SATELLE_BASE"
 exit 0
 `
 
@@ -204,6 +205,73 @@ func (f *baseFix) wantRefusedClean(t *testing.T, err error, reason string, conta
 	}
 }
 
+func noteField(notes, key string) string {
+	i := strings.Index(notes, key+"=")
+	if i < 0 {
+		return ""
+	}
+	return strings.Fields(notes[i+len(key)+1:])[0]
+}
+
+func TestACheckSeesTheWorkTreeAndThePolicy(t *testing.T) {
+	f := newBaseFix(t, true)
+	f.correct(t)
+	res, err := f.k.Transition(context.Background(), f.it.ID, "b", "ada")
+	if err != nil || !res.Moved || len(res.Gates) != 1 {
+		t.Fatalf("moved %v, err %v, gates %+v; want the guard to accept", res.Moved, err, res.Gates)
+	}
+	notes := res.Gates[0].Notes
+	sub, policy := noteField(notes, "sub"), noteField(notes, "policy")
+	if sub == "" || evalPath(t, sub) != evalPath(t, f.root) {
+		t.Errorf("SATELLE_SUBSTRATE_DIR = %q; want the work tree's %s", sub, f.root)
+	}
+	if !strings.HasPrefix(policy, filepath.Join(f.root, "runs", "snapshot-")) {
+		t.Errorf("SATELLE_POLICY_DIR = %q; want the snapshot copy under runs/snapshot-", policy)
+	}
+	if _, err := os.Stat(policy); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the snapshot copy %s is still there after the move", policy)
+	}
+}
+
+func TestAWorkTreeSuiteRunsUnderTheSnapshotCheck(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not on PATH")
+	}
+	f := newBaseFix(t, true)
+	f.publish(t, ".claude/settings.json", "{}\n")
+	f.publish(t, ".satelle/tests/test_tree.py", `import os
+import subprocess
+import unittest
+
+
+class TreeTest(unittest.TestCase):
+    def test_tree(self):
+        top = os.path.dirname(os.environ["SATELLE_SUBSTRATE_DIR"])
+        self.assertTrue(os.path.isfile(os.path.join(top, ".claude", "settings.json")))
+        self.assertTrue(subprocess.check_output(["git", "-C", top, "ls-files"]).strip())
+`)
+	tip := f.publish(t, ".satelle/skills/guard/scripts/verdict.sh", "python3 -m unittest discover -s \"$SATELLE_SUBSTRATE_DIR/tests\" -v 2>&1\n")
+	gittest.Git(t, f.dir, "merge", "-q", "--no-edit", "origin/main")
+	commitFile(t, f.dir, ".satelle/tests/test_branch.py", "import unittest\n\n\nclass BranchTest(unittest.TestCase):\n    def test_branch(self):\n        pass\n")
+	f.seat(t, "origin/main")
+	res, err := f.k.Transition(context.Background(), f.it.ID, "b", "ada")
+	if err != nil || !res.Moved || len(res.Gates) != 1 || res.Gates[0].Result != gate.Accept {
+		t.Fatalf("moved %v, err %v, gates %+v; want the work tree's suite to run and accept", res.Moved, err, res.Gates)
+	}
+	for _, want := range []string{"test_branch", "Ran 2 tests"} {
+		if !strings.Contains(res.Gates[0].Notes, want) {
+			t.Errorf("the guard's notes lack %q:\n%s", want, res.Gates[0].Notes)
+		}
+	}
+	want := "origin/main " + tip + " of " + f.origin + "; pin from [repo] origin on main"
+	if runs := f.gateRuns(t); len(runs) != 1 || runs[0].Substrate != want {
+		t.Errorf("gate.run substrate = %+v; want %q", runs, want)
+	}
+	if left := f.snapshotCopies(t); len(left) != 0 {
+		t.Errorf("snapshot copies left behind: %v", left)
+	}
+}
+
 func TestABranchCannotLoosenItsOwnCheck(t *testing.T) {
 	f := newBaseFix(t, true)
 	loose := f.loosen(t)
@@ -214,13 +282,12 @@ func TestABranchCannotLoosenItsOwnCheck(t *testing.T) {
 	if f.branchRan() {
 		t.Fatal("the branch's verdict.sh ran")
 	}
-	sub := strings.TrimPrefix(res.Gates[0].Notes[strings.Index(res.Gates[0].Notes, "sub="):], "sub=")
-	sub = strings.Fields(sub)[0]
-	if !strings.HasPrefix(sub, filepath.Join(f.root, "runs", "snapshot-")) {
-		t.Errorf("SATELLE_SUBSTRATE_DIR = %s; want the snapshot copy under runs/snapshot-", sub)
+	policy := noteField(res.Gates[0].Notes, "policy")
+	if !strings.HasPrefix(policy, filepath.Join(f.root, "runs", "snapshot-")) {
+		t.Errorf("SATELLE_POLICY_DIR = %s; want the snapshot copy under runs/snapshot-", policy)
 	}
-	if _, err := os.Stat(sub); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the snapshot copy %s is still there after the move", sub)
+	if _, err := os.Stat(policy); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the snapshot copy %s is still there after the move", policy)
 	}
 	runs := f.gateRuns(t)
 	if len(runs) != 1 || runs[0].Substrate != f.substrate() {
@@ -244,7 +311,7 @@ func TestABranchCannotLoosenItsOwnCheck(t *testing.T) {
 
 	t.Run("the copy is read-only", func(t *testing.T) {
 		g := newBaseFix(t, true)
-		g.publish(t, ".satelle/skills/guard/scripts/verdict.sh", "touch \"$SATELLE_SUBSTRATE_DIR/x\" && exit 0\necho read-only\nexit 1\n")
+		g.publish(t, ".satelle/skills/guard/scripts/verdict.sh", "touch \"$SATELLE_POLICY_DIR/x\" && exit 0\necho read-only\nexit 1\n")
 		res, err := g.k.Transition(context.Background(), g.it.ID, "b", "ada")
 		if err != nil {
 			t.Fatal(err)

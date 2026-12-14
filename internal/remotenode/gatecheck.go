@@ -73,8 +73,8 @@ func (g GateChecker) RunRemote(ctx context.Context, c gate.RemoteCheck) (gate.Re
 		out = io.Discard
 	}
 	src := g.DataDir
-	if c.Env.SubstrateCopy && c.Env.Substrate != "" {
-		src = c.Env.Substrate
+	if c.Env.Policy != "" {
+		src = c.Env.Policy
 	}
 	def, bundle, err := LoadLocal(src, c.Remote)
 	if err != nil {
@@ -338,7 +338,7 @@ func resolveAbsPath(p string) (string, error) {
 	return abs, nil
 }
 
-func stageGate(tree, in string, c gate.RemoteCheck) (shallow, skill, substrate bool, err error) {
+func stageGate(tree, in string, c gate.RemoteCheck) (shallow, skill, policy bool, err error) {
 	if err := os.MkdirAll(in, 0o755); err != nil {
 		return false, false, false, err
 	}
@@ -351,14 +351,14 @@ func stageGate(tree, in string, c gate.RemoteCheck) (shallow, skill, substrate b
 		skill = true
 		c.Env.SkillDir = ""
 	}
-	switch {
-	case c.Env.Substrate != "" && c.Env.SubstrateCopy:
-		if err := stageSkill(c.Env.Substrate, filepath.Join(in, gateSubstrate)); err != nil {
+	if c.Env.Policy != "" {
+		if err := stageSkill(c.Env.Policy, filepath.Join(in, gateSubstrate)); err != nil {
 			return false, false, false, fmt.Errorf("gate %s: the snapshot substrate: %w", c.Gate, err)
 		}
-		substrate = true
-		c.Env.Substrate = ""
-	case c.Env.Substrate != "":
+		policy = true
+		c.Env.Policy = ""
+	}
+	if c.Env.Substrate != "" {
 		rel, err := treeRel("substrate directory", tree, c.Env.Substrate)
 		if err != nil {
 			return false, false, false, err
@@ -370,7 +370,7 @@ func stageGate(tree, in string, c gate.RemoteCheck) (shallow, skill, substrate b
 	if err != nil {
 		return false, false, false, err
 	}
-	wrapper, err := gateWrapperScript(c.Env, c.Script, skill, substrate, substrateRel)
+	wrapper, err := gateWrapperScript(c.Env, c.Script, skill, policy, substrateRel)
 	if err != nil {
 		return false, false, false, err
 	}
@@ -383,10 +383,10 @@ func stageGate(tree, in string, c gate.RemoteCheck) (shallow, skill, substrate b
 			return false, false, false, err
 		}
 	}
-	return shallow, skill, substrate, nil
+	return shallow, skill, policy, nil
 }
 
-func gateWrapperScript(env gate.CheckEnv, script string, skill, substrateStaged bool, substrateRel string) (string, error) {
+func gateWrapperScript(env gate.CheckEnv, script string, skill, policyStaged bool, substrateRel string) (string, error) {
 	if substrateRel != "" {
 		if err := validateTreeRel("substrate directory", substrateRel); err != nil {
 			return "", err
@@ -405,11 +405,14 @@ func gateWrapperScript(env gate.CheckEnv, script string, skill, substrateStaged 
 	if skill {
 		b.WriteString(`export SATELLE_SKILL_DIR="$root/in/` + gateSkill + `"` + "\n")
 	}
-	switch {
-	case substrateStaged:
-		b.WriteString("export " + config.SubstrateDirEnv + `="$root/in/` + gateSubstrate + `"` + "\n")
-	case substrateRel != "":
+	if substrateRel != "" {
 		fmt.Fprintf(&b, "export %s=\"$root/work/\"%s\n", config.SubstrateDirEnv, shq.Quote(substrateRel))
+	}
+	switch {
+	case policyStaged:
+		b.WriteString("export " + config.PolicyDirEnv + `="$root/in/` + gateSubstrate + `"` + "\n")
+	case substrateRel != "":
+		fmt.Fprintf(&b, "export %s=\"$root/work/\"%s\n", config.PolicyDirEnv, shq.Quote(substrateRel))
 	}
 	b.WriteString("cd \"$root/work\" || exit 1\n")
 	redirect := ` < "$root/in/` + gatePayload + `" > "$root/out/` + gateLog + `" 2>&1`

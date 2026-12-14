@@ -221,7 +221,7 @@ func TestStageGateNamesTheNodeSubstrate(t *testing.T) {
 	}
 	c := gate.RemoteCheck{
 		Gate:   "g",
-		Script: "printf '%s' \"$SATELLE_SUBSTRATE_DIR\"\n",
+		Script: "printf '%s|%s' \"$SATELLE_SUBSTRATE_DIR\" \"$SATELLE_POLICY_DIR\"\n",
 		Env:    gate.CheckEnv{Item: "sto_1", From: "a", To: "b", Base: head, Substrate: hostSubstrate},
 		Head:   gate.Head{Ref: "refs/heads/main", Commit: head},
 	}
@@ -243,8 +243,8 @@ func TestStageGateNamesTheNodeSubstrate(t *testing.T) {
 		t.Fatalf("wrapper exec: %v\n%s", err, out)
 	}
 	log, _ := os.ReadFile(filepath.Join(root, "out", gateLog))
-	if got := string(log); got != root+"/work/.satelle" {
-		t.Errorf("check saw SATELLE_SUBSTRATE_DIR=%q, want %q", got, root+"/work/.satelle")
+	if got, want := string(log), root+"/work/.satelle|"+root+"/work/.satelle"; got != want {
+		t.Errorf("check saw SATELLE_SUBSTRATE_DIR|SATELLE_POLICY_DIR=%q, want %q", got, want)
 	}
 
 	c.Env.Substrate = t.TempDir()
@@ -311,12 +311,13 @@ func TestStageGateShipsTheSnapshot(t *testing.T) {
 	tree := t.TempDir()
 	gittest.Git(t, tree, "init", "-q", "-b", "main")
 	gittest.Git(t, tree, "commit", "-q", "--allow-empty", "-m", "init")
+	work := filepath.Join(tree, ".satelle")
 	base := t.TempDir()
 	writeSkill(t, base, map[string]string{"skills/guard/scripts/verdict.sh": "exit 1\n"})
 	c := gate.RemoteCheck{
 		Gate:   "guard",
 		Script: "exit 0\n",
-		Env:    gate.CheckEnv{Item: "sto_1", Substrate: base, SubstrateCopy: true},
+		Env:    gate.CheckEnv{Item: "sto_1", Substrate: work, Policy: base},
 		Head:   gate.Head{Ref: "refs/heads/main", Commit: "abc"},
 	}
 	in := t.TempDir()
@@ -328,8 +329,18 @@ func TestStageGateShipsTheSnapshot(t *testing.T) {
 		t.Fatalf("staged base script = %q, %v", b, err)
 	}
 	wrapper, err := os.ReadFile(filepath.Join(in, gateWrapper))
-	if err != nil || !strings.Contains(string(wrapper), `SATELLE_SUBSTRATE_DIR="$root/in/`+gateSubstrate+`"`) || strings.Contains(string(wrapper), base) {
-		t.Fatalf("wrapper:\n%s", wrapper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`export SATELLE_POLICY_DIR="$root/in/` + gateSubstrate + `"`, `export SATELLE_SUBSTRATE_DIR="$root/work/"'.satelle'`} {
+		if !strings.Contains(string(wrapper), want) {
+			t.Errorf("wrapper lacks %q:\n%s", want, wrapper)
+		}
+	}
+	for _, host := range []string{base, tree} {
+		if strings.Contains(string(wrapper), host) {
+			t.Errorf("wrapper leaked the host path %q:\n%s", host, wrapper)
+		}
 	}
 	d1, err := kernel.SubstrateDigestOf(in, gateScript, gateSkill, gateSubstrate)
 	if err != nil {
@@ -344,7 +355,7 @@ func TestStageGateShipsTheSnapshot(t *testing.T) {
 
 	without := gate.CheckEnv{Item: "sto_1"}
 	w1, err := gateWrapperScript(without, "exit 0\n", false, false, "")
-	if err != nil || strings.Contains(w1, "SATELLE_SUBSTRATE_DIR") {
+	if err != nil || strings.Contains(w1, "SATELLE_SUBSTRATE_DIR") || strings.Contains(w1, "SATELLE_POLICY_DIR") {
 		t.Fatalf("a check with no copy: %v\n%s", err, w1)
 	}
 }

@@ -2,6 +2,7 @@ package gate
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,7 +31,7 @@ type CheckEnv struct {
 	Binding, Notes       string
 	SkillDir             string
 	Substrate            string
-	SubstrateCopy        bool
+	Policy               string
 	Worktree             string
 	Control              string
 	TargetEnv            []string
@@ -82,6 +83,9 @@ func (e CheckEnv) Vars() []string {
 	}
 	if e.Substrate != "" {
 		v = append(v, config.SubstrateDirEnv+"="+e.Substrate)
+	}
+	if policy := cmp.Or(e.Policy, e.Substrate); policy != "" {
+		v = append(v, config.PolicyDirEnv+"="+policy)
 	}
 	if e.Worktree != "" {
 		if e.inTarget() {
@@ -337,9 +341,11 @@ func RunCheckCode(ctx context.Context, script, dir string, env CheckEnv, timeout
 		}
 		script = ResolveSkillScript(script)
 	}
-	if env.Substrate != "" && !filepath.IsAbs(env.Substrate) {
-		if abs, err := filepath.Abs(env.Substrate); err == nil {
-			env.Substrate = abs
+	for _, p := range []*string{&env.Substrate, &env.Policy} {
+		if *p != "" && !filepath.IsAbs(*p) {
+			if abs, err := filepath.Abs(*p); err == nil {
+				*p = abs
+			}
 		}
 	}
 	if env.Control != "" && !filepath.IsAbs(env.Control) {

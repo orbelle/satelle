@@ -484,7 +484,7 @@ func (k *Kernel) transitionWith(ctx context.Context, id, to, actor, session stri
 		return res, err
 	}
 	defer done()
-	run.SubstrateFrom, run.SubstrateCopy = bv.from, kv.substrate != ""
+	run.SubstrateFrom, run.Substrate, run.Policy = bv.from, k.SubstrateDir(), kv.substrate
 	run.Prefer = prefer
 	rec := &recorder{k: k, id: id, actor: actor, key: gate.TransitionKey(it.Status, to), at: item.NewID("att"), head: events[len(events)-1].Hash}
 	run.Started, run.Finished = rec.start, rec.finish

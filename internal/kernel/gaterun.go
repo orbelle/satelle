@@ -320,7 +320,7 @@ func (k *Kernel) GateDry(ctx context.Context, req GateDryRequest) (GateDryResult
 		return out, err
 	}
 	defer done()
-	run.SubstrateFrom, run.SubstrateCopy = bv.from, kv.substrate != ""
+	run.SubstrateFrom, run.Substrate, run.Policy = bv.from, k.SubstrateDir(), kv.substrate
 	if req.ShowInput {
 		in, err := run.Input(name)
 		if err != nil {

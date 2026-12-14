@@ -157,7 +157,7 @@ type Run struct {
 	Dir           string
 	Substrate     string
 	SubstrateFrom string
-	SubstrateCopy bool
+	Policy        string
 	Worktree      string
 	RecordDir     string
 	Scratch       string
@@ -326,7 +326,7 @@ func (r Run) Gate(ctx context.Context, name string) Result {
 func (r Run) key() string { return TransitionKey(r.From, r.To) }
 
 func (r Run) env() CheckEnv {
-	return CheckEnv{Item: r.Item.ID, From: r.From, To: r.To, Base: r.Base, Substrate: r.Substrate, SubstrateCopy: r.SubstrateCopy, Worktree: r.Worktree, Redact: r.Redact}
+	return CheckEnv{Item: r.Item.ID, From: r.From, To: r.To, Base: r.Base, Substrate: r.Substrate, Policy: r.Policy, Worktree: r.Worktree, Redact: r.Redact}
 }
 
 func (r Run) inTarget(skill string) bool {
@@ -947,16 +947,19 @@ func (r Run) ask(ctx context.Context, b agent.Binding, skill workflow.Skill, pro
 	if r.Substrate != "" {
 		req.Env = []string{config.SubstrateDirEnv + "=" + r.Substrate}
 	}
+	if r.Policy != "" {
+		req.Env = append(req.Env, config.PolicyDirEnv+"="+r.Policy)
+	}
 	if r.Worktree != "" {
 		req.Dir = r.Worktree
 		req.Target = &agent.Target{Repo: r.Item.Target(), Worktree: r.Worktree, Scratch: r.Scratch, EnvNames: r.TargetEnv}
-		for _, d := range []string{r.RecordDir, r.Substrate} {
+		for _, d := range []string{r.RecordDir, r.Substrate, r.Policy} {
 			if d != "" {
 				req.Target.ReadDirs = append(req.Target.ReadDirs, d)
 			}
 		}
 	}
-	for _, d := range []string{req.Dir, r.RecordDir, r.Scratch, r.Substrate} {
+	for _, d := range []string{req.Dir, r.RecordDir, r.Scratch, r.Substrate, r.Policy} {
 		if d != "" {
 			req.ReadBound = append(req.ReadBound, d)
 		}
