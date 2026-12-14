@@ -418,7 +418,10 @@ tree's `$root/work/.satelle` and `SATELLE_POLICY_DIR` the copy staged on the
 node (`$root/in/substrate`); on a node a local fire started, both name the
 snapshot copy the fire shipped.
 `satelle doctor --session <session>` notes each skill, task or remote `[setup]`
-line that reads the substrate by such a relative path.
+line that reads the substrate by such a relative path, suggesting
+`"$SATELLE_POLICY_DIR"` for a line in a check skill's check block, since a
+check reads trusted policy, and `"$SATELLE_SUBSTRATE_DIR"` for a task or any
+other skill or `[setup]` line.
 
 Reviewer independence is the repo's configuration, not the binary's. `satelle
 init --session <session>` writes the check skill `satelle-judge-differs-from-performer-check` to

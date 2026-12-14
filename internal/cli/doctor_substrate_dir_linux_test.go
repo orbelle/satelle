@@ -98,6 +98,27 @@ func TestDoctorNotesEachRelativeSubstrateReadAndChangesNoFile(t *testing.T) {
 	}
 }
 
+func TestDoctorSuggestsThePolicyDirForACheckAndTheSubstrateDirForATask(t *testing.T) {
+	dir := isolate(t)
+	must(t, "init")
+	writeFile(t, filepath.Join(dir, ".satelle", "skills", "pol-check.md"), "---\nname: pol-check\ntype: check\ndescription: d\n---\n\n```check\ncat .satelle/doctor.toml\n```\n")
+	writeFile(t, filepath.Join(dir, ".satelle", "tasks", "run.md"), "# run\n\n```check\nsh .satelle/scripts/run.sh\n```\n")
+	issues, notes := substrateDirReport(t)
+	want := []string{
+		`substrate-dir: .satelle/skills/pol-check.md:8: reads .satelle/doctor.toml relative to the working directory; use "$SATELLE_POLICY_DIR"/'doctor.toml'`,
+		`substrate-dir: .satelle/tasks/run.md:4: reads .satelle/scripts/run.sh relative to the working directory; use "$SATELLE_SUBSTRATE_DIR"/'scripts/run.sh'`,
+	}
+	if len(issues) != 0 {
+		t.Errorf("want no %s issue, got %+v", substrate.RelativeField, issues)
+	}
+	if strings.Join(notes, "\n") != strings.Join(want, "\n") {
+		t.Errorf("notes =\n%s\nwant\n%s", strings.Join(notes, "\n"), strings.Join(want, "\n"))
+	}
+	if text, _ := run(t, "", "doctor", "--session", "s-subdir"); !strings.Contains(text, "note: "+want[0]+"\n") {
+		t.Errorf("plain doctor does not print the check's note:\n%s", text)
+	}
+}
+
 func TestSessionStartDoctorSkipsTheRelativeSubstrateCheck(t *testing.T) {
 	dir := isolate(t)
 	must(t, "init")
