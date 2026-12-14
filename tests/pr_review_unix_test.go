@@ -355,6 +355,37 @@ func repoPRNames(t *testing.T) prNames {
 	return prNames{pending: "pr-pending", ready: "pr-ready", approve: "pr-review", approval: "pr-approval", queue: "release", base: repoQueueBase(t), waits: review.Waits}
 }
 
+var codeACVerdictChecks = []string{"satelle-verdict-notes-check", "satelle-verdict-reference-check"}
+
+func sandboxCodeAC(g workflow.Gate) (workflow.Gate, error) {
+	for _, c := range codeACVerdictChecks {
+		if !slices.Contains(g.After, c) {
+			return g, fmt.Errorf("code-ac after %v lacks %s", g.After, c)
+		}
+	}
+	g.After = slices.DeleteFunc(slices.Clone(g.After), func(c string) bool { return !slices.Contains(codeACVerdictChecks, c) })
+	return g, nil
+}
+
+func TestSandboxCodeACKeepsTheVerdictChecksPresent(t *testing.T) {
+	extra := workflow.Gate{Skill: "satelle-code-ac-review", After: []string{"satelle-verdict-notes-check", "satelle-verdict-reference-check", "satelle-review-select-check"}}
+	got, err := sandboxCodeAC(extra)
+	if err != nil {
+		t.Fatalf("a part that adds a check after code-ac is refused: %v", err)
+	}
+	if !slices.Equal(got.After, codeACVerdictChecks) {
+		t.Fatalf("sandbox code-ac after is %v, want %v", got.After, codeACVerdictChecks)
+	}
+	if !slices.Equal(extra.After, []string{"satelle-verdict-notes-check", "satelle-verdict-reference-check", "satelle-review-select-check"}) {
+		t.Fatalf("the part's gate was changed: %v", extra.After)
+	}
+	for _, missing := range [][]string{{"satelle-verdict-notes-check"}, {"satelle-verdict-reference-check", "satelle-review-select-check"}, nil} {
+		if _, err := sandboxCodeAC(workflow.Gate{After: missing}); err == nil {
+			t.Errorf("code-ac after %v lacks a verdict check and is accepted", missing)
+		}
+	}
+}
+
 func newPRSandbox(t *testing.T) *prSandbox {
 	t.Helper()
 	return newPRSandboxNamed(t, repoPRNames(t))
@@ -379,9 +410,9 @@ func newPRSandboxNamed(t *testing.T, n prNames) *prSandbox {
 
 	gs := repoPRGateSet(t)
 	codeAC, approve, approval, pending, ready := gs["code-ac"], gs["pr-review"], gs["pr-approval"], gs["pr-pending"], gs["pr-ready"]
-	if codeAC.Skill != "satelle-code-ac-review" || codeAC.Agent != "" || len(codeAC.Panel) == 0 || codeAC.Combine != "all" || !codeAC.Carry ||
-		!slices.Equal(codeAC.After, []string{"satelle-verdict-notes-check", "satelle-verdict-reference-check"}) {
-		t.Fatalf("code-ac is %+v", codeAC)
+	codeAC, err := sandboxCodeAC(codeAC)
+	if err != nil || codeAC.Skill != "satelle-code-ac-review" || codeAC.Agent != "" || len(codeAC.Panel) == 0 || codeAC.Combine != "all" || !codeAC.Carry {
+		t.Fatalf("code-ac is %+v: %v", codeAC, err)
 	}
 	reviewer := codeAC.Panel[0]
 	codeAC.Panel = []string{reviewer}
@@ -1354,7 +1385,10 @@ func TestPRApproveFromReviewTakesTheRouteValues(t *testing.T) {
 	p.git("push", "-q", "origin", p.old+":refs/heads/trunk")
 	p.exec("git", "", "-C", origin, "symbolic-ref", "HEAD", "refs/heads/trunk")
 
-	refGate := repoPRGateSet(t)["code-ac"]
+	refGate, err := sandboxCodeAC(repoPRGateSet(t)["code-ac"])
+	if err != nil {
+		t.Fatal(err)
+	}
 	refGate.Panel = []string{p.reviewer}
 	refReview := gateTOML(t, "reference-review", refGate)
 	p.underTheChange("the substrate route", func() {
