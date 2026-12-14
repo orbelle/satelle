@@ -82,15 +82,19 @@ model = "gemini-x"
 	}
 }
 
-func judgeFlow(file string) string {
+func judgeFlow(file, gate string) string {
 	f := ""
 	if file != "" {
 		f = `"file": ` + strconv.Quote(file) + `,`
 	}
+	if gate == "" {
+		gate = "look"
+	}
+	g := strconv.Quote(gate)
 	return `{` + f + `
 "states": {"work": {"Performer": {"Agent": "doer"}}, "done": {"Terminal": true}},
-"transitions": [{"From": ["work"], "To": "done", "Groups": [{"Gates": ["look"]}]}],
-"gates": {"look": {"Agent": "judge"}}
+"transitions": [{"From": ["work"], "To": "done", "Groups": [{"Gates": [` + g + `]}]}],
+"gates": {` + g + `: {"Agent": "judge"}}
 }`
 }
 
@@ -113,6 +117,7 @@ type judgeDiffersCase struct {
 	shared    string
 	files     map[string]string
 	link      bool
+	gate      string
 	setup     func(t *testing.T, fixture string)
 	code      int
 	want      []string
@@ -174,7 +179,7 @@ func judgeDiffersRun(t *testing.T, script, shared string, c judgeDiffersCase) st
 			file = filepath.Join(fixture, filepath.FromSlash(rel))
 			write(t, file, "name = \"flow\"\n")
 		}
-		write(t, filepath.Join(fixture, "shows", strings.ReplaceAll(w, "/", "_")+".json"), judgeFlow(file))
+		write(t, filepath.Join(fixture, "shows", strings.ReplaceAll(w, "/", "_")+".json"), judgeFlow(file, c.gate))
 	}
 	t.Setenv("FIXTURE_WORKFLOWS", "["+strings.Join(js, ",")+"]")
 	sh := c.shared
@@ -329,6 +334,50 @@ func TestJudgeDiffersReadsPartPanels(t *testing.T) {
 			t.Errorf("a part with no [review] changes the check:\n%s\n---\n%s", withPart, without)
 		}
 	})
+}
+
+func TestJudgeDiffersReadsSelectSlots(t *testing.T) {
+	script := judgeDiffersScript(t)
+	const shared = "[agents.doer]\ncommand = \"claude\"\nmodel = \"claude-x\"\n[agents.judge]\ncommand = \"cursor-agent\"\nmodel = \"gpt-x\"\n[agents.planner]\ncommand = \"claude\"\nmodel = \"claude-p\"\n[agents.gemj]\ncommand = \"cursor-agent\"\nmodel = \"gemini-x\"\n"
+	partSlot := func(members string) string {
+		return "[[workflows.rule]]\nworkflow = \"flow\"\ncategory = \"c\"\n[review.select.code-ac]\nhigh = [" + members + "]\n"
+	}
+	type tc = judgeDiffersCase
+	run := func(t *testing.T, c tc) string {
+		t.Helper()
+		c.gate = "code-ac"
+		return judgeDiffersRun(t, script, shared, c)
+	}
+	for _, c := range []tc{
+		{name: "a every slot member of another family", files: map[string]string{"repos/x/satelle.toml": partSlot(`"judge", "gemj"`)}, code: 0,
+			want: []string{"4 gates compared"}, not: []string{"select", "cannot read"}},
+		{name: "b a slot member of the performer's family", files: map[string]string{"repos/x/satelle.toml": partSlot(`"judge", "planner"`)}, code: 1,
+			want: []string{"workflow flow: work -> done: gate code-ac (part x, tier high, select)", "workflow x/flow: work -> done: gate code-ac (part x, tier high, select)",
+				"planner (claude)", "2 gate(s)"},
+			not: []string{"judge (gpt)"}},
+		{name: "c a slot member whose fallback is of the performer's family", files: map[string]string{"repos/x/satelle.toml": partSlot(`"judge", "gemj"`),
+			"repos/x/agents.toml": "[agents.judge]\ncommand = \"cursor-agent\"\nmodel = \"gpt-z\"\nfallback = \"planner\"\n"}, code: 1,
+			want: []string{"workflow x/flow: work -> done: gate code-ac (part x, tier high, select)", "judge (gpt, fallback planner (claude))", "2 gate(s)"},
+			not:  []string{"gemj (gemini)", "workflow flow:"}},
+		{name: "d a shared slot", files: map[string]string{"satelle.toml": "[review]\ntier_tag = \"risk\"\n[review.select.code-ac]\nhigh = [\"planner\", \"judge\"]\n"}, code: 1,
+			want: []string{"workflow flow: work -> done: gate code-ac (tier high, select)", "workflow x/flow: work -> done: gate code-ac (tier high, select)", "planner (claude)"},
+			not:  []string{"judge (gpt)"}},
+		{name: "e a part slot replaces the shared panel on its workflows", files: map[string]string{
+			"satelle.toml":         "[review]\ntier_tag = \"risk\"\n[review.panels.code-ac]\nhigh = [\"planner\"]\n",
+			"repos/x/satelle.toml": partSlot(`"judge", "gemj"`)}, code: 1,
+			want: []string{"workflow flow: work -> done: gate code-ac (tier high)", "1 gate(s)"}, not: []string{"workflow x/flow:"}},
+		{name: "f an unknown slot member", shared: shared + "[agents.mystery]\ncommand = \"cursor-agent\"\nmodel = \"mystery-1\"\n",
+			files: map[string]string{"repos/x/satelle.toml": partSlot(`"judge", "mystery"`)}, code: 1,
+			want: []string{"gate code-ac (part x, tier high, select)", "mystery (unknown)", "FAMILIES"}, not: []string{"judge (gpt)"}},
+		{name: "g a part slot awk cannot read", files: map[string]string{"repos/x/satelle.toml": "[review.select.code-ac]\nhigh = [\n  \"judge\",\n]\n"}, code: 2,
+			want: []string{"repos/x/satelle.toml:2:", "[review.select.GATE]"}},
+		{name: "h a misspelt review table still stops", files: map[string]string{"repos/x/satelle.toml": "[review.slect.code-ac]\nhigh = [\"judge\"]\n"}, code: 2,
+			want: []string{"repos/x/satelle.toml:1:", "cannot read the table header"}},
+		{name: "i a dotted select key under review stops", files: map[string]string{"satelle.toml": "[review]\ntier_tag = \"risk\"\nselect.code-ac.high = [\"planner\"]\n"}, code: 2,
+			want: []string{"satelle.toml:3:", "cannot read a dotted or inline panels or select key"}},
+	} {
+		t.Run(c.name, func(t *testing.T) { run(t, c) })
+	}
 }
 
 func TestJudgeDiffersCopiesMatch(t *testing.T) {
