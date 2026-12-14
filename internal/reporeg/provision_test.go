@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/bobmcallan/satelle/internal/gitfacts"
@@ -403,5 +404,76 @@ func TestHeldExcluded(t *testing.T) {
 
 	if got := HeldExcluded(co, nil); len(got) != 0 {
 		t.Errorf("no list: held %q", got)
+	}
+}
+
+func TestHeldExcludedEmptyDirectories(t *testing.T) {
+	mkdirs := func(t *testing.T, dirs ...string) {
+		t.Helper()
+		for _, d := range dirs {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	co := t.TempDir()
+	mkdirs(t, filepath.Join(co, ".claude", ".cc-writes", "a", "b"), filepath.Join(co, "empty"))
+	if got := HeldExcluded(co, []string{".claude/", "empty", "empty/"}); got != nil {
+		t.Errorf("only empty directories: held %q, want none", got)
+	}
+
+	cases := []struct {
+		name  string
+		entry string
+		skip  bool
+		make  func(t *testing.T, co, deep string)
+	}{
+		{"regular file", ".claude/", false, func(t *testing.T, co, deep string) {
+			if err := os.WriteFile(filepath.Join(deep, "f"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"symlink", ".claude/", false, func(t *testing.T, co, deep string) {
+			if err := os.Symlink(t.TempDir(), filepath.Join(deep, "l")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"fifo", ".claude/", false, func(t *testing.T, co, deep string) {
+			if err := syscall.Mkfifo(filepath.Join(deep, "p"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"unreadable directory", ".claude/", os.Geteuid() == 0, func(t *testing.T, co, deep string) {
+			c := filepath.Join(deep, "c")
+			mkdirs(t, filepath.Join(c, "d"))
+			if err := os.Chmod(c, 0o000); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(c, 0o755) })
+		}},
+		{"excluded path a symlink to an empty directory", "lnk", false, func(t *testing.T, co, deep string) {
+			if err := os.Symlink(t.TempDir(), filepath.Join(co, "lnk")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"excluded path a regular file", "file", false, func(t *testing.T, co, deep string) {
+			if err := os.WriteFile(filepath.Join(co, "file"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.skip {
+				t.Skip("root reads a directory of mode 0")
+			}
+			co := t.TempDir()
+			deep := filepath.Join(co, ".claude", "a", "b")
+			mkdirs(t, deep)
+			c.make(t, co, deep)
+			if got, want := HeldExcluded(co, []string{c.entry}), []string{c.entry}; !slices.Equal(got, want) {
+				t.Errorf("held %q, want %q", got, want)
+			}
+		})
 	}
 }
