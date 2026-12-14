@@ -69,6 +69,7 @@ type Result struct {
 	PromptBytes  int           `json:"prompt_bytes,omitempty"`
 	Tier         string        `json:"tier,omitempty"`
 	FallbackFrom *FallbackFrom `json:"fallback_from,omitempty"`
+	Selection    *Selection    `json:"selection,omitempty"`
 	Staged       *Staged       `json:"staged,omitempty"`
 	Substrate    string        `json:"substrate,omitempty"`
 	At           time.Time     `json:"-"`
@@ -185,9 +186,11 @@ type Run struct {
 	Tags          func() ([]string, error)
 	Staged        *Staged
 	Lead          string
+	Prefer        map[string]string
 
 	skipWarning string
 	tier        string
+	slot        []string
 }
 
 func Refuses(result string) bool { return result == Reject || result == Error }
@@ -376,15 +379,7 @@ func (r Run) gate(name string) (workflow.Gate, string, bool, error) {
 	if sk, ok := r.Skills[g.Skill]; ok && sk.IsCheck() {
 		return g, "", true, nil
 	}
-	var tiers []string
-	if r.Review.TierTag != "" {
-		for _, t := range r.Item.Tags {
-			if k, v, ok := item.TagKV(t); ok && k == r.Review.TierTag && !slices.Contains(tiers, v) {
-				tiers = append(tiers, v)
-			}
-		}
-	}
-	rg, tier, err := r.Review.Resolve(name, g, tiers)
+	rg, tier, err := r.Review.Resolve(name, g, r.Review.Tiers(r.Item.Tags))
 	return rg, tier, true, err
 }
 
@@ -392,6 +387,7 @@ func (r Run) one(ctx context.Context, name string) Result {
 	start := time.Now()
 	if _, tier, _, err := r.gate(name); err == nil {
 		r.tier = tier
+		r.slot = r.Review.Eligible(name, tier)
 	}
 	res := r.decide(ctx, name)
 	res.Transition, res.Gate, res.Tier = r.key(), name, r.tier
@@ -410,6 +406,12 @@ func (r Run) one(ctx context.Context, name string) Result {
 	res.Notes, res.Answer, res.Warning = r.clean(res.Notes), r.clean(res.Answer), r.clean(res.Warning)
 	if res.FallbackFrom != nil {
 		res.FallbackFrom.Error = r.clean(res.FallbackFrom.Error)
+	}
+	if res.Selection != nil {
+		for i := range res.Selection.Tried {
+			res.Selection.Tried[i].Error = r.clean(res.Selection.Tried[i].Error)
+		}
+		res.Selection.Reason = r.clean(res.Selection.Reason)
 	}
 	for i := range res.Members {
 		res.Members[i].Answer = r.clean(res.Members[i].Answer)
@@ -507,6 +509,7 @@ func (r Run) afterAlways(ctx context.Context, name string, g workflow.Gate, skil
 func (r Run) afterEnv(name, skill string, res Result) CheckEnv {
 	env := r.envAt(skill)
 	env.Gate, env.Result, env.Binding, env.Notes = name, res.Result, res.Binding, res.Notes
+	env.Selection = res.Selection
 	for _, j := range res.judges {
 		env.Members = append(env.Members, CheckMember{Binding: j.binding, Result: j.result, Notes: j.notes})
 	}
@@ -644,13 +647,20 @@ func (r Run) judged(ctx context.Context, name string, g workflow.Gate, limit tim
 		}
 		if g.Carry {
 			if src, ok := r.carried(name, c); ok {
-				return Result{
+				out := Result{
 					Result:      Carried,
 					Coverage:    c,
 					Change:      change,
 					CarriedFrom: &CarriedFrom{Transition: src.Transition, At: src.At},
 					Notes:       carriedNotes(src),
 				}
+				if src.Selection != nil {
+					sel := *src.Selection
+					sel.Eligible, sel.Tried = slices.Clone(sel.Eligible), nil
+					sel.Requested, sel.Reason = r.Prefer[name], ReasonCarried
+					out.Selection, out.Binding = &sel, sel.Chosen
+				}
+				return out
 			}
 		}
 	}
@@ -751,6 +761,9 @@ func (r Run) carried(gate, coverage string) (Result, bool) {
 		}
 		switch p.Result {
 		case Accept:
+			if !r.selectionCarries(gate, p) {
+				return Result{}, false
+			}
 			return p, true
 		case Carried:
 			continue
@@ -766,6 +779,12 @@ func (r Run) judge(ctx context.Context, gateName string, g workflow.Gate, skill 
 	rest, err := r.promptRest(gateName, g)
 	if err != nil {
 		return Result{Result: Reject, Notes: err.Error(), Binding: strings.Join(names, ",")}
+	}
+	if len(r.slot) > 0 {
+		return r.selectOne(ctx, gateName, skill, rest, limit, source)
+	}
+	if want := r.Prefer[gateName]; want != "" {
+		return Result{Result: Error, Binding: want, Notes: fmt.Sprintf("requested judge %q for gate %s, but the gate has no single-judge slot at tier %q; nothing was dispatched", want, gateName, r.tier)}
 	}
 	members := make([]Result, len(names))
 	var wg sync.WaitGroup

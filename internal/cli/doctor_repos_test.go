@@ -530,20 +530,122 @@ func TestDoctorReportsExcludedPathInCheckout(t *testing.T) {
 	}
 }
 
+func publishBranch(t *testing.T, co, branch string, files map[string]string) {
+	t.Helper()
+	for rel, body := range files {
+		writeFile(t, filepath.Join(co, rel), body)
+	}
+	gittest.Git(t, co, "add", "-A")
+	gittest.Git(t, co, "commit", "-q", "--allow-empty", "-m", "publish")
+	gittest.Git(t, co, "update-ref", "refs/remotes/origin/"+branch, "HEAD")
+}
+
+func reposNamed(repos []doctorIssue, name string) []doctorIssue {
+	var out []doctorIssue
+	for _, is := range repos {
+		if strings.HasPrefix(is.Problem, name+":") {
+			out = append(out, is)
+		}
+	}
+	return out
+}
+
+func gitState(t *testing.T, co string) string {
+	t.Helper()
+	return gittest.Git(t, co, "for-each-ref") + gittest.Git(t, co, "config", "--list", "--local") + gittest.Git(t, co, "status", "--porcelain")
+}
+
+func TestDoctorReportsTargetTrackingItsOwnSatelle(t *testing.T) {
+	dir := repoControl(t, "", "s-1")
+	marker := filepath.Join(t.TempDir(), "fetched")
+	co := checkoutWith(t, "https://github.com/o/r")
+	publishBranch(t, co, "main", map[string]string{".satelle/satelle.toml": "", ".satelle/skill.md": "x\n"})
+	must(t, "repo", "add", "r", "--origin", "https://github.com/o/r", "--path", co, "--fetch", "touch "+marker, "--session", "s-1")
+	trunk := checkoutWith(t, "https://github.com/o/q")
+	publishBranch(t, trunk, "trunk", map[string]string{".satelle/satelle.toml": ""})
+	must(t, "repo", "add", "q", "--origin", "https://github.com/o/q", "--path", trunk, "--base", "trunk", "--session", "s-1")
+	settings := filepath.Join(dir, ".satelle", "satelle.toml")
+	writeFile(t, settings, readFileString(t, settings)+"\n[repo]\nprovision_exclude = [\".satelle/\"]\n")
+	before := gitState(t, co) + gitState(t, trunk)
+
+	repos, _, _, err := doctorRepos(t)
+	if err == nil {
+		t.Error("doctor exited 0 with a target whose default branch tracks .satelle")
+	}
+	for _, c := range []struct{ name, co, base string }{{"r", co, "origin/main"}, {"q", trunk, "origin/trunk"}} {
+		got := reposNamed(repos, c.name)
+		if len(got) != 1 {
+			t.Errorf("issues for %s %+v, want one", c.name, got)
+			continue
+		}
+		is := got[0]
+		for _, want := range []string{c.co, c.base, ".satelle/", "last fetched"} {
+			if !strings.Contains(is.Problem, want) {
+				t.Errorf("%s: tracked problem lacks %q: %q", c.name, want, is.Problem)
+			}
+		}
+		for _, want := range []string{"remove .satelle/ from " + c.name + "'s default branch", "through a change to that repository"} {
+			if !strings.Contains(is.Fix, want) {
+				t.Errorf("%s: tracked fix lacks %q: %q", c.name, want, is.Fix)
+			}
+		}
+		for _, not := range []string{"rm -r", "provision", "workflow", "category", "state", "st-build", "planned"} {
+			if strings.Contains(is.Fix, not) {
+				t.Errorf("%s: tracked fix names %q: %q", c.name, not, is.Fix)
+			}
+		}
+		if strings.Contains(is.Problem, "leftover") {
+			t.Errorf("%s: the working-tree .satelle is reported as leftover too: %q", c.name, is.Problem)
+		}
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("doctor ran the repository's fetch command")
+	}
+	for _, c := range []string{co, trunk} {
+		if _, err := os.Stat(filepath.Join(c, ".git", "FETCH_HEAD")); err == nil {
+			t.Errorf("%s has a FETCH_HEAD after doctor", c)
+		}
+	}
+	if after := gitState(t, co) + gitState(t, trunk); after != before {
+		t.Errorf("doctor changed a checkout's git state:\n%s\n---\n%s", before, after)
+	}
+}
+
+func TestDoctorDoesNotReportTheFactorysOwnSatelle(t *testing.T) {
+	dir := repoControl(t, "", "s-1")
+	co := checkoutWith(t, "https://github.com/o/r")
+	publishBranch(t, co, "main", map[string]string{"README.md": "r\n"})
+	must(t, "repo", "add", "r", "--origin", "https://github.com/o/r", "--path", co, "--session", "s-1")
+	gittest.Git(t, dir, "add", ".satelle")
+	gittest.Git(t, dir, "commit", "-q", "-m", "factory substrate")
+	gittest.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	if !strings.Contains(gittest.Git(t, dir, "ls-tree", "refs/remotes/origin/main", "--", ".satelle"), ".satelle") {
+		t.Fatal("the factory's origin/main does not track .satelle")
+	}
+
+	repos, rep, _, _ := doctorRepos(t)
+	if got := reposNamed(repos, "r"); len(got) != 0 {
+		t.Errorf("issues for a clean target r: %+v", got)
+	}
+	said := slices.Clone(rep.Notes)
+	for _, is := range repos {
+		said = append(said, is.Problem+" "+is.Fix)
+	}
+	own := filepath.Join(dir, ".satelle")
+	for _, s := range said {
+		if strings.Contains(s, "default branch") || strings.Contains(s, "leftover") || strings.Contains(s, own+" ") || strings.Contains(s, "rm -r") {
+			t.Errorf("doctor reports the factory's own .satelle: %q", s)
+		}
+	}
+}
+
 func TestDoctorNamesLeftoverRuntimeInTargetCheckout(t *testing.T) {
 	dir := repoControl(t, "", "s-1")
 	co := checkoutWith(t, "https://github.com/o/r")
+	publishBranch(t, co, "main", map[string]string{"README.md": "r\n"})
 	must(t, "repo", "add", "r", "--origin", "https://github.com/o/r", "--path", co, "--session", "s-1")
 	left := filepath.Join(co, ".satelle")
-	named := func(repos []doctorIssue) []doctorIssue {
-		var out []doctorIssue
-		for _, is := range repos {
-			if strings.HasPrefix(is.Problem, "r:") {
-				out = append(out, is)
-			}
-		}
-		return out
-	}
+	named := func(repos []doctorIssue) []doctorIssue { return reposNamed(repos, "r") }
 	quiet := func(when string) {
 		t.Helper()
 		repos, rep, _, _ := doctorRepos(t)
@@ -590,23 +692,30 @@ func TestDoctorNamesLeftoverRuntimeInTargetCheckout(t *testing.T) {
 	}
 	before := snapshot()
 
-	repos, _, _, err := doctorRepos(t)
-	if err == nil {
-		t.Error("doctor exited 0 with leftover runtime in a mapped checkout")
-	}
-	got := named(repos)
-	if len(got) != 1 {
-		t.Fatalf("issues for r %+v, want one", repos)
-	}
-	is := got[0]
-	for _, want := range []string{left, "satelle.toml", "can be removed"} {
-		if !strings.Contains(is.Problem, want) {
-			t.Errorf("leftover problem lacks %q: %q", want, is.Problem)
+	leftover := func(when string) {
+		t.Helper()
+		repos, _, _, err := doctorRepos(t)
+		if err == nil {
+			t.Errorf("%s: doctor exited 0 with leftover runtime in a mapped checkout", when)
+		}
+		got := named(repos)
+		if len(got) != 1 {
+			t.Fatalf("%s: issues for r %+v, want one", when, repos)
+		}
+		is := got[0]
+		for _, want := range []string{left, "origin/main", "does not track", "leftover", "can be removed"} {
+			if !strings.Contains(is.Problem, want) {
+				t.Errorf("%s: leftover problem lacks %q: %q", when, want, is.Problem)
+			}
+		}
+		if !strings.Contains(is.Fix, "rm -r") || !strings.Contains(is.Fix, left) || !strings.Contains(is.Fix, "removes nothing") {
+			t.Errorf("%s: leftover fix: %q", when, is.Fix)
+		}
+		if strings.Contains(is.Fix, "default branch") || strings.Contains(is.Fix, "through a change") {
+			t.Errorf("%s: leftover fix reads as the tracked finding: %q", when, is.Fix)
 		}
 	}
-	if !strings.Contains(is.Fix, "rm -r") || !strings.Contains(is.Fix, left) {
-		t.Errorf("leftover fix: %q", is.Fix)
-	}
+	leftover("no satelle.toml")
 	if text, _ := run(t, "", "doctor"); !strings.Contains(text, left) || !strings.Contains(text, "can be removed") {
 		t.Errorf("doctor text does not name %s:\n%s", left, text)
 	}
@@ -620,14 +729,18 @@ func TestDoctorNamesLeftoverRuntimeInTargetCheckout(t *testing.T) {
 	settings := filepath.Join(dir, ".satelle", "satelle.toml")
 	orig := readFileString(t, settings)
 	writeFile(t, settings, orig+"\n[repo]\nprovision_exclude = [\".satelle/\"]\n")
-	repos, _, _, _ = doctorRepos(t)
+	repos, _, _, _ := doctorRepos(t)
 	if got := named(repos); len(got) != 1 || !strings.Contains(got[0].Fix, "rm -r") || strings.Contains(got[0].Fix, "satelle repo provision") {
 		t.Errorf("leftover with .satelle/ excluded: %+v, want the leftover issue only", got)
 	}
 	writeFile(t, settings, orig)
 
 	writeFile(t, filepath.Join(left, "satelle.toml"), "")
-	quiet("a .satelle holding satelle.toml")
+	leftover("a .satelle holding satelle.toml")
+
+	gittest.Git(t, co, "update-ref", "-d", "refs/remotes/origin/main")
+	quiet("no origin/main ref")
+	gittest.Git(t, co, "update-ref", "refs/remotes/origin/main", "HEAD")
 
 	if err := os.RemoveAll(left); err != nil {
 		t.Fatal(err)

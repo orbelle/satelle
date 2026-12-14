@@ -70,6 +70,8 @@ its `commands` key.
       [review.panels.code-ac]     # one table per gate name
       low = ["reviewer-a"]
       high = ["reviewer-a", "reviewer-b"]
+      [review.select.code-review] # optional: one judge chosen from an ordered eligible set per tier
+      high = ["reviewer-a", "reviewer-b"]
 
       [dispatch]
       target_env = []             # further variable names a target item's dispatched agent keeps; no credential, GIT_* or SATELLE_* name
@@ -224,9 +226,12 @@ its `commands` key.
   or empty list gives a full checkout. `satelle doctor --session <session>` reports a registered
   target whose checkout is missing, or whose existing checkout holds a path
   this list names, and gives `satelle repo provision <name> --session <session>`
-  as the fix. A checkout whose `.satelle/` holds no `satelle.toml` is
-  reported instead as leftover runtime that can be removed (doctor removes
-  nothing). `[repo]` is decoded strictly, and a bad
+  as the fix. A checkout whose `.satelle/` its default branch
+  (`origin/<base>`, as last fetched) does not track is reported instead as
+  leftover runtime that can be removed, whether or not it holds
+  `satelle.toml` (doctor removes nothing); one its default branch tracks is
+  reported as a target that must drop its `.satelle` through a change to
+  that repository. `[repo]` is decoded strictly, and a bad
   entry is refused by its index. A refresh reads the checkout's own git
   configuration (`.git/config`, and `config.worktree` when
   `extensions.worktreeConfig` is on, never an included file) and refuses any
@@ -279,6 +284,34 @@ its `commands` key.
   `[workflows]`, `[gate]` and unknown top-level keys or tables of
   `satelle.toml` are decoded strictly, so a misspelt key or table there fails
   configuration loading.
+
+  `[review.select.<gate>]` is a single-judge slot, an opt-in separate from
+  `[review.panels]`: a panel runs all its members and combines them, while a
+  slot lists, per tier, an ordered set of eligible bindings of which exactly
+  one judges the gate. Selection is not a panel vote. The gate keeps its own
+  skill, carry, after list and timeout; only its judge is chosen. A driver
+  may prefer one eligible binding for a move with `satelle story set <id>
+  --status <state> --prefer-judge <gate>=<binding> --session <session>`,
+  naming only a binding, never a model, level or grant. Without a preference the configured order
+  applies: satelle walks the list and the first binding that can be asked
+  judges; a binding passed over (out of quota or capacity, or a failed
+  dispatch) is recorded with why, and a member's `fallback` is never inserted
+  out of order. A real answer, a rejection included, is final and is never
+  asked of another judge. When no eligible binding can be asked the gate is
+  an error: it never passes and does not count as a rejected round. An item
+  with no tier tag, or a tier the slot does not list, runs the workflow's own
+  judges, as with panels. Its gate.run carries `selection` (`slot`, `tier`,
+  `eligible`, `requested`, `chosen`, `harness`, `reason` and `tried`) beside
+  the chosen binding's `binding`, `command`, `model` and `model_id`. A carried
+  accept is carried only while the eligible set is unchanged and, when the
+  move prefers a binding, only when that binding judged it. `satelle validate
+  --session <session>` refuses a slot agent missing from `agents.toml`, one
+  that cannot judge, a gate under both `panels` and `select`, a check gate,
+  `select` without `tier_tag`, and a member whose `fallback` is outside the
+  same tier's list (`satelle help agents --session <session>`). A part's
+  `.satelle/repos/X/satelle.toml` may set its own `[review.select]` slots for
+  repository `X`'s stories; a part gate replaces the shared gate's panel or
+  slot, whichever kind it names.
 
   `[models]` maps model spellings to one identifier. Every gate.run (and each
   panel member) and performer.run records the harness's own spelling as

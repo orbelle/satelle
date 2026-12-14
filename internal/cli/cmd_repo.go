@@ -248,7 +248,9 @@ func repoAddCmd() *cobra.Command {
 			"percent-encoding included, is refused: register the plain repository URL. IPv6 literals, upper-case schemes, git://, " +
 			"file://, local paths and single-segment repository paths are refused too; register such a repository through a plain " +
 			"alias (an ssh config Host or a DNS name). An existing checkout whose origin names another repository, or is not a plain " +
-			"repository URL, is refused. Add runs no git write and never runs the fetch command; commit repos.toml and .gitignore through this repo's workflow.",
+			"repository URL, is refused. Add runs no git write and never runs the fetch command; its only git reads are the existing " +
+			"checkout's origin URL and one read-only git ls-tree of its origin/<base> for .satelle, and when that branch tracks .satelle/ " +
+			"it says so: a repository a factory governs carries no .satelle of its own. Commit repos.toml and .gitignore through this repo's workflow.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return repoAdd(cmd, args[0], e, path)
@@ -403,6 +405,7 @@ func repoAdd(cmd *cobra.Command, name string, e reporeg.Entry, path string) erro
 		return errors.New("repo add: --path holds a control or format character")
 	}
 	_, statErr := os.Stat(dir)
+	originMatched := false
 	if statErr == nil {
 		if actual, err := (gitfacts.Repo{Dir: dir, Env: r.gitEnv}).RemoteURL("origin"); err == nil {
 			a, aerr := reporeg.NormaliseOrigin(actual)
@@ -413,6 +416,7 @@ func repoAdd(cmd *cobra.Command, name string, e reporeg.Entry, path string) erro
 			if a != b {
 				return fmt.Errorf("repo add: %s has origin %s but the registration is %s", show(dir), showOrigin(actual), showOrigin(tracked.URL))
 			}
+			originMatched = true
 		}
 	}
 	out := cmd.OutOrStdout()
@@ -453,6 +457,12 @@ func repoAdd(cmd *cobra.Command, name string, e reporeg.Entry, path string) erro
 			return err
 		}
 		fmt.Fprintf(out, "added %s to .satelle/%s\n", kernel.ReposLocalFile, ignoreFile)
+	}
+	if originMatched {
+		if sub := reporeg.OwnSubstrate(dir, tracked, r.gitEnv); sub.State == reporeg.SubstrateTracked {
+			fmt.Fprintf(out, "note: %s's default branch origin/%s, as this machine last fetched it, tracks %s/; a repository a factory governs carries no %s of its own: %s\n",
+				show(name), show(sub.Base), config.DefaultDataDir, config.DefaultDataDir, ownSubstrateFix(name))
+		}
 	}
 	if statErr != nil {
 		fmt.Fprintf(out, "note: %s does not exist yet; satelle doctor reports it missing until the repository is cloned there\n", show(dir))

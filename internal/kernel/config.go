@@ -791,7 +791,7 @@ func (c *Config) requestClassProblems() []error {
 
 func judges(rev workflow.Review, gname string, g workflow.Gate) []string {
 	out := slices.Clone(g.Judges())
-	for _, a := range rev.Agents(gname) {
+	for _, a := range append(rev.Agents(gname), rev.SelectAgents(gname)...) {
 		if !slices.Contains(out, a) {
 			out = append(out, a)
 		}
@@ -877,6 +877,14 @@ func fallbackProblems(rev workflow.Review, w *workflow.Workflow, gname string, c
 				errs = append(errs, fmt.Errorf("workflow %s: gate %q: judges %q and %q name the same fallback %q, so one binding could answer for both", w.Name, gname, first, j, f))
 			} else if !dup {
 				named[f] = j
+			}
+		}
+	}
+	slots := rev.Select[gname]
+	for _, tier := range sortedKeys(slots) {
+		for _, j := range slots[tier] {
+			if f := cat[j].Fallback; f != "" && !slices.Contains(slots[tier], f) {
+				errs = append(errs, fmt.Errorf("workflow %s: gate %q: judge %q fallback %q is outside the eligible set of [review.select.%s] %s", w.Name, gname, j, f, gname, tier))
 			}
 		}
 	}

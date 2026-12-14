@@ -43,6 +43,21 @@ func (e Entry) EffectiveTier() string {
 	return e.Tier
 }
 
+func (e Entry) BaseBranch() string {
+	if e.Base == "" {
+		return defaultBase
+	}
+	return e.Base
+}
+
+func (e Entry) RemoteBaseRef() (string, bool) {
+	base := e.BaseBranch()
+	if !ShellSafePath(base) || strings.HasPrefix(base, "-") || strings.Contains(base, "..") {
+		return "", false
+	}
+	return "refs/remotes/origin/" + base, true
+}
+
 type Local struct {
 	Path string `toml:"path"`
 }

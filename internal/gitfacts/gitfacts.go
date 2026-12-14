@@ -81,7 +81,7 @@ func (r Repo) commandContext(ctx context.Context, args ...string) (*exec.Cmd, er
 	if r.Untrusted {
 		if r.AttrSource != "" {
 			argv = append(argv, "--attr-source="+r.AttrSource)
-		} else if len(args) == 0 || !slices.Contains([]string{"config", "rev-parse", "version"}, args[0]) {
+		} else if len(args) == 0 || !slices.Contains([]string{"config", "ls-tree", "rev-parse", "version"}, args[0]) {
 			return nil, ErrNoAttrSource
 		}
 		argv = append(argv, untrustedConfig...)
@@ -803,6 +803,24 @@ func (r Repo) Tree(rev string, paths ...string) ([]TreeEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseTree(out)
+}
+
+func (r Repo) TreeAt(ref, path string) ([]TreeEntry, error) {
+	if !strings.HasPrefix(ref, "refs/") {
+		return nil, fmt.Errorf("git ls-tree: %q is not a full ref name", ref)
+	}
+	if path == "" || strings.HasPrefix(path, "-") {
+		return nil, fmt.Errorf("git ls-tree: %q is not a path", path)
+	}
+	out, err := r.git("ls-tree", "-z", ref, "--", path)
+	if err != nil {
+		return nil, err
+	}
+	return parseTree(out)
+}
+
+func parseTree(out string) ([]TreeEntry, error) {
 	var entries []TreeEntry
 	for _, rec := range strings.Split(out, "\x00") {
 		if rec == "" {

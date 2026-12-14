@@ -36,6 +36,7 @@ type CheckEnv struct {
 	Control              string
 	TargetEnv            []string
 	Members              []CheckMember
+	Selection            *Selection
 	Redact               func(string) string
 }
 
@@ -59,6 +60,9 @@ func (e CheckEnv) Payload() []byte {
 	if len(e.Members) > 0 {
 		m["members"] = e.Members
 	}
+	if e.Selection != nil {
+		m["selection"] = e.Selection
+	}
 	b, _ := json.Marshal(m)
 	return b
 }
@@ -69,6 +73,10 @@ func (e CheckEnv) Vars() []string {
 	v := []string{ItemEnv + "=" + e.Item, "SATELLE_FROM=" + e.From, "SATELLE_TO=" + e.To, "SATELLE_BASE=" + e.Base}
 	if e.Gate != "" {
 		v = append(v, "SATELLE_GATE="+e.Gate, "SATELLE_GATE_RESULT="+e.Result, "SATELLE_GATE_BINDING="+e.Binding)
+	}
+	if s := e.Selection; s != nil {
+		v = append(v, "SATELLE_GATE_TIER="+s.Tier, "SATELLE_GATE_REQUESTED="+s.Requested,
+			"SATELLE_GATE_CHOSEN="+s.Chosen, "SATELLE_GATE_ELIGIBLE="+strings.Join(s.Eligible, ","))
 	}
 	if e.SkillDir != "" {
 		v = append(v, "SATELLE_SKILL_DIR="+e.SkillDir)
