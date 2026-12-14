@@ -167,10 +167,6 @@ func SubstrateUse(rest string) (string, bool) {
 	return envUse(config.SubstrateDirEnv, rest)
 }
 
-func PolicyUse(rest string) (string, bool) {
-	return envUse(config.PolicyDirEnv, rest)
-}
-
 func envRead(env string) string {
 	return `read it through "$` + env + `"`
 }

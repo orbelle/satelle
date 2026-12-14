@@ -174,25 +174,6 @@ func TestSubstrateUse(t *testing.T) {
 	}
 }
 
-func TestPolicyUse(t *testing.T) {
-	for _, c := range []struct {
-		rest, use string
-		ok        bool
-	}{
-		{"x", `"$SATELLE_POLICY_DIR"/'x'`, true},
-		{"a/b.toml", `"$SATELLE_POLICY_DIR"/'a/b.toml'`, true},
-		{"$(id)", "", false},
-		{"a'b", "", false},
-		{"a b", "", false},
-		{"", "", false},
-	} {
-		use, ok := substrate.PolicyUse(c.rest)
-		if ok != c.ok || use != c.use {
-			t.Errorf("PolicyUse(%q) = %q, %v; want %q, %v", c.rest, use, ok, c.use, c.ok)
-		}
-	}
-}
-
 func TestRelativeReadsSuggestsThePolicyDirInACheckBlock(t *testing.T) {
 	data := writeTree(t, map[string]string{
 		"skills/pc.md":                  "---\nname: pc\ntype: check\n---\n\n```check\ncat .satelle/doctor.toml\n```\n\n```sh\ncat .satelle/x\n```\n",
