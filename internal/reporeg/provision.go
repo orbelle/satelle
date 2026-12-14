@@ -180,10 +180,7 @@ func Provision(reg Registry, req ProvisionRequest) (Result, error) {
 	if err := CheckOrigin(name, e.URL); err != nil {
 		return Result{}, err
 	}
-	base := e.Base
-	if base == "" {
-		base = defaultBase
-	}
+	base := e.BaseBranch()
 	badBase := func() (Result, error) {
 		return fail("%s has base %s, which is not a branch name", name, Literal(base))
 	}
