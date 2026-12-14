@@ -22,8 +22,8 @@ var relativeDirs = []string{"skills", "tasks"}
 func RelativeReads(dataDir string, remotes []string) ([]Finding, error) {
 	base := filepath.Dir(dataDir)
 	var out []Finding
-	add := func(rel string, line int, words []string) {
-		if f, ok := relativeFinding(rel, line, words); ok {
+	add := func(rel string, line int, words []string, env string) {
+		if f, ok := relativeFinding(rel, line, words, env); ok {
 			out = append(out, f)
 		}
 	}
@@ -59,8 +59,18 @@ func RelativeReads(dataDir string, remotes []string) ([]Finding, error) {
 			if ext == ".md" {
 				lines = workflow.ShellBlockLines
 			}
+			first, last, check := 0, 0, false
+			if d == "skills" && ext == ".md" {
+				if name, ok := skillFileName(root, p); ok {
+					first, last, check = checkSpan(name, string(b))
+				}
+			}
 			for _, l := range lines(string(b)) {
-				add(rel, l.Line, l.Words)
+				env := config.SubstrateDirEnv
+				if check && l.Line >= first && l.Line <= last {
+					env = config.PolicyDirEnv
+				}
+				add(rel, l.Line, l.Words, env)
 			}
 			return nil
 		})
@@ -78,7 +88,7 @@ func RelativeReads(dataDir string, remotes []string) ([]Finding, error) {
 		}
 		rel := filepath.ToSlash(filepath.Join(filepath.Base(dataDir), filepath.FromSlash(r)))
 		for _, l := range remotedef.SetupLines(b) {
-			add(rel, l.Line, workflow.ShellWords(l.Command))
+			add(rel, l.Line, workflow.ShellWords(l.Command), config.SubstrateDirEnv)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -123,16 +133,49 @@ func VariablePath(word string) (string, string, bool) {
 	return w, m[3], true
 }
 
-func SubstrateUse(rest string) (string, bool) {
+func skillFileName(root, p string) (string, bool) {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return "", false
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	switch {
+	case len(parts) == 1 && parts[0] != "README.md":
+		return strings.TrimSuffix(parts[0], ".md"), true
+	case len(parts) == 2 && parts[1] == workflow.SkillFile:
+		return parts[0], true
+	}
+	return "", false
+}
+
+func checkSpan(name, text string) (int, int, bool) {
+	s, err := workflow.ParseSkill(name, text)
+	if err != nil || !s.IsCheck() {
+		return 0, 0, false
+	}
+	return workflow.CheckScriptSpan(text)
+}
+
+func envUse(env, rest string) (string, bool) {
 	if !reporeg.ShellSafePath(rest) {
 		return "", false
 	}
-	return `"$` + config.SubstrateDirEnv + `"/` + shq.Quote(rest), true
+	return `"$` + env + `"/` + shq.Quote(rest), true
 }
 
-var substrateRead = `read it through "$` + config.SubstrateDirEnv + `"`
+func SubstrateUse(rest string) (string, bool) {
+	return envUse(config.SubstrateDirEnv, rest)
+}
 
-func relativeFinding(file string, line int, words []string) (Finding, bool) {
+func PolicyUse(rest string) (string, bool) {
+	return envUse(config.PolicyDirEnv, rest)
+}
+
+func envRead(env string) string {
+	return `read it through "$` + env + `"`
+}
+
+func relativeFinding(file string, line int, words []string, env string) (Finding, bool) {
 	var paths, uses []string
 	usable := false
 	for _, w := range words {
@@ -141,9 +184,9 @@ func relativeFinding(file string, line int, words []string) (Finding, bool) {
 			continue
 		}
 		paths = append(paths, reporeg.PathLiteral(p))
-		u, ok := SubstrateUse(rest)
+		u, ok := envUse(env, rest)
 		if !ok {
-			u = substrateRead
+			u = envRead(env)
 		}
 		usable = usable || ok
 		uses = append(uses, u)
@@ -151,7 +194,7 @@ func relativeFinding(file string, line int, words []string) (Finding, bool) {
 	if len(paths) == 0 {
 		return Finding{}, false
 	}
-	why := "reads " + strings.Join(paths, ", ") + " relative to the working directory; " + substrateRead
+	why := "reads " + strings.Join(paths, ", ") + " relative to the working directory; " + envRead(env)
 	if usable {
 		why = "reads " + strings.Join(paths, ", ") + " relative to the working directory; use " + strings.Join(uses, ", ")
 	}

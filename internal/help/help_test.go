@@ -1585,6 +1585,25 @@ func TestJudgeTimeLimitDocumented(t *testing.T) {
 	}
 }
 
+func TestSubstrateDirNoteVariablesDocumented(t *testing.T) {
+	for _, name := range []string{"workflows", "configuration"} {
+		top, ok := Get(name)
+		if !ok {
+			t.Fatalf("no %s topic", name)
+		}
+		flat := strings.Join(strings.Fields(top.Body), " ")
+		for _, want := range []string{"`\"$SATELLE_POLICY_DIR", "for a line in a check skill's check block", "`\"$SATELLE_SUBSTRATE_DIR", "for a task"} {
+			if !strings.Contains(flat, want) {
+				t.Errorf("the %s topic lacks %q", name, want)
+			}
+		}
+	}
+	top, _ := Get("configuration")
+	if strings.Contains(strings.Join(strings.Fields(top.Body), " "), "and the `\"$SATELLE_SUBSTRATE_DIR/...\"` form to use, and changes nothing") {
+		t.Error("the configuration topic still names only SATELLE_SUBSTRATE_DIR for the substrate-dir note")
+	}
+}
+
 func TestGatesFromTheSnapshotDocumented(t *testing.T) {
 	flat := func(name string) string {
 		top, ok := Get(name)

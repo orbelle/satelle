@@ -511,3 +511,23 @@ func TestShellWordsUnchanged(t *testing.T) {
 		t.Errorf("ShellScriptLines = %#v, want %#v", got, wantScript)
 	}
 }
+
+func TestCheckScriptSpan(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text        string
+		first, last int
+		ok          bool
+	}{
+		"a check fence after frontmatter": {"---\ntype: check\n---\n\n```check\na\nb\n```\n\n```sh\nc\n```\n", 6, 7, true},
+		"a sh fence with no frontmatter":  {"# t\n\n```sh\na\n```\n", 4, 4, true},
+		"crlf line ends":                  {"---\r\ntype: check\r\n---\r\n```check\r\na\r\n```\r\n", 5, 5, true},
+		"no fence":                        {"---\ntype: check\n---\n\nprose\n", 0, 0, false},
+		"unterminated frontmatter":        {"---\ntype: check\n```check\na\n```\n", 0, 0, false},
+		"an empty block":                  {"```check\n```\n", 0, 0, false},
+	} {
+		first, last, ok := CheckScriptSpan(tc.text)
+		if first != tc.first || last != tc.last || ok != tc.ok {
+			t.Errorf("%s: CheckScriptSpan = %d, %d, %v; want %d, %d, %v", name, first, last, ok, tc.first, tc.last, tc.ok)
+		}
+	}
+}

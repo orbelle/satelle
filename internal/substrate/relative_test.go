@@ -174,6 +174,60 @@ func TestSubstrateUse(t *testing.T) {
 	}
 }
 
+func TestPolicyUse(t *testing.T) {
+	for _, c := range []struct {
+		rest, use string
+		ok        bool
+	}{
+		{"x", `"$SATELLE_POLICY_DIR"/'x'`, true},
+		{"a/b.toml", `"$SATELLE_POLICY_DIR"/'a/b.toml'`, true},
+		{"$(id)", "", false},
+		{"a'b", "", false},
+		{"a b", "", false},
+		{"", "", false},
+	} {
+		use, ok := substrate.PolicyUse(c.rest)
+		if ok != c.ok || use != c.use {
+			t.Errorf("PolicyUse(%q) = %q, %v; want %q, %v", c.rest, use, ok, c.use, c.ok)
+		}
+	}
+}
+
+func TestRelativeReadsSuggestsThePolicyDirInACheckBlock(t *testing.T) {
+	data := writeTree(t, map[string]string{
+		"skills/pc.md":                  "---\nname: pc\ntype: check\n---\n\n```check\ncat .satelle/doctor.toml\n```\n\n```sh\ncat .satelle/x\n```\n",
+		"skills/pd/SKILL.md":            "---\nname: pd\ntype: check\n---\n\n```check\ntest -f .satelle/policy.toml\n```\n",
+		"skills/plain.md":               "---\nname: plain\n---\n\n```sh\ncat .satelle/y\n```\n",
+		"skills/pd/references/notes.md": "---\ntype: check\n---\n\n```sh\ncat .satelle/z\n```\n",
+		"tasks/t.md":                    "---\ntype: check\n---\n\n```check\ncat .satelle/w\n```\n",
+	})
+	got, err := substrate.RelativeReads(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		file string
+		line int
+		why  string
+	}{
+		{".satelle/skills/pc.md", 7, `reads .satelle/doctor.toml relative to the working directory; use "$SATELLE_POLICY_DIR"/'doctor.toml'`},
+		{".satelle/skills/pc.md", 11, `reads .satelle/x relative to the working directory; use "$SATELLE_SUBSTRATE_DIR"/'x'`},
+		{".satelle/skills/pd/SKILL.md", 7, `reads .satelle/policy.toml relative to the working directory; use "$SATELLE_POLICY_DIR"/'policy.toml'`},
+		{".satelle/skills/pd/references/notes.md", 6, `reads .satelle/z relative to the working directory; use "$SATELLE_SUBSTRATE_DIR"/'z'`},
+		{".satelle/skills/plain.md", 6, `reads .satelle/y relative to the working directory; use "$SATELLE_SUBSTRATE_DIR"/'y'`},
+		{".satelle/tasks/t.md", 6, `reads .satelle/w relative to the working directory; use "$SATELLE_SUBSTRATE_DIR"/'w'`},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d findings, want %d:\n%v", len(got), len(want), got)
+	}
+	for i, w := range want {
+		g := got[i]
+		if g.File != w.file || g.Line != w.line || g.Why != w.why {
+			t.Errorf("finding %d = %+v, want %s:%d %s", i, g, w.file, w.line, w.why)
+		}
+	}
+}
+
 func TestRelativeReadsQuotesNoCommand(t *testing.T) {
 	data := writeTree(t, map[string]string{
 		"skills/rd.md": "---\ntype: check\n---\n\n```check\ncat '.satelle/$(id)'\n```\n",
@@ -189,7 +243,7 @@ func TestRelativeReadsQuotesNoCommand(t *testing.T) {
 	if strings.Count(why, "$(id)") != 1 || !strings.Contains(why, `'.satelle/$(id)'`) {
 		t.Errorf("Why %q carries $(id) outside its quoted path", why)
 	}
-	if !strings.HasSuffix(why, `read it through "$SATELLE_SUBSTRATE_DIR"`) {
+	if !strings.HasSuffix(why, `read it through "$SATELLE_POLICY_DIR"`) {
 		t.Errorf("Why %q suggests a command", why)
 	}
 }

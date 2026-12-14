@@ -113,6 +113,19 @@ func scriptBlock(lines []string) (int, []string, bool) {
 	return 0, nil, false
 }
 
+func CheckScriptSpan(text string) (int, int, bool) {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	off := frontmatterEnd(lines)
+	if off < 0 {
+		return 0, 0, false
+	}
+	start, block, ok := scriptBlock(lines[off:])
+	if !ok || len(block) == 0 {
+		return 0, 0, false
+	}
+	return off + start + 1, off + start + len(block), true
+}
+
 func firstShellBlock(body string) string {
 	lines := strings.Split(body, "\n")
 	for i, l := range lines {
