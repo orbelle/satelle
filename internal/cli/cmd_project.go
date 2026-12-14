@@ -389,7 +389,8 @@ naming both origins, when remote.origin.url differs from the declaration. A
 delivery item in a target repository is never checked: its moves read the
 factory's rules committed on main and consult no origin pin. A factory with no
 declaration is never refused for it: its moves read the .satelle committed on
-main, and satelle doctor shows the missing line and its fix.
+main, and satelle doctor shows the missing line as optional information with
+no fix.
 
 This command is the person-only override: it pins this repository's origin in
 satelle's runtime, outside the repository, and that pin outranks the

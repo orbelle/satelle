@@ -20,7 +20,6 @@ import (
 	"github.com/bobmcallan/satelle/internal/hook"
 	"github.com/bobmcallan/satelle/internal/integration"
 	"github.com/bobmcallan/satelle/internal/kernel"
-	"github.com/bobmcallan/satelle/internal/reporeg"
 	sub "github.com/bobmcallan/satelle/internal/substrate"
 	"github.com/bobmcallan/satelle/internal/substratetest"
 )
@@ -360,13 +359,10 @@ func sandboxConfig(t *testing.T, s *sandbox) *kernel.Config {
 
 func derivedFindings(t *testing.T, s *sandbox) []string {
 	t.Helper()
-	return append(substrateFindings(t, s), sandboxPinFinding(t, s), "doctor note origin-pin: delivery items (a registered target) read the factory's rules committed on main and consult no origin pin")
+	return append(substrateFindings(t, s), sandboxPinFinding, "doctor note origin-pin: delivery items (a registered target) read the factory's rules committed on main and consult no origin pin")
 }
 
-func sandboxPinFinding(t *testing.T, s *sandbox) string {
-	t.Helper()
-	return "doctor note origin-pin: none declared: this factory's own gated moves read the .satelle committed on main; fix: add [repo] origin = \"" + reporeg.DisplayOrigin(s.url) + "\" to .satelle/satelle.toml and land it on main"
-}
+const sandboxPinFinding = "doctor note origin-pin: none declared: optional information, never an issue; this factory's own gated moves read the .satelle committed on main"
 
 func substrateFindings(t *testing.T, s *sandbox) []string {
 	t.Helper()
