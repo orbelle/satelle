@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -528,6 +529,74 @@ func TestDoctorReportsExcludedPathInCheckout(t *testing.T) {
 
 	if after := snapshot(); after != before {
 		t.Errorf("the checkout's git state changed:\n%s\n---\n%s", before, after)
+	}
+}
+
+func TestDoctorSkipsExcludedPathOfEmptyDirectories(t *testing.T) {
+	dir := repoControl(t, "", "s-1")
+	co := checkoutWith(t, "https://github.com/o/r")
+	must(t, "repo", "add", "r", "--origin", "https://github.com/o/r", "--path", co, "--session", "s-1")
+	settings := filepath.Join(dir, ".satelle", "satelle.toml")
+	writeFile(t, settings, readFileString(t, settings)+"\n[repo]\nprovision_exclude = [\".claude/\"]\n")
+	deep := filepath.Join(co, ".claude", ".cc-writes", "x", "y")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() string {
+		return gittest.Git(t, co, "for-each-ref") + gittest.Git(t, co, "config", "--list", "--local") + gittest.Git(t, co, "status", "--porcelain")
+	}
+	before := snapshot()
+	named := func() []doctorIssue {
+		repos, _, _, _ := doctorRepos(t)
+		var out []doctorIssue
+		for _, is := range repos {
+			if strings.HasPrefix(is.Problem, "r:") {
+				out = append(out, is)
+			}
+		}
+		return out
+	}
+
+	if got := named(); len(got) != 0 {
+		t.Errorf("issues for r with .claude/ holding only empty directories: %+v", got)
+	}
+	if after := snapshot(); after != before {
+		t.Errorf("the checkout's git state changed:\n%s\n---\n%s", before, after)
+	}
+
+	wantProblem := "r: checkout " + co + " holds .claude/, which .satelle/satelle.toml [repo] provision_exclude leaves out of a target checkout"
+	wantFix := "satelle repo provision r --session <session> (on an idle checkout it re-applies the sparse pattern that leaves .claude/ out)"
+	reported := func(what string) {
+		t.Helper()
+		got := named()
+		if len(got) != 1 || got[0].Problem != wantProblem || got[0].Fix != wantFix {
+			t.Errorf(".claude/ holding %s: issues for r %+v, want one with problem %q and fix %q", what, got, wantProblem, wantFix)
+		}
+	}
+
+	f := filepath.Join(deep, "f")
+	writeFile(t, f, "x\n")
+	reported("a regular file")
+	if err := os.Remove(f); err != nil {
+		t.Fatal(err)
+	}
+
+	l := filepath.Join(deep, "l")
+	if err := os.Symlink(t.TempDir(), l); err != nil {
+		t.Fatal(err)
+	}
+	reported("a symlink")
+	if err := os.Remove(l); err != nil {
+		t.Fatal(err)
+	}
+
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		c := filepath.Join(deep, "c")
+		if err := os.Mkdir(c, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(c, 0o755) })
+		reported("an unreadable directory")
 	}
 }
 

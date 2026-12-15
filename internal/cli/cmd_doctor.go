@@ -72,8 +72,9 @@ Its checks:
              has no origin remote, or whose origin names another
              repository than repos.toml (both URLs named, never with
              credentials, query or fragment); a checkout that holds a path
-             .satelle/satelle.toml [repo] provision_exclude lists (fix:
-             satelle repo provision <name> --session <session>); a checkout
+             .satelle/satelle.toml [repo] provision_exclude lists, other than
+             a directory holding only directories (fix: satelle repo
+             provision <name> --session <session>); a checkout
              whose default branch (origin/<base>, base from repos.toml,
              default main, as this machine last fetched it) tracks .satelle/,
              since a repository a factory governs carries no .satelle of its

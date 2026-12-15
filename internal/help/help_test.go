@@ -350,7 +350,7 @@ func TestConfigurationProvisionExcludeNamesDoctor(t *testing.T) {
 		t.Fatal("no [repo] provision_exclude paragraph")
 	}
 	para, _, _ := strings.Cut(after, "`[repo] branch_prefixes`")
-	for _, want := range []string{"satelle doctor", "missing", "holds a path", "satelle repo provision <name> --session <session>"} {
+	for _, want := range []string{"satelle doctor", "missing", "holds a path", "satelle repo provision <name> --session <session>", "holding only directories"} {
 		if !strings.Contains(para, want) {
 			t.Errorf("[repo] provision_exclude paragraph lacks %q", want)
 		}

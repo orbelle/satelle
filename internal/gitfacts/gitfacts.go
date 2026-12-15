@@ -73,6 +73,10 @@ func configEnv(pairs [][2]string) []string {
 }
 
 func (r Repo) command(args ...string) (*exec.Cmd, error) {
+	return r.commandContext(context.Background(), args...)
+}
+
+func (r Repo) commandContext(ctx context.Context, args ...string) (*exec.Cmd, error) {
 	argv := []string{"-C", r.Dir}
 	if r.Untrusted {
 		if r.AttrSource != "" {
@@ -88,7 +92,7 @@ func (r Repo) command(args ...string) (*exec.Cmd, error) {
 			args = append([]string{"status", "--ignore-submodules=dirty"}, args[1:]...)
 		}
 	}
-	cmd := exec.Command("git", append(argv, args...)...)
+	cmd := exec.CommandContext(ctx, "git", append(argv, args...)...)
 	cmd.Env = r.environ()
 	return cmd, nil
 }
@@ -102,7 +106,11 @@ func (r Repo) environ() []string {
 }
 
 func (r Repo) git(args ...string) (string, error) {
-	cmd, err := r.command(args...)
+	return r.gitContext(context.Background(), args...)
+}
+
+func (r Repo) gitContext(ctx context.Context, args ...string) (string, error) {
+	cmd, err := r.commandContext(ctx, args...)
 	if err != nil {
 		return "", err
 	}
@@ -493,31 +501,82 @@ func headOf(out, ref string) (string, bool) {
 	return "", false
 }
 
+var ErrPinnedOriginAuth = errors.New("authentication failed")
+
+var pinnedProofTestPairs [][2]string
+
+const pinnedProofStderrCap = 8 << 10
+
+var authFailureSigns = []string{
+	"authentication failed",
+	"could not read username",
+	"could not read password",
+	"terminal prompts disabled",
+	"permission denied (publickey",
+	"access denied",
+	"returned error: 401",
+	"returned error: 403",
+}
+
+type cappedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	if room := c.max - c.buf.Len(); room > 0 {
+		c.buf.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
+
+func authFailure(stderr string) bool {
+	low := strings.ToLower(stderr)
+	return slices.ContainsFunc(authFailureSigns, func(sign string) bool { return strings.Contains(low, sign) })
+}
+
 func PinnedRemoteHead(url, ref string, timeout time.Duration) (string, error) {
 	if url == "" || strings.HasPrefix(url, "-") {
 		return "", errors.New("ls-remote of the pinned origin: no usable URL")
 	}
-	dir, err := os.MkdirTemp("", "satelle-ls-remote-")
+	root, err := os.MkdirTemp("", "satelle-ls-remote-")
 	if err != nil {
 		return "", fmt.Errorf("ls-remote of the pinned origin %s: no temporary directory: %w", ref, err)
 	}
-	defer os.RemoveAll(dir)
+	defer os.RemoveAll(root)
+	run, scratch := filepath.Join(root, "run"), filepath.Join(root, "scratch")
+	for _, d := range []string{run, scratch} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			return "", fmt.Errorf("ls-remote of the pinned origin %s: no temporary directory: %w", ref, err)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	creds, err := sessionCredentials(ctx, root, scratch, url)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("ls-remote of the pinned origin %s: timed out after %s", ref, timeout)
+		}
+		return "", fmt.Errorf("ls-remote of the pinned origin %s: the session's credential settings could not be read", ref)
+	}
 	cmd := exec.CommandContext(ctx, "git", "ls-remote", "--exit-code", url, ref)
-	cmd.Dir = dir
+	cmd.Dir = run
 	env := append(config.WithoutGitEnv(os.Environ()),
-		"GIT_CEILING_DIRECTORIES="+dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_CEILING_DIRECTORIES="+root, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
-	cmd.Env = append(env, pinnedProofConfig()...)
+	cmd.Env = append(env, pinnedProofConfig(creds)...)
 	var out bytes.Buffer
-	cmd.Stdout = &out
+	errb := &cappedBuffer{max: pinnedProofStderrCap}
+	cmd.Stdout, cmd.Stderr = &out, errb
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("ls-remote of the pinned origin %s: timed out after %s", ref, timeout)
 		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
+			if authFailure(errb.buf.String()) {
+				return "", fmt.Errorf("ls-remote of the pinned origin %s: %w", ref, ErrPinnedOriginAuth)
+			}
 			return "", fmt.Errorf("ls-remote of the pinned origin %s: exit status %d", ref, ee.ExitCode())
 		}
 		return "", fmt.Errorf("ls-remote of the pinned origin %s: git could not run", ref)
@@ -528,9 +587,25 @@ func PinnedRemoteHead(url, ref string, timeout time.Duration) (string, error) {
 	return "", fmt.Errorf("ls-remote of the pinned origin %s: no such ref on the remote", ref)
 }
 
-func pinnedProofConfig() []string {
+func sessionCredentials(ctx context.Context, root, scratch, url string) ([][2]string, error) {
+	env := append(config.WithoutGitEnv(os.Environ()),
+		"GIT_CEILING_DIRECTORIES="+root, "GIT_TERMINAL_PROMPT=0")
+	env = append(env, configEnv([][2]string{{"core.fsmonitor", "false"}, {"core.hooksPath", os.DevNull}})...)
+	r := Repo{Dir: scratch, Env: env}
+	if _, err := r.gitContext(ctx, "init", "-q", "-b", "main"); err != nil {
+		return nil, err
+	}
+	if _, err := r.gitContext(ctx, "config", "--local", "remote.origin.url", url); err != nil {
+		return nil, err
+	}
+	return r.SessionCredentialConfig(ctx)
+}
+
+func pinnedProofConfig(creds [][2]string) []string {
 	pairs := append(slices.Clone(untrustedPairs), [2]string{"core.askPass", ""}, [2]string{"core.sshCommand", "ssh -F " + os.DevNull}, [2]string{"core.hooksPath", os.DevNull})
-	return configEnv(append(pairs, keptHelperPins...))
+	pairs = append(pairs, creds...)
+	pairs = append(pairs, keptHelperPins...)
+	return configEnv(append(pairs, pinnedProofTestPairs...))
 }
 
 func (r Repo) Branch() (string, error) {
@@ -968,26 +1043,59 @@ func (r Repo) PartialClone() (bool, error) {
 
 var credentialHelperKey = regexp.MustCompile(`^credential\.(.+\.)?helper$`)
 
-func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, err error) {
-	out, err := r.git("config", "--list", "--show-scope", "--null")
+var sessionCredentialKey = regexp.MustCompile(`(?i)^credential\.(.+\.)?(helper|username|usehttppath)$`)
+
+type scopedEntry struct {
+	scope, key, val string
+}
+
+func (r Repo) scopedConfig(ctx context.Context) ([]scopedEntry, error) {
+	out, err := r.gitContext(ctx, "config", "--list", "--show-scope", "--null")
 	if err != nil && !exitOne(err) {
-		return nil, nil, err
+		return nil, err
 	}
 	fields := strings.Split(out, "\x00")
 	if n := len(fields); n > 0 && fields[n-1] == "" {
 		fields = fields[:n-1]
 	}
 	if len(fields)%2 != 0 {
-		return nil, nil, fmt.Errorf("git config --list --show-scope: malformed output")
+		return nil, fmt.Errorf("git config --list --show-scope: malformed output")
 	}
-	submoduleKey := false
+	entries := make([]scopedEntry, 0, len(fields)/2)
 	for i := 0; i < len(fields); i += 2 {
 		scope, rec := fields[i], fields[i+1]
 		key, val, _ := strings.Cut(rec, "\n")
 		if scope == "" || key == "" || strings.ContainsAny(scope, "\n") {
-			return nil, nil, fmt.Errorf("git config --list --show-scope: malformed record")
+			return nil, fmt.Errorf("git config --list --show-scope: malformed record")
 		}
-		switch scope {
+		entries = append(entries, scopedEntry{scope, key, val})
+	}
+	return entries, nil
+}
+
+func (r Repo) SessionCredentialConfig(ctx context.Context) ([][2]string, error) {
+	entries, err := r.scopedConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var pairs [][2]string
+	for _, e := range entries {
+		if (e.scope == "system" || e.scope == "global") && sessionCredentialKey.MatchString(e.key) {
+			pairs = append(pairs, [2]string{e.key, e.val})
+		}
+	}
+	return pairs, nil
+}
+
+func (r Repo) CheckCredentialConfig() (helpers [][2]string, steering []string, err error) {
+	entries, err := r.scopedConfig(context.Background())
+	if err != nil {
+		return nil, nil, err
+	}
+	submoduleKey := false
+	for _, e := range entries {
+		key, val := e.key, e.val
+		switch e.scope {
 		case "system", "global":
 			if credentialHelperKey.MatchString(key) {
 				helpers = append(helpers, [2]string{key, val})

@@ -226,7 +226,9 @@ its `commands` key.
   or empty list gives a full checkout. `satelle doctor --session <session>` reports a registered
   target whose checkout is missing, or whose existing checkout holds a path
   this list names, and gives `satelle repo provision <name> --session <session>`
-  as the fix. A checkout whose `.satelle/` its default branch
+  as the fix. A listed path that is a directory holding only directories, to
+  any depth, is not reported: git tracks no empty directory, so provision
+  cannot remove one. A checkout whose `.satelle/` its default branch
   (`origin/<base>`, as last fetched) does not track is reported instead as
   leftover runtime that can be removed, whether or not it holds
   `satelle.toml` (doctor removes nothing); one its default branch tracks is

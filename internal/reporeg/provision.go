@@ -90,6 +90,7 @@ func HeldExcluded(checkout string, exclude []string) []string {
 		segs := strings.Split(strings.TrimSuffix(e, "/"), "/")
 		p := checkout
 		held := true
+		var last fs.FileInfo
 		for i, s := range segs {
 			p = filepath.Join(p, s)
 			fi, err := os.Lstat(p)
@@ -101,12 +102,24 @@ func HeldExcluded(checkout string, exclude []string) []string {
 				held = false
 				break
 			}
+			last = fi
 		}
-		if held {
+		if held && !(last.IsDir() && onlyDirs(p)) {
 			out = append(out, e)
 		}
 	}
 	return out
+}
+
+var errHoldsContent = errors.New("holds content")
+
+func onlyDirs(dir string) bool {
+	return filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return errHoldsContent
+		}
+		return nil
+	}) == nil
 }
 
 func (r Registry) MappedPaths(canon func(string) string) map[string]string {

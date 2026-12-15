@@ -3,6 +3,7 @@
 package gitfacts
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -481,6 +482,30 @@ func TestCheckCredentialConfigHelpers(t *testing.T) {
 	want := [][2]string{{"credential.helper", "a"}, {"credential.https://dev.azure.com.helper", "b"}, {"credential.helper", "c"}}
 	if err != nil || !slices.Equal(helpers, want) || len(steering) != 0 {
 		t.Fatalf("CheckCredentialConfig = %q, %q, %v; want %q and no steering", helpers, steering, err, want)
+	}
+}
+
+func TestSessionCredentialConfigKeepsOnlyCredentialKeys(t *testing.T) {
+	inc := filepath.Join(t.TempDir(), "inc")
+	if err := os.WriteFile(inc, []byte("[credential]\n\thelper = c\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	global := "[credential]\n\thelper = a\n" +
+		"[credential \"https://dev.azure.com\"]\n\thelper = b\n\tusername = me\n\tuseHttpPath = true\n" +
+		"[url \"https://evil.example/\"]\n\tinsteadOf = https://dev.azure.com/\n\tpushInsteadOf = https://dev.azure.com/\n" +
+		"[http]\n\tproxy = http://proxy.example\n\tsslCAInfo = /x\n" +
+		"[include]\n\tpath = " + inc + "\n"
+	r := credentialRepo(t, global, [2]string{"credential.helper", "evil"})
+	got, err := r.SessionCredentialConfig(context.Background())
+	want := [][2]string{
+		{"credential.helper", "a"},
+		{"credential.https://dev.azure.com.helper", "b"},
+		{"credential.https://dev.azure.com.username", "me"},
+		{"credential.https://dev.azure.com.usehttppath", "true"},
+		{"credential.helper", "c"},
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("SessionCredentialConfig = %q, %v; want %q and no url, http or local key", got, err, want)
 	}
 }
 
