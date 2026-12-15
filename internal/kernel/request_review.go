@@ -50,6 +50,43 @@ func (k *Kernel) reviewChange(ctx context.Context, c *workflow.RequestClass, s r
 	return nil
 }
 
+func (k *Kernel) reviewChecks(ctx context.Context, c *workflow.RequestClass, s reviewSubject) error {
+	names := c.ReviewChecks()
+	if len(names) == 0 {
+		return nil
+	}
+	it, err := k.Get(s.Item)
+	if err != nil {
+		return err
+	}
+	bound := k.CheckTimeout
+	if d, err := c.Review.Gate().Bound(); err == nil && d > 0 {
+		bound = d
+	}
+	for _, name := range names {
+		sk, ok := k.Skills[name]
+		if !ok {
+			return fmt.Errorf("request class %q's [review] check %s could not be run: no check skill %q is in skills/; the %s was refused and nothing was appended",
+				c.Name, name, name, s.Verb)
+		}
+		env := gate.CheckEnv{
+			Item: s.Item, From: it.Status, To: it.Status,
+			Substrate: k.SubstrateDir(), SkillDir: sk.Dir, Redact: k.Redact,
+			Request: &gate.CheckRequest{ID: s.Request, Class: c.Name, Addressee: s.Addressee, Body: s.Text},
+		}
+		code, out, err := gate.RunCheckCode(ctx, sk.Script, k.Dir, env, bound)
+		if err != nil {
+			return fmt.Errorf("request class %q's [review] check %s could not be run: %v; the %s was refused and nothing was appended",
+				c.Name, name, err, s.Verb)
+		}
+		if code != 0 {
+			return fmt.Errorf("request class %q's [review] check %s refused the %s (exit %d); nothing was appended:\n%s",
+				c.Name, name, s.Verb, code, strings.TrimRight(out, "\n"))
+		}
+	}
+	return nil
+}
+
 func reviewJudges(g workflow.Gate) string {
 	if len(g.Panel) > 0 {
 		return "panel " + strings.Join(g.Panel, ", ")

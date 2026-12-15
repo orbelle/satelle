@@ -18,6 +18,7 @@ import (
 	"github.com/bobmcallan/satelle/internal/config"
 	"github.com/bobmcallan/satelle/internal/gitfacts"
 	"github.com/bobmcallan/satelle/internal/integration/common"
+	"github.com/bobmcallan/satelle/internal/item"
 	"github.com/bobmcallan/satelle/internal/procgroup"
 )
 
@@ -37,7 +38,15 @@ type CheckEnv struct {
 	TargetEnv            []string
 	Members              []CheckMember
 	Selection            *Selection
+	Request              *CheckRequest
 	Redact               func(string) string
+}
+
+type CheckRequest struct {
+	ID        string         `json:"id"`
+	Class     string         `json:"class"`
+	Addressee item.Addressee `json:"addressee"`
+	Body      string         `json:"body"`
 }
 
 type CheckMember struct {
@@ -62,6 +71,9 @@ func (e CheckEnv) Payload() []byte {
 	}
 	if e.Selection != nil {
 		m["selection"] = e.Selection
+	}
+	if e.Request != nil {
+		m["request"] = e.Request
 	}
 	b, _ := json.Marshal(m)
 	return b

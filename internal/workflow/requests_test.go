@@ -308,12 +308,17 @@ func TestRequestClassValidateReview(t *testing.T) {
 		t.Errorf("no [review] declared or problems: %v", c.ValidateReview(skill, agent))
 	}
 	for review, want := range map[string]string{
-		"skill = \"missing\"\nagent = \"judge\"\n":                              "skill \"missing\" is not in skills/",
-		"skill = \"lint\"\n":                                                    "skill \"lint\" is a check; a review is judged by an agent",
-		"skill = \"review-request\"\nagent = \"judge\"\npanel = [\"j2\"]\n":     "names both agent and panel",
-		"skill = \"review-request\"\nagent = \"stranger\"\n":                    "agent \"stranger\" is not in the agents catalog",
-		"skill = \"review-request\"\npanel = [\"judge\"]\ncombine = \"some\"\n": "combine \"some\" is not",
-		"skill = \"review-request\"\n":                                          "names neither agent nor panel",
+		"skill = \"missing\"\nagent = \"judge\"\n":                                       "skill \"missing\" is not in skills/",
+		"skill = \"lint\"\n":                                                             "skill \"lint\" is a check; a review is judged by an agent",
+		"skill = \"review-request\"\nagent = \"judge\"\npanel = [\"j2\"]\n":              "names both agent and panel",
+		"skill = \"review-request\"\nagent = \"stranger\"\n":                             "agent \"stranger\" is not in the agents catalog",
+		"skill = \"review-request\"\npanel = [\"judge\"]\ncombine = \"some\"\n":          "combine \"some\" is not",
+		"skill = \"review-request\"\n":                                                   "names neither agent nor panel",
+		"checks = [\"missing\"]\nskill = \"review-request\"\nagent = \"judge\"\n":        "checks \"missing\" is not in skills/",
+		"checks = [\"\"]\n":                                                              "checks entry 0 names no skill",
+		"checks = [\"review-request\"]\nskill = \"review-request\"\nagent = \"judge\"\n": "checks \"review-request\" is not a check skill",
+		"checks = [\"lint\"]\nagent = \"judge\"\n":                                       "names agent or panel but no skill",
+		"checks = []\n": "skill \"\" is not in skills/",
 	} {
 		c := parseClass(t, "title = \"R\"\n[review]\n"+review)
 		errs := c.ValidateReview(skill, agent)
@@ -324,6 +329,32 @@ func TestRequestClassValidateReview(t *testing.T) {
 		if !found {
 			t.Errorf("%q: %v, want %q", review, errs, want)
 		}
+	}
+	checksOnly := parseClass(t, "title = \"R\"\n[review]\nchecks = [\"lint\"]\n")
+	if errs := append(checksOnly.Validate(), checksOnly.ValidateReview(skill, agent)...); len(errs) != 0 {
+		t.Errorf("a checks-only [review]: %v", errs)
+	}
+	if checksOnly.JudgesReview() || !checksOnly.DeclaresReview() || strings.Join(checksOnly.ReviewChecks(), ",") != "lint" {
+		t.Errorf("checks-only: judges %v, declares %v, checks %v", checksOnly.JudgesReview(), checksOnly.DeclaresReview(), checksOnly.ReviewChecks())
+	}
+	both := parseClass(t, "title = \"R\"\n[review]\nchecks = [\"lint\"]\nskill = \"review-request\"\nagent = \"judge\"\n")
+	if errs := both.ValidateReview(skill, agent); len(errs) != 0 || !both.JudgesReview() {
+		t.Errorf("checks and a judge: %v, judges %v", errs, both.JudgesReview())
+	}
+	var none *RequestClass
+	if none.JudgesReview() || none.ReviewChecks() != nil {
+		t.Errorf("a nil class judges or has checks")
+	}
+}
+
+func TestRequestClassAssessRefusesChecks(t *testing.T) {
+	c := parseClass(t, "title = \"R\"\n"+perRiskAccept+"[assess]\nskill = \"assess-risk\"\nagent = \"judge\"\nchecks = [\"x\"]\n")
+	found := false
+	for _, err := range c.Validate() {
+		found = found || (strings.Contains(err.Error(), "[assess] does not take checks") && strings.Contains(err.Error(), c.File))
+	}
+	if !found {
+		t.Errorf("[assess] checks: %v", c.Validate())
 	}
 }
 
