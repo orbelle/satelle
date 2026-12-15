@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -553,7 +554,24 @@ func TestConcurrentOpenDuringMigration(t *testing.T) {
 	}
 }
 
-func TestOpenWaitsOutLongMigration(t *testing.T) {
+// openResult is what one opener in waitOutLongMigration reports: the error
+// Open (or Close) returned, and whether the migrating opener had already been
+// released when it returned.
+type openResult struct {
+	err          error
+	afterRelease bool
+}
+
+func earlyReturn(r openResult) error {
+	return fmt.Errorf("opener returned before the migrating opener released the write lock (err: %v); Open stopped waiting for the migration", r.err)
+}
+
+// waitOutLongMigration holds the migration write lock in one opener while
+// three more contend for it, and proves the wait by order: no other opener
+// returns before the lock holder is released, and each returns without error
+// after it. It returns the cache path and the first violation, or nil.
+func waitOutLongMigration(t *testing.T) (string, error) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "cache.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
 	if err != nil {
@@ -584,13 +602,14 @@ func TestOpenWaitsOutLongMigration(t *testing.T) {
 	t.Cleanup(func() { afterMigrateLock, onMigrateBusy = nil, nil })
 
 	const others = 3
-	results := make(chan error, others+1)
+	var released atomic.Bool
+	results := make(chan openResult, others+1)
 	open := func() {
 		c, err := Open(path)
 		if err == nil {
 			err = c.Close()
 		}
-		results <- err
+		results <- openResult{err: err, afterRelease: released.Load()}
 	}
 	go open()
 	select {
@@ -598,30 +617,52 @@ func TestOpenWaitsOutLongMigration(t *testing.T) {
 	case <-time.After(60 * time.Second):
 		t.Fatal("the migrating opener never took the write lock")
 	}
-	held := time.Now()
 	for i := 0; i < others; i++ {
 		go open()
 	}
-	for i := 0; i < others; i++ {
+
+	var violation error
+	var collected []openResult
+	for busy := 0; busy < others && violation == nil; {
 		select {
 		case <-busied:
+			busy++
+		case r := <-results:
+			collected = append(collected, r)
+			violation = earlyReturn(r)
 		case <-time.After(60 * time.Second):
-			close(release)
-			t.Fatalf("only %d of %d openers waited out the busy timeout", i, others)
+			violation = fmt.Errorf("only %d of %d openers waited out the busy timeout", busy, others)
 		}
 	}
-	if d := time.Since(held); d <= 5*time.Second {
-		close(release)
-		t.Fatalf("write lock held %s, want longer than 5s", d)
-	}
+
+	released.Store(true)
 	close(release)
-	for i := 0; i < others+1; i++ {
-		if err := <-results; err != nil {
-			t.Errorf("opener: %v", err)
+	for len(collected) < others+1 {
+		select {
+		case r := <-results:
+			collected = append(collected, r)
+		case <-time.After(60 * time.Second):
+			return path, fmt.Errorf("only %d of %d openers returned after the write lock was released", len(collected), others+1)
 		}
 	}
-	if t.Failed() {
-		t.FailNow()
+	if violation != nil {
+		return path, violation
+	}
+	for _, r := range collected {
+		if !r.afterRelease {
+			return path, earlyReturn(r)
+		}
+		if r.err != nil {
+			return path, fmt.Errorf("opener: %v", r.err)
+		}
+	}
+	return path, nil
+}
+
+func TestOpenWaitsOutLongMigration(t *testing.T) {
+	path, err := waitOutLongMigration(t)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	c, err := Open(path)
@@ -635,6 +676,16 @@ func TestOpenWaitsOutLongMigration(t *testing.T) {
 	}
 	if !masterNames(t, c.db)["events_id"] {
 		t.Fatal("events_id index missing")
+	}
+}
+
+func TestOpenEarlyReturnFailsLongMigrationWait(t *testing.T) {
+	saved := migrateWait
+	migrateWait = 0
+	t.Cleanup(func() { migrateWait = saved })
+	_, err := waitOutLongMigration(t)
+	if err == nil || !strings.Contains(err.Error(), "opener returned before the migrating opener released the write lock") {
+		t.Fatalf("an Open that gives up on its first busy was not named as an early return: %v", err)
 	}
 }
 
