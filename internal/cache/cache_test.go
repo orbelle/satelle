@@ -554,9 +554,6 @@ func TestConcurrentOpenDuringMigration(t *testing.T) {
 	}
 }
 
-// openResult is what one opener in waitOutLongMigration reports: the error
-// Open (or Close) returned, and whether the migrating opener had already been
-// released when it returned.
 type openResult struct {
 	err          error
 	afterRelease bool
@@ -566,10 +563,6 @@ func earlyReturn(r openResult) error {
 	return fmt.Errorf("opener returned before the migrating opener released the write lock (err: %v); Open stopped waiting for the migration", r.err)
 }
 
-// waitOutLongMigration holds the migration write lock in one opener while
-// three more contend for it, and proves the wait by order: no other opener
-// returns before the lock holder is released, and each returns without error
-// after it. It returns the cache path and the first violation, or nil.
 func waitOutLongMigration(t *testing.T) (string, error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "cache.db")
