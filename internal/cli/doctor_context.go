@@ -27,7 +27,7 @@ func checkContext(ctx context.Context, in *doctorInput) ([]doctorIssue, []string
 	var notes []string
 	for _, h := range harnessesInUse(in.r.Tree, in.cfg.Agents) {
 		if ctx.Err() != nil {
-			return []doctorIssue{{Check: checkContextName, Problem: errUnchecked.Error()}}, nil
+			return []doctorIssue{{Kind: kindNotChecked, Check: checkContextName, Problem: errUnchecked.Error()}}, nil
 		}
 		text, notice, idx := renderSession(in.r, src, h, true)
 		switch {
@@ -35,7 +35,7 @@ func checkContext(ctx context.Context, in *doctorInput) ([]doctorIssue, []string
 			notes = append(notes, fmt.Sprintf("%s: %s: the session-start context is %d bytes with every [hook] inject file inline, over its limit of %d bytes (%s [%s] context_limit_bytes); a session receives the files as an index",
 				checkContextName, h, idx.InlineBytes, idx.Limit, harnessPath, h))
 		case idx != nil:
-			issues = append(issues, doctorIssue{
+			issues = append(issues, doctorIssue{Kind: kindContextOverLimit,
 				Check: checkContextName,
 				Problem: fmt.Sprintf("%s: the session-start context is %d bytes as an index of the [hook] inject files, over its limit of %d bytes (%s [%s] context_limit_bytes)",
 					h, emittedBytes(h, text, notice), idx.Limit, harnessPath, h),

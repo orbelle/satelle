@@ -61,7 +61,7 @@ func checkOriginPin(_ context.Context, in *doctorInput) ([]doctorIssue, []string
 				fix = "open satelle with its runtime outside the repository"
 			}
 		}
-		issues = append(issues, doctorIssue{Check: checkOriginPinName, Problem: show(err.Error()), Fix: fix})
+		issues = append(issues, doctorIssue{Kind: kindOriginPinConflict, Check: checkOriginPinName, Problem: show(err.Error()), Fix: fix})
 	}
 	return issues, notes
 }

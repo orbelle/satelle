@@ -196,6 +196,15 @@ hook's own output, and runs no agent probe, within ` + doctorHookBudget.String()
 summary; a check still running then is listed as not checked. doctor exits 0
 when it finds nothing and 1 when it finds an issue.
 
+With --json it prints the report as issues, unchecked and notes; each issue
+carries check, problem, fix and, where one applies, resolve, plus kind, a
+stable lower-case identifier of its diagnostic, and repos, a list of repository
+names. Only the repos check fills repos, with this factory's name for the
+repository the issue is about: its name in .satelle/repos.toml or, for a part
+directory repos.toml does not register, the directory name under
+.satelle/repos/. A repository another control repository also onboards is named
+once, by this factory's name. Every other issue has an empty repos list.
+
 --resolve fixes what doctor can prove and asks about the rest:
   - a missing satelle.service or sync timer, or a timer not active (on macOS
     a missing or unloaded dev.satelle.satelled or dev.satelle.sync launch

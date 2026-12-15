@@ -794,11 +794,12 @@ func TestHookContextInlinesWithNoLimitForTheHarness(t *testing.T) {
 	hasNone(t, "pi", raw, indexNonceA, indexNonceB)
 }
 
+func writeCheck(t *testing.T, f *doctorFixture, script string) {
+	t.Helper()
+	writeFile(t, filepath.Join(f.dir, ".satelle", "skills", "fixture-check.md"), "---\nname: fixture-check\ntype: check\n---\n\n```sh\n"+script+"\n```\n")
+}
+
 func TestDoctorConfiguredCheckPassOutputAsNotes(t *testing.T) {
-	writeCheck := func(t *testing.T, f *doctorFixture, script string) {
-		t.Helper()
-		writeFile(t, filepath.Join(f.dir, ".satelle", "skills", "fixture-check.md"), "---\nname: fixture-check\ntype: check\n---\n\n```sh\n"+script+"\n```\n")
-	}
 	checkNotes := func(rep doctorReport) []string {
 		var out []string
 		for _, n := range rep.Notes {
@@ -878,10 +879,10 @@ func TestDoctorConfiguredCheckPassOutputAsNotes(t *testing.T) {
 			t.Fatalf("exit %d, want 1 (%v)\n%s", ExitCodeOf(err), err, text)
 		}
 		wantIssues := []doctorIssue{
-			{Check: "check:fixture-check", Problem: "first problem", Fix: "fix what it names", Resolve: resolveFixItem},
-			{Check: "check:fixture-check", Problem: "second problem", Fix: "fix what it names", Resolve: resolveFixItem},
+			{Check: "check:fixture-check", Problem: "first problem", Fix: "fix what it names", Resolve: resolveFixItem, Kind: kindCheckSkillFinding, Repos: []string{}},
+			{Check: "check:fixture-check", Problem: "second problem", Fix: "fix what it names", Resolve: resolveFixItem, Kind: kindCheckSkillFinding, Repos: []string{}},
 		}
-		if !slices.Equal(rep.Issues, wantIssues) {
+		if !sameIssues(rep.Issues, wantIssues) {
 			t.Errorf("issues = %+v, want %+v", rep.Issues, wantIssues)
 		}
 		if got := checkNotes(rep); len(got) != 0 {
@@ -985,8 +986,8 @@ func TestDoctorDirectoryCheckSkillRunsFromWorktree(t *testing.T) {
 	if ExitCodeOf(err) != 1 {
 		t.Fatalf("failing directory doctor check: exit=%d err=%v\n%s", ExitCodeOf(err), err, text)
 	}
-	want := doctorIssue{Check: "check:dir-probe", Problem: "probe-asset: broken-in-tree", Fix: "fix dir probe", Resolve: resolveFixItem}
-	if !slices.Contains(rep.Issues, want) {
+	want := doctorIssue{Check: "check:dir-probe", Problem: "probe-asset: broken-in-tree", Fix: "fix dir probe", Resolve: resolveFixItem, Kind: kindCheckSkillFinding, Repos: []string{}}
+	if !slices.ContainsFunc(rep.Issues, func(is doctorIssue) bool { return sameIssue(is, want) }) {
 		t.Errorf("issues %+v lack %+v", rep.Issues, want)
 	}
 }

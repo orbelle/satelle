@@ -273,8 +273,8 @@ func TestLinuxServiceGolden(t *testing.T) {
 		g := newGoldenEnv(t)
 		g.putDaemon(t)
 		rep, calls := goldenDoctor(t, g)
-		want := []doctorIssue{{Check: "versions", Problem: "satelle.service is not installed, so satelled (" + g.sat + ") does not run", Fix: "satelle service install", Resolve: resolveInstallService}}
-		if got := serviceIssues(rep); !slices.Equal(got, want) {
+		want := []doctorIssue{{Check: "versions", Problem: "satelle.service is not installed, so satelled (" + g.sat + ") does not run", Fix: "satelle service install", Resolve: resolveInstallService, Kind: kindVersionsDaemonNotInstalled, Repos: []string{}}}
+		if got := serviceIssues(rep); !sameIssues(got, want) {
 			t.Errorf("issues %+v, want %+v", got, want)
 		}
 		for _, n := range rep.Notes {
@@ -289,10 +289,10 @@ func TestLinuxServiceGolden(t *testing.T) {
 		g.install(t)
 		rep, calls := goldenDoctor(t, g)
 		want := []doctorIssue{
-			{Check: "versions", Problem: "satelled is installed but not answering at http://127.0.0.1:1/healthz", Fix: "satelle service restart", Resolve: resolveRestartService},
-			{Check: "sync", Problem: "satelle-sync.timer is unknown", Fix: "satelle service install", Resolve: resolveInstallService},
+			{Check: "versions", Problem: "satelled is installed but not answering at http://127.0.0.1:1/healthz", Fix: "satelle service restart", Resolve: resolveRestartService, Kind: kindVersionsDaemonNotAnswering, Repos: []string{}},
+			{Check: "sync", Problem: "satelle-sync.timer is unknown", Fix: "satelle service install", Resolve: resolveInstallService, Kind: kindSyncTimerInactive, Repos: []string{}},
 		}
-		if got := serviceIssues(rep); !slices.Equal(got, want) {
+		if got := serviceIssues(rep); !sameIssues(got, want) {
 			t.Errorf("issues %+v, want %+v", got, want)
 		}
 		goldenCalls(t, "doctor", calls, []string{"--user is-active satelle-sync.timer"})
@@ -310,8 +310,8 @@ func TestLinuxServiceGolden(t *testing.T) {
 				sync = append(sync, is)
 			}
 		}
-		want := []doctorIssue{{Check: "sync", Problem: "satelle-sync.timer is not installed, so nothing replicates this repo's ledger on its own", Fix: "satelle service install", Resolve: resolveInstallService}}
-		if !slices.Equal(sync, want) {
+		want := []doctorIssue{{Check: "sync", Problem: "satelle-sync.timer is not installed, so nothing replicates this repo's ledger on its own", Fix: "satelle service install", Resolve: resolveInstallService, Kind: kindSyncTimerNotInstalled, Repos: []string{}}}
+		if !sameIssues(sync, want) {
 			t.Errorf("sync issues %+v, want %+v", sync, want)
 		}
 		goldenCalls(t, "doctor", calls)

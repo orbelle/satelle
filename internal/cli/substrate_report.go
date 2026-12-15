@@ -90,10 +90,10 @@ func initIssues(dataDir string) ([]doctorIssue, error) {
 	pol := kernel.InitPolicy(dataDir)
 	var out []doctorIssue
 	if !pol.CategorySet() {
-		out = append(out, doctorIssue{Check: "init", Problem: categoryUnsetProblem(len(plan)), Fix: categoryUnsetFix(ruleCategories(dataDir)), Resolve: resolveUserDecision})
+		out = append(out, doctorIssue{Kind: kindInitCategoryUnset, Check: "init", Problem: categoryUnsetProblem(len(plan)), Fix: categoryUnsetFix(ruleCategories(dataDir)), Resolve: resolveUserDecision})
 	}
 	for _, rel := range plan {
-		out = append(out, doctorIssue{Check: "init", Problem: initProblem(rel), Fix: substrateFix(pol.Category, plan, rel), Resolve: resolveUserDecision})
+		out = append(out, doctorIssue{Kind: kindInitFileMissing, Check: "init", Problem: initProblem(rel), Fix: substrateFix(pol.Category, plan, rel), Resolve: resolveUserDecision})
 	}
 	return out, nil
 }

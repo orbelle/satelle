@@ -29,7 +29,7 @@ func checkProjects(_ context.Context, _ *doctorInput) ([]doctorIssue, []string) 
 	var out []doctorIssue
 	for _, p := range gc.Projects.Paths {
 		if projectPathGone(p) {
-			out = append(out, doctorIssue{Check: checkProjectsName,
+			out = append(out, doctorIssue{Kind: kindProjectsPathGone, Check: checkProjectsName,
 				Problem: p + ": a project of this machine whose path no longer exists",
 				Fix:     "satelle project remove " + p, Resolve: resolveRemoveProject, path: p})
 		}
