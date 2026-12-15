@@ -170,7 +170,8 @@ declares the ones it uses, such as decision, approval or action.
   stderr. Opening never fails because the `[assess]` gate did. The binary
   records what the gate returns and never rates a request itself.
 - `[review]` names a review gate, on any class. It takes the same keys as
-  `[assess]`, checked at load the same way. Its `skill` is a judge skill
+  `[assess]`, checked at load the same way, and `checks` (below). Its
+  `skill`, required unless `checks` is given, is a judge skill
   from the repository's substrate, `.satelle/skills`: satelle ships no
   review policy, and the skill says what a request may and may not ask.
 
@@ -198,6 +199,34 @@ declares the ones it uses, such as decision, approval or action.
   delays it (Noting a request, below). The cheap refusals (an answered or
   withdrawn request, an empty note, a body that lacks a question or options)
   come first, for every note, and cost no judge call.
+
+  `[review]` also takes `checks`, a list of check skills from the
+  repository's substrate, for a precondition satelle can decide from the
+  record without a judge:
+
+      [review]
+      checks = ["needs-resolution"]
+      skill = "review-request"
+      agent = "cold-reviewer"
+
+  On an agent session's `request open` and `request amend`, satelle runs
+  each listed check in order before the judge, as it runs a workflow check
+  gate: the request's item is the item (`SATELLE_ITEM` and the stdin
+  JSON's `id`), and the stdin JSON's `request` object carries the request's
+  `id` (empty on an open), `class`, `addressee` and `body` (the new body on
+  an amend). A check that exits non-zero, 75 included, refuses the open or
+  amend: satelle prints the check's name and output, appends nothing and
+  does not dispatch the judge; later checks do not run. When every check
+  exits zero, the judge runs as before. The checks do not run for
+  `request note`, for a person's own commands (no session named), or for a
+  request satelle writes for a workflow transition; the judge still reviews
+  those as above. A class with no `checks` behaves as before. A `checks`
+  entry that names no skill, or a skill that is not a check, fails
+  configuration loading, naming the class file and the entry, and
+  `satelle validate` reports it. `skill` is optional when `checks` is
+  given: checks without skill is allowed, and the class then has a
+  deterministic gate and no judge, so no judge is dispatched for its open,
+  amend or note. `checks` is a `[review]` key only; `[assess]` refuses it.
 
 ## Opening a request
 

@@ -249,3 +249,47 @@ func TestSkillWarningsHelpNamesRequestClassGates(t *testing.T) {
 		t.Errorf("validate's skill warning line does not name a %s", phrase)
 	}
 }
+
+func validateRefusesReviewChecks(t *testing.T, checks, want string) {
+	t.Helper()
+	dir := isolate(t)
+	must(t, "init")
+	writeRequestGateFixture(t, dir)
+	writeFile(t, filepath.Join(dir, ".satelle", "requests", "reviewed.toml"), "title = \"Reviewed\"\n[review]\nchecks = "+checks+"\nskill = \"review-only\"\nagent = \"judge\"\n")
+	out, err := run(t, "", "validate")
+	if err == nil {
+		t.Fatalf("validate passed [review] checks = %s:\n%s", checks, out)
+	}
+	for _, w := range []string{"reviewed.toml", want} {
+		if !strings.Contains(out+err.Error(), w) {
+			t.Errorf("validate lacks %q:\n%s\n%v", w, out, err)
+		}
+	}
+}
+
+func TestValidateRefusesReviewChecksMissingSkill(t *testing.T) {
+	validateRefusesReviewChecks(t, `["ghost"]`, `checks "ghost" is not in skills/`)
+}
+
+func TestValidateRefusesReviewChecksJudgeSkill(t *testing.T) {
+	validateRefusesReviewChecks(t, `["review-only"]`, `checks "review-only" is not a check skill`)
+}
+
+func TestValidateCountsReviewChecksAsReached(t *testing.T) {
+	dir := isolate(t)
+	must(t, "init")
+	writeRequestGateFixture(t, dir)
+	sat := filepath.Join(dir, ".satelle")
+	writeFile(t, filepath.Join(sat, "skills", "needs-res.md"), "---\nname: needs-res\ntype: check\ndescription: d\n---\n\n```sh\nexit 0\n```\n")
+	writeFile(t, filepath.Join(sat, "requests", "checked.toml"), "title = \"Checked\"\n[review]\nchecks = [\"needs-res\"]\n")
+	var rep struct {
+		Valid         bool                  `json:"valid"`
+		SkillWarnings []kernel.SkillWarning `json:"skill_warnings"`
+	}
+	if err := json.Unmarshal([]byte(must(t, "validate", "--json")), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Valid || len(rep.SkillWarnings) != 1 || rep.SkillWarnings[0].Skill != "orphan" {
+		t.Fatalf("validate --json: %+v, want valid with only orphan under skill_warnings", rep)
+	}
+}

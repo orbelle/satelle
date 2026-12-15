@@ -1406,7 +1406,9 @@ func TestRequestsTopicDocumentsRisk(t *testing.T) {
 		"(class <c>, risk <r>) accepts <kinds>", "no verb an agent session may run lowers a risk",
 		"[review]", "refuses the open", "the repository's substrate", "could not be run", "before request.opened",
 		"request amend", "request note", "an agent note, an open and an amend", "not a note the person writes",
-		"own note with `satelle request note`, giving the request, `--body` and `--person`", "herdr Approvals tab"} {
+		"own note with `satelle request note`, giving the request, `--body` and `--person`", "herdr Approvals tab",
+		"`checks`", "before the judge", "exits non-zero", "does not dispatch the judge", "agent session's `request open` and `request amend`",
+		"checks do not run for `request note`", "checks without skill is allowed"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the requests topic lacks %q", want)
 		}

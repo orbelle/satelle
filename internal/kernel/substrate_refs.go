@@ -125,6 +125,9 @@ func (c *Config) SubstrateReach() map[SubstrateKey]bool {
 		}
 		if rc.Review != nil {
 			mark(c.served("", SubstrateSkill, rc.Review.Skill)...)
+			for _, name := range rc.Review.Checks {
+				mark(c.served("", SubstrateSkill, name)...)
+			}
 		}
 	}
 	base := filepath.Base(c.Root)

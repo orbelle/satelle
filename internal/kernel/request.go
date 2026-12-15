@@ -61,8 +61,14 @@ func (k *Kernel) openRequest(ctx context.Context, c *workflow.RequestClass, item
 	if err != nil {
 		return item.Request{}, err
 	}
-	if c.DeclaresReview() {
-		if err := k.reviewChange(ctx, c, reviewSubject{Verb: reviewOpening, Item: itemID, ItemTitle: it.Title, Session: session, Addressee: addressee, Text: body}); err != nil {
+	subject := reviewSubject{Verb: reviewOpening, Item: itemID, ItemTitle: it.Title, Session: session, Addressee: addressee, Text: body}
+	if tr == nil && session != "" {
+		if err := k.reviewChecks(ctx, c, subject); err != nil {
+			return item.Request{}, err
+		}
+	}
+	if c.JudgesReview() {
+		if err := k.reviewChange(ctx, c, subject); err != nil {
 			return item.Request{}, err
 		}
 	}
@@ -156,7 +162,7 @@ func (k *Kernel) noteRequest(id, body, session, actor string, person bool) (item
 		if err := k.personNoteRefusal(r, session); err != nil {
 			return r, err
 		}
-	} else if c := k.RequestClasses[r.Class]; c.DeclaresReview() {
+	} else if c := k.RequestClasses[r.Class]; c.JudgesReview() {
 		if err := k.reviewChange(context.Background(), c, reviewSubject{Verb: reviewNote, Item: r.Item, Request: r.ID, Session: session, Addressee: r.Addressee, Current: r.Body, Text: body}); err != nil {
 			return r, err
 		}
@@ -204,8 +210,15 @@ func (k *Kernel) AmendRequest(id, body, session, actor string) (item.Request, er
 	if err := amendRefusal(r); err != nil {
 		return r, err
 	}
-	if c := k.RequestClasses[r.Class]; c.DeclaresReview() {
-		if err := k.reviewChange(context.Background(), c, reviewSubject{Verb: reviewAmendment, Item: r.Item, Request: r.ID, Session: session, Addressee: r.Addressee, Current: r.Body, Text: body}); err != nil {
+	c := k.RequestClasses[r.Class]
+	subject := reviewSubject{Verb: reviewAmendment, Item: r.Item, Request: r.ID, Session: session, Addressee: r.Addressee, Current: r.Body, Text: body}
+	if session != "" {
+		if err := k.reviewChecks(context.Background(), c, subject); err != nil {
+			return r, err
+		}
+	}
+	if c.JudgesReview() {
+		if err := k.reviewChange(context.Background(), c, subject); err != nil {
 			return r, err
 		}
 	}
